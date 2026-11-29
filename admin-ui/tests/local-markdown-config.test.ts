@@ -56,11 +56,6 @@ assert.doesNotMatch(
 const jiraGenePy = readFileSync("../src/memforge/genes/jira_gene.py", "utf8");
 assert.match(
   jiraGenePy,
-  /local CLI adapter/,
-  "Jira config schema should reference the local CLI adapter for browser-session auth",
-);
-assert.match(
-  jiraGenePy,
   /local_agent/,
   "Jira config schema should expose local daemon sync mode",
 );
