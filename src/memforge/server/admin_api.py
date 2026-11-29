@@ -327,6 +327,15 @@ from memforge.local_agent.credential_check import (
     credential_check_job_payload,
     signs_in_with_browser_session,
 )
+from memforge.local_agent.device_credentials import credential_site
+from memforge.local_agent.sealed_entry import (
+    CREDENTIAL_KEY_EXPIRED,
+    CREDENTIAL_KEY_OPERATION,
+    CREDENTIAL_STORE_OPERATION,
+    ENTRY_SCOPES,
+    SCOPE_SITE,
+    SEALED_ENTRY_KEY_SECONDS,
+)
 from memforge.local_agent.executor_change import move_source_executor
 from memforge.local_agent.broker import OneWorkspace
 from memforge.local_agent.job_store import LocalAgentJobStore
@@ -2180,9 +2189,16 @@ class SourceExecutionDeviceResponse(BaseModel):
     required_version: str = Field(description="The server's MemForge version, which `memforge upgrade` installs.")
     credential: Literal["secret", "browser_session"] = Field(
         description=(
-            "How the Source's credential reaches its device: secret, stored on the device with "
-            "`memforge source credentials set <source-id>`; browser_session, captured from the device's browser by "
+            "How the Source's credential reaches its device: secret, entered in Configure and sealed to the device "
+            "by credential_key and credential_store jobs; browser_session, captured from the device's browser by "
             "a credential_check job."
+        ),
+    )
+    credential_site: str | None = Field(
+        description=(
+            "For a Source that signs in with a token, the origin whose token it shares with its type's other "
+            "device Sources there, entered once for the site; null when its type keeps each token per Source "
+            "or it signs in with a browser session."
         ),
     )
     not_ready: list[SourceNotReadyReasonResponse] = Field(
@@ -2697,8 +2713,8 @@ class LocalAgentJobCreateRequest(BaseModel):
         description=(
             "The requester's device that runs a device-bound setup job: the device chosen in Where it runs, "
             "whose folder picker picks a device location. Without one, a saved device Source's setup jobs run on "
-            "its execution device. A credential check of a saved device Source runs on its execution device, "
-            "which the request may name but not change."
+            "its execution device. A credential check or token entry of a saved device Source runs on its "
+            "execution device, which the request may name but not change."
         ),
     )
 
@@ -7114,6 +7130,12 @@ def create_admin_app(
                 owner = execution_owner_user_id(s) or ""
                 if owner not in owner_devices:
                     owner_devices[owner] = await _job_store(request).list_local_agent_devices(owner) if owner else []
+                credential = (
+                    "browser_session"
+                    if signs_in_with_browser_session(str(s["type"]), s.get("config") or {})
+                    else "secret"
+                )
+                site = credential_site(str(s["type"]), s.get("config") or {})
                 device, connection = device_source_readiness(
                     source_id=str(s["id"]),
                     source_type=str(s["type"]),
@@ -7123,11 +7145,8 @@ def create_admin_app(
                     server_version=installed_version(),
                     now=now,
                     reveal_device=owner == viewer_id,
-                    credential=(
-                        "browser_session"
-                        if signs_in_with_browser_session(str(s["type"]), s.get("config") or {})
-                        else "secret"
-                    ),
+                    credential=credential,
+                    credential_site=site.origin if credential == "secret" and site is not None else None,
                 )
                 s["execution"] = {**s["execution"], "device": device}
                 s["connection_status"] = connection
@@ -10617,6 +10636,16 @@ def create_admin_app(
             if requester != owner:
                 raise HTTPException(status_code=403, detail="local_agent_sync_execution_owner_forbidden")
             payload = await local_agent_sync_job_payload(db, source, payload)
+        elif req.operation in {CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION}:
+            source = await _token_entry_source(request, db, source_id, req.source_type)
+            owner = requester
+            device_id = _source_execution_device(source, requester, req.device_id)
+            if req.operation == CREDENTIAL_KEY_OPERATION:
+                payload = {"source_id": source_id, "source_type": source["type"]}
+            else:
+                payload = await _credential_store_payload(
+                    request, source, payload, requester=requester, device_id=device_id, workspace_id=current_workspace_id
+                )
         elif req.operation == CREDENTIAL_CHECK_OPERATION:
             source = await _credential_check_source(request, db, source_id, req.source_type)
             owner = requester
@@ -10715,6 +10744,124 @@ def create_admin_app(
                 },
             )
         return str(device_id)
+
+    async def _token_entry_source(
+        request: Request, db: Database, source_id: str, source_type: str
+    ) -> dict[str, Any]:
+        """The Source a sealed token entry stores a token for: a device Source that signs in with one.
+
+        Its token lives on its execution device, so only its execution owner
+        enters it there (``_source_execution_device``); a server Source keeps
+        its token in its configuration (400 ``token_entry_requires_device_source``),
+        and one that signs in with a browser session has no token
+        (400 ``token_entry_requires_token``).
+        """
+
+        from memforge.local_agent.device_sources import credential_fields
+
+        if not source_id:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "token_entry_requires_source_id", "message": "Name the source whose token you enter."},
+            )
+        source = await db.get_source(source_id)
+        if source is None:
+            raise HTTPException(status_code=404, detail="local_agent_source_not_found")
+        _require_source_discoverability(request, source)
+        if source["type"] != source_type:
+            raise HTTPException(status_code=400, detail="local_agent_operation_source_type_mismatch")
+        if not source_runs_on_device(source):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "token_entry_requires_device_source",
+                    "message": "A server source keeps its token in its configuration; enter it there.",
+                },
+            )
+        config = source.get("config") or {}
+        if signs_in_with_browser_session(source_type, config) or not credential_fields(source_type, config):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "token_entry_requires_token", "message": "This source signs in with a browser session, not a token."},
+            )
+        return source
+
+    async def _credential_store_payload(
+        request: Request,
+        source: Mapping[str, Any],
+        entry: Mapping[str, Any],
+        *,
+        requester: str,
+        device_id: str,
+        workspace_id: str,
+    ) -> dict[str, Any]:
+        """The ``credential_store`` job's payload: the Source without secrets, and the sealed token it relays.
+
+        The entry names its ``credential_key`` job, which must be this
+        workspace's and this Source's, the requester's own, for the same
+        device and succeeded
+        (409 ``credential_key_not_ready``), less than the key's lifetime ago
+        (409 ``credential_key_expired``); the device itself refuses a key it
+        no longer holds. ``scope`` is ``site`` only for a type with a site.
+        """
+
+        key_job_id = entry.get("key_job_id")
+        scope = entry.get("scope")
+        sealed = entry.get("sealed")
+        parts = ("public_key", "iv", "ciphertext")
+        if (
+            not isinstance(key_job_id, str)
+            or scope not in ENTRY_SCOPES
+            or not isinstance(sealed, Mapping)
+            or set(sealed) != set(parts)
+            or not all(isinstance(sealed[part], str) and 0 < len(sealed[part]) <= 16384 for part in parts)
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "credential_store_entry_invalid", "message": "The sealed token is malformed. Save the token again."},
+            )
+        if scope == SCOPE_SITE and credential_site(str(source["type"]), source.get("config") or {}) is None:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "credential_store_scope_invalid",
+                    "message": "This source's type keeps each token per source, not per site.",
+                },
+            )
+        key_job = await _job_store(request).get_local_agent_job(key_job_id)
+        if (
+            key_job is None
+            or key_job.get("operation") != CREDENTIAL_KEY_OPERATION
+            or key_job.get("workspace_id") != workspace_id
+            or key_job.get("source_id") != source["id"]
+            or key_job.get("execution_owner_user_id") != requester
+            or key_job.get("device_id") != device_id
+            or key_job.get("status") != "succeeded"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "credential_key_not_ready",
+                    "message": "The computer's one-time key for this token is not ready. Save the token again.",
+                },
+            )
+        finished_at = datetime.fromisoformat(str(key_job["finished_at"]))
+        if finished_at.tzinfo is None:
+            finished_at = finished_at.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - finished_at).total_seconds() >= SEALED_ENTRY_KEY_SECONDS:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": CREDENTIAL_KEY_EXPIRED,
+                    "message": "The computer's one-time key for this token expired. Save the token again.",
+                },
+            )
+        return {
+            **credential_check_job_payload(source),
+            "key_job_id": key_job_id,
+            "scope": scope,
+            "sealed": {part: sealed[part] for part in parts},
+        }
 
     async def _credential_check_source(
         request: Request, db: Database, source_id: str, source_type: str

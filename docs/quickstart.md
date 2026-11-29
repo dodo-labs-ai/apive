@@ -535,9 +535,10 @@ daemon.
 
 Choose **Browser session** instead for deployments where a personal access
 token is not available. MemForge then reads Jira with your signed-in browser's
-session, which the local daemon captures with
-`memforge adapter auth jira refresh --base-url <Jira URL>`. **Local sync**,
-which reads Jira from the daemon's machine, always uses a browser session.
+session: **Sign in**, in the source's Configure page, captures it through the
+local daemon on your computer. A source that runs on **My computer** takes
+either: enter its token in Configure, where it is sealed to that computer, or
+Sign in.
 
 ### Notion
 

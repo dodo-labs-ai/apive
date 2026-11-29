@@ -1,17 +1,17 @@
-import { AlertTriangle, Info, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, CheckCircle2, Info, Loader2 } from "lucide-react";
+import { useState, type KeyboardEvent } from "react";
 import { errorMessage } from "@/lib/errors";
 import { ChoiceGroup, CopyableCommand, Notice, type Tone } from "@/patterns";
 import { Button } from "@/ui/button";
-import {
-  DAEMON_START_COMMAND,
-  DEVICE_SETUP_COMMAND,
-  DEVICE_UPGRADE_COMMAND,
-  sourceCredentialsCommand,
-} from "../model/deviceCommands";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { DAEMON_START_COMMAND, DEVICE_SETUP_COMMAND, DEVICE_UPGRADE_COMMAND } from "../model/deviceCommands";
 import type { SourceExecutor } from "../model/localAgentSources";
+import { canSealTokens } from "../model/sealedEntry";
 import type { Source, SourceExecutionDevice } from "../model/types";
 import { useCredentialCheck } from "../useCredentialCheck";
+import { useTokenEntry } from "../useTokenEntry";
+import type { ConfigField } from "./model/configForm";
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 
@@ -91,7 +91,7 @@ export function DeviceChoicePanel({ choice, moving, namesDeviceFolder }: { choic
       <p className="text-sm text-muted-foreground">
         {namesDeviceFolder
           ? "The chosen computer runs this source, and its folder picker opens there."
-          : "The chosen computer runs this source. After you save, this step shows how to store the credential there."}
+          : "The chosen computer runs this source. After you save, you enter its credential here and it is stored on that computer."}
       </p>
       {moving && namesDeviceFolder ? (
         <Notice tone="warn" icon={AlertTriangle} title="The new computer's folder becomes the source">
@@ -191,19 +191,34 @@ function missingFolders(device: SourceExecutionDevice): string[] {
  * A Source that runs on its execution device, as Configure shows it: the
  * device, and what it lacks to run the Source. A missing folder is Finish
  * setup, naming the folder and the device; a credential is stored on the
- * device, a token with `memforge source credentials set <source-id>` or a
- * browser session the Sign in action captures there with a
- * `credential_check` job. Whoever may change where the Source runs
- * (`onMove`) can choose another computer, which opens the device choice:
- * Move while the device is offline, Change computer otherwise.
+ * device, a token entered here and sealed to the device (`tokenFields`, the
+ * type's secret fields the configuration shows) or a browser session the
+ * Sign in action captures there with a `credential_check` job. The owner of
+ * a Source that signs in with a token can replace the token once it is
+ * stored, such as after rotating it at the provider. Whoever may change
+ * where the Source runs (`onMove`) can choose another computer, which opens
+ * the device choice: Move while the device is offline, Change computer
+ * otherwise. `typeLabel` is the type's display name.
  */
-export function DeviceSetupStep({ source, onMove }: { source: Source; onMove?: () => void }) {
+export function DeviceSetupStep({
+  source,
+  typeLabel,
+  tokenFields,
+  onMove,
+}: {
+  source: Source;
+  typeLabel: string;
+  tokenFields: readonly ConfigField[];
+  onMove?: () => void;
+}) {
   const signIn = useCredentialCheck();
+  const [replacing, setReplacing] = useState(false);
   const device = source.execution?.device;
   if (!device) return null;
   const owner = source.ownership.viewer_is_execution_owner;
   const ready = source.connection_status?.state === "ready";
   const needsCredential = source.connection_status?.reason === "authentication";
+  const entersToken = owner && device.credential === "secret";
   const folders = missingFolders(device);
   const deviceName = device.name ?? "its owner's computer";
 
@@ -227,18 +242,31 @@ export function DeviceSetupStep({ source, onMove }: { source: Source; onMove?: (
           {ready
             ? "Its credential is stored on that computer."
             : needsCredential
-              ? `${deviceName} holds no credential for this source yet. Store it there.`
+              ? `${deviceName} holds no credential for this source yet.${owner ? (entersToken ? " Enter its token below." : " Sign in below.") : ""}`
               : "It syncs once that computer reports it is ready."}
         </Notice>
       )}
+      {entersToken && !needsCredential ? (
+        replacing ? (
+          <DeviceTokenForm
+            source={source}
+            typeLabel={typeLabel}
+            device={device}
+            deviceName={deviceName}
+            fields={tokenFields}
+            onCancel={() => setReplacing(false)}
+          />
+        ) : (
+          <Button type="button" size="xs" variant="outline" onClick={() => setReplacing(true)}>
+            Replace token
+          </Button>
+        )
+      ) : null}
       {needsCredential ? (
         !owner ? (
           <p className="text-sm text-muted-foreground">Only the person whose computer runs this source can store its credential.</p>
-        ) : device.credential === "secret" ? (
-          <div className="space-y-1.5">
-            <p className="text-sm text-muted-foreground">Run this on that computer. It asks for the token and keeps it in the computer's keyring.</p>
-            <CopyableCommand command={sourceCredentialsCommand(source.id)} />
-          </div>
+        ) : entersToken ? (
+          <DeviceTokenForm source={source} typeLabel={typeLabel} device={device} deviceName={deviceName} fields={tokenFields} />
         ) : (
           <div className="space-y-1.5">
             <p className="text-sm text-muted-foreground">Sign in with the browser on that computer. MemForge keeps the session there.</p>
@@ -274,5 +302,132 @@ export function DeviceSetupStep({ source, onMove }: { source: Source; onMove?: (
         </Button>
       ) : null}
     </section>
+  );
+}
+
+const SCOPE_CHOICES = (typeLabel: string, site: string, deviceName: string) => [
+  {
+    value: "site",
+    label: `All ${typeLabel} sources at ${site} on ${deviceName}`,
+    description: "Enter the token once; every source of this site on that computer, in every workspace, uses it.",
+  },
+  {
+    value: "source",
+    label: "Only this source",
+    description: "Keeps a token of its own, for another account. A site token no other source uses is deleted.",
+  },
+];
+
+/**
+ * The token step of a device Source that signs in with a token: the type's
+ * secret fields and, for a type that shares its token at a site, whether the
+ * token serves the site or this Source alone. Save to <device> seals the
+ * token in this page to a one-time key of that computer, which signs in to
+ * the provider with it and stores it only when the provider accepts it; a
+ * token the provider refuses leaves the stored one as it was. Entering a
+ * token needs a secure page, which is what WebCrypto requires. `onCancel`,
+ * when replacing a stored token, closes the form.
+ */
+function DeviceTokenForm({
+  source,
+  typeLabel,
+  device,
+  deviceName,
+  fields,
+  onCancel,
+}: {
+  source: Source;
+  typeLabel: string;
+  device: SourceExecutionDevice;
+  deviceName: string;
+  fields: readonly ConfigField[];
+  onCancel?: () => void;
+}) {
+  const entry = useTokenEntry();
+  const [values, setValues] = useState<Record<string, string>>({});
+  // A new token serves the site by default. A replacement names its scope: the page cannot tell whether the Source
+  // reads with the site's token or its own, and replacing the site's token changes what every Source there reads.
+  const [scope, setScope] = useState<"site" | "source" | null>(device.credential_site ? (onCancel ? null : "site") : "source");
+  const site = device.credential_site ?? null;
+  const missing = fields.filter((field) => field.required && !(values[field.key] ?? "").trim());
+  const reachable = device.state === "online";
+
+  if (!canSealTokens()) {
+    return (
+      <Notice tone="warn" icon={AlertTriangle} title="Entering a token needs HTTPS">
+        Open MemForge over HTTPS, or on this computer's loopback address, to enter the token.
+      </Notice>
+    );
+  }
+
+  const canSave = !entry.isPending && missing.length === 0 && reachable && scope !== null;
+
+  function save() {
+    const secrets = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
+    setValues({});
+    if (scope === null) return;
+    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets);
+  }
+
+  /** Enter saves the token, and never submits the Source's form around the step. */
+  function saveOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (canSave) save();
+  }
+
+  return (
+    // A group, not a form: the step sits inside the Source's form, and a nested form's submit would also submit that one.
+    <div role="group" aria-label="Token" className="space-y-3">
+      {fields.map((field) => (
+        <div key={field.key} className="space-y-1.5">
+          <Label htmlFor={`device-token-${field.key}`}>{field.label}</Label>
+          <Input
+            id={`device-token-${field.key}`}
+            type="password"
+            autoComplete="new-password"
+            value={values[field.key] ?? ""}
+            onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
+            onKeyDown={saveOnEnter}
+          />
+        </div>
+      ))}
+      {site ? (
+        <div className="space-y-1.5">
+          <p id="device-token-scope-label" className="text-sm font-medium">
+            Use this token for
+          </p>
+          <ChoiceGroup
+            id="device-token-scope"
+            aria-labelledby="device-token-scope-label"
+            choices={SCOPE_CHOICES(typeLabel, site, deviceName)}
+            value={scope ?? ""}
+            onValueChange={(next) => setScope(next as "site" | "source")}
+          />
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={!canSave} onClick={save}>
+          {entry.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+          {entry.isPending ? (entry.stage === "key" ? `Waiting for ${deviceName}…` : "Checking the token…") : `Save to ${deviceName}`}
+        </Button>
+        {onCancel && !entry.isPending ? (
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        {!reachable ? <span className="text-sm text-muted-foreground">{deviceName} must be online and up to date.</span> : null}
+      </div>
+      {entry.isSuccess ? (
+        <Notice tone="ok" icon={CheckCircle2} title={`Saved on ${deviceName}`}>
+          Signed in. The token stays on that computer.
+        </Notice>
+      ) : null}
+      {entry.error ? (
+        <p role="alert" className="text-sm text-tone-danger-foreground">
+          {errorMessage(entry.error)}
+        </p>
+      ) : null}
+    </div>
   );
 }

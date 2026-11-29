@@ -13,8 +13,7 @@ the server with every lease and job heartbeat.
 that executes each; :func:`device_source_states` tells, per Source this
 device executes, whether it is ready, waits for an update, waits for a
 credential or misses its folder, with what moves it on, and
-:func:`credential_fields` names the secret fields ``memforge source
-credentials set`` asks for.
+:func:`credential_fields` names the secret fields a token entry fills.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from memforge.local_agent.credential_check import signs_in_with_browser_session
-from memforge.local_agent.device_credentials import DeviceCredentialStore, credentials_command
+from memforge.local_agent.device_credentials import SIGN_IN_INSTRUCTION, TOKEN_INSTRUCTION, DeviceCredentialStore
 from memforge.local_agent.device_lease import UPGRADE_COMMAND
 from memforge.local_agent.device_report import (
     NOT_READY_CREDENTIAL,
@@ -41,7 +40,6 @@ __all__ = [
     "DEVICE_SOURCE_READY",
     "DEVICE_SOURCE_WAITS_FOR_CREDENTIAL",
     "DEVICE_SOURCE_WAITS_FOR_UPDATE",
-    "SIGN_IN_INSTRUCTION",
     "credential_fields",
     "device_source_states",
     "readiness_of_sources",
@@ -52,7 +50,6 @@ DEVICE_SOURCE_READY = "ready"
 DEVICE_SOURCE_WAITS_FOR_UPDATE = "waits_for_update"
 DEVICE_SOURCE_WAITS_FOR_CREDENTIAL = "waits_for_credential"
 DEVICE_SOURCE_MISSES_LOCATION = "misses_location"
-SIGN_IN_INSTRUCTION = "Sign in from the Source's Configure page in MemForge"
 
 
 def credential_fields(source_type: str, config: Mapping[str, Any]) -> list[ConfigField]:
@@ -118,7 +115,7 @@ def device_source_states(
 
     A device whose acquisition contract for the type differs from the
     server's cannot run the Source at all, so an update comes first; then a
-    missing credential, with the command or the sign-in that stores it; then
+    missing credential, with where its owner enters the token or signs in; then
     each missing folder, with the path this device did not find.
     """
 
@@ -141,7 +138,7 @@ def device_source_states(
             if signs_in_with_browser_session(source_type, config):
                 entry.update(state=DEVICE_SOURCE_WAITS_FOR_CREDENTIAL, instruction=SIGN_IN_INSTRUCTION)
             else:
-                entry.update(state=DEVICE_SOURCE_WAITS_FOR_CREDENTIAL, command=credentials_command(source_id))
+                entry.update(state=DEVICE_SOURCE_WAITS_FOR_CREDENTIAL, instruction=TOKEN_INSTRUCTION)
         elif locations:
             entry.update(
                 state=DEVICE_SOURCE_MISSES_LOCATION,

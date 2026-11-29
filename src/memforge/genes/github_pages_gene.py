@@ -518,10 +518,22 @@ class GitHubPagesGene(DocumentGene):
         return NormalizedContent(item=raw.item, markdown_body=markdown, source_semantics=source_semantics)
 
     async def health_check(self) -> dict:
-        """Whether the site answers ``HEAD`` below 400; ``authenticate`` first, or the answer is unhealthy."""
+        """Whether the site answers and, with a token, whether GitHub accepts it; ``authenticate`` first.
+
+        The site answers ``HEAD`` below 400. A published site answers whatever
+        the token, so with one the check also reads the repository the site
+        is published from through the REST API, which refuses a token GitHub
+        does not accept.
+        """
         try:
             response = await self._connected_client().request("HEAD", self._base_url)
-            return {"healthy": response.status_code < 400, "status_code": response.status_code}
+            if response.status_code >= 400 or self._auth_mode != AUTH_MODE_GITHUB_PAT:
+                return {"healthy": response.status_code < 400, "status_code": response.status_code}
+            ref = _repo_ref_from_pages_url(self._base_url)
+            if ref is None:
+                raise ValueError(_repository_backed_pages_url_error())
+            await self._github(ref).default_branch()
+            return {"healthy": True, "status_code": response.status_code}
         except Exception as exc:
             return {"healthy": False, "error": str(exc)}
 

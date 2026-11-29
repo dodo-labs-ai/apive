@@ -491,7 +491,7 @@ def held_wiki_token(monkeypatch) -> list[object]:
     from tests.test_daemon_service import FakeKeyring
 
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
-    device_credentials(DAEMON_SERVER).set(SOURCE_ID, {"token": WIKI_TOKEN})
+    device_credentials(DAEMON_SERVER).set(SOURCE_ID, {"token": WIKI_TOKEN}, site=None)
     tokens: list[object] = []
     opened = WikiGene.__init__
 
@@ -1359,7 +1359,7 @@ def test_a_daemon_job_for_a_source_this_device_holds_no_credentials_for_fails_wi
     result = main._run_cloud_document_acquisition_job(job, _routed_client(client))
 
     assert result["retryable"] is False
-    assert f"memforge source credentials set {SOURCE_ID}" in result["error"]
+    assert f"This device holds no token for Source {SOURCE_ID}" in result["error"]
     assert wiki.calls == []
 
 

@@ -6997,7 +6997,8 @@ class Database:
         its acquisition contract for the type equals ``acquisition_contracts``,
         the server's. The attempt records that contract. Any other device leaves such a
         job waiting, queued, without counting an attempt. Each leased attempt
-        records the device that holds it.
+        records the device that holds it. A setup job, which a person waits
+        for, is leased before any sync job, each kind oldest first.
         """
 
         lease_time = now or datetime.now(timezone.utc)
@@ -7014,6 +7015,7 @@ class Database:
             json.dumps(sorted(device.ready_source_ids())),
             json.dumps(sorted(acquiring_types)),
         )
+        sync_operations = json.dumps(sorted(LOCAL_AGENT_SYNC_OPERATIONS))
         leased_ids: list[str] = []
         async with self._write_lock:
             await self._record_local_agent_device(user_id=user_id, device=device, seen_at=now_iso)
@@ -7037,8 +7039,8 @@ class Database:
                            AND active.leased_until > ?
                            AND active.job_id <> j.job_id
                      )
-                   ORDER BY j.created_at, j.job_id LIMIT ?""",
-                (user_id, now_iso, now_iso, *routing, now_iso, limit),
+                   ORDER BY j.operation IN (SELECT value FROM json_each(?)), j.created_at, j.job_id LIMIT ?""",
+                (user_id, now_iso, now_iso, *routing, now_iso, sync_operations, limit),
             ) as cursor:
                 rows = await cursor.fetchall()
             for row in rows:

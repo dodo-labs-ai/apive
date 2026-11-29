@@ -13,6 +13,7 @@ from memforge.local_agent import device_credentials, device_identity
 from memforge.local_agent.credential_check import run_credential_check
 from memforge.local_agent.device_credentials import (
     DEVICE_CREDENTIALS_KEYRING_SERVICE,
+    CredentialSite,
     DeviceCredentialsMissing,
     DeviceCredentialStore,
     check_browser_session,
@@ -32,8 +33,8 @@ def test_secrets_live_in_the_keyring_per_source_and_field_and_the_index_names_on
     keyring = FakeKeyring()
     store = DeviceCredentialStore(tmp_path / "device-credentials.json", server=SERVER, keyring_store=keyring)
 
-    store.set("src-wiki", {"token": "wiki-token-secret"})
-    store.set("src-notes", {})
+    store.set("src-wiki", {"token": "wiki-token-secret"}, site=None)
+    store.set("src-notes", {}, site=None)
 
     assert store.source_ids() == frozenset({"src-wiki", "src-notes"})
     assert store.get("src-wiki") == {"token": "wiki-token-secret"}
@@ -46,9 +47,9 @@ def test_secrets_live_in_the_keyring_per_source_and_field_and_the_index_names_on
 def test_setting_a_sources_credentials_again_replaces_them_and_deleting_forgets_them(tmp_path) -> None:
     keyring = FakeKeyring()
     store = DeviceCredentialStore(tmp_path / "device-credentials.json", server=SERVER, keyring_store=keyring)
-    store.set("src-wiki", {"token": "old", "cookie": "session"})
+    store.set("src-wiki", {"token": "old", "cookie": "session"}, site=None)
 
-    store.set("src-wiki", {"token": "new"})
+    store.set("src-wiki", {"token": "new"}, site=None)
     assert store.get("src-wiki") == {"token": "new"}
     assert keyring.values == {(DEVICE_CREDENTIALS_KEYRING_SERVICE, f"{SERVER}#src-wiki/token"): "new"}
 
@@ -80,7 +81,7 @@ def test_concurrent_changes_to_the_index_each_keep_their_source(tmp_path) -> Non
     source_ids = [f"src-{number}" for number in range(24)]
 
     def hold(source_id: str) -> None:
-        DeviceCredentialStore(path, server=SERVER, keyring_store=keyring).set(source_id, {"token": source_id})
+        DeviceCredentialStore(path, server=SERVER, keyring_store=keyring).set(source_id, {"token": source_id}, site=None)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(hold, source_ids))
@@ -93,9 +94,9 @@ def test_what_the_device_holds_for_one_server_is_apart_from_another_servers(tmp_
     path = tmp_path / "device-credentials.json"
     first = DeviceCredentialStore(path, server=SERVER, keyring_store=keyring)
     second = DeviceCredentialStore(path, server=OTHER_SERVER, keyring_store=keyring)
-    first.set("src-wiki", {"token": "first-token"})
+    first.set("src-wiki", {"token": "first-token"}, site=None)
     first.hold_session("src-issues", "jira", "https://jira.example.test", "SESSION=first")
-    second.set("src-wiki", {"token": "second-token"})
+    second.set("src-wiki", {"token": "second-token"}, site=None)
     second.hold_session("src-bugs", "jira", "https://jira.example.test", "SESSION=second")
 
     second.delete("src-wiki")
@@ -111,7 +112,7 @@ def test_a_daemon_leasing_from_another_server_keeps_the_first_servers_credential
     import sys
 
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
-    device_credentials.device_credentials(SERVER).set("src-wiki", {"token": "first-token"})
+    device_credentials.device_credentials(SERVER).set("src-wiki", {"token": "first-token"}, site=None)
     other = device_credentials.device_credentials(OTHER_SERVER)
 
     # The other server's answer names none of the Sources this device runs for the first server.
@@ -123,7 +124,7 @@ def test_a_daemon_leasing_from_another_server_keeps_the_first_servers_credential
 def test_a_secret_missing_from_the_keyring_is_an_error(tmp_path) -> None:
     keyring = FakeKeyring()
     store = DeviceCredentialStore(tmp_path / "device-credentials.json", server=SERVER, keyring_store=keyring)
-    store.set("src-wiki", {"token": "secret"})
+    store.set("src-wiki", {"token": "secret"}, site=None)
     keyring.values.clear()
 
     with pytest.raises(ValueError, match="token of Source src-wiki"):
@@ -133,7 +134,7 @@ def test_a_secret_missing_from_the_keyring_is_an_error(tmp_path) -> None:
 def test_the_daemons_report_names_this_device_its_version_contracts_and_its_readiness_per_source(
     keyring, tmp_path
 ) -> None:
-    _store().set("src-token", {"pat": "secret"})
+    _store().set("src-token", {"pat": "secret"}, site=JIRA_SITE)
     notes = tmp_path / "notes"
     notes.mkdir()
     executed = [
@@ -166,6 +167,7 @@ def test_the_daemons_report_names_this_device_its_version_contracts_and_its_read
 
 JIRA_ORIGIN = "https://jira.example.test"
 JIRA_TOKEN_CONFIG = {"base_url": JIRA_ORIGIN, "auth_mode": "pat", "jql": "project = ACME"}
+JIRA_SITE = CredentialSite(source_type="jira", origin=JIRA_ORIGIN)
 JIRA_COOKIE_CONFIG = {"base_url": JIRA_ORIGIN, "auth_mode": "browser_cookie", "jql": "project = ACME"}
 PUBLIC_PAGES_CONFIG = {"auth_mode": "none", "sync_mode": "page", "page_url": "https://docs.example.com/guide"}
 
@@ -187,7 +189,7 @@ def _store() -> DeviceCredentialStore:
 
 def test_the_device_gene_runs_with_the_sources_secrets_and_its_origins_browser_session(keyring) -> None:
     store = _store()
-    store.set("src-token", {"pat": "device-pat"})
+    store.set("src-token", {"pat": "device-pat"}, site=JIRA_SITE)
     store.hold_session("src-cookie", "jira", JIRA_ORIGIN, "SESSION=device")
 
     assert store.gene_config("src-token", "jira", JIRA_TOKEN_CONFIG) == {**JIRA_TOKEN_CONFIG, "pat": "device-pat"}
@@ -195,7 +197,7 @@ def test_the_device_gene_runs_with_the_sources_secrets_and_its_origins_browser_s
         **JIRA_COOKIE_CONFIG,
         "jira_cookie": "SESSION=device",
     }
-    with pytest.raises(DeviceCredentialsMissing, match="memforge source credentials set src-other"):
+    with pytest.raises(DeviceCredentialsMissing, match="holds no token for Source src-other"):
         store.gene_config("src-other", "jira", JIRA_TOKEN_CONFIG)
     # A configuration that needs no credential runs with nothing stored.
     assert store.gene_config("src-public", "github_pages", PUBLIC_PAGES_CONFIG) == PUBLIC_PAGES_CONFIG
@@ -234,8 +236,10 @@ def test_the_browser_session_is_checked_against_the_provider_on_the_device(monke
 
 def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agreement_changes(keyring) -> None:
     store = _store()
-    store.set("src-kept", {"pat": "kept"})
-    store.set("src-moved", {"pat": "moved"})
+    store.set("src-kept", {"pat": "kept"}, site=JIRA_SITE)
+    store.set("src-moved", {"pat": "moved"}, site=JIRA_SITE)
+    wiki = CredentialSite(source_type="confluence", origin="https://wiki.example.test")
+    store.set_site(wiki, {"pat": "wiki"}, source_id="src-wiki")
     logged: list[str] = []
     answers = DeviceLeaseAnswers(store, log=logged.append)
     ours = declared_acquisition_contracts()
@@ -258,10 +262,12 @@ def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agr
     assert store.source_ids() == frozenset({"src-kept"})
     assert [source["id"] for source in answers.sources] == ["src-kept"]
     assert (DEVICE_CREDENTIALS_KEYRING_SERVICE, f"{SERVER}#src-moved/pat") not in keyring.values
-    assert len(logged) == 3
+    assert store.site_secrets(wiki) is None
+    assert len(logged) == 4
     assert "src-moved" in logged[0]
-    assert "9.9.9" in logged[1] and "memforge upgrade" in logged[1]
-    assert "match the server's again" in logged[2]
+    assert logged[1] == "Deleted this device's token for https://wiki.example.test: none of its Sources here uses it."
+    assert "9.9.9" in logged[2] and "memforge upgrade" in logged[2]
+    assert "match the server's again" in logged[3]
 
 
 # -- credential_check --
@@ -330,8 +336,8 @@ def test_a_server_sources_browser_session_is_stored_on_the_server(monkeypatch, k
     assert (changed.error, changed.new_principal_id, changed.retryable) == ("principal_changed", "bob", False)
 
 
-def test_a_device_sources_token_is_checked_by_the_types_authenticate(keyring) -> None:
-    _store().set("src-token", {"pat": "device-pat"})
+def test_a_device_sources_token_is_checked_with_the_provider_through_the_types_health_check(keyring) -> None:
+    _store().set("src-token", {"pat": "device-pat"}, site=JIRA_SITE)
     payload = {"source_id": "src-token", "source_type": "jira", "executor": "device", "config": JIRA_TOKEN_CONFIG}
     opened: list[dict] = []
 
@@ -340,8 +346,10 @@ def test_a_device_sources_token_is_checked_by_the_types_authenticate(keyring) ->
             opened.append(config)
 
         async def authenticate(self):
-            if self_refuses:
-                raise RuntimeError("401 Unauthorized")
+            return None
+
+        async def health_check(self):
+            return {"healthy": False, "error": "401 Unauthorized"} if self_refuses else {"healthy": True}
 
         async def close(self):
             return None
@@ -354,11 +362,15 @@ def test_a_device_sources_token_is_checked_by_the_types_authenticate(keyring) ->
 
     assert accepted.authenticated is True
     assert opened[0] == {**JIRA_TOKEN_CONFIG, "pat": "device-pat"}
-    assert (refused.error, refused.retryable) == ("401 Unauthorized", False)
-    assert "memforge source credentials set src-unknown" in (missing.error or "")
+    assert (refused.error, refused.error_type, refused.retryable) == (
+        "The provider did not accept the credential: 401 Unauthorized",
+        "ProviderRefused",
+        False,
+    )
+    assert "holds no token for Source src-unknown" in (missing.error or "")
 
 
-# -- The device's Sources on the command line --
+# -- The device's Sources in `memforge daemon status` --
 
 
 class _StatusClient:
@@ -399,64 +411,13 @@ def daemon(monkeypatch):
     return _StatusClient
 
 
-def test_credentials_set_prompts_for_the_secret_fields_and_keeps_them_in_the_keyring(daemon, keyring, tmp_path):
-    from click.testing import CliRunner
-
-    here = _this_device()
-    daemon.status = _status(
-        [
-            {"id": "src-token", "name": "Tracker", "type": "jira", "config": JIRA_TOKEN_CONFIG, "execution_device_id": here},
-            {"id": "src-desk", "name": "Desk", "type": "jira", "config": JIRA_TOKEN_CONFIG, "execution_device_id": "dev-x"},
-        ]
-    )
-    env = {"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")}
-
-    stored = CliRunner().invoke(main.cli, ["source", "credentials", "set", "src-token"], input="device-pat\n", env=env)
-    unknown = CliRunner().invoke(main.cli, ["source", "credentials", "set", "src-server"], env=env)
-    elsewhere = CliRunner().invoke(main.cli, ["source", "credentials", "set", "src-desk"], input="pat\n", env=env)
-
-    assert stored.exit_code == 0, stored.output
-    assert json.loads(stored.output[stored.output.index("{") :]) == {"ok": True, "source_id": "src-token", "fields": ["pat"]}
-    assert "device-pat" not in stored.output
-    assert _store().get("src-token") == {"pat": "device-pat"}
-    assert unknown.exit_code == 1
-    assert "not one of your Sources that run on your computer" in unknown.output
-    assert elsewhere.exit_code == 1
-    assert "runs on another of your devices" in elsewhere.output
-    assert _store().get("src-desk") is None
-
-
-def test_credentials_set_sends_a_browser_session_source_to_sign_in(daemon, keyring, tmp_path):
-    from click.testing import CliRunner
-
-    daemon.status = _status(
-        [
-            {
-                "id": "src-cookie",
-                "name": "Tracker",
-                "type": "jira",
-                "config": JIRA_COOKIE_CONFIG,
-                "execution_device_id": _this_device(),
-            }
-        ]
-    )
-
-    result = CliRunner().invoke(
-        main.cli, ["source", "credentials", "set", "src-cookie"], env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "c.toml")}
-    )
-
-    assert result.exit_code == 1
-    assert "signs in with a browser session" in result.output
-    assert _store().source_ids() == frozenset()
-
-
 def test_daemon_status_lists_each_source_this_device_runs_as_ready_or_waiting_with_what_moves_it_on(
     daemon, keyring, tmp_path
 ):
     from click.testing import CliRunner
 
-    _store().set("src-ready", {"pat": "device-pat"})
-    _store().set("src-notion", {"token": "device-token"})
+    _store().set("src-ready", {"pat": "device-pat"}, site=JIRA_SITE)
+    _store().set("src-notion", {"token": "device-token"}, site=None)
     ours = declared_acquisition_contracts()
     here = _this_device()
     missing_folder = str(tmp_path / "notes")
@@ -481,10 +442,8 @@ def test_daemon_status_lists_each_source_this_device_runs_as_ready_or_waiting_wi
     assert result.exit_code == 0, result.output
     states = {entry["id"]: entry for entry in json.loads(result.output)["sources"]}
     assert states["src-ready"]["state"] == "ready"
-    assert (states["src-token"]["state"], states["src-token"]["command"]) == (
-        "waits_for_credential",
-        "memforge source credentials set src-token",
-    )
+    assert states["src-token"]["state"] == "waits_for_credential"
+    assert "Configure" in states["src-token"]["instruction"]
     assert states["src-cookie"]["state"] == "waits_for_credential"
     assert "Sign in" in states["src-cookie"]["instruction"]
     assert (states["src-notion"]["state"], states["src-notion"]["command"]) == ("waits_for_update", "memforge upgrade")

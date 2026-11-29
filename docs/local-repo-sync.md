@@ -21,8 +21,11 @@ memory extraction, deduplication and document lifecycle reconciliation.
 
 A checked-out GitHub repository can also be read from GitHub itself: add a
 GitHub Repository source and choose **My computer** in **Where it runs** when
-only your computer can reach the repository, then store its token there with
-`memforge source credentials set <source id>`.
+only your computer can reach the repository, then enter its token in the
+source's Configure page. The page seals it to that computer, which keeps it in
+its keyring; the server never holds it. Every GitHub Repository source of the
+same host on that computer uses it, unless you keep a token for one source
+alone.
 
 When no target is already configured, `memforge setup` prompts for the API URL;
 press Enter to accept the local self-hosted default or enter the hosted URL. The
@@ -129,7 +132,7 @@ Linux systemd.
 
 `memforge daemon status` reports native service state, the local daemon PID and
 lock, and the server-observed heartbeat for the daemon's stored target and
-Keychain credential. `memforge daemon check` exits nonzero unless all three are
+keyring credential. `memforge daemon check` exits nonzero unless all three are
 healthy, so installation can be verified without first triggering a source
 sync.
 

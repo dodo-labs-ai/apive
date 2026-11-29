@@ -12,8 +12,8 @@ server builds the job from the Source and hands it to the requester's daemon:
   Source** has the session stored on the server, which serves server Sources
   only.
 - A device Source that signs in with a token has the token the device holds
-  (``memforge source credentials set``) checked by the type's
-  ``authenticate``.
+  (entered through :mod:`memforge.local_agent.sealed_entry`) checked with the
+  provider by :func:`sign_in_with_provider`.
 
 The server holds no credential for a device Source and never sends one in
 the job; it builds the job from the configuration without secrets.
@@ -35,11 +35,14 @@ from memforge.local_agent.setup_results import CredentialCheckResult
 from memforge.local_agent.source_contract import source_executor
 from memforge.source_types import SOURCE_EXECUTOR_DEVICE
 
+
 __all__ = [
     "CREDENTIAL_CHECK_OPERATION",
+    "ProviderRefused",
     "SessionUploader",
     "credential_check_job_payload",
     "run_credential_check",
+    "sign_in_with_provider",
     "signs_in_with_browser_session",
 ]
 
@@ -52,6 +55,30 @@ SessionUploader = Callable[[str, CapturedBrowserSession], Mapping[str, Any]]
 The server answers a session of another account than the one it holds with
 the provider's ``principal_changed_code``.
 """
+
+
+class ProviderRefused(RuntimeError):
+    """The provider did not accept a credential: the type's ``health_check`` answered unhealthy."""
+
+
+async def sign_in_with_provider(gene: Any) -> None:
+    """Sign in to the provider with the credential ``gene`` was opened with, then close it.
+
+    ``authenticate`` prepares the connection, and for most types sends
+    nothing; ``health_check`` makes the authenticated request that proves
+    the credential, such as Jira's ``/rest/api/2/myself``. Raises
+    :class:`ProviderRefused` with the provider's answer when it does not
+    accept the credential, and whatever ``authenticate`` raises.
+    """
+
+    try:
+        await gene.authenticate()
+        health = await gene.health_check()
+    finally:
+        await gene.close()
+    if not health.get("healthy"):
+        detail = health.get("error") or f"HTTP {health.get('status_code')}"
+        raise ProviderRefused(f"The provider did not accept the credential: {detail}")
 
 
 def signs_in_with_browser_session(source_type: str, config: Mapping[str, Any]) -> bool:
@@ -135,12 +162,7 @@ async def run_credential_check(
             )
         if not on_device:
             return failed("A server Source's credential is checked on the server", "ValueError")
-        gene = open_gene(source_id, credentials.gene_config(source_id, source_type, config))
-        try:
-            await gene.authenticate()
-        finally:
-            await gene.close()
+        await sign_in_with_provider(open_gene(source_id, credentials.gene_config(source_id, source_type, config)))
     except Exception as exc:
         return failed(str(exc), type(exc).__name__)
     return CredentialCheckResult(operation=CREDENTIAL_CHECK_OPERATION, source_id=source_id, authenticated=True)
-

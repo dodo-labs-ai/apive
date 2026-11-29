@@ -37,8 +37,8 @@ LOCAL_AGENT_DEVICE_STALE_SECONDS = 90
 
 DeviceState = Literal["online", "offline", "update_required"]
 DeviceCredential = Literal["secret", "browser_session"]
-"""How a device Source's credential reaches its device: a secret ``memforge source credentials set`` stores, or a
-browser session a ``credential_check`` job captures."""
+"""How a device Source's credential reaches its device: a secret the owner enters sealed to the device in the
+admin UI, or a browser session a ``credential_check`` job captures."""
 
 
 class SourceNotReadyReason(TypedDict):
@@ -57,7 +57,10 @@ class SourceExecutionDevice(TypedDict):
     ``installed_version`` is the MemForge version of the device's latest
     report, and ``required_version`` the server's, which ``memforge upgrade``
     installs. ``credential`` says how the Source's credential reaches the
-    device, and ``not_ready`` what the device's latest report says it lacks.
+    device; ``credential_site`` is the origin whose token a ``secret`` Source
+    shares with the other Sources of its type there, or ``None`` when it
+    keeps its token alone; ``not_ready`` is what the device's latest report
+    says it lacks.
     """
 
     id: str
@@ -66,6 +69,7 @@ class SourceExecutionDevice(TypedDict):
     installed_version: str
     required_version: str
     credential: DeviceCredential
+    credential_site: str | None
     not_ready: list[SourceNotReadyReason]
 
 
@@ -80,6 +84,7 @@ def device_source_readiness(
     now: datetime,
     reveal_device: bool,
     credential: DeviceCredential,
+    credential_site: str | None,
 ) -> tuple[SourceExecutionDevice | None, SourceConnectionStatus | None]:
     """Device and connection readiness of a device Source from its execution device's latest report.
 
@@ -130,6 +135,7 @@ def device_source_readiness(
             "installed_version": device.report.version,
             "required_version": server_version,
             "credential": credential,
+            "credential_site": credential_site,
             "not_ready": not_ready,
         },
         connection,

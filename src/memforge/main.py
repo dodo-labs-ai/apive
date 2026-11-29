@@ -2211,63 +2211,6 @@ def sources():
     pass
 
 
-@cli.group("source")
-def source_group():
-    """Manage one Source on this device."""
-
-
-@source_group.group("credentials")
-def source_credentials():
-    """The provider credentials this device holds for a device Source."""
-
-
-@source_credentials.command("set")
-@click.argument("source_id")
-@click.pass_context
-def source_credentials_set(ctx, source_id: str):
-    """Store a device Source's secrets in this device's keyring, prompting for each secret field of its form."""
-    from memforge.local_agent.credential_check import signs_in_with_browser_session
-    from memforge.local_agent.device_credentials import device_credentials
-    from memforge.local_agent.device_identity import DeviceIdentityStore, device_identity_path
-    from memforge.local_agent.device_sources import SIGN_IN_INSTRUCTION, credential_fields
-    from memforge.local_agent.service import DaemonServiceError
-
-    try:
-        daemon_client = _daemon_client(_daemon_service_manager())
-        status = daemon_client.get_local_agent_status()
-    except DaemonServiceError as exc:
-        raise click.ClickException(f"{exc} Run `memforge setup` first.") from exc
-    if status.get("error"):
-        _emit_tool_payload(ctx, status)
-        return
-    source = next((entry for entry in status.get("sources") or () if entry.get("id") == source_id), None)
-    if source is None:
-        raise click.ClickException(
-            f"Source {source_id} is not one of your Sources that run on your computer. "
-            "Choose My computer under Where it runs in its Configure page first."
-        )
-    identity = DeviceIdentityStore(device_identity_path()).load()
-    if identity is None or source.get("execution_device_id") != identity.device_id:
-        raise click.ClickException(
-            f"Source {source_id} runs on another of your devices. Store its credentials there, or choose this "
-            "device under Where it runs in its Configure page first."
-        )
-    source_type = str(source["type"])
-    config = dict(source.get("config") or {})
-    if signs_in_with_browser_session(source_type, config):
-        raise click.ClickException(f"Source {source_id} signs in with a browser session. {SIGN_IN_INSTRUCTION}.")
-    secrets: dict[str, str] = {}
-    for field in credential_fields(source_type, config):
-        value = click.prompt(field.label, hide_input=True, default="" if not field.required else None)
-        if value:
-            secrets[field.key] = value
-    try:
-        device_credentials(daemon_client.target.origin).set(source_id, secrets)
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
-    _emit_tool_payload(ctx, {"ok": True, "source_id": source_id, "fields": sorted(secrets)})
-
-
 @sources.command("list")
 @_workspace_id_option
 @click.pass_context
@@ -2906,6 +2849,8 @@ def _run_cloud_local_agent_job(
     handlers = {
         "local_markdown_pick_root": lambda: _run_cloud_pick_root_job(job),
         "credential_check": lambda: _run_cloud_credential_check_job(job, client, browser=browser),
+        "credential_key": lambda: _run_cloud_credential_key_job(job),
+        "credential_store": lambda: _run_cloud_credential_store_job(job, client),
         "teams_auth_check": lambda: _run_cloud_teams_auth_check_job(job),
         "teams_auth": lambda: _run_cloud_teams_auth_job(job),
         "teams_browse": lambda: _run_cloud_teams_browse_job(job),
@@ -3150,6 +3095,40 @@ def _run_cloud_credential_check_job(
                 browser=captured.browser,
             ),
             browser=browser,
+        )
+    )
+    return _setup_result(result)
+
+
+def _run_cloud_credential_key_job(job: dict[str, Any]) -> dict[str, Any]:
+    from memforge.local_agent.sealed_entry import DAEMON_ENTRY_KEYS, run_credential_key
+
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    result = run_credential_key(
+        payload,
+        key_job_id=str(job.get("job_id") or ""),
+        workspace_id=str(job.get("workspace_id") or ""),
+        keys=DAEMON_ENTRY_KEYS,
+        now=datetime.now(timezone.utc),
+    )
+    return _setup_result(result)
+
+
+def _run_cloud_credential_store_job(job: dict[str, Any], client: ToolClient) -> dict[str, Any]:
+    from memforge.genes import gene_class
+    from memforge.local_agent.device_credentials import device_credentials
+    from memforge.local_agent.sealed_entry import DAEMON_ENTRY_KEYS, run_credential_store
+
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    source_type = str(payload.get("source_type") or "")
+    result = asyncio.run(
+        run_credential_store(
+            payload,
+            workspace_id=str(job.get("workspace_id") or ""),
+            keys=DAEMON_ENTRY_KEYS,
+            credentials=device_credentials(client.target.origin),
+            open_gene=lambda source_id, config: gene_class(source_type)(config=dict(config), source_id=source_id),
+            now=datetime.now(timezone.utc),
         )
     )
     return _setup_result(result)

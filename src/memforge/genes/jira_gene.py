@@ -498,9 +498,8 @@ class JiraGene(DocumentGene):
                     help_text=(
                         "A personal access token, from Jira Data Center or Server, is sent "
                         "as a bearer token. Browser session is for deployments where a "
-                        "personal access token is not available: the local CLI adapter "
-                        "(`memforge adapter auth jira refresh --base-url ...`) captures "
-                        "cookies from your signed-in browser."
+                        "personal access token is not available: Sign in captures the "
+                        "session from your signed-in browser."
                     ),
                     group="connection", order=2,
                 ),
@@ -603,6 +602,14 @@ class JiraGene(DocumentGene):
         )
         self._hydrated_issues: dict[str, dict] = {}
         logger.info("Jira client prepared with %s auth: %s", mode, base_url)
+
+    async def health_check(self) -> dict:
+        """Whether Jira accepts the credential: ``GET /rest/api/2/myself`` answers the account; ``authenticate`` first."""
+        try:
+            await self._request("GET", JIRA_MYSELF_PATH)
+            return {"healthy": True}
+        except Exception as exc:
+            return {"healthy": False, "error": str(exc)}
 
     async def close(self) -> None:
         """Release the client and forget the profile timezone read through it."""

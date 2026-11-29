@@ -1704,7 +1704,7 @@
       },
       "CredentialCheckResult": {
         "additionalProperties": false,
-        "description": "A Source's credential checked, and a browser session captured, on the user's computer.\n\nFor a Source whose configuration signs in with a browser session, the\nsession is captured from the user's browser and checked against the\nprovider. A device Source keeps it in the device's keyring for the\nsession's origin; a server Source's session is stored on the server. For\na device Source that signs in with a token, the device's stored token is\nchecked by the type's ``authenticate``.\n\nOn success ``authenticated`` is true and ``origin`` is the site a captured\nsession belongs to. ``error`` is ``principal_changed`` when the user\nsigned in as a different account than the one the server's stored session\nnames; ``old_principal_id`` and ``new_principal_id`` then name both\naccounts. ``retryable`` is false for every failure, because renewing a\ncredential needs the user.",
+        "description": "A Source's credential checked, and a browser session captured, on the user's computer.\n\nFor a Source whose configuration signs in with a browser session, the\nsession is captured from the user's browser and checked against the\nprovider. A device Source keeps it in the device's keyring for the\nsession's origin; a server Source's session is stored on the server. For\na device Source that signs in with a token, the device's stored token is\nchecked with the provider: the type's ``authenticate``, then its\n``health_check``. A ``credential_store`` job answers\nwith this model too: the sealed token was opened, accepted by the\nprovider and stored, and ``origin`` is its site when it was stored for\nthe site.\n\nOn success ``authenticated`` is true and ``origin`` is the site a captured\nsession belongs to. ``error`` is ``principal_changed`` when the user\nsigned in as a different account than the one the server's stored session\nnames; ``old_principal_id`` and ``new_principal_id`` then name both\naccounts. ``retryable`` is false for every failure, because renewing a\ncredential needs the user.",
         "properties": {
           "authenticated": {
             "anyOf": [
@@ -1826,6 +1826,132 @@
           "operation"
         ],
         "title": "CredentialCheckResult",
+        "type": "object"
+      },
+      "CredentialKeyResult": {
+        "additionalProperties": false,
+        "description": "The one-time public key the device made for a sealed token entry (ADR 0058).\n\n``public_key`` is the uncompressed ECDH P-256 point, base64url without\npadding, that the admin UI seals the token to; ``key_job_id`` and\n``workspace_id`` name the entry the key opens, which the seal binds;\n``expires_at`` is when the device drops the matching private key. A\n``credential_store`` job carries the sealed token, and completes with a\n:class:`CredentialCheckResult`.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error Type"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expires At"
+          },
+          "heartbeat_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Heartbeat Errors"
+          },
+          "key_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key Job Id"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Public Key"
+          },
+          "retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Retryable"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Id"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "CredentialKeyResult",
         "type": "object"
       },
       "CrossSourceReviewConversionApplyRequest": {
@@ -3405,7 +3531,7 @@
                 "type": "null"
               }
             ],
-            "description": "The requester's device that runs a device-bound setup job: the device chosen in Where it runs, whose folder picker picks a device location. Without one, a saved device Source's setup jobs run on its execution device. A credential check of a saved device Source runs on its execution device, which the request may name but not change.",
+            "description": "The requester's device that runs a device-bound setup job: the device chosen in Where it runs, whose folder picker picks a device location. Without one, a saved device Source's setup jobs run on its execution device. A credential check or token entry of a saved device Source runs on its execution device, which the request may name but not change.",
             "title": "Device Id"
           },
           "operation": {
@@ -8965,13 +9091,25 @@
         "description": "The execution device of a device Source, from its latest device report.",
         "properties": {
           "credential": {
-            "description": "How the Source's credential reaches its device: secret, stored on the device with `memforge source credentials set <source-id>`; browser_session, captured from the device's browser by a credential_check job.",
+            "description": "How the Source's credential reaches its device: secret, entered in Configure and sealed to the device by credential_key and credential_store jobs; browser_session, captured from the device's browser by a credential_check job.",
             "enum": [
               "secret",
               "browser_session"
             ],
             "title": "Credential",
             "type": "string"
+          },
+          "credential_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a Source that signs in with a token, the origin whose token it shares with its type's other device Sources there, entered once for the site; null when its type keeps each token per Source or it signs in with a browser session.",
+            "title": "Credential Site"
           },
           "id": {
             "description": "The device's id, which Where it runs chooses.",
@@ -9026,6 +9164,7 @@
           "installed_version",
           "required_version",
           "credential",
+          "credential_site",
           "not_ready"
         ],
         "title": "SourceExecutionDeviceResponse",

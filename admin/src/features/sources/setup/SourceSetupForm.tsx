@@ -33,6 +33,7 @@ import {
   missingRequired,
   reconcileHiddenChoices,
   serializeConfig,
+  visibleFields,
   type ConfigFormState,
   type ConfigSchema,
   type ConfigValues,
@@ -479,7 +480,14 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     return (
       <div className="space-y-3">
         {executorOptions.length > 0 ? <WhereItRunsChoice executors={executorOptions} value={executor} onChange={setExecutor} /> : null}
-        {showsDevice ? <DeviceSetupStep source={source!} onMove={executorOptions.length > 0 ? () => setMoving(true) : undefined} /> : null}
+        {showsDevice ? (
+          <DeviceSetupStep
+            source={source!}
+            typeLabel={gene.display_name}
+            tokenFields={visibleFields(typeSchema, state).filter((field) => field.field_type === "secret")}
+            onMove={executorOptions.length > 0 ? () => setMoving(true) : undefined}
+          />
+        ) : null}
         {choosesDevice ? (
           <DeviceChoicePanel
             choice={deviceChoice}

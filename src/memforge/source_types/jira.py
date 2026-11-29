@@ -105,6 +105,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     legacy_evidence_profiles=adapter.LEGACY_OBSERVATION_PROFILES,
     record_schemas=adapter.CANONICAL_RECORD_SCHEMAS,
     acquisition_contract=2,
+    credential_site_field="base_url",
     config=SourceConfigPolicy(
         extra_secret_fields=("jira_cookie",),
         complete=_complete_config,

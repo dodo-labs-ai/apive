@@ -22,6 +22,7 @@ from memforge.auth import jira_capture
 from memforge.auth.jira_auth import JIRA_PRINCIPAL_CHANGED_CODE
 from memforge.genes.teams_client import AuthenticationError
 from memforge.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION
+from memforge.local_agent.sealed_entry import CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION
 from memforge.local_agent.setup_results import SETUP_RESULT_MODELS, CredentialCheckResult, LocalMarkdownPickRootResult
 from memforge.server.admin_api import LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES
 from tests.test_cli_agent_tools import FakeToolClient, _cloud_test_client
@@ -56,7 +57,12 @@ def _assert_described(operation: str, result: dict) -> None:
 
 
 def test_every_setup_operation_has_a_result_model():
-    assert set(SETUP_RESULT_MODELS) == {*LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES, CREDENTIAL_CHECK_OPERATION}
+    assert set(SETUP_RESULT_MODELS) == {
+        *LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES,
+        CREDENTIAL_CHECK_OPERATION,
+        CREDENTIAL_KEY_OPERATION,
+        CREDENTIAL_STORE_OPERATION,
+    }
 
 
 def test_the_live_document_publishes_every_setup_result_model(tmp_path):

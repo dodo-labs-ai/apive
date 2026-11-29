@@ -2,8 +2,8 @@
 
 A setup job is the admin UI asking the user's local daemon to do one
 interactive step while a Source is being set up: open the folder picker, list
-a repository tree, check a Source's credential or sign in to its site, sign
-in to Teams, or list Teams conversations. The
+a repository tree, check a Source's credential or sign in to its site, store
+make a one-time key for a token entry, store a token sealed to it, sign in to Teams, or list Teams conversations. The
 daemon handler for the operation builds its result through the operation's
 model and completes the job with ``model.model_dump()``, so the model is the
 one owner of the shape and every field it declares is present, as null when
@@ -77,7 +77,11 @@ class CredentialCheckResult(LocalSetupJobResult):
     provider. A device Source keeps it in the device's keyring for the
     session's origin; a server Source's session is stored on the server. For
     a device Source that signs in with a token, the device's stored token is
-    checked by the type's ``authenticate``.
+    checked with the provider: the type's ``authenticate``, then its
+    ``health_check``. A ``credential_store`` job answers
+    with this model too: the sealed token was opened, accepted by the
+    provider and stored, and ``origin`` is its site when it was stored for
+    the site.
 
     On success ``authenticated`` is true and ``origin`` is the site a captured
     session belongs to. ``error`` is ``principal_changed`` when the user
@@ -92,6 +96,28 @@ class CredentialCheckResult(LocalSetupJobResult):
     origin: str | None = None
     old_principal_id: str | None = None
     new_principal_id: str | None = None
+    retryable: bool | None = None
+
+
+# -- credential_key --
+
+
+class CredentialKeyResult(LocalSetupJobResult):
+    """The one-time public key the device made for a sealed token entry (ADR 0058).
+
+    ``public_key`` is the uncompressed ECDH P-256 point, base64url without
+    padding, that the admin UI seals the token to; ``key_job_id`` and
+    ``workspace_id`` name the entry the key opens, which the seal binds;
+    ``expires_at`` is when the device drops the matching private key. A
+    ``credential_store`` job carries the sealed token, and completes with a
+    :class:`CredentialCheckResult`.
+    """
+
+    source_id: str | None = None
+    key_job_id: str | None = None
+    workspace_id: str | None = None
+    public_key: str | None = None
+    expires_at: str | None = None
     retryable: bool | None = None
 
 
@@ -178,6 +204,8 @@ class TeamsBrowseResult(LocalSetupJobResult):
 
 SETUP_RESULT_MODELS: dict[str, type[LocalSetupJobResult]] = {
     "credential_check": CredentialCheckResult,
+    "credential_key": CredentialKeyResult,
+    "credential_store": CredentialCheckResult,
     "local_markdown_pick_root": LocalMarkdownPickRootResult,
     "teams_auth": TeamsAuthResult,
     "teams_auth_check": TeamsAuthCheckResult,

@@ -8,8 +8,3 @@ export const DAEMON_START_COMMAND = "memforge daemon start";
 
 /** Installs exactly the server's MemForge version and restarts the daemon. */
 export const DEVICE_UPGRADE_COMMAND = "memforge upgrade";
-
-/** Stores a device Source's token in this computer's keyring. */
-export function sourceCredentialsCommand(sourceId: string): string {
-  return `memforge source credentials set ${sourceId}`;
-}

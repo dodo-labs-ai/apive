@@ -2,8 +2,10 @@
 
 Some sources can only be reached through the user's *local* browser session:
 the service cannot authenticate as the user (no REST/PAT quota, SSO-gated, etc.).
-The session is captured on the user's machine and stored in the shared
-``auth_sessions`` table, keyed by ``(provider, origin)``.
+The session is captured on the user's machine. A server Source's session is
+stored in the shared ``auth_sessions`` table, keyed by ``(provider, origin)``;
+a device Source's stays in the device's keyring
+(:class:`memforge.local_agent.device_credentials.DeviceCredentialStore`).
 
 This module owns the provider-agnostic lifecycle: list / status / forget /
 store-uploaded / sync-time cookie injection, so adding a new browser-session source

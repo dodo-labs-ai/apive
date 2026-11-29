@@ -294,6 +294,19 @@ class GitHubRepoGene(DocumentGene):
         """
         return GitHubApi(self._connected_client(), self._repo_ref.repository, label="GitHub repository")
 
+    async def health_check(self) -> dict:
+        """Whether GitHub answers the repository with this credential, or without one for a public repository.
+
+        GitHub refuses a token it does not accept even for a public
+        repository, and answers 404 for a private one the token cannot read.
+        ``authenticate`` first.
+        """
+        try:
+            await self.github_api().default_branch()
+            return {"healthy": True}
+        except Exception as exc:
+            return {"healthy": False, "error": str(exc)}
+
     def _connected_client(self) -> ConnectorHttpClient:
         if self._client is None:
             raise RuntimeError("GitHub Repository is not connected: call authenticate() first")

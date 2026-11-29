@@ -158,7 +158,7 @@ class JiraBrowserSession:
                     try:
                         self._cookie_store.save(origin, cookie_header)
                     except Exception as exc:
-                        logger.warning("Unable to update the Jira browser session in Keychain: %s", exc)
+                        logger.warning("Unable to update the Jira browser session in the keyring: %s", exc)
                     return JiraBrowserCapture.captured(cookie_header)
                 if time.monotonic() >= deadline:
                     break
@@ -251,7 +251,7 @@ class KeyringJiraCookieStore:
 
             return keyring.get_password(JIRA_KEYCHAIN_SERVICE, origin)
         except Exception as exc:
-            logger.warning("Unable to read the Jira browser session from Keychain: %s", exc)
+            logger.warning("Unable to read the Jira browser session from the keyring: %s", exc)
             return None
 
     def save(self, origin: str, cookie_header: str) -> None:

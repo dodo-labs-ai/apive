@@ -137,6 +137,7 @@ def test_a_device_source_its_online_device_reports_ready_is_ready(client, databa
             "installed_version": installed_version(),
             "required_version": installed_version(),
             "credential": "secret",
+            "credential_site": "https://wiki.example.com",
             "not_ready": [],
         },
     }
@@ -217,6 +218,7 @@ def test_a_device_whose_contract_for_the_type_differs_needs_an_update(client, da
         "installed_version": "0.2.0b8",
         "required_version": installed_version(),
         "credential": "secret",
+        "credential_site": "https://wiki.example.com",
         "not_ready": [],
     }
     assert row["connection_status"] == {"state": "ready", "reason": None}

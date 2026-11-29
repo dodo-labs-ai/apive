@@ -290,15 +290,20 @@ def _create_and_sync_on_the_server(deployment: Deployment) -> str:
 
 
 def _move_to_the_device(deployment: Deployment, source_id: str) -> None:
-    from memforge.local_agent.device_credentials import device_credentials
+    from memforge.local_agent.device_credentials import credential_site, device_credentials
 
     connect_device(deployment.db, OWNER)
     moved = deployment.client.put(
         f"/api/v1/sources/{source_id}/executor", json={"executor": "device", "execution_device_id": DEVICE_ID}
     )
     assert moved.status_code == 200, moved.text
-    # The owner stores the token on the device: `memforge source credentials set`.
-    device_credentials(DAEMON_SERVER).set(source_id, {deployment.kind.secret: deployment.kind.token})
+    # The owner enters the token for the Source's site; every Source of the site on the device uses it.
+    site = credential_site(deployment.kind.source_type, deployment.kind.config)
+    secrets = {deployment.kind.secret: deployment.kind.token}
+    if site is None:
+        device_credentials(DAEMON_SERVER).set(source_id, secrets, site=None)
+    else:
+        device_credentials(DAEMON_SERVER).set_site(site, secrets, source_id=source_id)
 
 
 def _sync_now_on_the_device(deployment: Deployment, source_id: str) -> None:

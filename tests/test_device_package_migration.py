@@ -642,7 +642,7 @@ def _jira_accepts_the_device_session(monkeypatch) -> None:
 
 def test_a_moved_github_local_push_source_extracts_only_the_file_that_changed(github, monkeypatch):
     from tests.github_api_fixture import git_blob_sha
-    from memforge.local_agent.device_credentials import device_credentials
+    from memforge.local_agent.device_credentials import credential_site, device_credentials
 
     source_id = _on_the_package_path(github, monkeypatch)
     held = github.documents(source_id)
@@ -658,7 +658,9 @@ def test_a_moved_github_local_push_source_extracts_only_the_file_that_changed(gi
     assert moved["executor"] == "device"
     assert "connection_mode" not in moved["config"] and "documents_dir" not in moved["config"]
 
-    device_credentials(DAEMON_SERVER).set(source_id, {"pat": "repo-token"})
+    device_credentials(DAEMON_SERVER).set(
+        source_id, {"pat": "repo-token"}, site=credential_site("github_repo", moved["config"])
+    )
     edited = {**github_repo_fakes.FILES, "docs/guide.md": b"# Guide\n\nRestart the queue before a release.\n"}
     monkeypatch.setattr(github_repo_fakes, "FILES", edited)
     github.provider = github_repo_fakes._Provider(ProviderListing.COMPLETE)

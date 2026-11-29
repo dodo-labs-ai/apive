@@ -82,13 +82,13 @@ class Gene(ABC):
     Subclasses **must** implement:
     - ``metadata()``      -- static gene description
     - ``config_schema()`` -- dynamic UI config fields
-    - ``authenticate()``  -- validate credentials / obtain tokens
+    - ``authenticate()``  -- prepare the authenticated connection; most types send nothing yet
     - ``discover()``      -- yield content items modified since a timestamp
     - ``fetch()``         -- retrieve raw bytes for a single content item
     - ``normalize()``     -- convert raw content to clean markdown
 
     Subclasses **may** override:
-    - ``health_check()``  -- connectivity / credential validity probe
+    - ``health_check()``  -- the authenticated request that proves the credential
     - ``requires_pdf_artifact()`` -- whether a document must retain PDF provenance
     - ``close()``         -- release what the Gene holds beyond ``self._client``
 

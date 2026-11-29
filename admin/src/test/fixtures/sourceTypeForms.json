@@ -754,7 +754,7 @@
           "default": "pat",
           "field_type": "select",
           "group": "connection",
-          "help_text": "A personal access token, from Jira Data Center or Server, is sent as a bearer token. Browser session is for deployments where a personal access token is not available: the local CLI adapter (`memforge adapter auth jira refresh --base-url ...`) captures cookies from your signed-in browser.",
+          "help_text": "A personal access token, from Jira Data Center or Server, is sent as a bearer token. Browser session is for deployments where a personal access token is not available: Sign in captures the session from your signed-in browser.",
           "key": "auth_mode",
           "label": "Authentication Method",
           "options": [

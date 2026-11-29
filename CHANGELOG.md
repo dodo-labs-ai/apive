@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- A device Source's token is entered in its Configure page, not in a
+  terminal. The page seals the token to a one-time key of the computer that
+  runs the Source, so the server relays it without holding it in plain form;
+  the computer signs in to the provider with it and keeps it in its keyring
+  only when the provider accepts it. Configure shows the result, and offers
+  Replace token later. Entering a token needs an `https` page, or a
+  self-hosted Admin UI on the loopback address. `memforge source credentials
+  set` is removed.
+- A computer keeps one token per site, a type at one origin, for Jira,
+  Confluence and GitHub repository Sources: the other Sources of that site on
+  the computer, in every workspace of the server, are ready without entering
+  it again. Choose Only this source to give one Source a token of its own,
+  for another account. A site's token is deleted once no Source on the
+  computer uses it.
+- A computer takes setup jobs, which someone waits for in the admin UI, before
+  sync jobs; a run already in progress finishes first.
 - A Source that runs on My computer runs on one of your computers, its
   execution device, which you choose in Where it runs (a single computer is
   chosen already). Only that computer takes its syncs, and its folder picker
@@ -15,7 +31,7 @@
   lacks: a credential, shown as Sign in required, or a folder, shown as Finish
   setup with the path. `memforge daemon status` lists the same reasons. A
   Source whose type needs neither, such as a public GitHub Pages site, is
-  ready without `memforge source credentials set`.
+  ready without entering anything.
 - Device protocol: the lease answer names the Sources the device runs
   (`sources`, without secrets), and the device report carries each Source's
   readiness (`sources`). A job completion names the device. An
@@ -56,7 +72,7 @@
 
 - Jira and GitHub repository Sources that collect on your own computer run the
   type's own connector on the device: choose Where it runs: My computer, and
-  store the device's credential with `memforge source credentials set <id>`.
+  enter the device's token in Configure.
   Jira `sync_mode: local_agent` and GitHub repository
   `connection_mode: local_push` are removed, with
   `POST /sources/{id}/adapter/manifest/confirmations`, the manifest route's
@@ -72,8 +88,8 @@
   point first (`memforge backup restore` undoes it), keeps every Memory and its
   Support (Jira issues move to their `jira-<KEY>` Documents), extracts only
   items whose content the move changes, and sets each Source to run on its
-  owner's device. Then store each moved Source's device credential with
-  `memforge source credentials set <id>`. A Source whose move failed keeps its
+  owner's device. Then enter each moved Source's token in its Configure page.
+  A Source whose move failed keeps its
   old path and shows the command in its sync error; run `--apply` again. A
   Source the check refuses names the cause: an item that cannot be rebuilt, two
   items that map to one Document, or a GitHub file the configured repository

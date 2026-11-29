@@ -6,8 +6,8 @@ Besides the jobs, every lease answer names:
   configuration without secrets. The device reports its readiness for each
   of them with its next lease and heartbeats, and deletes the credentials it
   holds, on the server it leases from, for every other Source: one deleted,
-  moved to the server or moved to another device. It holds nothing for
-  another server there.
+  moved to the server or moved to another device. A site's token goes once
+  none of them uses it. It holds nothing for another server there.
 - ``server``: the server's MemForge version and the acquisition contract of
   each document type. A device whose contracts differ takes none of their
   jobs; the daemon says so in one log line when its contracts stop matching
@@ -47,10 +47,11 @@ class DeviceLeaseAnswers:
         executed = answer.get(EXECUTED_SOURCES_FIELD)
         if isinstance(executed, list):
             self._sources = tuple(source for source in executed if isinstance(source, Mapping) and source.get("id"))
-            named = {str(source["id"]) for source in self._sources}
-            for source_id in sorted(self._credentials.source_ids() - named):
-                self._credentials.delete(source_id)
+            released_sources, released_sites = self._credentials.keep_only(self._sources)
+            for source_id in released_sources:
                 self._log(f"Deleted this device's credentials for Source {source_id}: this device no longer runs it.")
+            for site in released_sites:
+                self._log(f"Deleted this device's token for {site.origin}: none of its Sources here uses it.")
         server = answer.get("server")
         if not isinstance(server, Mapping) or not isinstance(server.get("acquisition_contracts"), Mapping):
             return

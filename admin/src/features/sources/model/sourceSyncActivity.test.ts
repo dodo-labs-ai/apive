@@ -529,7 +529,7 @@ test("a sync a person stops reads Stopping until it ends, then Stopped, and is n
 test("says what to do when the source cannot be reached or its sign-in is no longer valid", () => {
   const detail = (message: string, collectedBy?: "local_agent" | "server") =>
     presentSourceSyncActivity({ state: "failed", error: { message }, collectedBy }, "Source", "items").detail;
-  const unreachable = "GitHub CLI request failed: error connecting to git.example.internal\ncheck your internet connection";
+  const unreachable = "GitHub request failed: error connecting to git.example.internal\ncheck your internet connection";
 
   assert.equal(
     detail(unreachable, "local_agent"),
@@ -547,14 +547,15 @@ test("says what to do when the source cannot be reached or its sign-in is no lon
   ]) {
     assert.equal(detail(message, "server"), "The Jira browser session has expired. Sign in to Jira, then refresh it in Configure.");
   }
-  assert.equal(
-    detail("GitHub CLI request failed: HTTP 401: Bad credentials (https://api.github.com/user)", "local_agent"),
-    "Sign in to the GitHub CLI on this device, then retry sync.",
-  );
-  assert.equal(
-    detail("Client error '401 Unauthorized' for url 'https://jira.example.com/rest/api/2/search'", "local_agent"),
-    "The source rejected the sign-in on this device. Sign in again, then retry.",
-  );
+  for (const message of [
+    "Client error '401 Unauthorized' for url 'https://api.github.com/repos/acme/docs'",
+    "Client error '401 Unauthorized' for url 'https://jira.example.com/rest/api/2/search'",
+  ]) {
+    assert.equal(
+      detail(message, "local_agent"),
+      "The source refused this computer's credential. Replace the token, or sign in again, in Configure, then retry.",
+    );
+  }
   assert.equal(
     detail("Client error '401 Unauthorized' for url 'https://wiki.example.com/rest/api/space'", "server"),
     "The access token has expired or was revoked. Update it in Configure, then retry.",

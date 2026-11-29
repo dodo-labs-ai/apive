@@ -3339,7 +3339,11 @@ export interface components {
          *     provider. A device Source keeps it in the device's keyring for the
          *     session's origin; a server Source's session is stored on the server. For
          *     a device Source that signs in with a token, the device's stored token is
-         *     checked by the type's ``authenticate``.
+         *     checked with the provider: the type's ``authenticate``, then its
+         *     ``health_check``. A ``credential_store`` job answers
+         *     with this model too: the sealed token was opened, accepted by the
+         *     provider and stored, and ``origin`` is its site when it was stored for
+         *     the site.
          *
          *     On success ``authenticated`` is true and ``origin`` is the site a captured
          *     session belongs to. ``error`` is ``principal_changed`` when the user
@@ -3396,6 +3400,66 @@ export interface components {
              * @default null
              */
             source_id: string | null;
+        };
+        /**
+         * CredentialKeyResult
+         * @description The one-time public key the device made for a sealed token entry (ADR 0058).
+         *
+         *     ``public_key`` is the uncompressed ECDH P-256 point, base64url without
+         *     padding, that the admin UI seals the token to; ``key_job_id`` and
+         *     ``workspace_id`` name the entry the key opens, which the seal binds;
+         *     ``expires_at`` is when the device drops the matching private key. A
+         *     ``credential_store`` job carries the sealed token, and completes with a
+         *     :class:`CredentialCheckResult`.
+         */
+        CredentialKeyResult: {
+            /**
+             * Error
+             * @default null
+             */
+            error: string | null;
+            /**
+             * Error Type
+             * @default null
+             */
+            error_type: string | null;
+            /**
+             * Expires At
+             * @default null
+             */
+            expires_at: string | null;
+            /**
+             * Heartbeat Errors
+             * @default null
+             */
+            heartbeat_errors: string[] | null;
+            /**
+             * Key Job Id
+             * @default null
+             */
+            key_job_id: string | null;
+            /** Operation */
+            operation: string;
+            /**
+             * Public Key
+             * @default null
+             */
+            public_key: string | null;
+            /**
+             * Retryable
+             * @default null
+             */
+            retryable: boolean | null;
+            /**
+             * Source Id
+             * @default null
+             */
+            source_id: string | null;
+            /**
+             * Workspace Id
+             * @default null
+             */
+            workspace_id: string | null;
         };
         /**
          * CrossSourceReviewConversionApplyRequest
@@ -4038,7 +4102,7 @@ export interface components {
         LocalAgentJobCreateRequest: {
             /**
              * Device Id
-             * @description The requester's device that runs a device-bound setup job: the device chosen in Where it runs, whose folder picker picks a device location. Without one, a saved device Source's setup jobs run on its execution device. A credential check of a saved device Source runs on its execution device, which the request may name but not change.
+             * @description The requester's device that runs a device-bound setup job: the device chosen in Where it runs, whose folder picker picks a device location. Without one, a saved device Source's setup jobs run on its execution device. A credential check or token entry of a saved device Source runs on its execution device, which the request may name but not change.
              */
             device_id?: string | null;
             /** Operation */
@@ -6091,10 +6155,15 @@ export interface components {
         SourceExecutionDeviceResponse: {
             /**
              * Credential
-             * @description How the Source's credential reaches its device: secret, stored on the device with `memforge source credentials set <source-id>`; browser_session, captured from the device's browser by a credential_check job.
+             * @description How the Source's credential reaches its device: secret, entered in Configure and sealed to the device by credential_key and credential_store jobs; browser_session, captured from the device's browser by a credential_check job.
              * @enum {string}
              */
             credential: "secret" | "browser_session";
+            /**
+             * Credential Site
+             * @description For a Source that signs in with a token, the origin whose token it shares with its type's other device Sources there, entered once for the site; null when its type keeps each token per Source or it signs in with a browser session.
+             */
+            credential_site: string | null;
             /**
              * Id
              * @description The device's id, which Where it runs chooses.

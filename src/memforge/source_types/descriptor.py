@@ -121,7 +121,12 @@ class SourceTypeDescriptor:
     ``device_location_fields`` are the configuration fields that name a
     folder on a device Source's execution device: the device is ready for the
     Source only while each names an existing, readable folder there, and the
-    form picks them with that device's folder picker. ``config`` checks and prepares the
+    form picks them with that device's folder picker. ``credential_site_field``
+    is the configuration field whose URL names the site the type's token
+    belongs to, one of its ``namespace_fields`` so a Source's site never
+    changes: the device Sources of the type at that URL's origin share one
+    token on a device, and a type without it holds each token per Source.
+    ``config`` checks and prepares the
     Source's configuration. ``conversation_provider`` opens a conversation
     type's provider on the device.
     """
@@ -143,10 +148,13 @@ class SourceTypeDescriptor:
     acquisition_contract: int | None = None
     executors: frozenset[str] = SOURCE_EXECUTORS
     device_location_fields: tuple[str, ...] = ()
+    credential_site_field: str | None = None
     config: SourceConfigPolicy = field(default_factory=SourceConfigPolicy)
     conversation_provider: ConversationProviderReference | None = None
 
     def __post_init__(self) -> None:
+        if self.credential_site_field is not None and self.credential_site_field not in self.namespace_fields:
+            raise ValueError(f"{self.source_type} names a credential site field that is not a namespace field")
         if set(self.scope_defaults) - set(self.scope_fields):
             raise ValueError(f"{self.source_type} declares a default for a field that is not a scope field")
         object.__setattr__(self, "scope_defaults", _frozen(self.scope_defaults))

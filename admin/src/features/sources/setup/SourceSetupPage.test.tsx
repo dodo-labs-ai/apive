@@ -5,7 +5,7 @@ import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Source } from "@/api";
 import { errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
-import { setupJobRoutes } from "@/test/setupJobs";
+import { setupJobRoutes, type FakeSetupJob } from "@/test/setupJobs";
 import { makeDevice, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
 import { SOURCE_TYPE_FORMS, sourceTypeSchema } from "@/test/sourceTypeForms";
 import { NewSourcePage, SourceSettingsPage } from "./SourceSetupPage";
@@ -448,8 +448,11 @@ test("leaving with unsaved changes asks first", async () => {
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
 });
 
+/** A device's one-time public key, as a credential_key job answers it. */
+const DEVICE_PUBLIC_KEY = "BL18c7iLLptM7aYgIrLai-Exk6W1btwm5994QuJM0LXrBgWtp72oOsaiuA1-MUBA-kf_Frg7rIXO2wFEUbt85xo";
+
 /** A Source that runs on the viewer's device, which no device report names yet. */
-function deviceSource(credential: "secret" | "browser_session", overrides: Partial<Source> = {}): Source {
+function deviceSource(credential: "secret" | "browser_session", overrides: Partial<Source> = {}, site: string | null = null): Source {
   return makeSource({
     config: { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY"] },
     connection_status: { state: "action_required", reason: "authentication" },
@@ -457,7 +460,16 @@ function deviceSource(credential: "secret" | "browser_session", overrides: Parti
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
-      device: { id: "dev-1", name: "Alex's MacBook", state: "online", not_ready: [], installed_version: "0.2.0b7", required_version: "0.2.0b7", credential },
+      device: {
+        id: "dev-1",
+        name: "Alex's MacBook",
+        state: "online",
+        not_ready: [],
+        installed_version: "0.2.0b7",
+        required_version: "0.2.0b7",
+        credential,
+        credential_site: site,
+      },
     },
     ...overrides,
   });
@@ -588,14 +600,236 @@ test("a device source moving to the server checks its setup through the server w
   });
 });
 
-test("a device source's token is stored on its computer with a copyable command, never in the form", async () => {
-  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")] });
+test("a device source's token is entered here and reaches its computer sealed, never in plain form", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const source = deviceSource("secret", undefined, "https://wiki.example.com");
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [source],
+    routes: setupJobRoutes(
+      {
+        credential_key: {
+          status: "succeeded",
+          result: {
+            operation: "credential_key",
+            source_id: "src-wiki",
+            key_job_id: "laj-credential_key",
+            workspace_id: "ws-1",
+            public_key: DEVICE_PUBLIC_KEY,
+          },
+        },
+        credential_store: { status: "succeeded", result: { operation: "credential_store", authenticated: true } },
+      },
+      created,
+    ),
+  });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(within(step).getByText("Sign in required")).toBeInTheDocument();
-  expect(within(step).getByText("memforge source credentials set src-wiki")).toBeInTheDocument();
-  expect(within(step).getByRole("button", { name: "Copy memforge source credentials set src-wiki" })).toBeInTheDocument();
-  expect(screen.queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  expect(within(step).getByRole("radio", { name: /All Confluence sources at https:\/\/wiki.example.com on Alex's MacBook/ })).toBeChecked();
+  const save = within(step).getByRole("button", { name: "Save to Alex's MacBook" });
+  expect(save).toBeDisabled();
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.click(save);
+
+  expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+  expect(created[1]).toMatchObject({
+    source_id: "src-wiki",
+    device_id: "dev-1",
+    payload: { key_job_id: "laj-credential_key", scope: "site" },
+  });
+  expect(Object.keys(created[1]!.payload.sealed as object).sort()).toEqual(["ciphertext", "iv", "public_key"]);
+  expect(JSON.stringify(created)).not.toContain("typed-token-123");
+  expect(within(step).getByLabelText("Personal Access Token")).toHaveValue("");
+});
+
+/** The jobs of a token entry: the device's key, then a sealed token it stores, or `store` instead. */
+function tokenEntryJobs(store: FakeSetupJob = { status: "succeeded", result: { operation: "credential_store", authenticated: true } }) {
+  return {
+    credential_key: {
+      status: "succeeded",
+      result: {
+        operation: "credential_key",
+        source_id: "src-wiki",
+        key_job_id: "laj-credential_key",
+        workspace_id: "ws-1",
+        public_key: DEVICE_PUBLIC_KEY,
+      },
+    },
+    credential_store: store,
+  } satisfies Parameters<typeof setupJobRoutes>[0];
+}
+
+test("the owner replaces a stored token, and only the owner", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const ready = { connection_status: { state: "ready", reason: null } } as const;
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret", ready, "https://wiki.example.com")],
+    routes: setupJobRoutes(tokenEntryJobs(), created),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
+  await userEvent.click(within(step).getByRole("button", { name: "Cancel" }));
+  expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "rotated-token");
+  // The page cannot tell whether the source reads with the site's token or its own, so a replacement names its scope.
+  expect(within(step).getByRole("radio", { name: /All Confluence sources at/ })).not.toBeChecked();
+  expect(within(step).getByRole("radio", { name: /Only this source/ })).not.toBeChecked();
+  expect(within(step).getByRole("button", { name: "Save to Alex's MacBook" })).toBeDisabled();
+  await userEvent.click(within(step).getByRole("radio", { name: /Only this source/ }));
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+  expect(created[1]).toMatchObject({ payload: { scope: "source" } });
+});
+
+test("Enter in the token field saves the token and never submits the source's form around it", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const { calls } = renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret")],
+    routes: setupJobRoutes(tokenEntryJobs(), created),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123{Enter}");
+
+  expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+  expect(calls.filter((request) => request.method !== "GET" && new URL(request.url).pathname.startsWith("/api/v1/sources"))).toEqual([]);
+});
+
+test("another member sees no token step on a source that runs on the owner's computer", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [
+      deviceSource("secret", {
+        connection_status: { state: "ready", reason: null },
+        ownership: { ...makeSource().ownership, execution_owner_user_id: "alex", viewer_is_execution_owner: false },
+      }),
+    ],
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).queryByRole("button", { name: "Replace token" })).not.toBeInTheDocument();
+});
+
+test("a key that expired before the token reached the computer is made again once", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const routes = setupJobRoutes(tokenEntryJobs(), created);
+  const queue = routes["POST /api/v1/local-agent/jobs"]!;
+  let stores = 0;
+  routes["POST /api/v1/local-agent/jobs"] = async (request) => {
+    const { operation } = (await request.clone().json()) as { operation: string };
+    if (operation === "credential_store" && ++stores === 1) {
+      return errorResponse(409, { code: "credential_key_expired", message: "The computer's one-time key for this token expired." });
+    }
+    return queue(request);
+  };
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")], routes });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_key", "credential_store"]);
+});
+
+const DEVICE_KEY_EXPIRED: FakeSetupJob = {
+  status: "failed",
+  result: {
+    operation: "credential_store",
+    authenticated: null,
+    error: "This computer no longer holds the one-time key for this token entry.",
+    error_type: "credential_key_expired",
+  },
+};
+
+test("a key the computer no longer holds is made again once", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const routes = setupJobRoutes(tokenEntryJobs(), created);
+  const queue = routes["POST /api/v1/local-agent/jobs"]!;
+  const accepted = routes["GET /api/cloud/local-agent/jobs/laj-credential_store"]!;
+  let stores = 0;
+  routes["POST /api/v1/local-agent/jobs"] = async (request) => {
+    const { operation } = (await request.clone().json()) as { operation: string };
+    if (operation === "credential_store") stores += 1;
+    return queue(request);
+  };
+  routes["GET /api/cloud/local-agent/jobs/laj-credential_store"] = (request) =>
+    stores === 1 ? { job_id: "laj-credential_store", last_error: null, ...DEVICE_KEY_EXPIRED } : accepted(request);
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")], routes });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store", "credential_key", "credential_store"]);
+});
+
+test("a key lost twice is shown, and the token is entered again", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret")],
+    routes: setupJobRoutes(tokenEntryJobs(DEVICE_KEY_EXPIRED), created),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByRole("alert")).toHaveTextContent("no longer holds the one-time key");
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store", "credential_key", "credential_store"]);
+});
+
+test("a token the provider refuses says why, and nothing is saved", async () => {
+  const refused: FakeSetupJob = {
+    status: "failed",
+    result: { operation: "credential_store", authenticated: false, error: "401 Unauthorized for token [redacted]", error_type: "HTTPError" },
+  };
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret")],
+    routes: setupJobRoutes(tokenEntryJobs(refused)),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "wrong-token");
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByRole("alert")).toHaveTextContent("401 Unauthorized for token [redacted]");
+  expect(within(step).queryByText("Saved on Alex's MacBook")).not.toBeInTheDocument();
+});
+
+test("a token is saved only to an online computer", async () => {
+  const source = deviceSource("secret");
+  source.execution!.device!.state = "offline";
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [source] });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
+  expect(within(step).getByRole("button", { name: "Save to Alex's MacBook" })).toBeDisabled();
+  expect(within(step).getByText("Alex's MacBook must be online and up to date.")).toBeInTheDocument();
+});
+
+test("a page that is not secure cannot seal a token and says how to open one that is", async () => {
+  vi.stubGlobal("isSecureContext", false);
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")] });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText("Entering a token needs HTTPS")).toBeInTheDocument();
+  expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+});
+
+test("a type that keeps each token per source offers no site choice", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")] });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByLabelText("Personal Access Token")).toBeInTheDocument();
+  expect(within(step).queryByRole("radio", { name: "Only this source" })).not.toBeInTheDocument();
 });
 
 test("a device source with a browser session signs in through a credential check on its computer", async () => {
@@ -750,6 +984,7 @@ test("a device source whose folder is missing shows Finish setup with the folder
         installed_version: "0.2.0b7",
         required_version: "0.2.0b7",
         credential: "secret",
+        credential_site: null,
       },
     },
   });

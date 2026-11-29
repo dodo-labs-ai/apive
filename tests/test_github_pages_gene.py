@@ -770,6 +770,27 @@ async def test_the_health_check_asks_the_site_with_head():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("repository_status", "healthy"), [(200, True), (401, False)])
+async def test_with_a_token_the_health_check_also_asks_github_for_the_repository(repository_status, healthy):
+    root = "https://github-pages.example.test/pages/org/repo/"
+    repository = "https://github-pages.example.test/api/v3/repos/org/repo"
+    site = Site(
+        {
+            root.rstrip("/"): page(),
+            repository: lambda _request: httpx.Response(repository_status, json={"default_branch": "main"}),
+        }
+    )
+    gene = await site.connect(
+        {"base_url": root, "auth_mode": "github_pat", "pat": "pages-pat", "sync_mode": "single_page", "page_url": f"{root}page/"}
+    )
+
+    health = await gene.health_check()
+
+    assert health["healthy"] is healthy
+    assert site.requests == [("HEAD", root.rstrip("/")), ("GET", repository)]
+
+
+@pytest.mark.asyncio
 async def test_normalize_extracts_main_article_and_removes_page_chrome():
     gene = await published_site().connect(
         {

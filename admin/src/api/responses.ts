@@ -38,6 +38,8 @@ export type LocalAgentJob = Omit<Schemas["LocalAgentJobResponse"], "result"> & {
  */
 export interface SetupJobResults {
   credential_check: Schemas["CredentialCheckResult"];
+  credential_key: Schemas["CredentialKeyResult"];
+  credential_store: Schemas["CredentialCheckResult"];
   local_markdown_pick_root: Schemas["LocalMarkdownPickRootResult"];
   teams_auth: Schemas["TeamsAuthResult"];
   teams_auth_check: Schemas["TeamsAuthCheckResult"];

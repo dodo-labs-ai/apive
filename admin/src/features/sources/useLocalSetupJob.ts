@@ -4,8 +4,9 @@ import { HTTP_STATUS, isApiErrorStatus, unwrap, useApi, type SetupJobOperation, 
 import { localSyncStatusQuery } from "@/features/local-sync";
 import { ACTIVE_POLL_MS } from "./constants";
 
-/** The operation every Source type shares; its request names the Source's type. */
-type SharedSetupJobOperation = "credential_check";
+/** The operations every Source type shares; their requests name the Source's type. */
+type SharedSetupJobOperation = "credential_check" | "credential_key" | "credential_store";
+const SHARED_SETUP_JOB_OPERATIONS: ReadonlySet<SetupJobOperation> = new Set(["credential_check", "credential_key", "credential_store"]);
 
 /** The Source type each type's own setup operation belongs to, as the server's job route checks it. */
 const SETUP_JOB_SOURCE_TYPES: Readonly<Record<Exclude<SetupJobOperation, SharedSetupJobOperation>, string>> = {
@@ -24,10 +25,14 @@ const MINUTE_MS = 60_000;
  * How long the page waits for each operation. A credential check, which may
  * wait for a browser sign-in, or the folder picker waits for the person at their computer for up to an hour; a Teams
  * sign-in gives up on its own after a few minutes, and listing conversations
- * may run one first; the rest only read.
+ * may run one first. A token entry's key may wait for a run the computer is
+ * finishing; its sealed token opens only within the key's ten minutes. The
+ * rest only read.
  */
 const SETUP_JOB_TIMEOUT_MS: Readonly<Record<SetupJobOperation, number>> = {
   credential_check: 60 * MINUTE_MS,
+  credential_key: 60 * MINUTE_MS,
+  credential_store: 10 * MINUTE_MS,
   local_markdown_pick_root: 60 * MINUTE_MS,
   teams_auth: 10 * MINUTE_MS,
   teams_auth_check: 3 * MINUTE_MS,
@@ -38,8 +43,8 @@ const SETUP_JOB_TIMEOUT_MS: Readonly<Record<SetupJobOperation, number>> = {
  * What a setup job is asked to do: the edited Source, when there is one, the
  * device it runs on, and the operation's payload. `deviceId` is the device
  * chosen in Where it runs; without it a saved device Source's job runs on
- * its execution device. `credential_check`, which every type shares, also
- * names the Source's type.
+ * its execution device. The credential operations, which every type shares,
+ * also name the Source's type.
  */
 export type LocalSetupJobRequest<Op extends SetupJobOperation = SetupJobOperation> = {
   sourceId?: string;
@@ -48,7 +53,7 @@ export type LocalSetupJobRequest<Op extends SetupJobOperation = SetupJobOperatio
 } & (Op extends SharedSetupJobOperation ? { sourceType: string } : { sourceType?: never });
 
 function jobSourceType<Op extends SetupJobOperation>(operation: Op, request: LocalSetupJobRequest<Op>): string {
-  return operation === "credential_check"
+  return SHARED_SETUP_JOB_OPERATIONS.has(operation)
     ? (request.sourceType as string)
     : SETUP_JOB_SOURCE_TYPES[operation as Exclude<SetupJobOperation, SharedSetupJobOperation>];
 }
