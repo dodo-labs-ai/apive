@@ -24,6 +24,12 @@ A server run retries failed Documents before it fetches the discovered
 items; the device does so after the manifest response. The calls are
 independent, so the order changes no result.
 
+The attempt reports its progress in the phases the Sources page shows,
+after the job handler's ``connecting``: ``discovering`` with the items
+discovery has yielded, then ``fetching`` with the items read and uploaded of
+every item it has been asked to read so far, the discovered items and then
+those the manifest response names.
+
 A reprocess job discovers and lists nothing; it answers only what its
 manifest response names. The server run retries a Document whose processing
 failed unless the error declares it may not pass, so the device fetches
@@ -66,6 +72,7 @@ from memforge.source_artifacts import (
     RawSourceArtifact,
     read_source_artifact_bytes,
 )
+from memforge.sync_progress import SyncProgressPhase
 
 __all__ = ["AcquisitionSummary", "AcquisitionTransport", "acquire_document_source"]
 
@@ -75,6 +82,9 @@ T = TypeVar("T")
 
 GeneOpener = Callable[[Mapping[str, Any]], DocumentGene]
 """Creates the type's Gene for one configuration, with the device's own credentials."""
+
+ProgressReport = Callable[[SyncProgressPhase, int, int | None], None]
+"""Reports the attempt's phase, the items it has done, and how many it will do once that is known."""
 
 
 class AcquisitionTransport(Protocol):
@@ -119,6 +129,7 @@ async def acquire_document_source(
     open_gene: GeneOpener,
     transport: AcquisitionTransport,
     exports_pdf: bool,
+    report: ProgressReport = lambda phase, completed, total: None,
     sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
 ) -> AcquisitionSummary:
     """Acquire one document Source's run on the device and hand it to the server.
@@ -136,10 +147,14 @@ async def acquire_document_source(
     gene = open_gene(config)
     try:
         await gene.authenticate()
-        acquirer = _Acquirer(gene, transport, exports_pdf=exports_pdf, sleep=sleep)
+        acquirer = _Acquirer(gene, transport, exports_pdf=exports_pdf, report=report, sleep=sleep)
         manifest = AcquisitionManifest()
         if not reprocessing:
-            discovered = [item async for item in gene.discover(since=since)]
+            discovered: list[ContentItem] = []
+            report("discovering", 0, None)
+            async for item in gene.discover(since=since):
+                discovered.append(item)
+                report("discovering", len(discovered), None)
             listing = AcquiredListing()
             if type(gene).lists_scope(config):
                 try:
@@ -246,12 +261,15 @@ class _Acquirer:
         transport: AcquisitionTransport,
         *,
         exports_pdf: bool,
+        report: ProgressReport,
         sleep: Callable[[float], Awaitable[object]],
     ) -> None:
         self._gene = gene
         self._transport = transport
         self._exports_pdf = exports_pdf
+        self._report = report
         self._sleep = sleep
+        self._to_read = 0
         self.uploaded = 0
         self.failed = 0
 
@@ -260,10 +278,13 @@ class _Acquirer:
 
         if not items:
             return
+        self._to_read += len(items)
+        self._report("fetching", self.uploaded, self._to_read)
         extras = await self._transport.stored_extras([item.item_id for item in items])
         for item in items:
             item.stored_extra = dict(extras.get(item.item_id) or {})
             await self._upload(item)
+            self._report("fetching", self.uploaded, self._to_read)
 
     async def _upload(self, item: ContentItem) -> None:
         """Upload the item's acquired input, and its body only when the server does not hold it."""

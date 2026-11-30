@@ -73,6 +73,7 @@ from memforge.source_types import source_type_descriptor
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
 from memforge.storage.database import Database
 from memforge.storage.document_store import LocalDocumentStore
+from memforge.sync_progress import source_progress_unit
 from tests.device_report_fixture import DEVICE_ID, leasing_device
 from tests.gene_fixture import FakeGene
 from tests.source_type_fixture import register_test_source_type
@@ -921,7 +922,7 @@ def test_the_device_fails_a_listing_above_the_bound_before_it_fetches_anything(w
     assert "fetch" not in wiki.calls
 
 
-def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene(wiki):
+def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene_and_reports_its_progress(wiki):
     for page_id in ("a", "b"):
         wiki.write(page_id, f"body of {page_id}", FIRST_RUN)
     opened: list[WikiGene] = []
@@ -951,12 +952,14 @@ def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene(wiki):
         opened.append(gene)
         return gene
 
+    reported: list[tuple[str, int, int | None]] = []
     summary = asyncio.run(
         acquire_document_source(
             {"config": dict(CONFIG), "since": None},
             open_gene=open_gene,
             transport=Recording(),  # type: ignore[arg-type]
             exports_pdf=False,
+            report=lambda phase, completed, total: reported.append((phase, completed, total)),
         )
     )
 
@@ -970,6 +973,46 @@ def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene(wiki):
         "answers:['wiki-a']:['wiki-b']",
     ]
     assert (summary.discovered, summary.uploaded, summary.failed) == (2, 3, 0)
+    # Discovery counts what it has found; reading counts on into what the manifest response adds.
+    assert reported == [
+        ("discovering", 0, None),
+        ("discovering", 1, None),
+        ("discovering", 2, None),
+        ("fetching", 0, 2),
+        ("fetching", 1, 2),
+        ("fetching", 2, 2),
+        ("fetching", 2, 3),
+        ("fetching", 3, 3),
+    ]
+
+
+def test_a_lease_lost_while_discovering_stops_the_attempt_before_it_reads_or_submits(wiki):
+    from memforge.local_agent.runner import CloudJobLeaseLost
+
+    for page_id in ("a", "b"):
+        wiki.write(page_id, f"body of {page_id}", FIRST_RUN)
+
+    class Untouched:
+        def __getattr__(self, name):
+            raise AssertionError(f"the attempt called {name} after its lease was lost")
+
+    def report(phase, completed, total):
+        # The heartbeat raises from its progress report once the server has leased the job again.
+        if phase == "discovering" and completed == 1:
+            raise CloudJobLeaseLost("job-0 was leased again")
+
+    with pytest.raises(CloudJobLeaseLost):
+        asyncio.run(
+            acquire_document_source(
+                {"config": dict(CONFIG), "since": None},
+                open_gene=lambda config: WikiGene(dict(config), SOURCE_ID),
+                transport=Untouched(),  # type: ignore[arg-type]
+                exports_pdf=False,
+                report=report,
+            )
+        )
+
+    assert "fetch" not in wiki.calls
 
 
 def test_the_job_carries_the_configuration_without_secrets_since_and_the_due_excluded_scopes(tmp_path, wiki):
@@ -1330,8 +1373,9 @@ def test_the_daemon_job_acquires_through_the_api_and_starts_the_run(deployments,
     lease.lease(payload, leased_at=FIRST_RUN)
     job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
     held_wiki_token.clear()
+    reported: list[dict] = []
 
-    result = main._run_cloud_document_acquisition_job(job, _routed_client(client))
+    result = main._run_cloud_document_acquisition_job(job, _routed_client(client), report_progress=reported.append)
     device_tokens = list(held_wiki_token)
     asyncio.run(
         SourceSyncWorker(device.db, AppConfig(), runtime_provider=_RuntimeProvider(device), worker_id="worker-test").run_once()
@@ -1340,6 +1384,14 @@ def test_the_daemon_job_acquires_through_the_api_and_starts_the_run(deployments,
     assert result.get("error") is None, result
     assert result["counts"] == {"discovered": 1, "uploaded": 1, "failed": 0}
     assert result["sync_started"] is True
+    unit = source_progress_unit("wiki")
+    assert [(snapshot["phase"], snapshot.get("progress")) for snapshot in reported] == [
+        ("connecting", None),
+        ("discovering", {"completed": 0, "unit": unit}),
+        ("discovering", {"completed": 1, "unit": unit}),
+        ("fetching", {"completed": 0, "total": 1, "unit": unit}),
+        ("fetching", {"completed": 1, "total": 1, "unit": unit}),
+    ]
     assert asyncio.run(_end_state(device)) == asyncio.run(_end_state(server))
     # The device's Gene ran with the token this device holds; the job carried none.
     assert "token" not in payload["config"]
@@ -1447,12 +1499,14 @@ def test_a_reprocess_on_the_device_ends_as_a_reprocess_on_the_server(deployments
     )
     lease.lease(payload, leased_at=FIRST_RUN + timedelta(hours=1))
     wiki.calls.clear()
+    reported: list[tuple[str, int, int | None]] = []
     asyncio.run(
         acquire_document_source(
             payload,
             open_gene=lambda config: WikiGene(dict(config), SOURCE_ID),
             transport=_RouteTransport(client, job="job-1"),
             exports_pdf=False,
+            report=lambda phase, completed, total: reported.append((phase, completed, total)),
             sleep=_no_pause,
         )
     )
@@ -1464,6 +1518,7 @@ def test_a_reprocess_on_the_device_ends_as_a_reprocess_on_the_server(deployments
     assert processed.status_code == 202, processed.text
     # A reprocess discovers and lists nothing; it reads the Document again by id.
     assert wiki.calls == ["rediscover", "fetch"]
+    assert reported == [("fetching", 0, 1), ("fetching", 1, 1)]
     held = asyncio.run(device.held())
     assert held == asyncio.run(server.held())
     assert held["wiki-a"][1] != before["wiki-a"][1]

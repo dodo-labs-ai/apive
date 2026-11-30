@@ -3021,6 +3021,7 @@ def _run_cloud_document_acquisition_job(
     from memforge.local_agent.document_acquisition import CONFIG_PAYLOAD_FIELD
     from memforge.local_agent.runner import CloudJobLeaseLost
     from memforge.source_types import source_type_descriptor
+    from memforge.sync_progress import source_progress_unit
 
     operation = str(job.get("operation") or "").strip()
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
@@ -3028,6 +3029,7 @@ def _run_cloud_document_acquisition_job(
     if error:
         return error
     source_type = str(payload.get("source_type") or job.get("source_type") or "")
+    unit = source_progress_unit(source_type)
     job_id = str(job["job_id"])
     attempt_count = int(job["attempt_count"])
     gene_cls = gene_class(source_type)
@@ -3036,6 +3038,12 @@ def _run_cloud_document_acquisition_job(
 
     def open_gene(config: Mapping[str, Any]) -> Any:
         return gene_cls(config=credentials.gene_config(source_id, source_type, config), source_id=source_id)
+
+    def report(phase: str, completed: int, total: int | None) -> None:
+        _report_local_agent_progress(
+            report_progress,
+            _sync_progress_snapshot(phase=phase, completed=completed, total=total, unit=unit),
+        )
 
     async def acquire() -> Any:
         await check_browser_session(
@@ -3047,6 +3055,7 @@ def _run_cloud_document_acquisition_job(
             open_gene=open_gene,
             transport=_ClientAcquisitionTransport(client, source_id=source_id, job_id=job_id, attempt_count=attempt_count),
             exports_pdf=bool(descriptor and descriptor.exports_pdf),
+            report=report,
         )
 
     _report_local_agent_progress(report_progress, _sync_progress_snapshot(phase="connecting"))

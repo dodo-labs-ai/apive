@@ -21,6 +21,9 @@
   own. A site's token is deleted once no Source on the computer uses it.
 - A computer takes setup jobs, which someone waits for in the admin UI, before
   sync jobs; a run already in progress finishes first.
+- While a computer reads a Source, the Sources page shows how far it got:
+  the pages, issues or files it has found, then how many of them it has
+  read and sent.
 - A Source that runs on My computer runs on one of your computers, its
   execution device, which you choose in Where it runs (a single computer is
   chosen already). Only that computer takes its syncs, and its folder picker
