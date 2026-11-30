@@ -49,6 +49,31 @@ describe("sourceAttention", () => {
     expect(sourceAttentionTone("update_local_sync")).toBe("warn");
   });
 
+  test.each([
+    ["sign_in_required", "secret", true, "Enter token"],
+    ["account_mismatch", "secret", true, "Enter token"],
+    ["sign_in_required", "secret", false, "Sign in"],
+    ["sign_in_required", "browser_session", true, "Sign in"],
+    ["account_mismatch", "browser_session", true, "Sign in again"],
+  ] as const)("a device Source's %s fix, for a %s credential and an owner viewer %s, reads %s", (readiness, credential, viewerOwns, actionLabel) => {
+    const device = {
+      id: "dev-1",
+      name: "Alex's MacBook",
+      state: "online" as const,
+      not_ready: [],
+      installed_version: "0.2.0b7",
+      required_version: "0.2.0b7",
+      credential,
+      credential_site: null,
+      token: null,
+    };
+    const source = makeSource({
+      execution: { kind: "local_agent", operation: "document_acquisition", device },
+      ownership: { ...makeSource().ownership, viewer_is_execution_owner: viewerOwns },
+    });
+    expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
+  });
+
   test("other failures offer a retry", () => {
     const attention = sourceAttention({ source: makeSource(), readiness: null, activity: { state: "failed", error: { message: "boom" } }, now: NOW });
     expect(attention).toMatchObject({ reason: "sync_failed", action: "retry" });

@@ -91,6 +91,15 @@ function finishSetupDetail(source: Source): string {
   return "Its computer is missing a folder this source reads.";
 }
 
+/**
+ * The sign-in fix's label. A device Source that signs in with a token takes
+ * it from its execution owner on Configure's connection step, so the owner's
+ * fix reads Enter token.
+ */
+function signInLabel(source: Source, label: string): string {
+  return source.execution?.device?.credential === "secret" && source.ownership.viewer_is_execution_owner ? "Enter token" : label;
+}
+
 interface SourceAttentionInput {
   source: Source;
   readiness: SourceReadiness | null;
@@ -132,7 +141,7 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
         title: "Sign-in required",
         detail: "The connection to this source expired. Sign in again to resume syncing.",
         action: "sign_in",
-        actionLabel: "Sign in",
+        actionLabel: signInLabel(source, "Sign in"),
       };
     case "account_mismatch":
       return {
@@ -140,7 +149,7 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
         title: "Signed in with a different account",
         detail: "The account used to sign in does not match the one this source was set up with.",
         action: "sign_in",
-        actionLabel: "Sign in again",
+        actionLabel: signInLabel(source, "Sign in again"),
       };
     case "configuration_required":
       return {

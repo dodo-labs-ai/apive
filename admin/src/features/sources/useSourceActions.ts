@@ -50,22 +50,29 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
     );
   }
 
-  function report(promise: Promise<unknown>, success: string, failure: string) {
+  /** Reports the outcome in a toast; `onFailure` then shows the user where the failure is resolved. */
+  function report(promise: Promise<unknown>, success: string, failure: string, onFailure?: () => void) {
     promise.then(
       () => toast.success(success),
-      (error: unknown) => toast.error(failure, { description: errorMessage(error) }),
+      (error: unknown) => {
+        toast.error(failure, { description: errorMessage(error) });
+        onFailure?.();
+      },
     );
   }
 
   /**
-   * How a source's sign-in is renewed: in place through local sync for a Jira
+   * How a source's sign-in is renewed: in place through local sync for a
    * browser session (a credential check) or Teams, and otherwise on the
    * connection step, where a token is entered. Jira's `auth_mode` is always
-   * in its configuration. A device Source's credential lives on its device,
-   * and its connection step shows how to store it there.
+   * in its configuration. A device Source's credential lives on its device:
+   * its execution owner renews a browser session with a credential check on
+   * that device, and its connection step takes a token, or tells anyone else
+   * that only the owner can store the credential.
    */
   function signInRenewal(source: Source): typeof credentialCheck | typeof teamsSignIn | null {
-    if (source.execution?.device) return null;
+    const device = source.execution?.device;
+    if (device) return device.credential === "browser_session" && source.ownership.viewer_is_execution_owner ? credentialCheck : null;
     if (source.type === "teams") return teamsSignIn;
     if (source.type === "jira" && source.config.auth_mode === "browser_cookie") return credentialCheck;
     return null;
@@ -165,7 +172,13 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
           if (renewal === teamsSignIn) {
             report(teamsSignIn.mutateAsync(source), `Signed in to Teams for ${source.name}`, "Teams sign-in failed");
           } else if (renewal === credentialCheck) {
-            report(credentialCheck.mutateAsync(source), `Signed in to ${source.name}`, "Jira sign-in failed");
+            const device = source.execution?.device;
+            report(
+              credentialCheck.mutateAsync({ id: source.id, type: source.type, deviceId: device?.id }),
+              `Signed in to ${source.name}`,
+              device ? `Could not sign in to ${source.name}` : "Jira sign-in failed",
+              device ? () => navigate(sourceSettingsPath(source.id, "connection")) : undefined,
+            );
           } else {
             navigate(sourceSettingsPath(source.id, "connection"));
           }

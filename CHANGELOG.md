@@ -34,7 +34,9 @@
   lacks: a credential, shown as Sign in required, or a folder, shown as Finish
   setup with the path. `memforge daemon status` lists the same reasons. A
   Source whose type needs neither, such as a public GitHub Pages site, is
-  ready without entering anything.
+  ready without entering anything. In the Sources list, Sign in on a Source
+  your computer runs signs in there at once for a browser session; for a
+  token, the action reads Enter token and opens Configure.
 - Device protocol: the lease answer names the Sources the device runs
   (`sources`, without secrets), and the device report carries each Source's
   readiness (`sources`). A job completion names the device. An

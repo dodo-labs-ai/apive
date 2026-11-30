@@ -7,7 +7,7 @@ import { STANDALONE_TARGET, type WorkspaceTarget } from "@/api";
 import { errorResponse, type Route } from "@/test/fakeApi";
 import { makeOverview, makeSourceHealth } from "@/test/evaluationFixtures";
 import { renderRoutes } from "@/test/renderRoutes";
-import { makeFailedItem, makeLocalAgentJob, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
+import { makeDevice, makeFailedItem, makeLocalAgentJob, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
 import { sourceTypeSchema } from "@/test/sourceTypeForms";
 import { SourcesPage } from "./SourcesPage";
 
@@ -783,7 +783,12 @@ test("deleting a source asks for one confirmation that names what it removes, wi
 type DeviceState = "online" | "offline" | "update_required";
 
 /** A Source that runs on its execution owner's device, as the source API lists it to the viewer. */
-function onDevice(id: string, name: string, state: DeviceState, { device = "Alex's MacBook", owner = "local", viewerOwns = true } = {}) {
+function onDevice(
+  id: string,
+  name: string,
+  state: DeviceState,
+  { device = "Alex's MacBook", owner = "local", viewerOwns = true, credential = "secret" as "secret" | "browser_session" } = {},
+) {
   return makeSource({
     id,
     name,
@@ -798,7 +803,7 @@ function onDevice(id: string, name: string, state: DeviceState, { device = "Alex
         not_ready: [],
         installed_version: state === "update_required" ? "0.2.0b8" : "0.2.0b7",
         required_version: "0.2.0b7",
-        credential: "secret",
+        credential,
         credential_site: null,
         token: null,
       },
@@ -930,4 +935,76 @@ test("a missing folder on the execution device shows Finish setup with the path 
   await userEvent.click(within(row).getByText("Team notes"));
   const drawer = await screen.findByRole("dialog", { name: "Team notes" });
   expect(within(drawer).getByText("The folder /Users/alex/notes is missing on Alex's MacBook.")).toBeInTheDocument();
+});
+
+/** A device Jira Source that needs sign-in, signing in with a browser session on Alex's MacBook. */
+function deviceJiraNeedingSignIn({ viewerOwns = true } = {}) {
+  return {
+    ...onDevice("src-jira", "Payroll Jira", "online", { credential: "browser_session", owner: viewerOwns ? "local" : "user-2", viewerOwns }),
+    type: "jira",
+    config: { base_url: "https://jira.example.com", auth_mode: "browser_cookie" },
+    connection_status: { state: "action_required" as const, reason: "authentication" as const },
+  };
+}
+
+const ONLINE_ON_MACBOOK = { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice({ device_id: "dev-Alex's MacBook" })]) };
+
+test("a device Source's Sign in checks the browser session on its execution device, in place", async () => {
+  let complete!: (value: unknown) => void;
+  const { calls, router } = renderPage([deviceJiraNeedingSignIn()], {
+    ...ONLINE_ON_MACBOOK,
+    "POST /api/v1/local-agent/jobs": () => ({ job_id: "laj-check", status: "queued" }),
+    "GET /api/cloud/local-agent/jobs/laj-check": () => new Promise((resolve) => { complete = resolve; }),
+  });
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "Sign in" }));
+
+  expect(await within(table).findByRole("button", { name: "Waiting for sign-in…" })).toBeDisabled();
+  const check = calls.find((request) => request.method === "POST")!;
+  expect(await check.clone().json()).toMatchObject({
+    source_id: "src-jira",
+    source_type: "jira",
+    operation: "credential_check",
+    device_id: "dev-Alex's MacBook",
+  });
+  await vi.waitFor(() => expect(complete).toBeTypeOf("function"));
+  complete({ job_id: "laj-check", status: "succeeded", result: {} });
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Signed in to Payroll Jira"));
+  expect(router.state.location.pathname).toBe("/sources");
+});
+
+test("a device Source's failed sign-in opens the connection step, where the owner sees what the device needs", async () => {
+  renderPage([deviceJiraNeedingSignIn()], {
+    ...ONLINE_ON_MACBOOK,
+    "POST /api/v1/local-agent/jobs": () => ({ job_id: "laj-check", status: "queued" }),
+    "GET /api/cloud/local-agent/jobs/laj-check": () => ({ job_id: "laj-check", status: "failed", result: { error: "principal_changed" } }),
+  });
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/src-jira/settings?step=connection");
+  expect(toast.error).toHaveBeenCalledWith("Could not sign in to Payroll Jira", {
+    description: "Signed in with a different account. Use the account this source was set up with, then try again.",
+  });
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+test("a device Source that signs in with a token offers Enter token, which opens the connection step", async () => {
+  const { calls } = renderPage([{ ...onDevice("src-wiki", "Release wiki", "online"), connection_status: { state: "action_required", reason: "authentication" } }]);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  const row = (await within(table).findByText("Release wiki")).closest("tr")!;
+  expect(within(row).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+  await userEvent.click(within(row).getByRole("button", { name: "Enter token" }));
+
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/src-wiki/settings?step=connection");
+  expect(calls.some((request) => request.method === "POST")).toBe(false);
+});
+
+test("another member's device Source opens the connection step, since only the execution owner stores its credential", async () => {
+  const { calls } = renderPage([deviceJiraNeedingSignIn({ viewerOwns: false })], ONLINE_ON_MACBOOK);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/src-jira/settings?step=connection");
+  expect(calls.some((request) => request.method === "POST")).toBe(false);
 });
