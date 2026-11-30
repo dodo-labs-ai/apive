@@ -544,3 +544,58 @@ def test_an_expired_attempt_does_not_hold_the_source_and_a_removed_device_ends_i
     assert removed.status_code == 200, removed.text
     assert _job_status(database, "job-expired") == ("failed", SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE)
     assert asyncio.run(database.leased_document_acquisition_job(source_id)) is None
+
+
+@pytest.mark.parametrize("route", ["source", "local_agent"])
+def test_sync_now_queues_the_acquisition_on_the_sources_execution_device(client, database, route):
+    # The Sources page starts a device Source's run through the local-agent jobs route.
+    source_id = _create(client)
+    assert _change(client, source_id, "device", device=DESKTOP).status_code == 200
+    if route == "source":
+        started = client.post(f"/api/v1/sources/{source_id}/sync", headers={PRINCIPAL_HEADER: CHANGER})
+    else:
+        started = client.post(
+            "/api/v1/local-agent/jobs",
+            headers={PRINCIPAL_HEADER: CHANGER},
+            json={
+                "source_id": source_id,
+                "source_type": "confluence",
+                "operation": DOCUMENT_ACQUISITION_OPERATION,
+                "payload": {"force_full_sync": False},
+            },
+        )
+
+    assert started.status_code in {201, 202}, started.text
+    job = asyncio.run(database.get_local_agent_job(started.json()["job_id"]))
+    assert (job["operation"], job["device_id"], job["execution_owner_user_id"]) == (
+        DOCUMENT_ACQUISITION_OPERATION,
+        DESKTOP,
+        CHANGER,
+    )
+    assert job["payload"]["config"]["spaces"] == ["ACME"]
+    # Sync now retries every failed item, whichever route starts it.
+    assert job["payload"]["retry_failed_items"] is True
+
+
+def test_sync_now_names_the_operation_its_source_runs_with(client, database):
+    source_id = _create(client)
+    assert _change(client, source_id, "device").status_code == 200
+
+    wrong = client.post(
+        "/api/v1/local-agent/jobs",
+        headers={PRINCIPAL_HEADER: CHANGER},
+        json={"source_id": source_id, "source_type": "confluence", "operation": "teams_sync", "payload": {}},
+    )
+    by_another = client.post(
+        "/api/v1/local-agent/jobs",
+        headers={PRINCIPAL_HEADER: CREATOR},
+        json={
+            "source_id": source_id,
+            "source_type": "confluence",
+            "operation": DOCUMENT_ACQUISITION_OPERATION,
+            "payload": {},
+        },
+    )
+
+    assert (wrong.status_code, wrong.json()["detail"]) == (400, "local_agent_operation_source_mismatch")
+    assert (by_another.status_code, by_another.json()["detail"]) == (403, "local_agent_sync_execution_owner_forbidden")

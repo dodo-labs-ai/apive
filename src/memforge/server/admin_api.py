@@ -546,6 +546,15 @@ def _require_source_management(request: Request, source: dict[str, Any]) -> None
 
 
 @dataclass(frozen=True)
+class _LocalCollectionTarget:
+    """Where a Source is collected on its execution owner's device: the operation, its owner, and the device if fixed."""
+
+    operation: str
+    owner: str
+    device_id: str | None
+
+
+@dataclass(frozen=True)
 class _RequestCorrectionAuthority:
     actor_user_id: str
     workspace_role: str
@@ -8872,19 +8881,13 @@ def create_admin_app(
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    async def _enqueue_local_source_collection_job(
-        request: Request,
-        db: Database,
-        source: dict[str, Any],
-        *,
-        force_full_sync: bool,
-        dry_run: bool = False,
-    ) -> dict[str, Any] | None:
-        """Queue the job that collects the Source on its execution owner's device, or ``None`` for a server Source.
+    def _local_collection_target(source: dict[str, Any]) -> _LocalCollectionTarget | None:
+        """Where the Source is collected on its execution owner's device, or ``None`` for a server Source.
 
-        A device Source's run starts with a ``document_acquisition`` job
-        (ADR 0058); a Source on its type's local-agent path, with that type's
-        operation.
+        A device Source's run starts with a ``document_acquisition`` job on its
+        execution device (ADR 0058); a Source on its type's local-agent path,
+        with that type's operation on any device of its owner. Every route that
+        starts a run of such a Source checks it here before building its job.
         """
         operation = source_collection_operation(source)
         if operation is None:
@@ -8897,29 +8900,57 @@ def create_admin_app(
                 status_code=409,
                 detail="local_agent_sync_execution_owner_required",
             )
-        if operation == DOCUMENT_ACQUISITION_OPERATION and not source.get("execution_device_id"):
+        if operation != DOCUMENT_ACQUISITION_OPERATION:
+            return _LocalCollectionTarget(operation, owner, None)
+        if not source.get("execution_device_id"):
             raise HTTPException(status_code=409, detail=EXECUTION_DEVICE_REQUIRED_DETAIL)
-        request_payload = {
-            "force_full_sync": force_full_sync,
-            "retry_failed_items": True,
-            **({"dry_run": True} if dry_run else {}),
-        }
-        if operation == DOCUMENT_ACQUISITION_OPERATION:
-            payload = await document_acquisition_job_payload(
-                db, request.app.state.document_store, source, request_payload
-            )
-        else:
-            payload = await local_agent_sync_job_payload(db, source, request_payload)
+        return _LocalCollectionTarget(operation, owner, source["execution_device_id"])
+
+    async def _local_collection_payload(
+        request: Request,
+        db: Database,
+        source: dict[str, Any],
+        target: _LocalCollectionTarget,
+        request_payload: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """The payload of the job that collects the Source at ``target``, as of the moment it is enqueued."""
+        if target.operation == DOCUMENT_ACQUISITION_OPERATION:
+            return await document_acquisition_job_payload(db, request.app.state.document_store, source, request_payload)
+        return await local_agent_sync_job_payload(db, source, request_payload)
+
+    async def _enqueue_local_source_collection_job(
+        request: Request,
+        db: Database,
+        source: dict[str, Any],
+        *,
+        force_full_sync: bool,
+        dry_run: bool = False,
+    ) -> dict[str, Any] | None:
+        """Queue the job that collects the Source on its execution owner's device, or ``None`` for a server Source."""
+        target = _local_collection_target(source)
+        if target is None:
+            return None
+        payload = await _local_collection_payload(
+            request,
+            db,
+            source,
+            target,
+            {
+                "force_full_sync": force_full_sync,
+                "retry_failed_items": True,
+                **({"dry_run": True} if dry_run else {}),
+            },
+        )
         job_id, created = await _enqueue_sync_local_agent_job(
             request,
             job_id=f"laj-{uuid.uuid4().hex}",
             source_id=source["id"],
             source_type=source["type"],
-            operation=operation,
+            operation=target.operation,
             payload=payload,
             created_by_user_id=resolve_request_principal(request),
-            execution_owner_user_id=owner,
-            device_id=source["execution_device_id"] if operation == DOCUMENT_ACQUISITION_OPERATION else None,
+            execution_owner_user_id=target.owner,
+            device_id=target.device_id,
         )
         return {
             "ok": True,
@@ -10663,15 +10694,16 @@ def create_admin_app(
             if source.get("status") != "active":
                 # Checked here, where the Source is read: the job store may keep jobs elsewhere.
                 raise HTTPException(status_code=409, detail="source_not_active")
-            operation = local_agent_sync_operation(source["type"], source.get("config"))
-            if operation != req.operation or source["type"] != req.source_type:
+            target = _local_collection_target(source)
+            if target is None or target.operation != req.operation or source["type"] != req.source_type:
                 raise HTTPException(status_code=400, detail="local_agent_operation_source_mismatch")
-            owner = execution_owner_user_id(source)
-            if owner is None:
-                raise HTTPException(status_code=409, detail="local_agent_sync_execution_owner_required")
-            if requester != owner:
+            if requester != target.owner:
                 raise HTTPException(status_code=403, detail="local_agent_sync_execution_owner_forbidden")
-            payload = await local_agent_sync_job_payload(db, source, payload)
+            # A manual run retries every failed item, whichever route starts it.
+            payload = await _local_collection_payload(
+                request, db, source, target, {**payload, "retry_failed_items": True}
+            )
+            owner, device_id = target.owner, target.device_id
         elif req.operation in {CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION}:
             source = await _token_entry_source(request, db, source_id, req.source_type)
             owner = requester
@@ -10726,6 +10758,7 @@ def create_admin_app(
                 payload=payload,
                 created_by_user_id=requester,
                 execution_owner_user_id=owner,
+                device_id=device_id,
                 retry_job_id=req.retry_job_id,
                 trigger="manual",
             )
