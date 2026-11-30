@@ -44,6 +44,7 @@ from tests.contracts.document_fakes import jira as jira_fakes
 from tests.device_report_fixture import DEVICE_ID, connect_device
 from tests.test_device_acquisition import DAEMON_SERVER
 from tests.test_device_executor_move import OWNER, TEST_SOURCE_KEY, Deployment, DeviceType, _Runtime, _sync_now_on_the_device
+from tests.generation_model_fixture import assume_generation_model
 
 SUBMITTED_AT = "2026-06-02T08:00:00+00:00"
 
@@ -78,6 +79,12 @@ GITHUB = DeviceType(
 # A local folder needs no provider: the Gene reads the files on the device itself.
 _NO_PROVIDER = SimpleNamespace(_Provider=lambda listing: SimpleNamespace(http=SimpleNamespace(serving=lambda module: nullcontext())))
 NOTES = {"ideas.md": "# Ideas\n\nShip smaller releases.\n", "team/plans.md": "# Plans\n\nMove the queue on Friday.\n"}
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
+
 
 
 @pytest.fixture(autouse=True)

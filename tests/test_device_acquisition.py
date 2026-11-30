@@ -84,12 +84,19 @@ from tests.test_sync_bookkeeping import (
     _OrderRecordingMemoryEngine,
     _skip_retry_delay,
 )
+from tests.generation_model_fixture import assume_generation_model
 
 SOURCE_ID = "src-wiki"
 WORKSPACE = "local"
 PAGE_ROOT = "1f3c2a4b5d6e4f708a9b0c1d2e3f4a5b"
 CONFIG = {"token": "wiki-token-secret", "root_pages": [PAGE_ROOT]}
 FIRST_RUN = datetime(2026, 11, 24, 10, 0, tzinfo=timezone.utc)
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
+
 
 
 @dataclass
@@ -351,6 +358,8 @@ class _RecordedRuntime:
         self._side = side
         self.doc_store = side.doc_store
         self.runtime_event_trace_sink = None
+        # The recorded extractor stands in for the model; the run only needs one to be callable.
+        self.structured_llm_client = object()
 
     def orchestrator(self) -> GeneSyncOrchestrator:
         return self._side.orchestrator()

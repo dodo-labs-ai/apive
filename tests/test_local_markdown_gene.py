@@ -32,6 +32,7 @@ from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
 from tests.test_device_acquisition import _routed_client
 from tests.test_device_executor_move import OWNER, Deployment, DeviceType
+from tests.generation_model_fixture import assume_generation_model
 
 SOURCE_ID = "src-notes"
 VAULT_ID = "notes"
@@ -43,6 +44,12 @@ NOTES = {
 _NO_PROVIDER = SimpleNamespace(
     _Provider=lambda listing: SimpleNamespace(http=SimpleNamespace(serving=lambda module: nullcontext()))
 )
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
+
 
 
 def _doc_id(relative_path: str) -> str:

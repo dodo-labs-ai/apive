@@ -102,6 +102,13 @@
   Source the check refuses names the cause: an item that cannot be rebuilt, two
   items that map to one Document, or a GitHub file the configured repository
   names differently.
+- Sources: a sync no longer starts while no generation model can be called.
+  Sync now, Full sync, a retry and a reprocess answer 409
+  `generation_model_unavailable` with a sentence that says why, and a scheduled
+  Source stays due until a model can be called. A run that finds no model once
+  it starts ends at once for that reason, without retrying and without marking
+  any Document failed. Until now such a run read every Document, failed each one
+  three times and kept nothing.
 
 - Search: a Memory that a newer Memory updates reports `freshness: outdated` in
   search results and recent-memory listings, beside the `relation_notice` that

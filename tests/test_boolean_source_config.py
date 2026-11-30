@@ -10,7 +10,6 @@ Scope fingerprints keep reading stored values as they are.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,6 +26,7 @@ from memforge.source_projection_config import canonical_projection_scope, projec
 from memforge.source_secrets import prepare_source_config_for_storage
 from memforge.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
+from tests.generation_model_fixture import runtime_with_model
 
 PAGES_SITE = "https://pages.example.test/org/site"
 
@@ -250,7 +250,7 @@ async def test_a_run_meeting_a_stored_odd_boolean_fails_without_a_retry(tmp_path
     worker = SourceSyncWorker(db, _config(tmp_path), worker_id="test-worker")
 
     async def build_runtime():
-        return SimpleNamespace(runtime_event_trace_sink=None)
+        return runtime_with_model(runtime_event_trace_sink=None)
 
     worker._build_runtime = build_runtime
     await worker.run_once()

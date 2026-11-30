@@ -29,12 +29,14 @@ from tests.test_sync_bookkeeping import (
     _OrderRecordingMemoryEngine,
     _skip_retry_delay,
 )
+from tests.generation_model_fixture import GENERATION_KEY
 
 
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "memforge")
     cfg.server.jwt_secret = "test-secret"
-    cfg.llm.enrichment_api_key = ""
+    # A sync starts only while a generation model can be called; no test calls it.
+    cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""
     cfg.sync.worker_enabled = False
     return cfg

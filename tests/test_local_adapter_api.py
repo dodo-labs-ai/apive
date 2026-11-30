@@ -13,12 +13,13 @@ from memforge.config import AppConfig
 from memforge.local_agent.source_contract import LocalAgentLease
 from memforge.storage.database import Database
 from memforge.storage.document_store import LocalDocumentStore
+from tests.generation_model_fixture import GENERATION_KEY
 
 
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "mem")
     cfg.server.jwt_secret = "test-secret"
-    cfg.llm.enrichment_api_key = ""
+    cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""
     # These tests exercise the adapter HTTP/package boundary. Background
     # scheduling and durable-worker behavior have dedicated contract suites;

@@ -25,6 +25,7 @@ from memforge.storage.database import Database
 from tests.test_document_absence import JIRA_CONFIG
 from tests.test_stored_input_currency import SOURCE_ID, Harness, JiraProvider
 from tests.test_stored_input_currency import db as db
+from tests.generation_model_fixture import runtime_with_model
 
 
 def _status_error(status: int) -> httpx.HTTPStatusError:
@@ -78,7 +79,7 @@ async def _worker_run(db: Database, monkeypatch, outcome: Callable[[], SyncState
 
     class Runtime:
         async def build_sync_runtime(self, *args, **kwargs):
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             return outcome()

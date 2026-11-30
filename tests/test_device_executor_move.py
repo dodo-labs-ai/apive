@@ -45,9 +45,16 @@ from tests.test_sync_bookkeeping import (
     _OrderRecordingMemoryEngine,
     _skip_retry_delay,
 )
+from tests.generation_model_fixture import assume_generation_model
 
 OWNER = "owner-a"
 TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
+
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,8 @@ class _Runtime:
         self.doc_store = doc_store
         self.extractor = extractor
         self.runtime_event_trace_sink = None
+        # The recorded extractor stands in for the model; the run only needs one to be callable.
+        self.structured_llm_client = object()
 
     def orchestrator(self) -> GeneSyncOrchestrator:
         engine = _OrderRecordingMemoryEngine(defer=False)

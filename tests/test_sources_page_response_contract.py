@@ -19,6 +19,7 @@ from memforge.server.admin_api import create_admin_app
 from memforge.storage.database import Database
 from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
 from tests.device_report_fixture import DAEMON_DEVICE, DEVICE_ID, connect_device, device_report
+from tests.generation_model_fixture import GENERATION_KEY
 
 SOURCE_KEYS = {
     "id",
@@ -143,7 +144,7 @@ STORAGE_ONLY_SOURCE_KEYS = {
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "memforge")
     cfg.server.jwt_secret = "test-secret"
-    cfg.llm.enrichment_api_key = ""
+    cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""
     cfg.sync.worker_enabled = False
     return cfg

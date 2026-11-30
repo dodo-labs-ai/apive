@@ -20,7 +20,12 @@ from memforge.evals.agent_evaluation import (
 )
 from memforge.auth import browser_session
 from memforge.genes import GENE_REGISTRY, create_gene, gene_class, source_type_supports_sync
-from memforge.llm.bindings import embedding_identity, resolve_active_binding, usable_invocation
+from memforge.llm.bindings import (
+    embedding_identity,
+    resolve_active_binding,
+    resolve_active_invocation,
+    usable_invocation,
+)
 from memforge.llm.embedding import (
     EmbeddingIndexMismatch,
     EmbeddingRuntime,
@@ -119,6 +124,30 @@ class SourcePausedError(RuntimeError):
 
 class SourceNotActiveError(RuntimeError):
     """Raised when sync is requested while a source lifecycle is not active."""
+
+
+GENERATION_MODEL_UNAVAILABLE = "generation_model_unavailable"
+GENERATION_MODEL_UNAVAILABLE_MESSAGE = (
+    "No generation model can be used, so MemForge cannot write memories from this source. "
+    "Set one up in Settings, then sync again."
+)
+# A run that processes what a local agent has already collected for its job.
+LOCAL_AGENT_TRIGGER = "local_agent"
+
+
+class GenerationModelUnavailable(RuntimeError):
+    """Raised when a sync would run while no generation model can be called.
+
+    A run writes Memories with the generation model, so without one it would
+    read every Document and keep nothing. A run is therefore not started, and
+    one that has started, including the processing of what a local agent has
+    already collected, ends at once for this one reason.
+    """
+
+    code = GENERATION_MODEL_UNAVAILABLE
+
+    def __init__(self) -> None:
+        super().__init__(GENERATION_MODEL_UNAVAILABLE_MESSAGE)
 
 
 class SourceSyncLeaseLost(RuntimeError):
@@ -1640,6 +1669,8 @@ class SourceSyncWorker:
                 raise SourceSyncBoundaryError("local-agent sync run is missing its input generation boundary")
 
             runtime = await self._build_runtime()
+            if runtime.structured_llm_client is None:
+                return await self._end_run_without_generation_model(run, source)
             self._relation_runtime = runtime
             if run.source_activity is None:
                 raise SourceSyncLeaseLost(
@@ -1810,6 +1841,26 @@ class SourceSyncWorker:
             next_attempt_at=next_attempt_at,
         )
 
+    async def _end_run_without_generation_model(self, run: SourceSyncRun, source: Mapping[str, Any]) -> SourceSyncRun:
+        """Fail a run that found no generation model to call, not retryable, and release its Source.
+
+        The model became unusable after the run was queued. The run reads
+        nothing, so no Document is recorded as failed; a sync started once a
+        model can be called again collects what this one would have.
+        """
+
+        failed = await self.db.fail_source_sync_run(
+            run.run_id,
+            worker_id=self.worker_id,
+            lease_attempt_count=run.lease_attempt_count,
+            error_message=GENERATION_MODEL_UNAVAILABLE_MESSAGE,
+            retryable=False,
+        )
+        if not failed:
+            raise SourceSyncLeaseLost(f"source sync lease lost before failing run {run.run_id} without a model")
+        await self._release_collection(run, source)
+        return run
+
     async def _end_stopped_run(self, run: SourceSyncRun, source: Mapping[str, Any] | None) -> SourceSyncRun:
         """Fail a run a person stopped, not retryable, and release its Source.
 
@@ -1897,6 +1948,15 @@ class SyncService:
         task = self.tasks.get(source_id)
         return bool(task and not task.done())
 
+    async def generation_model_available(self) -> bool:
+        """Whether a run started now could call a generation model: one is set up with a usable credential."""
+        return await resolve_active_invocation(self.db, self.config, "generation") is not None
+
+    async def require_generation_model(self) -> None:
+        """Refuse to start a run while no generation model can be called (:class:`GenerationModelUnavailable`)."""
+        if not await self.generation_model_available():
+            raise GenerationModelUnavailable()
+
     async def _ensure_source_can_sync(self, source_id: str) -> dict:
         source = await self.db.get_source(source_id)
         if source is None:
@@ -1926,8 +1986,15 @@ class SyncService:
         A ``manual`` or ``force`` sync, or one with ``retry_failed_items``,
         retries every failed Document of the Source; a local agent's sync
         carries that intent from the job a person requested.
+
+        A run starts only while a generation model can be called. A
+        ``local_agent`` run processes what its job already collected, so it is
+        queued regardless and the worker ends it if there is still no model:
+        refusing it would only send the agent to collect again.
         """
         source = await self._ensure_source_can_sync(source_id)
+        if trigger != LOCAL_AGENT_TRIGGER:
+            await self.require_generation_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
             raise ValueError("source config revision changed before sync enqueue")
         effective_config_revision = source_config_revision or (
@@ -1963,6 +2030,7 @@ class SyncService:
         and the configuration revision it acquired with.
         """
         source = await self._ensure_source_can_sync(source_id)
+        await self.require_generation_model()
         if not document_ids:
             raise ValueError("reprocess needs at least one Document")
         if not await self._has_sync_cursor(source_id):
@@ -1991,6 +2059,13 @@ class SyncService:
         for failure in await self.db.list_source_item_failures():
             if failure.recorded_by_another_release(release) and failure.stage != REMOVAL_STAGE:
                 failed_by_source.setdefault(failure.source_id, []).append(failure.document_id)
+        if failed_by_source and not await self.generation_model_available():
+            logger.info(
+                "Release %s queued no retry for the failed Documents of %d Source(s): no generation model can be called",
+                release,
+                len(failed_by_source),
+            )
+            return 0
         queued = 0
         for source_id, document_ids in sorted(failed_by_source.items()):
             try:
@@ -2007,7 +2082,13 @@ class SyncService:
                     source_id,
                 )
                 continue
-            except (ValueError, SourcePausedError, SourceNotActiveError, SourceSyncUnsupportedError) as exc:
+            except (
+                ValueError,
+                SourcePausedError,
+                SourceNotActiveError,
+                SourceSyncUnsupportedError,
+                GenerationModelUnavailable,
+            ) as exc:
                 logger.info("Release %s cannot retry the failed Documents of %s yet: %s", release, source_id, exc)
                 continue
             queued += 1
@@ -2099,7 +2180,7 @@ class SyncService:
         del delay_seconds
         try:
             run = await self.enqueue_source(source_id, trigger="request")
-        except (SourcePausedError, SourceNotActiveError, SourceSyncUnsupportedError):
+        except (SourcePausedError, SourceNotActiveError, SourceSyncUnsupportedError, GenerationModelUnavailable):
             return False
         return not run.coalesced
 

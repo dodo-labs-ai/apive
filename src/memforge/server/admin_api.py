@@ -212,6 +212,8 @@ from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
     DefaultRuntimeProvider,
+    GenerationModelUnavailable,
+    LOCAL_AGENT_TRIGGER,
     RuntimeHealthComponent,
     RuntimeProvider,
     SourceNotActiveError,
@@ -5387,6 +5389,11 @@ def create_admin_app(
             content={"detail": {"error": REINDEX_IN_PROGRESS, "message": REINDEX_IN_PROGRESS_MESSAGE}},
         )
 
+    @app.exception_handler(GenerationModelUnavailable)
+    async def generation_model_unavailable_handler(request: Request, exc: GenerationModelUnavailable):
+        """Answer a sync that cannot start without a generation model with its code and reason."""
+        return JSONResponse(status_code=409, content={"detail": {"error": exc.code, "message": str(exc)}})
+
     @app.exception_handler(EmbeddingIndexMismatch)
     @app.exception_handler(NoVectorIndex)
     async def waits_for_vector_index_handler(request: Request, exc: Exception):
@@ -8876,6 +8883,13 @@ def create_admin_app(
         request: Request,
         **job: Any,
     ) -> tuple[str, bool]:
+        """Queue a local-agent job that collects a Source for a run.
+
+        A dry run writes nothing; any other job is refused while no generation
+        model can be called, since its run would keep nothing it collects.
+        """
+        if not job["payload"].get("dry_run"):
+            await get_sync_service(request).require_generation_model()
         try:
             return await _job_store(request).enqueue_local_agent_job(workspace_id=get_workspace_id(request), **job)
         except ValueError as exc:
@@ -9115,7 +9129,7 @@ def create_admin_app(
             else:
                 run = await sync_service.enqueue_source(
                     source_id,
-                    trigger="local_agent",
+                    trigger=LOCAL_AGENT_TRIGGER,
                     force_full_sync=bool(lease_payload.get("force_full_sync")),
                     input_snapshot_id=snapshot_id,
                     source_config_revision=config_revision,
@@ -9194,7 +9208,7 @@ def create_admin_app(
         try:
             run = await sync_service.enqueue_source(
                 source_id,
-                trigger="local_agent",
+                trigger=LOCAL_AGENT_TRIGGER,
                 force_full_sync=bool(
                     lease_payload.get("force_full_sync")
                     if "force_full_sync" in lease_payload
