@@ -32,6 +32,7 @@ from tests.test_local_adapter_api import (
     _create_github_repo_source,
     _create_jira_source,
 )
+from tests.generation_model_fixture import runtime_with_model
 
 JOB = "job-confirm"
 EMPTY_DIGEST = snapshot_manifest_sha256([])
@@ -109,7 +110,7 @@ def _run_bound_snapshot(database: Database) -> SnapshotBinding | None:
         input_snapshot: SnapshotBinding | None = None
 
         async def build_sync_runtime(self, db, config, **kwargs):
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.input_snapshot = kwargs["input_snapshot"]

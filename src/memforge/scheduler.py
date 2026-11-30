@@ -152,6 +152,10 @@ class SyncScheduler:
         logger.error("Memory index health check found issues: %s", issue_counts)
 
     async def _sync_due_sources(self) -> None:
+        # A due Source stays due while no generation model can be called, and
+        # its run starts with the first scan after one can.
+        if not await self.sync_service.generation_model_available():
+            return
         try:
             await self.db.enqueue_due_local_agent_jobs(limit=50)
         except Exception:
