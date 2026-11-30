@@ -669,12 +669,13 @@ function tokenEntryJobs(store: FakeSetupJob = { status: "succeeded", result: { o
   } satisfies Parameters<typeof setupJobRoutes>[0];
 }
 
+type DeviceToken = NonNullable<SourceExecutionDevice["token"]>;
 const READY = { connection_status: { state: "ready", reason: null } } as const;
 const WIKI = "https://wiki.example.com";
 
 test("a site's token shows the sources that share it, and each change says what it affects", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const shared = { scope: "site", check: "accepted", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 1 } as const;
+  const shared: DeviceToken = { scope: "site", check: "accepted", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 1 };
   renderSetup("/sources/src-wiki/settings?step=connection", {
     sources: [deviceSource("secret", READY, WIKI, shared)],
     routes: setupJobRoutes(tokenEntryJobs(), created),
@@ -711,7 +712,7 @@ test("a site's token shows the sources that share it, and each change says what 
 
 test("a source's own token is replaced for the source alone, or given up for the site's", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const own = { scope: "source", check: null, shared_with: [], other_sources: 0 } as const;
+  const own: DeviceToken = { scope: "source", check: null, shared_with: [], other_sources: 0 };
   renderSetup("/sources/src-wiki/settings?step=connection", {
     sources: [deviceSource("secret", READY, WIKI, own)],
     routes: setupJobRoutes(tokenEntryJobs(), created),
@@ -730,7 +731,7 @@ test("a source's own token is replaced for the source alone, or given up for the
 
 test("a site's token refused for this source opens the fields for a token of its own", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const refused = { scope: "site", check: "refused", shared_with: [], other_sources: 0 } as const;
+  const refused: DeviceToken = { scope: "site", check: "refused", shared_with: [], other_sources: 0 };
   renderSetup("/sources/src-wiki/settings?step=connection", {
     sources: [deviceSource("secret", undefined, WIKI, refused)],
     routes: setupJobRoutes(tokenEntryJobs(), created),
@@ -760,7 +761,7 @@ test("a site's token refused for this source opens the fields for a token of its
 });
 
 test("a site's token the computer is still checking with this source offers a token of its own meanwhile", async () => {
-  const pending = { scope: "site", check: "pending", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 0 } as const;
+  const pending: DeviceToken = { scope: "site", check: "pending", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 0 };
   renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret", undefined, WIKI, pending)] });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
@@ -1079,6 +1080,7 @@ test("a device source whose folder is missing shows Finish setup with the folder
         required_version: "0.2.0b7",
         credential: "secret",
         credential_site: null,
+        token: null,
       },
     },
   });

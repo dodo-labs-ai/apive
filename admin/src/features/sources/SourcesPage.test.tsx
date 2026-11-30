@@ -800,6 +800,7 @@ function onDevice(id: string, name: string, state: DeviceState, { device = "Alex
         required_version: "0.2.0b7",
         credential: "secret",
         credential_site: null,
+        token: null,
       },
     },
   });
