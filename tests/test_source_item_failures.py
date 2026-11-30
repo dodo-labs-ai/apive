@@ -34,6 +34,13 @@ from tests.test_stored_input_currency import (
     synced,
 )
 from tests.test_sync_bookkeeping import ProjectionFragmentRecordingExtractor
+from tests.generation_model_fixture import assume_generation_model, runtime_with_model
+
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
 
 SCHEDULED = FailedItemRetry.RETRYABLE
 
@@ -404,7 +411,7 @@ class _CapturingRuntimeProvider:
         self.calls: list[dict] = []
 
     async def build_sync_runtime(self, db, config, **kwargs):
-        return object()
+        return runtime_with_model()
 
     async def run_source_sync(self, **kwargs):
         self.calls.append(kwargs)

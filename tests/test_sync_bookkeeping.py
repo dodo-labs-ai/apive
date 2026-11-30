@@ -123,6 +123,13 @@ from tests.llm_fixture import AdmittingClient, NoopMemoryExtractor, fixture_requ
 from tests.unit_support_fixture import active_support_evidence
 from tests.embedding_fixture import unconfigured_embedding
 from tests.gene_fixture import FakeGene
+from tests.generation_model_fixture import assume_generation_model, runtime_with_model
+
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
 
 
 @pytest.fixture
@@ -7259,6 +7266,7 @@ async def test_source_sync_worker_executes_leased_run_and_completes_it(db: Datab
             self.vector_delivery_source_ids: list[str] = []
             self.memory_store = self
             self.runtime_event_trace_sink = RecordingRuntimeEventTraceSink()
+            self.structured_llm_client = object()
 
         async def build_sync_runtime(
             self,
@@ -7379,7 +7387,7 @@ async def test_source_sync_worker_gives_each_retry_attempt_a_new_lifecycle_cycle
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.lifecycle_cycle_ids.append(str(kwargs["lifecycle_cycle_id"]))
@@ -7499,7 +7507,7 @@ async def test_source_sync_worker_does_not_reprocess_unchanged_complete_input_sn
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.force_full_sync = kwargs["force_full_sync"]
@@ -7596,7 +7604,7 @@ async def test_source_sync_worker_binds_a_device_run_to_the_answers_and_listings
         input_snapshot: SnapshotBinding | None = None
 
         async def build_sync_runtime(self, db, config, **kwargs):
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.input_snapshot = kwargs["input_snapshot"]
@@ -7639,6 +7647,7 @@ async def test_source_sync_worker_preserves_empty_incremental_local_snapshot(db:
             self.source: dict | None = None
             self.input_snapshot: SnapshotBinding | None = None
             self.runtime_event_trace_sink = None
+            self.structured_llm_client = object()
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
@@ -7703,7 +7712,7 @@ async def test_source_sync_worker_binds_no_snapshot_for_direct_cloud_jira(
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.input_snapshot = kwargs["input_snapshot"]
@@ -7931,7 +7940,7 @@ async def test_legacy_snapshot_run_uses_snapshot_membership_without_watermark(
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.source = kwargs["source"]
@@ -8050,7 +8059,7 @@ async def test_source_sync_worker_consumes_only_inputs_at_run_watermark(db: Data
 
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             self.source = kwargs["source"]
@@ -8193,7 +8202,7 @@ async def test_source_sync_worker_delays_retryable_failure(db: Database):
             document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         ):
             del db, config, extraction_pool, document_lifecycle_admission
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8294,7 +8303,7 @@ async def test_source_sync_worker_persists_initial_progress_before_provider_work
     class PausingRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8354,7 +8363,7 @@ async def test_source_sync_worker_retries_failed_final_state(db: Database):
             document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         ):
             del db, config, extraction_pool, document_lifecycle_admission
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8403,7 +8412,7 @@ async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Dat
     class TerminalStateRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8464,7 +8473,7 @@ async def test_source_sync_worker_does_not_replay_partial_final_state(db: Databa
     class PartialStateRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8529,7 +8538,7 @@ async def test_source_sync_worker_heartbeats_while_run_is_active(db: Database):
             document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         ):
             del db, config, extraction_pool, document_lifecycle_admission
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             db = kwargs["db"]
@@ -8582,7 +8591,7 @@ async def test_source_sync_worker_persists_pipeline_progress_while_run_is_active
     class ProgressRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             kwargs["progress_callback"](
@@ -8659,7 +8668,7 @@ async def test_source_sync_worker_resumes_progress_from_an_expired_lease(db: Dat
     class RecoveredProgressRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
             del db, config, kwargs
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             kwargs["progress_callback"](
@@ -8830,7 +8839,7 @@ async def test_source_sync_worker_does_not_complete_after_losing_lease(db: Datab
             document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         ):
             del db, config, extraction_pool, document_lifecycle_admission
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8887,7 +8896,7 @@ async def test_source_sync_worker_run_forever_polls_until_cancelled(db: Database
             document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         ):
             del db, config, extraction_pool, document_lifecycle_admission
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -8961,7 +8970,7 @@ async def test_source_sync_worker_interleaves_relation_work_during_source_backlo
         source_runs += 1
         if source_runs == 3:
             raise asyncio.CancelledError
-        return object()
+        return runtime_with_model()
 
     async def process_relation_slice():
         nonlocal relation_slices
@@ -9340,7 +9349,7 @@ async def test_sync_service_passes_shared_extraction_pool_to_runtime_provider(db
         ):
             del db, config, document_lifecycle_admission
             self.extraction_pools.append(extraction_pool)
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs
@@ -9399,7 +9408,7 @@ async def test_sync_service_passes_shared_document_lifecycle_admission_to_runtim
         ):
             del db, config, extraction_pool
             self.document_lifecycle_admissions.append(document_lifecycle_admission)
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             del kwargs

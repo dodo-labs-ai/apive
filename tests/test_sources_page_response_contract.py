@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from memforge.config import AppConfig
 from memforge.server.admin_api import create_admin_app
 from memforge.storage.database import Database
+from tests.generation_model_fixture import GENERATION_KEY
 
 SOURCE_KEYS = {
     "id",
@@ -141,7 +142,7 @@ STORAGE_ONLY_SOURCE_KEYS = {
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "memforge")
     cfg.server.jwt_secret = "test-secret"
-    cfg.llm.enrichment_api_key = ""
+    cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""
     cfg.sync.worker_enabled = False
     return cfg

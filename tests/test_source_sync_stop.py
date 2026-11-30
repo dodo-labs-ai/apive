@@ -27,6 +27,13 @@ from tests.test_sync_bookkeeping import (
     StubDocumentStore,
     _skip_retry_delay,
 )
+from tests.generation_model_fixture import assume_generation_model, runtime_with_model
+
+
+@pytest.fixture(autouse=True)
+def _generation_model(monkeypatch):
+    """The syncs of these tests start as they would with a generation model set up."""
+    assume_generation_model(monkeypatch)
 
 NOW = datetime(2026, 10, 23, 8, 0, tzinfo=timezone.utc)
 
@@ -256,7 +263,7 @@ class _WorkspaceRuntime:
 
     async def build_sync_runtime(self, db, config, *, extraction_pool=None, document_lifecycle_admission=None):
         del db, config, extraction_pool, document_lifecycle_admission
-        return object()
+        return runtime_with_model()
 
     async def run_source_sync(self, **kwargs):
         self.calls += 1
@@ -381,7 +388,7 @@ async def test_a_worker_whose_retryable_failure_became_a_stop_ends_the_run(db: D
 
     class StoppedWhileFailing:
         async def build_sync_runtime(self, *args, **kwargs):
-            return object()
+            return runtime_with_model()
 
         async def run_source_sync(self, **kwargs):
             await db.request_source_sync_stop(source_id=source_id)

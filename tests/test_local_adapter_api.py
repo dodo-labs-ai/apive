@@ -20,6 +20,7 @@ from memforge.models import ContentItem, require_attested_content
 from memforge.storage.database import Database
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.source_artifacts import SourceArtifactContractError
+from tests.generation_model_fixture import GENERATION_KEY
 
 
 class _EmptySourceInputDatabase:
@@ -101,7 +102,7 @@ async def test_github_package_artifact_io_does_not_block_event_loop(tmp_path: Pa
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "mem")
     cfg.server.jwt_secret = "test-secret"
-    cfg.llm.enrichment_api_key = ""
+    cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""
     # These tests exercise the adapter HTTP/package boundary. Background
     # scheduling and durable-worker behavior have dedicated contract suites;

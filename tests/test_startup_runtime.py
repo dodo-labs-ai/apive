@@ -6,7 +6,6 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import create_autospec
 
 import pytest
@@ -19,6 +18,7 @@ from memforge.models import Memory, SyncState, Visibility, content_hash
 from memforge.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
 from tests.vector_index_fixture import use_collection_as_index
+from tests.generation_model_fixture import runtime_with_model
 
 TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 
@@ -3411,7 +3411,7 @@ async def test_a_conversation_run_syncs_within_its_collection_attempt_and_then_d
     synced: dict[str, object] = {}
 
     async def build_runtime():
-        return SimpleNamespace(runtime_event_trace_sink=None)
+        return runtime_with_model(runtime_event_trace_sink=None)
 
     async def run_source_sync(run, **kwargs):
         synced.update(kwargs)
