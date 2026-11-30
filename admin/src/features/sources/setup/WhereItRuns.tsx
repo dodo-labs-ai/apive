@@ -12,6 +12,7 @@ import type { Source, SourceExecutionDevice } from "../model/types";
 import { useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
 import type { ConfigField } from "./model/configForm";
+import { deviceTokenStep, tokenEntryLine, type TokenChange, type TokenScope } from "./model/deviceToken";
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 
@@ -120,7 +121,7 @@ export function DeviceChoicePanel({ choice, moving, namesDeviceFolder }: { choic
                 choices={choice.devices.map((device) => ({
                   value: device.id,
                   label: device.name,
-                  description: `${DEVICE_STATES[device.state].label} · MemForge ${device.version}`,
+                  description: `${DEVICE_STATES[device.state].label}, runs MemForge ${device.version}`,
                 }))}
                 value={choice.chosen?.id ?? ""}
                 onValueChange={choice.choose}
@@ -193,12 +194,12 @@ function missingFolders(device: SourceExecutionDevice): string[] {
  * setup, naming the folder and the device; a credential is stored on the
  * device, a token entered here and sealed to the device (`tokenFields`, the
  * type's secret fields the configuration shows) or a browser session the
- * Sign in action captures there with a `credential_check` job. The owner of
- * a Source that signs in with a token can replace the token once it is
- * stored, such as after rotating it at the provider. Whoever may change
- * where the Source runs (`onMove`) can choose another computer, which opens
- * the device choice: Move while the device is offline, Change computer
- * otherwise. `typeLabel` is the type's display name.
+ * Sign in action captures there with a `credential_check` job. For a token,
+ * the owner sees which token the device uses and which other Sources share
+ * it, and each change is labelled with what it affects (`deviceTokenStep`).
+ * Whoever may change where the Source runs (`onMove`) can choose another
+ * computer, which opens the device choice: Move while the device is offline,
+ * Change computer otherwise. `typeLabel` is the type's display name.
  */
 export function DeviceSetupStep({
   source,
@@ -212,7 +213,10 @@ export function DeviceSetupStep({
   onMove?: () => void;
 }) {
   const signIn = useCredentialCheck();
-  const [replacing, setReplacing] = useState(false);
+  // The fields a change opened, for the token in use then: a report of another token, or another check, closes them.
+  const [changing, setChanging] = useState<{ scope: TokenScope; token: string } | null>(null);
+  // A change's fields close once the device stores the token, and the step says so while the token in use stays.
+  const [savedFor, setSavedFor] = useState<string | null>(null);
   const device = source.execution?.device;
   if (!device) return null;
   const owner = source.ownership.viewer_is_execution_owner;
@@ -221,6 +225,21 @@ export function DeviceSetupStep({
   const entersToken = owner && device.credential === "secret";
   const folders = missingFolders(device);
   const deviceName = device.name ?? "its owner's computer";
+  const token = entersToken
+    ? deviceTokenStep(device, ready ? "ready" : needsCredential ? "needs_credential" : "waiting", typeLabel, deviceName)
+    : null;
+  const reported = `${device.token?.scope ?? "none"} ${device.token?.check ?? ""}`;
+  const open = changing?.token === reported ? changing.scope : null;
+  const saved = savedFor === reported;
+  const change = (scope: TokenScope) => {
+    setSavedFor(null);
+    setChanging({ scope, token: reported });
+  };
+  const close = () => setChanging(null);
+  const closeSaved = () => {
+    setChanging(null);
+    setSavedFor(reported);
+  };
 
   return (
     <section aria-label="Your computer" className="space-y-3 rounded-lg border p-4">
@@ -233,6 +252,10 @@ export function DeviceSetupStep({
             </p>
           ))}
         </Notice>
+      ) : token ? (
+        <Notice tone={token.tone} icon={token.tone === "warn" ? AlertTriangle : Info} title={token.title}>
+          {token.summary}
+        </Notice>
       ) : (
         <Notice
           tone={ready ? "ok" : needsCredential ? "warn" : "idle"}
@@ -242,31 +265,58 @@ export function DeviceSetupStep({
           {ready
             ? "Its credential is stored on that computer."
             : needsCredential
-              ? `${deviceName} holds no credential for this source yet.${owner ? (entersToken ? " Enter its token below." : " Sign in below.") : ""}`
+              ? `${deviceName} holds no credential for this source yet.${owner ? " Sign in below." : ""}`
               : "It syncs once that computer reports it is ready."}
         </Notice>
       )}
-      {entersToken && !needsCredential ? (
-        replacing ? (
-          <DeviceTokenForm
-            source={source}
-            typeLabel={typeLabel}
-            device={device}
-            deviceName={deviceName}
-            fields={tokenFields}
-            onCancel={() => setReplacing(false)}
-          />
-        ) : (
-          <Button type="button" size="xs" variant="outline" onClick={() => setReplacing(true)}>
-            Replace token
-          </Button>
-        )
-      ) : null}
-      {needsCredential ? (
+      {token === null ? null : open !== null ? (
+        <DeviceTokenForm
+          key={open}
+          source={source}
+          device={device}
+          deviceName={deviceName}
+          fields={tokenFields}
+          scope={open}
+          line={tokenEntryLine(device, open, typeLabel, deviceName)}
+          onSaved={closeSaved}
+          onCancel={close}
+        />
+      ) : token.entry ? (
+        <DeviceTokenForm
+          key={token.entry.scope}
+          source={source}
+          device={device}
+          deviceName={deviceName}
+          fields={tokenFields}
+          scope={token.entry.scope}
+          line={tokenEntryLine(device, token.entry.scope, typeLabel, deviceName)}
+          alternative={token.entry.alternative ?? undefined}
+          onAlternative={change}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {saved ? (
+            <p role="status" className="flex items-center gap-1.5 text-sm text-tone-ok-foreground">
+              <CheckCircle2 aria-hidden className="size-4" />
+              Saved on {deviceName}. Signed in.
+            </p>
+          ) : null}
+          {token.changes.map((option, index) => (
+            <Button
+              key={option.label}
+              type="button"
+              size="xs"
+              variant={index === 0 ? "outline" : "ghost"}
+              onClick={() => change(option.scope)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {needsCredential && !entersToken ? (
         !owner ? (
           <p className="text-sm text-muted-foreground">Only the person whose computer runs this source can store its credential.</p>
-        ) : entersToken ? (
-          <DeviceTokenForm source={source} typeLabel={typeLabel} device={device} deviceName={deviceName} fields={tokenFields} />
         ) : (
           <div className="space-y-1.5">
             <p className="text-sm text-muted-foreground">Sign in with the browser on that computer. MemForge keeps the session there.</p>
@@ -305,49 +355,41 @@ export function DeviceSetupStep({
   );
 }
 
-const SCOPE_CHOICES = (typeLabel: string, site: string, deviceName: string) => [
-  {
-    value: "site",
-    label: `All ${typeLabel} sources at ${site} on ${deviceName}`,
-    description: "Enter the token once; every source of this site on that computer, in every workspace, uses it.",
-  },
-  {
-    value: "source",
-    label: "Only this source",
-    description: "Keeps a token of its own, for another account. A site token no other source uses is deleted.",
-  },
-];
-
 /**
- * The token step of a device Source that signs in with a token: the type's
- * secret fields and, for a type that shares its token at a site, whether the
- * token serves the site or this Source alone. Save to <device> seals the
+ * The fields of a token for a device Source, kept for `scope`: the site's
+ * token or the Source's own, as `line` says. Save to <device> seals the
  * token in this page to a one-time key of that computer, which signs in to
  * the provider with it and stores it only when the provider accepts it; a
  * token the provider refuses leaves the stored one as it was. Entering a
- * token needs a secure page, which is what WebCrypto requires. `onCancel`,
- * when replacing a stored token, closes the form.
+ * token needs a secure page, which is what WebCrypto requires.
+ * `alternative` offers the other scope beside fields opened at once, through
+ * `onAlternative`; `onSaved` and `onCancel` close fields a change opened.
  */
 function DeviceTokenForm({
   source,
-  typeLabel,
   device,
   deviceName,
   fields,
+  scope,
+  line,
+  alternative,
+  onAlternative,
+  onSaved,
   onCancel,
 }: {
   source: Source;
-  typeLabel: string;
   device: SourceExecutionDevice;
   deviceName: string;
   fields: readonly ConfigField[];
+  scope: TokenScope;
+  line: string;
+  alternative?: TokenChange;
+  onAlternative?: (scope: TokenScope) => void;
+  onSaved?: () => void;
   onCancel?: () => void;
 }) {
   const entry = useTokenEntry();
   const [values, setValues] = useState<Record<string, string>>({});
-  // A new token serves the site by default. A replacement names its scope: the page cannot tell whether the Source
-  // reads with the site's token or its own, and replacing the site's token changes what every Source there reads.
-  const [scope, setScope] = useState<"site" | "source" | null>(device.credential_site ? (onCancel ? null : "site") : "source");
   const site = device.credential_site ?? null;
   const missing = fields.filter((field) => field.required && !(values[field.key] ?? "").trim());
   const reachable = device.state === "online";
@@ -360,13 +402,12 @@ function DeviceTokenForm({
     );
   }
 
-  const canSave = !entry.isPending && missing.length === 0 && reachable && scope !== null;
+  const canSave = !entry.isPending && missing.length === 0 && reachable;
 
   function save() {
     const secrets = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
     setValues({});
-    if (scope === null) return;
-    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets);
+    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets, onSaved);
   }
 
   /** Enter saves the token, and never submits the Source's form around the step. */
@@ -392,20 +433,7 @@ function DeviceTokenForm({
           />
         </div>
       ))}
-      {site ? (
-        <div className="space-y-1.5">
-          <p id="device-token-scope-label" className="text-sm font-medium">
-            Use this token for
-          </p>
-          <ChoiceGroup
-            id="device-token-scope"
-            aria-labelledby="device-token-scope-label"
-            choices={SCOPE_CHOICES(typeLabel, site, deviceName)}
-            value={scope ?? ""}
-            onValueChange={(next) => setScope(next as "site" | "source")}
-          />
-        </div>
-      ) : null}
+      <p className="text-sm text-muted-foreground">{line}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={!canSave} onClick={save}>
           {entry.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
@@ -414,6 +442,11 @@ function DeviceTokenForm({
         {onCancel && !entry.isPending ? (
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
+          </Button>
+        ) : null}
+        {alternative && onAlternative && !entry.isPending ? (
+          <Button type="button" size="sm" variant="ghost" onClick={() => onAlternative(alternative.scope)}>
+            {alternative.label}
           </Button>
         ) : null}
         {!reachable ? <span className="text-sm text-muted-foreground">{deviceName} must be online and up to date.</span> : null}

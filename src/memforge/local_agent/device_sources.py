@@ -6,8 +6,9 @@ one of them, what this machine holds of what the type needs: a stored value
 for each required secret field the configuration shows, a browser session
 for a configuration that signs in with one, and an existing, readable folder
 at each of the type's device locations. A type that needs none of these is
-ready as soon as the device runs. The device report carries that readiness to
-the server with every lease and job heartbeat.
+ready as soon as the device runs. The device report carries that readiness,
+with the token the device runs each Source with, to the server with every
+lease and job heartbeat.
 
 ``GET /local-agent/status`` names the caller's device Sources with the device
 that executes each; :func:`device_source_states` tells, per Source this
@@ -80,7 +81,7 @@ def _readable_folder(value: object) -> bool:
 def source_readiness_on_device(
     source_id: str, source_type: str, config: Mapping[str, Any], credentials: DeviceCredentialStore
 ) -> DeviceSourceReadiness:
-    """Whether this device holds what the Source's type needs on this machine, else why not."""
+    """Whether this device holds what the Source's type needs on this machine, else why not, and the token it uses."""
 
     from memforge.source_types import source_type_descriptor
 
@@ -92,7 +93,7 @@ def source_readiness_on_device(
         value = config.get(field)
         if not _readable_folder(value):
             reasons.append(NotReadyReason(kind=NOT_READY_LOCATION, field=field, path=str(value or "")))
-    return DeviceSourceReadiness(reasons=tuple(reasons))
+    return DeviceSourceReadiness(reasons=tuple(reasons), token=credentials.token_of(source_id, source_type, config))
 
 
 def readiness_of_sources(

@@ -7,7 +7,10 @@ Besides the jobs, every lease answer names:
   of them with its next lease and heartbeats, and deletes the credentials it
   holds, on the server it leases from, for every other Source: one deleted,
   moved to the server or moved to another device. A site's token goes once
-  none of them uses it. It holds nothing for another server there.
+  none of them uses it. It holds nothing for another server there. Before its
+  next lease (:meth:`DeviceLeaseAnswers.check_site_tokens`), it signs each of
+  them in with its site's token where that token has not yet signed in with
+  the Source's configuration.
 - ``server``: the server's MemForge version and the acquisition contract of
   each document type. A device whose contracts differ takes none of their
   jobs; the daemon says so in one log line when its contracts stop matching
@@ -19,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from memforge.local_agent.credential_check import SiteTokenChecks
 from memforge.local_agent.device_credentials import DeviceCredentialStore
 from memforge.local_agent.device_report import declared_acquisition_contracts
 
@@ -31,8 +35,11 @@ UPGRADE_COMMAND = "memforge upgrade"
 class DeviceLeaseAnswers:
     """Applies each lease answer to this device: keeps the Sources it executes, releases credentials, tracks contracts."""
 
-    def __init__(self, credentials: DeviceCredentialStore, *, log: Callable[[str], None]) -> None:
+    def __init__(
+        self, credentials: DeviceCredentialStore, *, site_tokens: SiteTokenChecks, log: Callable[[str], None]
+    ) -> None:
         self._credentials = credentials
+        self._site_tokens = site_tokens
         self._log = log
         self._matching: bool | None = None
         self._sources: tuple[Mapping[str, Any], ...] = ()
@@ -42,6 +49,11 @@ class DeviceLeaseAnswers:
         """The Sources the latest lease answer says this device executes; none before the first answer."""
 
         return self._sources
+
+    def check_site_tokens(self) -> None:
+        """Sign the Sources the latest answer named in with their site's token, where it has no answer for them yet."""
+
+        self._site_tokens.check(self._sources)
 
     def observe(self, answer: Mapping[str, Any]) -> None:
         executed = answer.get(EXECUTED_SOURCES_FIELD)

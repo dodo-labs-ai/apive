@@ -6195,6 +6195,8 @@ export interface components {
              * @enum {string}
              */
             state: "online" | "offline" | "update_required";
+            /** @description The token the device runs the Source with, from its latest report; null when it holds none for the Source, has not reported it yet, or the viewer is not the execution owner. */
+            token: components["schemas"]["SourceTokenInUseResponse"] | null;
         };
         /** SourceExecutionResponse */
         SourceExecutionResponse: {
@@ -6948,6 +6950,33 @@ export interface components {
             /** Source Id */
             source_id: string;
         };
+        /**
+         * SourceTokenInUseResponse
+         * @description The token the execution device runs a device Source with, and the other Sources that share it.
+         */
+        SourceTokenInUseResponse: {
+            /**
+             * Check
+             * @description For a site's token, whether it has signed in with this Source's configuration: accepted, refused, or pending until the device has the provider's answer; null for the Source's own token.
+             */
+            check: ("accepted" | "refused" | "pending") | null;
+            /**
+             * Other Sources
+             * @description How many more Sources use that token on the device, such as Sources of other workspaces.
+             */
+            other_sources: number;
+            /**
+             * Scope
+             * @description site: the token the device holds for the Source's site; source: the Source's own token.
+             * @enum {string}
+             */
+            scope: "site" | "source";
+            /**
+             * Shared With
+             * @description The other Sources the viewer sees that use the site's token on the device, by name: every one whose check is not refused. For the Source's own token, the Sources a token stored for the site would change.
+             */
+            shared_with: components["schemas"]["TokenSharingSourceResponse"][];
+        };
         /** SourceUpdatedResponse */
         SourceUpdatedResponse: {
             /** Id */
@@ -7165,6 +7194,13 @@ export interface components {
             displayName: string;
             /** Id */
             id: string;
+        };
+        /** TokenSharingSourceResponse */
+        TokenSharingSourceResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** UnqueuedSource */
         UnqueuedSource: {

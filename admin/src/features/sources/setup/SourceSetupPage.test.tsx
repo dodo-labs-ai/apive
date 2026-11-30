@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Source } from "@/api";
+import type { SourceExecutionDevice } from "../model/types";
 import { errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes, type FakeSetupJob } from "@/test/setupJobs";
@@ -452,7 +453,12 @@ test("leaving with unsaved changes asks first", async () => {
 const DEVICE_PUBLIC_KEY = "BL18c7iLLptM7aYgIrLai-Exk6W1btwm5994QuJM0LXrBgWtp72oOsaiuA1-MUBA-kf_Frg7rIXO2wFEUbt85xo";
 
 /** A Source that runs on the viewer's device, which no device report names yet. */
-function deviceSource(credential: "secret" | "browser_session", overrides: Partial<Source> = {}, site: string | null = null): Source {
+function deviceSource(
+  credential: "secret" | "browser_session",
+  overrides: Partial<Source> = {},
+  site: string | null = null,
+  token: SourceExecutionDevice["token"] = null,
+): Source {
   return makeSource({
     config: { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY"] },
     connection_status: { state: "action_required", reason: "authentication" },
@@ -469,6 +475,7 @@ function deviceSource(credential: "secret" | "browser_session", overrides: Parti
         required_version: "0.2.0b7",
         credential,
         credential_site: site,
+        token,
       },
     },
     ...overrides,
@@ -505,7 +512,7 @@ test("Where it runs on My computer creates the source without its secret once a 
   // A single computer is chosen already.
   const computer = await screen.findByRole("radio", { name: /Alex's MacBook/ });
   expect(computer).toBeChecked();
-  expect(within(screen.getByRole("region", { name: "Your computers" })).getByText(/Online · MemForge 0.2.0b7/)).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Your computers" })).getByText(/Online, runs MemForge 0.2.0b7/)).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
   await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
@@ -625,7 +632,9 @@ test("a device source's token is entered here and reaches its computer sealed, n
 
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(within(step).getByText("Sign in required")).toBeInTheDocument();
-  expect(within(step).getByRole("radio", { name: /All Confluence sources at https:\/\/wiki.example.com on Alex's MacBook/ })).toBeChecked();
+  expect(within(step).getByText("Alex's MacBook holds no token for this source yet. Enter it below.")).toBeInTheDocument();
+  expect(within(step).getByText("Kept on Alex's MacBook for every Confluence source at wiki.example.com.")).toBeInTheDocument();
+  expect(within(step).getByRole("button", { name: "Use a separate token for this source" })).toBeInTheDocument();
   const save = within(step).getByRole("button", { name: "Save to Alex's MacBook" });
   expect(save).toBeDisabled();
   await userEvent.type(within(step).getByLabelText("Personal Access Token"), "typed-token-123");
@@ -660,31 +669,115 @@ function tokenEntryJobs(store: FakeSetupJob = { status: "succeeded", result: { o
   } satisfies Parameters<typeof setupJobRoutes>[0];
 }
 
-test("the owner replaces a stored token, and only the owner", async () => {
+const READY = { connection_status: { state: "ready", reason: null } } as const;
+const WIKI = "https://wiki.example.com";
+
+test("a site's token shows the sources that share it, and each change says what it affects", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const ready = { connection_status: { state: "ready", reason: null } } as const;
+  const shared = { scope: "site", check: "accepted", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 1 } as const;
   renderSetup("/sources/src-wiki/settings?step=connection", {
-    sources: [deviceSource("secret", ready, "https://wiki.example.com")],
+    sources: [deviceSource("secret", READY, WIKI, shared)],
     routes: setupJobRoutes(tokenEntryJobs(), created),
   });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(
+    within(step).getByText(
+      "Alex's MacBook signs in to wiki.example.com with the Confluence token it holds for that site. Release notes and 1 other source use it too.",
+    ),
+  ).toBeInTheDocument();
   expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
-  await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
+  expect(within(step).queryByRole("radio")).not.toBeInTheDocument();
+
+  await userEvent.click(within(step).getByRole("button", { name: "Use a separate token for this source" }));
+  expect(within(step).getByText("Kept on Alex's MacBook for this source only.")).toBeInTheDocument();
   await userEvent.click(within(step).getByRole("button", { name: "Cancel" }));
+
+  await userEvent.click(within(step).getByRole("button", { name: "Replace the token for all 3 sources" }));
+  expect(
+    within(step).getByText(
+      "Kept on Alex's MacBook for every Confluence source at wiki.example.com. Alex's MacBook then checks it again with the other sources that use it.",
+    ),
+  ).toBeInTheDocument();
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "rotated-token");
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  // Once the computer stores it, the fields close and the step says so.
+  expect(await within(step).findByText("Saved on Alex's MacBook. Signed in.")).toBeInTheDocument();
   expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+  expect(created[1]).toMatchObject({ payload: { scope: "site" } });
+});
+
+test("a source's own token is replaced for the source alone, or given up for the site's", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const own = { scope: "source", check: null, shared_with: [], other_sources: 0 } as const;
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret", READY, WIKI, own)],
+    routes: setupJobRoutes(tokenEntryJobs(), created),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText("Alex's MacBook signs in with a token kept for this source only.")).toBeInTheDocument();
+  expect(within(step).getByRole("button", { name: "Enter a token for every Confluence source at wiki.example.com instead" })).toBeInTheDocument();
   await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
   await userEvent.type(within(step).getByLabelText("Personal Access Token"), "rotated-token");
-  // The page cannot tell whether the source reads with the site's token or its own, so a replacement names its scope.
-  expect(within(step).getByRole("radio", { name: /All Confluence sources at/ })).not.toBeChecked();
-  expect(within(step).getByRole("radio", { name: /Only this source/ })).not.toBeChecked();
-  expect(within(step).getByRole("button", { name: "Save to Alex's MacBook" })).toBeDisabled();
-  await userEvent.click(within(step).getByRole("radio", { name: /Only this source/ }));
+  await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
+
+  expect(await within(step).findByText("Saved on Alex's MacBook. Signed in.")).toBeInTheDocument();
+  expect(created[1]).toMatchObject({ payload: { scope: "source" } });
+});
+
+test("a site's token refused for this source opens the fields for a token of its own", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const refused = { scope: "site", check: "refused", shared_with: [], other_sources: 0 } as const;
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret", undefined, WIKI, refused)],
+    routes: setupJobRoutes(tokenEntryJobs(), created),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText("Sign in required")).toBeInTheDocument();
+  expect(
+    within(step).getByText("wiki.example.com did not accept Alex's MacBook's Confluence token for this source."),
+  ).toBeInTheDocument();
+  expect(
+    within(step).getByText(
+      "Kept on Alex's MacBook for this source only. Alex's MacBook then deletes its token for wiki.example.com, which no other source uses.",
+    ),
+  ).toBeInTheDocument();
+  // Switching to the site's token starts the fields again.
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "half-typed");
+  await userEvent.click(within(step).getByRole("button", { name: "Replace the token for every source at wiki.example.com instead" }));
+  expect(within(step).getByText("Kept on Alex's MacBook for every Confluence source at wiki.example.com.")).toBeInTheDocument();
+  expect(within(step).getByLabelText("Personal Access Token")).toHaveValue("");
+  await userEvent.click(within(step).getByRole("button", { name: "Cancel" }));
+  await userEvent.type(within(step).getByLabelText("Personal Access Token"), "own-token");
   await userEvent.click(within(step).getByRole("button", { name: "Save to Alex's MacBook" }));
 
   expect(await within(step).findByText("Saved on Alex's MacBook")).toBeInTheDocument();
-  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
   expect(created[1]).toMatchObject({ payload: { scope: "source" } });
+});
+
+test("a site's token the computer is still checking with this source offers a token of its own meanwhile", async () => {
+  const pending = { scope: "site", check: "pending", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 0 } as const;
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret", undefined, WIKI, pending)] });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText("Checking the token")).toBeInTheDocument();
+  expect(within(step).getByText("Alex's MacBook is checking its Confluence token for wiki.example.com with this source.")).toBeInTheDocument();
+  expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  expect(within(step).queryByRole("button", { name: /Replace/ })).not.toBeInTheDocument();
+  expect(within(step).getByRole("button", { name: "Use a separate token for this source" })).toBeInTheDocument();
+});
+
+test("a ready source that reads without a token offers to enter one", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret", READY, WIKI)] });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText("Alex's MacBook reads this source without a token.")).toBeInTheDocument();
+  await userEvent.click(within(step).getByRole("button", { name: "Enter a token" }));
+  expect(within(step).getByText("Kept on Alex's MacBook for every Confluence source at wiki.example.com.")).toBeInTheDocument();
 });
 
 test("Enter in the token field saves the token and never submits the source's form around it", async () => {
@@ -824,12 +917,13 @@ test("a page that is not secure cannot seal a token and says how to open one tha
   expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
 });
 
-test("a type that keeps each token per source offers no site choice", async () => {
+test("a type that keeps each token per source offers no site token", async () => {
   renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret")] });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(within(step).getByLabelText("Personal Access Token")).toBeInTheDocument();
-  expect(within(step).queryByRole("radio", { name: "Only this source" })).not.toBeInTheDocument();
+  expect(within(step).getByText("Kept on Alex's MacBook for this source only.")).toBeInTheDocument();
+  expect(within(step).queryByRole("button", { name: "Use a separate token for this source" })).not.toBeInTheDocument();
 });
 
 test("a device source with a browser session signs in through a credential check on its computer", async () => {

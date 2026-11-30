@@ -6,16 +6,19 @@
   terminal. The page seals the token to a one-time key of the computer that
   runs the Source, so the server relays it without holding it in plain form;
   the computer signs in to the provider with it and keeps it in its keyring
-  only when the provider accepts it. Configure shows the result, and offers
-  Replace token later. Entering a token needs an `https` page, or a
+  only when the provider accepts it. Configure then says which token the
+  Source uses and which other Sources share it, and labels each change with
+  what it affects, such as Replace the token for all 3 sources or Use a separate token
+  for this source. Entering a token needs an `https` page, or a
   self-hosted Admin UI on the loopback address. `memforge source credentials
   set` is removed.
 - A computer keeps one token per site, a type at one origin, for Jira,
   Confluence and GitHub repository Sources: the other Sources of that site on
   the computer, in every workspace of the server, are ready without entering
-  it again. Choose Only this source to give one Source a token of its own,
-  for another account. A site's token is deleted once no Source on the
-  computer uses it.
+  it again, once the token has signed in with each of them. A token the
+  provider refuses for one Source, such as a GitHub fine-grained token that
+  does not name its repository, leaves that Source waiting for a token of its
+  own. A site's token is deleted once no Source on the computer uses it.
 - A computer takes setup jobs, which someone waits for in the admin UI, before
   sync jobs; a run already in progress finishes first.
 - A Source that runs on My computer runs on one of your computers, its

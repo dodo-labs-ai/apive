@@ -297,7 +297,7 @@ def _move_to_the_device(deployment: Deployment, source_id: str) -> None:
         f"/api/v1/sources/{source_id}/executor", json={"executor": "device", "execution_device_id": DEVICE_ID}
     )
     assert moved.status_code == 200, moved.text
-    # The owner enters the token for the Source's site; every Source of the site on the device uses it.
+    # The owner enters the token for the Source's site, as the entry stores it: checked with this Source.
     site = credential_site(deployment.kind.source_type, deployment.kind.config)
     secrets = {deployment.kind.secret: deployment.kind.token}
     if site is None:

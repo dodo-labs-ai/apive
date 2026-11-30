@@ -750,12 +750,11 @@ async def test_a_closed_gene_does_not_reconnect_on_its_own():
     await gene.close()
 
     with site.http.serving(github_pages_gene):
-        health = await gene.health_check()
+        with pytest.raises(RuntimeError, match="call authenticate"):
+            await gene.health_check()
         with pytest.raises(RuntimeError, match="call authenticate"):
             _ = [item async for item in gene.discover()]
 
-    assert health["healthy"] is False
-    assert "call authenticate" in health["error"]
     assert len(site.http.clients) == 1
     assert site.requests == []
 
@@ -765,7 +764,7 @@ async def test_the_health_check_asks_the_site_with_head():
     site = published_site()
     gene = await site.connect({"auth_mode": "none", "sync_mode": "single_page", "page_url": f"{SITE}page/"})
 
-    assert await gene.health_check() == {"healthy": True, "status_code": 200}
+    assert await gene.health_check() == {"healthy": True}
     assert site.requests == [("HEAD", SITE.rstrip("/"))]
 
 

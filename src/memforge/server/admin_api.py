@@ -2172,6 +2172,34 @@ class SourceNotReadyReasonResponse(BaseModel):
     path: str | None = Field(default=None, description="For location: the path the device did not find.")
 
 
+class TokenSharingSourceResponse(BaseModel):
+    id: str
+    name: str
+
+
+class SourceTokenInUseResponse(BaseModel):
+    """The token the execution device runs a device Source with, and the other Sources that share it."""
+
+    scope: Literal["site", "source"] = Field(
+        description="site: the token the device holds for the Source's site; source: the Source's own token.",
+    )
+    check: Literal["accepted", "refused", "pending"] | None = Field(
+        description=(
+            "For a site's token, whether it has signed in with this Source's configuration: accepted, refused, or "
+            "pending until the device has the provider's answer; null for the Source's own token."
+        ),
+    )
+    shared_with: list[TokenSharingSourceResponse] = Field(
+        description=(
+            "The other Sources the viewer sees that use the site's token on the device, by name: every one whose "
+            "check is not refused. For the Source's own token, the Sources a token stored for the site would change."
+        ),
+    )
+    other_sources: int = Field(
+        description="How many more Sources use that token on the device, such as Sources of other workspaces.",
+    )
+
+
 class SourceExecutionDeviceResponse(BaseModel):
     """The execution device of a device Source, from its latest device report."""
 
@@ -2199,6 +2227,12 @@ class SourceExecutionDeviceResponse(BaseModel):
             "For a Source that signs in with a token, the origin whose token it shares with its type's other "
             "device Sources there, entered once for the site; null when its type keeps each token per Source "
             "or it signs in with a browser session."
+        ),
+    )
+    token: SourceTokenInUseResponse | None = Field(
+        description=(
+            "The token the device runs the Source with, from its latest report; null when it holds none for the "
+            "Source, has not reported it yet, or the viewer is not the execution owner."
         ),
     )
     not_ready: list[SourceNotReadyReasonResponse] = Field(
@@ -7125,6 +7159,7 @@ def create_admin_app(
         owner_devices: dict[str, list[LocalAgentDevice]] = {}
         server_contracts = declared_acquisition_contracts()
         now = datetime.now(timezone.utc)
+        source_names = {str(s["id"]): str(s.get("name") or "") for s in sources}
         for s in sources:
             if source_runs_on_device(s):
                 owner = execution_owner_user_id(s) or ""
@@ -7147,6 +7182,7 @@ def create_admin_app(
                     reveal_device=owner == viewer_id,
                     credential=credential,
                     credential_site=site.origin if credential == "secret" and site is not None else None,
+                    source_names=source_names,
                 )
                 s["execution"] = {**s["execution"], "device": device}
                 s["connection_status"] = connection

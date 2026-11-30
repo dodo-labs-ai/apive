@@ -26,7 +26,7 @@ from memforge.genes.atlassian_auth import (
 from memforge.genes.base import SourceConfigurationError
 from memforge.genes.document_gene import DocumentGene
 from memforge.genes.toolkit.config import bearer_headers, bool_config, require_https_base_url, tls_verify
-from memforge.genes.toolkit.http import ConnectorHttpClient
+from memforge.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from memforge.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from memforge.local_agent.jira_contract import validate_jira_observation_identities
 from memforge.source_time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, source_time_iso
@@ -605,11 +605,7 @@ class JiraGene(DocumentGene):
 
     async def health_check(self) -> dict:
         """Whether Jira accepts the credential: ``GET /rest/api/2/myself`` answers the account; ``authenticate`` first."""
-        try:
-            await self._request("GET", JIRA_MYSELF_PATH)
-            return {"healthy": True}
-        except Exception as exc:
-            return {"healthy": False, "error": str(exc)}
+        return await provider_answer(lambda: self._request("GET", JIRA_MYSELF_PATH))
 
     async def close(self) -> None:
         """Release the client and forget the profile timezone read through it."""

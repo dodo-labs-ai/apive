@@ -13,7 +13,12 @@ server builds the job from the Source and hands it to the requester's daemon:
   only.
 - A device Source that signs in with a token has the token the device holds
   (entered through :mod:`memforge.local_agent.sealed_entry`) checked with the
-  provider by :func:`sign_in_with_provider`.
+  provider by :func:`sign_in_with_provider`. For a site's token, the answer
+  is recorded as the token's check for that Source.
+
+:class:`SiteTokenChecks` makes the same check, without a job, for each
+Source a lease answer names whose site's token has not yet signed in with its
+configuration.
 
 The server holds no credential for a device Source and never sends one in
 the job; it builds the job from the configuration without secrets.
@@ -21,7 +26,9 @@ the job; it builds the job from the configuration without secrets.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import asyncio
+import time
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from memforge.auth.browser_session import (
@@ -39,7 +46,10 @@ from memforge.source_types import SOURCE_EXECUTOR_DEVICE
 __all__ = [
     "CREDENTIAL_CHECK_OPERATION",
     "ProviderRefused",
+    "ProviderUnavailable",
+    "REFUSING_STATUSES",
     "SessionUploader",
+    "SiteTokenChecks",
     "credential_check_job_payload",
     "run_credential_check",
     "sign_in_with_provider",
@@ -57,8 +67,17 @@ the provider's ``principal_changed_code``.
 """
 
 
+REFUSING_STATUSES = frozenset({401, 403, 404})
+"""The answers that refuse a credential for a configuration: not accepted (401), not allowed (403), or the
+resource the configuration names is not visible with it (404, as GitHub answers for a private repository)."""
+
+
 class ProviderRefused(RuntimeError):
-    """The provider did not accept a credential: the type's ``health_check`` answered unhealthy."""
+    """The provider refused a credential for the configuration: ``health_check`` answered one of :data:`REFUSING_STATUSES`."""
+
+
+class ProviderUnavailable(RuntimeError):
+    """The provider answered ``health_check`` without judging the credential, such as with 429 or 503."""
 
 
 async def sign_in_with_provider(gene: Any) -> None:
@@ -67,8 +86,10 @@ async def sign_in_with_provider(gene: Any) -> None:
     ``authenticate`` prepares the connection, and for most types sends
     nothing; ``health_check`` makes the authenticated request that proves
     the credential, such as Jira's ``/rest/api/2/myself``. Raises
-    :class:`ProviderRefused` with the provider's answer when it does not
-    accept the credential, and whatever ``authenticate`` raises.
+    :class:`ProviderRefused` when the provider refuses the credential,
+    :class:`ProviderUnavailable` when it answers with another error status,
+    and whatever ``authenticate`` or ``health_check`` raise, such as for a
+    provider that cannot be reached.
     """
 
     try:
@@ -76,9 +97,12 @@ async def sign_in_with_provider(gene: Any) -> None:
         health = await gene.health_check()
     finally:
         await gene.close()
-    if not health.get("healthy"):
-        detail = health.get("error") or f"HTTP {health.get('status_code')}"
+    if health.get("healthy"):
+        return
+    detail = health.get("error") or f"HTTP {health.get('status_code')}"
+    if health.get("status_code") in REFUSING_STATUSES:
         raise ProviderRefused(f"The provider did not accept the credential: {detail}")
+    raise ProviderUnavailable(f"The provider could not check the credential now: {detail}")
 
 
 def signs_in_with_browser_session(source_type: str, config: Mapping[str, Any]) -> bool:
@@ -162,7 +186,91 @@ async def run_credential_check(
             )
         if not on_device:
             return failed("A server Source's credential is checked on the server", "ValueError")
-        await sign_in_with_provider(open_gene(source_id, credentials.gene_config(source_id, source_type, config)))
+        await _sign_in_and_record(credentials, open_gene, source_id, source_type, config)
     except Exception as exc:
         return failed(str(exc), type(exc).__name__)
     return CredentialCheckResult(operation=CREDENTIAL_CHECK_OPERATION, source_id=source_id, authenticated=True)
+
+
+async def _sign_in_and_record(
+    credentials: DeviceCredentialStore,
+    open_gene: Callable[[str, Mapping[str, Any]], Any],
+    source_id: str,
+    source_type: str,
+    config: Mapping[str, Any],
+) -> None:
+    """Sign the Source in with the token the device holds; for a site's token, record an acceptance or a refusal."""
+
+    use = credentials.site_token_use(source_id, source_type, config)
+    try:
+        await sign_in_with_provider(open_gene(source_id, credentials.gene_config(source_id, source_type, config)))
+    except ProviderRefused:
+        if use is not None:
+            credentials.record_check(use, source_id, accepted=False)
+        raise
+    if use is not None:
+        credentials.record_check(use, source_id, accepted=True)
+
+
+SITE_TOKEN_RETRY_SECONDS = 60.0
+"""How long a check that got no answer waits before it is made again."""
+
+
+class SiteTokenChecks:
+    """Signs each Source the device executes in with its site's token, until the provider accepts or refuses it.
+
+    The daemon runs it before each lease, on the Sources the previous lease
+    answer named, so a check never holds up a leased job. A check that gets
+    no answer, such as from a provider the device cannot reach, is made again
+    :data:`SITE_TOKEN_RETRY_SECONDS` later at the earliest, so a lease loop is
+    not held up by the same timeout every time; its first failure for a
+    token is logged once. A refusal is logged once, as it is recorded.
+    """
+
+    def __init__(
+        self,
+        credentials: DeviceCredentialStore,
+        *,
+        open_gene: Callable[[str, str, Mapping[str, Any]], Any],
+        log: Callable[[str], None],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._credentials = credentials
+        self._open_gene = open_gene
+        self._log = log
+        self._clock = clock
+        self._not_before: dict[tuple[str, str], float] = {}
+
+    def check(self, sources: Iterable[Mapping[str, Any]]) -> None:
+        for source in sources:
+            source_id = str(source["id"])
+            source_type = str(source.get("type") or "")
+            config = source.get("config") if isinstance(source.get("config"), Mapping) else {}
+            use = self._credentials.site_token_use(source_id, source_type, config)
+            if use is None or use.check != "pending":
+                continue
+            attempt = (source_id, use.token_id)
+            if self._clock() < self._not_before.get(attempt, 0.0):
+                continue
+            try:
+                asyncio.run(
+                    _sign_in_and_record(
+                        self._credentials,
+                        lambda source_id, config: self._open_gene(source_type, source_id, config),
+                        source_id,
+                        source_type,
+                        config,
+                    )
+                )
+            except ProviderRefused as exc:
+                self._log(
+                    f"{use.site.origin} refused this device's {source_type} token for Source {source_id}: {exc}. "
+                    "Enter a token for that Source in its Configure page in MemForge."
+                )
+            except Exception as exc:
+                if attempt not in self._not_before:
+                    self._log(
+                        f"Could not check this device's {source_type} token for {use.site.origin} with Source "
+                        f"{source_id}: {exc}. It is checked again in a minute."
+                    )
+                self._not_before[attempt] = self._clock() + SITE_TOKEN_RETRY_SECONDS

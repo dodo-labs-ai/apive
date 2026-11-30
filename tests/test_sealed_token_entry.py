@@ -13,6 +13,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,7 +23,8 @@ from memforge.local_agent.device_credentials import (
     DeviceCredentialStore,
     credential_site,
 )
-from memforge.local_agent.device_report import declared_acquisition_contracts
+from memforge.local_agent.credential_check import SITE_TOKEN_RETRY_SECONDS, SiteTokenChecks
+from memforge.local_agent.device_report import SourceToken, declared_acquisition_contracts
 from memforge.local_agent.sealed_entry import (
     CREDENTIAL_ENTRY_UNREADABLE,
     CREDENTIAL_KEY_EXPIRED,
@@ -50,6 +52,7 @@ class _Gene:
 
     opened: list[dict] = []
     refuse_with: str | None = None
+    refuse_status: int = 401
 
     def __init__(self, config) -> None:
         _Gene.opened.append(dict(config))
@@ -59,7 +62,7 @@ class _Gene:
 
     async def health_check(self) -> dict:
         if _Gene.refuse_with is not None:
-            return {"healthy": False, "error": _Gene.refuse_with}
+            return {"healthy": False, "status_code": _Gene.refuse_status, "error": _Gene.refuse_with}
         return {"healthy": True}
 
     async def close(self) -> None:
@@ -80,6 +83,7 @@ def database(tmp_path):
 def _gene():
     _Gene.opened = []
     _Gene.refuse_with = None
+    _Gene.refuse_status = 401
 
 
 def _store(tmp_path) -> DeviceCredentialStore:
@@ -110,6 +114,15 @@ def _binding(*, source_id="src-a", scope="site", key_job_id="laj-key", workspace
     return EntryBinding(key_job_id=key_job_id, workspace_id=workspace_id, source_id=source_id, scope=scope, site=site)
 
 
+def _site_checks(store, *, log=None, clock=None) -> SiteTokenChecks:
+    return SiteTokenChecks(
+        store,
+        open_gene=lambda source_type, source_id, config: _Gene(config),
+        log=log if log is not None else (lambda message: None),
+        **({"clock": clock} if clock is not None else {}),
+    )
+
+
 def _run(payload, keys, store, *, now=NOW):
     return asyncio.run(
         run_credential_store(
@@ -132,13 +145,121 @@ def test_a_sealed_token_opens_on_the_device_signs_in_and_serves_every_source_of_
     assert (result.authenticated, result.error, result.origin) == (True, None, JIRA_SITE.origin)
     assert _Gene.opened == [{**JIRA_TOKEN_CONFIG, "pat": TOKEN}]
     assert TOKEN not in json.dumps(sealed)
-    # Another Jira Source at the same origin is ready without entering the token again.
+    assert store.token_of("src-a", "jira", JIRA_TOKEN_CONFIG) == SourceToken(
+        scope="site", site=JIRA_SITE.key, check="accepted"
+    )
+    # Another Jira Source at the same origin is ready without entering the token again, once it signs in with it.
+    assert not store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
+    _site_checks(store).check([{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}])
     assert store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
     assert store.gene_config("src-b", "jira", JIRA_TOKEN_CONFIG)["pat"] == TOKEN
     # A Source of another origin, or another type at the origin, is not.
     other_origin = {**JIRA_TOKEN_CONFIG, "base_url": "https://jira.other.test"}
     assert not store.holds_credentials("src-c", "jira", other_origin)
     assert not store.holds_credentials("src-d", "confluence", {"base_url": JIRA_SITE.origin, "spaces": ["ENG"]})
+
+
+def test_a_sites_token_refused_for_one_source_stays_refused_until_the_site_gets_a_new_token(tmp_path) -> None:
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    logged: list[str] = []
+    checks = _site_checks(store, log=logged.append)
+    other = [{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}]
+
+    _Gene.refuse_with, _Gene.refuse_status = "403 Forbidden", 403
+    checks.check(other)
+    checks.check(other)
+
+    assert len(_Gene.opened) == 2  # the entry, then one check for src-b
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG) == SourceToken(
+        scope="site", site=JIRA_SITE.key, check="refused"
+    )
+    assert not store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
+    assert logged == [
+        "https://jira.example.test refused this device's jira token for Source src-b: "
+        "The provider did not accept the credential: 403 Forbidden. "
+        "Enter a token for that Source in its Configure page in MemForge."
+    ]
+
+    # A new token for the site is checked again for every other Source.
+    _Gene.refuse_with = None
+    sealed = seal(_key(keys, key_job_id="laj-new"), _binding(key_job_id="laj-new"), {"pat": "new-token"})
+    assert _run(_payload(sealed, key_job_id="laj-new"), keys, store).authenticated is True
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
+    checks.check(other)
+    assert store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
+
+
+@pytest.mark.parametrize("no_answer", ["unreachable", "503"])
+def test_a_site_token_check_without_an_answer_stays_pending_and_is_made_again_a_minute_later(
+    tmp_path, monkeypatch, no_answer
+) -> None:
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    now = [0.0]
+    logged: list[str] = []
+    checks = _site_checks(store, log=logged.append, clock=lambda: now[0])
+    other = [{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}]
+
+    async def unanswered(self) -> dict:
+        if no_answer == "unreachable":
+            raise httpx.ConnectError("jira.example.test did not answer")
+        return {"healthy": False, "status_code": 503, "error": "503 Service Unavailable"}
+
+    with monkeypatch.context() as patched:
+        patched.setattr(_Gene, "health_check", unanswered)
+        checks.check(other)
+        now[0] = SITE_TOKEN_RETRY_SECONDS - 1
+        checks.check(other)
+        now[0] = SITE_TOKEN_RETRY_SECONDS
+        checks.check(other)
+    assert len(_Gene.opened) == 3  # the entry, then a check now and one a minute later
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
+    assert len(logged) == 1 and logged[0].startswith(
+        "Could not check this device's jira token for https://jira.example.test with Source src-b:"
+    )
+
+    now[0] = 2 * SITE_TOKEN_RETRY_SECONDS
+    checks.check(other)
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "accepted"
+
+
+def test_the_answer_of_a_check_made_with_a_replaced_site_token_is_dropped(tmp_path) -> None:
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    use = store.site_token_use("src-b", "jira", JIRA_TOKEN_CONFIG)
+    assert use is not None and use.check == "pending"
+
+    # Another process stores a new token for the site while a check with the old one is out.
+    store.set_site(JIRA_SITE, {"pat": "new-token"}, source_id="src-a")
+    store.record_check(use, "src-b", accepted=True)
+
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
+
+
+def test_a_sources_own_token_is_reported_and_released_sources_leave_the_sites_lists(tmp_path) -> None:
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    sealed = seal(
+        _key(keys, "src-b", key_job_id="laj-b"),
+        _binding(source_id="src-b", scope="source", key_job_id="laj-b"),
+        {"pat": "own"},
+    )
+    assert _run(_payload(sealed, source_id="src-b", scope="source", key_job_id="laj-b"), keys, store).authenticated
+
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG) == SourceToken(scope="source")
+    assert store.token_of("src-c", "confluence", {"base_url": JIRA_SITE.origin, "spaces": ["ENG"]}) is None
+
+    store.keep_only(
+        [
+            {"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG},
+            {"id": "src-c", "type": "jira", "config": JIRA_TOKEN_CONFIG},
+        ]
+    )
+    # src-a is gone: the site's token stays for src-c, which still waits for its check, and no longer names src-a.
+    assert store.site_secrets(JIRA_SITE) == {"pat": TOKEN}
+    assert store.token_of("src-c", "jira", JIRA_TOKEN_CONFIG).check == "pending"
+    assert "src-a" not in (tmp_path / "device-credentials.json").read_text(encoding="utf-8")
 
 
 def test_a_key_opens_one_entry_and_none_once_it_expires(tmp_path) -> None:

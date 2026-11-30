@@ -24,7 +24,7 @@ from memforge.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
 from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from memforge.release import installed_version
 from memforge.storage.database import Database
-from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
+from memforge.local_agent.device_report import READY, DeviceSourceReadiness, NotReadyReason, SourceToken
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
 
 PRINCIPAL_HEADER = "X-Test-Principal"
@@ -138,6 +138,7 @@ def test_a_device_source_its_online_device_reports_ready_is_ready(client, databa
             "required_version": installed_version(),
             "credential": "secret",
             "credential_site": "https://wiki.example.com",
+            "token": None,
             "not_ready": [],
         },
     }
@@ -153,6 +154,77 @@ def test_a_missing_credential_on_the_execution_device_needs_a_sign_in(client, da
     assert row["execution"]["device"]["state"] == "online"
     assert row["execution"]["device"]["not_ready"] == [{"kind": "credential"}]
     assert row["connection_status"] == {"state": "action_required", "reason": "authentication"}
+
+
+def test_the_owner_sees_the_token_the_device_uses_and_the_sources_that_share_it(client, database, device_source):
+    site = SourceToken(scope="site", site="confluence https://wiki.example.com", check="accepted")
+    release = client.post(
+        "/api/v1/sources",
+        json={"type": "confluence", "name": "Release notes", "config": CONFLUENCE, "access_policy": "workspace"},
+    ).json()["id"]
+    sources = {
+        device_source: DeviceSourceReadiness(token=site),
+        release: DeviceSourceReadiness(token=SourceToken(scope="site", site=site.site, check="pending")),
+        # A Source of another workspace, which this list does not show.
+        "src-elsewhere": DeviceSourceReadiness(token=site),
+        # One the site's token was refused for does not use it.
+        "src-refused": DeviceSourceReadiness(
+            reasons=(NotReadyReason(kind="credential"),),
+            token=SourceToken(scope="site", site=site.site, check="refused"),
+        ),
+        # Its own token, and another site's: neither shares this one.
+        "src-own": DeviceSourceReadiness(token=SourceToken(scope="source")),
+        "src-jira": DeviceSourceReadiness(
+            token=SourceToken(scope="site", site="jira https://wiki.example.com", check="accepted")
+        ),
+        "src-none": READY,
+    }
+    _report(database, device_report(not_ready=sources))
+
+    owner_row = _row(client, device_source)
+    member_row = _row(client, device_source, viewer=CREATOR)
+
+    assert owner_row["execution"]["device"]["token"] == {
+        "scope": "site",
+        "check": "accepted",
+        "shared_with": [{"id": release, "name": "Release notes"}],
+        "other_sources": 1,
+    }
+    assert member_row["execution"]["device"]["token"] is None
+
+
+def test_a_sources_own_token_and_a_refused_site_token_are_told_apart(client, database, device_source):
+    site_token = SourceToken(scope="site", site="confluence https://wiki.example.com", check="accepted")
+    own = {device_source: DeviceSourceReadiness(token=SourceToken(scope="source"))}
+    # With its own token, the Source still names those that use its site's token, which a site token would change.
+    _report(database, device_report(not_ready={**own, "src-elsewhere": DeviceSourceReadiness(token=site_token)}))
+    assert _row(client, device_source)["execution"]["device"]["token"] == {
+        "scope": "source",
+        "check": None,
+        "shared_with": [],
+        "other_sources": 1,
+    }
+
+    refused = DeviceSourceReadiness(
+        reasons=(NotReadyReason(kind="credential"),),
+        token=SourceToken(scope="site", site="confluence https://wiki.example.com", check="refused"),
+    )
+    _report(database, device_report(not_ready={device_source: refused}))
+    row = _row(client, device_source)
+    assert row["execution"]["device"]["token"]["check"] == "refused"
+    assert row["connection_status"] == {"state": "action_required", "reason": "authentication"}
+
+
+def test_a_site_token_the_device_is_still_checking_shows_no_connection_yet(client, database, device_source):
+    pending = DeviceSourceReadiness(
+        reasons=(NotReadyReason(kind="credential"),),
+        token=SourceToken(scope="site", site="confluence https://wiki.example.com", check="pending"),
+    )
+    _report(database, device_report(not_ready={device_source: pending}))
+
+    row = _row(client, device_source)
+    assert row["execution"]["device"]["token"]["check"] == "pending"
+    assert row.get("connection_status") is None
 
 
 def test_a_missing_folder_on_the_execution_device_needs_its_setup_finished_with_the_path(
@@ -219,6 +291,7 @@ def test_a_device_whose_contract_for_the_type_differs_needs_an_update(client, da
         "required_version": installed_version(),
         "credential": "secret",
         "credential_site": "https://wiki.example.com",
+        "token": None,
         "not_ready": [],
     }
     assert row["connection_status"] == {"state": "ready", "reason": None}

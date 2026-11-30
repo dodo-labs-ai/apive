@@ -30,7 +30,7 @@ from memforge.genes.toolkit.github_api import (
     GitHubTreeSelectionExceeded,
     github_rate_limit_wait,
 )
-from memforge.genes.toolkit.http import ConnectorHttpClient
+from memforge.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from memforge.github_repo_utils import (
     DEFAULT_INCLUDE_EXTENSIONS,
     GITHUB_SYMLINK_MODE,
@@ -301,11 +301,7 @@ class GitHubRepoGene(DocumentGene):
         repository, and answers 404 for a private one the token cannot read.
         ``authenticate`` first.
         """
-        try:
-            await self.github_api().default_branch()
-            return {"healthy": True}
-        except Exception as exc:
-            return {"healthy": False, "error": str(exc)}
+        return await provider_answer(self.github_api().default_branch)
 
     def _connected_client(self) -> ConnectorHttpClient:
         if self._client is None:

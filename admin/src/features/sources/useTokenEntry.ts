@@ -55,7 +55,8 @@ function keyExpired(error: unknown): boolean {
  * it, and a sync the device runs between the two jobs can outlast it, so an
  * expired key runs the entry once more with a fresh one.
  *
- * `save(entry, secrets)` starts it. The token is held in a ref until it is
+ * `save(entry, secrets, onSaved)` starts it, and calls `onSaved` once the
+ * device has stored the token. The token is held in a ref until it is
  * sealed, never in the mutation's variables, which the query cache keeps;
  * `stage` says which job the page waits for. Every list that shows the
  * Source's readiness reads again after.
@@ -108,11 +109,11 @@ export function useTokenEntry() {
   // A second Save before the page re-renders as pending would start a second entry, which the first one's job refuses as busy.
   const saving = useRef(false);
   const save = useCallback(
-    (entry: TokenEntry, token: Record<string, string>) => {
+    (entry: TokenEntry, token: Record<string, string>, onSaved?: () => void) => {
       if (saving.current) return;
       saving.current = true;
       secrets.current = token;
-      mutate(entry, { onSettled: () => (saving.current = false) });
+      mutate(entry, { onSuccess: () => onSaved?.(), onSettled: () => (saving.current = false) });
     },
     [mutate],
   );

@@ -10,6 +10,16 @@ a configuration of that site. The keyring cannot be listed, so an index beside
 the daemon configuration names the fields held for each site and Source, never
 their values.
 
+A token that signs in at a site need not reach every Source there, as a
+GitHub fine-grained token reaches only the repositories it names, so a site's
+token serves a Source only once it has signed in with that Source's
+configuration. The index records, beside each site's token, the Sources it
+serves and those it was refused for; storing a new token for the site starts
+both lists again from the Source it was entered for
+(:class:`memforge.local_agent.credential_check.SiteTokenChecks` checks the
+rest). Each stored token has an id of its own, so the answer of a check made
+with a token another process has since replaced is dropped.
+
 A device can serve more than one MemForge server, each with its own Sources,
 so everything it holds belongs to the server it holds it for: the index keeps
 one entry per server's API origin, and every keyring account starts with that
@@ -38,13 +48,15 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from memforge.local_agent.device_report import SourceToken
 from memforge.local_agent.service import DaemonServicePaths, SecretStore
 
 
@@ -55,6 +67,8 @@ __all__ = [
     "TOKEN_INSTRUCTION",
     "CredentialSite",
     "DeviceCredentialStore",
+    "SiteTokenCheck",
+    "SiteTokenUse",
     "DeviceCredentialsMissing",
     "check_browser_session",
     "credential_site",
@@ -185,12 +199,59 @@ class _HeldSource:
         return bool(self.fields) and self.site == (site.key if site is not None else None)
 
 
+SiteTokenCheck = Literal["accepted", "refused", "pending"]
+"""Whether a site's token has signed in with a Source's configuration: accepted, refused, or not answered yet."""
+
+
+@dataclass(frozen=True, slots=True)
+class SiteTokenUse:
+    """A Source's use of its site's token: the site, the stored token's id, and the token's check for the Source."""
+
+    site: CredentialSite
+    token_id: str
+    check: SiteTokenCheck
+
+
+@dataclass(frozen=True, slots=True)
+class _HeldSite:
+    """What the index records for one site's token: its fields, its id, and its checks by Source."""
+
+    fields: tuple[str, ...]
+    token_id: str
+    serves: frozenset[str] = frozenset()
+    refused: frozenset[str] = frozenset()
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "fields": sorted(self.fields),
+            "token_id": self.token_id,
+            "serves": sorted(self.serves),
+            "refused": sorted(self.refused),
+        }
+
+    def check_of(self, source_id: str) -> SiteTokenCheck:
+        if source_id in self.serves:
+            return "accepted"
+        return "refused" if source_id in self.refused else "pending"
+
+    def checked(self, source_id: str, *, accepted: bool) -> _HeldSite:
+        serves, refused = self.serves - {source_id}, self.refused - {source_id}
+        if accepted:
+            serves |= {source_id}
+        else:
+            refused |= {source_id}
+        return replace(self, serves=serves, refused=refused)
+
+    def only_for(self, source_ids: frozenset[str]) -> _HeldSite:
+        return replace(self, serves=self.serves & source_ids, refused=self.refused & source_ids)
+
+
 @dataclass(slots=True)
 class _Held:
-    """What the index records for one server: its Sources by id, and the fields of each site's token by site key."""
+    """What the index records for one server: its Sources by id, and each site's token by site key."""
 
     sources: dict[str, _HeldSource] = field(default_factory=dict)
-    sites: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    sites: dict[str, _HeldSite] = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.sources or self.sites)
@@ -198,7 +259,7 @@ class _Held:
     def to_payload(self) -> dict[str, Any]:
         return {
             "sources": {key: self.sources[key].to_payload() for key in sorted(self.sources)},
-            "sites": {key: {"fields": sorted(self.sites[key])} for key in sorted(self.sites)},
+            "sites": {key: self.sites[key].to_payload() for key in sorted(self.sites)},
         }
 
 
@@ -283,9 +344,18 @@ class DeviceCredentialStore:
                     session=str(session) if session is not None else None,
                 )
             for key, recorded in sites.items():
-                if not isinstance(recorded, dict) or not isinstance(recorded.get("fields"), list):
+                if (
+                    not isinstance(recorded, dict)
+                    or not all(isinstance(recorded.get(name), list) for name in ("fields", "serves", "refused"))
+                    or not isinstance(recorded.get("token_id"), str)
+                ):
                     raise ValueError(f"Invalid device credential index: {self.path}")
-                held.sites[CredentialSite.from_key(str(key)).key] = tuple(str(name) for name in recorded["fields"])
+                held.sites[CredentialSite.from_key(str(key)).key] = _HeldSite(
+                    fields=tuple(str(name) for name in recorded["fields"]),
+                    token_id=recorded["token_id"],
+                    serves=frozenset(str(source_id) for source_id in recorded["serves"]),
+                    refused=frozenset(str(source_id) for source_id in recorded["refused"]),
+                )
             index[str(server)] = held
         return index
 
@@ -320,15 +390,22 @@ class DeviceCredentialStore:
             self._release_unused_session(held, previous.session)
 
     def set_site(self, site: CredentialSite, secrets: Mapping[str, str], *, source_id: str) -> None:
-        """Hold exactly ``secrets`` as the site's token, entered for ``source_id``, which then keeps none of its own."""
+        """Hold exactly ``secrets`` as the site's token, entered for ``source_id``, which then keeps none of its own.
+
+        The token signed in with ``source_id``'s configuration before it was
+        stored, so it serves that Source; every other Source of the site waits
+        for its own check.
+        """
 
         with self._changing() as held:
-            previous = held.sites.get(site.key, ())
+            previous = held.sites.get(site.key, _HeldSite(fields=(), token_id=""))
             for name, value in secrets.items():
                 self.keyring.set_password(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._site_account(site, name), value)
-            for name in set(previous) - set(secrets):
+            for name in set(previous.fields) - set(secrets):
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._site_account(site, name))
-            held.sites[site.key] = tuple(secrets)
+            held.sites[site.key] = _HeldSite(
+                fields=tuple(secrets), token_id=uuid.uuid4().hex, serves=frozenset({source_id})
+            )
             own = held.sources.pop(source_id, _HeldSource())
             for name in own.fields:
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name))
@@ -358,10 +435,46 @@ class DeviceCredentialStore:
     def site_secrets(self, site: CredentialSite) -> dict[str, str] | None:
         """The site's token by field, or ``None`` when this device holds none for it."""
 
-        fields = self._held().sites.get(site.key)
-        if fields is None:
+        recorded = self._held().sites.get(site.key)
+        if recorded is None:
             return None
-        return {name: self._read(self._site_account(site, name), f"{name} of {site.origin}") for name in fields}
+        return {
+            name: self._read(self._site_account(site, name), f"{name} of {site.origin}") for name in recorded.fields
+        }
+
+    def site_token_use(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> SiteTokenUse | None:
+        """The site's token the Source runs with, and its check for the Source; ``None`` when it runs with no site's token."""
+
+        return self._site_token_use(source_id, source_type, config, self._held())
+
+    def record_check(self, use: SiteTokenUse, source_id: str, *, accepted: bool) -> None:
+        """Record whether the site's token of ``use`` signed in with the Source's configuration.
+
+        The answer is dropped when the site holds another token by now, or none.
+        """
+
+        with self._changing() as held:
+            recorded = held.sites.get(use.site.key)
+            if recorded is not None and recorded.token_id == use.token_id:
+                held.sites[use.site.key] = recorded.checked(source_id, accepted=accepted)
+
+    def token_of(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> SourceToken | None:
+        """The token this device runs the Source with, and for a site's token its check; ``None`` when it holds none."""
+
+        held = self._held()
+        if held.sources.get(source_id, _HeldSource()).own_token_for(credential_site(source_type, config)):
+            return SourceToken(scope="source")
+        use = self._site_token_use(source_id, source_type, config, held)
+        return None if use is None else SourceToken(scope="site", site=use.site.key, check=use.check)
+
+    def _site_token_use(
+        self, source_id: str, source_type: str, config: Mapping[str, Any], held: _Held
+    ) -> SiteTokenUse | None:
+        site = self._site_using(source_id, source_type, config, held)
+        recorded = held.sites.get(site.key) if site is not None else None
+        if site is None or recorded is None:
+            return None
+        return SiteTokenUse(site=site, token_id=recorded.token_id, check=recorded.check_of(source_id))
 
     def secrets(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> dict[str, str]:
         """The token the Source runs with: its own whole, when it has one for its site, else its site's."""
@@ -406,21 +519,31 @@ class DeviceCredentialStore:
             used = {
                 site.key
                 for source_id, source in named.items()
-                if (site := self._site_using(source_id, source, held)) is not None
+                if (
+                    site := self._site_using(
+                        source_id,
+                        str(source.get("type") or ""),
+                        source.get("config") if isinstance(source.get("config"), Mapping) else {},
+                        held,
+                    )
+                )
+                is not None
             }
             released_sites = [CredentialSite.from_key(key) for key in sorted(set(held.sites) - used)]
             for site in released_sites:
-                for name in held.sites.pop(site.key):
+                for name in held.sites.pop(site.key).fields:
                     self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._site_account(site, name))
+            for key, recorded in held.sites.items():
+                held.sites[key] = recorded.only_for(frozenset(named))
         return released_sources, released_sites
 
-    def _site_using(self, source_id: str, source: Mapping[str, Any], held: _Held) -> CredentialSite | None:
-        """The site whose token the named Source runs with: ``None`` when its configuration shows no token field or it has its own."""
+    def _site_using(
+        self, source_id: str, source_type: str, config: Mapping[str, Any], held: _Held
+    ) -> CredentialSite | None:
+        """The site whose token the Source runs with: ``None`` when its configuration shows no token field or it has its own."""
 
         from memforge.local_agent.device_sources import credential_fields
 
-        source_type = str(source.get("type") or "")
-        config = source.get("config") if isinstance(source.get("config"), Mapping) else {}
         try:
             shows_token = bool(credential_fields(source_type, config))
         except ValueError:
@@ -451,8 +574,9 @@ class DeviceCredentialStore:
 
         That is a value for each required secret field the configuration
         shows, in the Source's own token for its site or, without one, in its
-        site's, and, when it signs
-        in with a browser session, the session of its origin. A configuration
+        site's, which must have signed in with this Source's configuration;
+        and, when it signs in with a browser session, the session of its
+        origin. A configuration
         that needs neither is held with nothing stored. The check reads which
         fields the index records, not their values.
         """
@@ -462,8 +586,12 @@ class DeviceCredentialStore:
         site = credential_site(source_type, config)
         if own.own_token_for(site):
             fields = own.fields
+        elif (use := self._site_token_use(source_id, source_type, config, held)) is not None:
+            if use.check != "accepted":
+                return False
+            fields = held.sites[use.site.key].fields
         else:
-            fields = held.sites.get(site.key, ()) if site is not None else ()
+            fields = ()
         if not set(self._required_fields(source_type, config)) <= set(fields):
             return False
         session = self._session_of(source_type, config)

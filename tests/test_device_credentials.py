@@ -10,7 +10,7 @@ import pytest
 
 import memforge.main as main
 from memforge.local_agent import device_credentials, device_identity
-from memforge.local_agent.credential_check import run_credential_check
+from memforge.local_agent.credential_check import SiteTokenChecks, run_credential_check
 from memforge.local_agent.device_credentials import (
     DEVICE_CREDENTIALS_KEYRING_SERVICE,
     CredentialSite,
@@ -23,6 +23,16 @@ from memforge.local_agent.device_identity import DeviceIdentityStore
 from memforge.local_agent.device_report import DeviceReport, NotReadyReason, declared_acquisition_contracts
 from memforge.release import installed_version
 from tests.test_daemon_service import FakeKeyring
+
+
+def _lease_answers(store: DeviceCredentialStore, *, log) -> DeviceLeaseAnswers:
+    """Lease answers for Sources that need no site token check: a check would fail the test."""
+
+    def no_gene(source_type, source_id, config):
+        pytest.fail(f"no site token check opens a Gene for {source_id}")
+
+    return DeviceLeaseAnswers(store, site_tokens=SiteTokenChecks(store, open_gene=no_gene, log=log), log=log)
+
 
 # The server the installed daemon service serves in these tests (FakeServiceManager's environment).
 SERVER = "https://stored.example"
@@ -81,7 +91,9 @@ def test_concurrent_changes_to_the_index_each_keep_their_source(tmp_path) -> Non
     source_ids = [f"src-{number}" for number in range(24)]
 
     def hold(source_id: str) -> None:
-        DeviceCredentialStore(path, server=SERVER, keyring_store=keyring).set(source_id, {"token": source_id}, site=None)
+        DeviceCredentialStore(path, server=SERVER, keyring_store=keyring).set(
+            source_id, {"token": source_id}, site=None
+        )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(hold, source_ids))
@@ -116,7 +128,7 @@ def test_a_daemon_leasing_from_another_server_keeps_the_first_servers_credential
     other = device_credentials.device_credentials(OTHER_SERVER)
 
     # The other server's answer names none of the Sources this device runs for the first server.
-    DeviceLeaseAnswers(other, log=lambda message: None).observe({"jobs": [], "sources": []})
+    _lease_answers(other, log=lambda message: None).observe({"jobs": [], "sources": []})
 
     assert device_credentials.device_credentials(SERVER).get("src-wiki") == {"token": "first-token"}
 
@@ -241,7 +253,7 @@ def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agr
     wiki = CredentialSite(source_type="confluence", origin="https://wiki.example.test")
     store.set_site(wiki, {"pat": "wiki"}, source_id="src-wiki")
     logged: list[str] = []
-    answers = DeviceLeaseAnswers(store, log=logged.append)
+    answers = _lease_answers(store, log=logged.append)
     ours = declared_acquisition_contracts()
     other = {**ours, "jira": ours["jira"] + 1}
 
@@ -349,7 +361,11 @@ def test_a_device_sources_token_is_checked_with_the_provider_through_the_types_h
             return None
 
         async def health_check(self):
-            return {"healthy": False, "error": "401 Unauthorized"} if self_refuses else {"healthy": True}
+            return (
+                {"healthy": False, "status_code": 401, "error": "401 Unauthorized"}
+                if self_refuses
+                else {"healthy": True}
+            )
 
         async def close(self):
             return None
@@ -368,6 +384,45 @@ def test_a_device_sources_token_is_checked_with_the_provider_through_the_types_h
         False,
     )
     assert "holds no token for Source src-unknown" in (missing.error or "")
+
+
+def test_a_credential_check_with_a_sites_token_records_an_acceptance_or_a_refusal_for_the_source(keyring) -> None:
+    store = _store()
+    store.set_site(JIRA_SITE, {"pat": "site-pat"}, source_id="src-first")
+    payload = {"source_id": "src-other", "source_type": "jira", "executor": "device", "config": JIRA_TOKEN_CONFIG}
+    answers = iter(
+        [
+            {"healthy": False, "status_code": 503, "error": "503 Service Unavailable"},
+            {"healthy": False, "status_code": 403, "error": "403 Forbidden"},
+            {"healthy": True},
+        ]
+    )
+
+    class Gene:
+        def __init__(self, config):
+            pass
+
+        async def authenticate(self):
+            return None
+
+        async def health_check(self):
+            return next(answers)
+
+        async def close(self):
+            return None
+
+    unavailable, _ = _check(payload, opened=lambda source_id, config: Gene(config))
+    assert unavailable.error_type == "ProviderUnavailable"
+    assert store.token_of("src-other", "jira", JIRA_TOKEN_CONFIG).check == "pending"
+
+    refused, _ = _check(payload, opened=lambda source_id, config: Gene(config))
+    assert refused.error_type == "ProviderRefused"
+    assert store.token_of("src-other", "jira", JIRA_TOKEN_CONFIG).check == "refused"
+
+    accepted, _ = _check(payload, opened=lambda source_id, config: Gene(config))
+    assert accepted.authenticated is True
+    assert store.token_of("src-other", "jira", JIRA_TOKEN_CONFIG).check == "accepted"
+    assert store.holds_credentials("src-other", "jira", JIRA_TOKEN_CONFIG)
 
 
 # -- The device's Sources in `memforge daemon status` --
@@ -395,7 +450,10 @@ def _status(sources, contracts=None, *, device_id: str | None = None) -> dict:
         "last_seen_at": None,
         "devices": [],
         "sources": sources,
-        "server": {"version": installed_version(), "acquisition_contracts": contracts or declared_acquisition_contracts()},
+        "server": {
+            "version": installed_version(),
+            "acquisition_contracts": contracts or declared_acquisition_contracts(),
+        },
         "checked_at": "2026-11-26T09:00:00+00:00",
         "stale_after_seconds": 90,
     }

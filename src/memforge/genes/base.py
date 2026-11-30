@@ -300,11 +300,13 @@ class Gene(ABC):
     # ------------------------------------------------------------------
 
     async def health_check(self) -> dict:
-        """Probe whether the source is reachable and credentials are valid.
+        """The authenticated request that proves the credential; ``authenticate`` first.
 
-        Returns a dict with at least a ``"healthy"`` boolean key.  Concrete
-        genes should override this to perform an actual API ping and return
-        richer diagnostics (e.g. remaining rate-limit quota, auth expiry).
+        Returns ``{"healthy": True}``, or ``{"healthy": False, "status_code":
+        ..., "error": ...}`` when the provider answers with an error status,
+        and raises when the provider gives no answer about the credential, such
+        as when it cannot be reached. :func:`~memforge.genes.toolkit.http.provider_answer` builds
+        that from one request.
         """
         return {"healthy": True}
 

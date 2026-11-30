@@ -5,8 +5,8 @@ Each installation of the daemon is one **device**, with an id and a name that
 The report also names the MemForge version the device runs, the acquisition
 contract of each document type its code declares, and, for each Source the
 device executes, whether it is ready to run it (ADR 0058): it holds the
-Source's credentials and finds each of its type's device locations. The
-server keeps the latest report of each device and routes a
+Source's credentials and finds each of its type's device locations, and
+which token it runs the Source with. The server keeps the latest report of each device and routes a
 ``document_acquisition`` job only to the Source's execution device, while its
 report names the Source ready and its contract for the type equals the
 server's.
@@ -33,6 +33,7 @@ __all__ = [
     "NOT_READY_LOCATION",
     "READY",
     "NotReadyReason",
+    "SourceToken",
     "declared_acquisition_contracts",
     "this_device_report",
 ]
@@ -43,8 +44,11 @@ DEVICE_VERSION_MAX_CHARS = 64
 DEVICE_REPORT_MAX_SOURCES = 1_000
 """The most device Sources one report names."""
 DEVICE_LOCATION_PATH_MAX_CHARS = 4_096
+DEVICE_SITE_MAX_CHARS = 2_048
 NOT_READY_CREDENTIAL = "credential"
 NOT_READY_LOCATION = "location"
+TOKEN_SCOPES = ("site", "source")
+SITE_TOKEN_CHECKS = ("accepted", "refused", "pending")
 
 
 def declared_acquisition_contracts() -> dict[str, int]:
@@ -102,23 +106,73 @@ class NotReadyReason:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceToken:
+    """The token a device runs a Source with: its own (``source``), or its site's (``site``).
+
+    For a site's token, ``site`` is the site's key (the type and origin, as
+    ``jira https://jira.example.com``) and ``check`` whether the token has
+    signed in with this Source's configuration: ``accepted``, ``refused``,
+    or ``pending`` until the device has an answer.
+    """
+
+    scope: Literal["site", "source"]
+    site: str | None = None
+    check: Literal["accepted", "refused", "pending"] | None = None
+
+    def __post_init__(self) -> None:
+        if self.scope == "source":
+            if self.site is not None or self.check is not None:
+                raise ValueError("a Source's own token names no site or check")
+        elif self.scope == "site":
+            if not isinstance(self.site, str) or not self.site or len(self.site) > DEVICE_SITE_MAX_CHARS:
+                raise ValueError("a site's token names its site")
+            if self.check not in SITE_TOKEN_CHECKS:
+                raise ValueError(f"a site's token check is one of {', '.join(SITE_TOKEN_CHECKS)}")
+        else:
+            raise ValueError(f"a token's scope is one of {', '.join(TOKEN_SCOPES)}")
+
+    def to_payload(self) -> dict[str, Any]:
+        if self.scope == "source":
+            return {"scope": self.scope}
+        return {"scope": self.scope, "site": self.site, "check": self.check}
+
+    @classmethod
+    def from_payload(cls, payload: object) -> SourceToken:
+        if not isinstance(payload, Mapping):
+            raise ValueError("a Source's token is an object")
+        return cls(scope=payload.get("scope"), site=payload.get("site"), check=payload.get("check"))  # type: ignore[arg-type]
+
+
+@dataclass(frozen=True, slots=True)
 class DeviceSourceReadiness:
-    """Whether a device is ready to run one Source it executes: ready without reasons, else not ready with them."""
+    """Whether a device is ready to run one Source it executes: ready without reasons, else not ready with them.
+
+    ``token`` is the token the device runs it with, or ``None`` when it holds
+    none for it.
+    """
 
     reasons: tuple[NotReadyReason, ...] = ()
+    token: SourceToken | None = None
 
     @property
     def ready(self) -> bool:
         return not self.reasons
 
     def to_payload(self) -> dict[str, Any]:
-        return {"ready": self.ready, "reasons": [reason.to_payload() for reason in self.reasons]}
+        payload: dict[str, Any] = {"ready": self.ready, "reasons": [reason.to_payload() for reason in self.reasons]}
+        if self.token is not None:
+            payload["token"] = self.token.to_payload()
+        return payload
 
     @classmethod
     def from_payload(cls, payload: object) -> DeviceSourceReadiness:
         if not isinstance(payload, Mapping) or not isinstance(payload.get("reasons"), list | tuple):
             raise ValueError("a Source's readiness on a device holds its reasons")
-        readiness = cls(reasons=tuple(NotReadyReason.from_payload(reason) for reason in payload["reasons"]))
+        token = payload.get("token")
+        readiness = cls(
+            reasons=tuple(NotReadyReason.from_payload(reason) for reason in payload["reasons"]),
+            token=SourceToken.from_payload(token) if token is not None else None,
+        )
         if payload.get("ready") is not readiness.ready:
             raise ValueError("a Source is ready on a device exactly when no reason holds it back")
         return readiness
@@ -199,7 +253,8 @@ class DeviceReport:
             version=payload.get("version"),  # type: ignore[arg-type]
             acquisition_contracts=dict(contracts),
             sources={
-                str(source_id): DeviceSourceReadiness.from_payload(readiness) for source_id, readiness in sources.items()
+                str(source_id): DeviceSourceReadiness.from_payload(readiness)
+                for source_id, readiness in sources.items()
             },
         )
 

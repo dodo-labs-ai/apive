@@ -458,6 +458,8 @@ def _build_local_agent_runner(
 ):
     from memforge.local_agent.runner import LocalAgentRunner
 
+    from memforge.genes import gene_class
+    from memforge.local_agent.credential_check import SiteTokenChecks
     from memforge.local_agent.device_credentials import device_credentials
     from memforge.local_agent.device_identity import DeviceIdentityStore, device_identity_path
     from memforge.local_agent.device_lease import DeviceLeaseAnswers
@@ -465,12 +467,29 @@ def _build_local_agent_runner(
     client = _local_agent_tool_client(ctx)
     server = client.target.origin
     device_id = DeviceIdentityStore(device_identity_path()).ensure().device_id
-    lease_answers = DeviceLeaseAnswers(device_credentials(server), log=lambda message: click.echo(message, err=True))
+    credentials = device_credentials(server)
+
+    def log(message: str) -> None:
+        click.echo(message, err=True)
+
+    lease_answers = DeviceLeaseAnswers(
+        credentials,
+        site_tokens=SiteTokenChecks(
+            credentials,
+            open_gene=lambda source_type, source_id, config: gene_class(source_type)(
+                config=dict(config), source_id=source_id
+            ),
+            log=log,
+        ),
+        log=log,
+    )
 
     def device() -> dict[str, Any]:
         return _this_device_report(server, lease_answers.sources)
 
     def lease(limit: int = 1, wait_seconds: int = 0, lease_seconds: int = 60) -> dict[str, Any]:
+        # Before the lease, so a check's network calls never hold up a job it hands out.
+        lease_answers.check_site_tokens()
         answer = client.lease_local_agent_jobs(
             device=device(),
             limit=limit,

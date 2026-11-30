@@ -2,7 +2,9 @@
 
 Sealed token entry and a device Source's credential check store or accept a
 token only once the type's ``health_check`` answers healthy (ADR 0058), so a
-type whose ``authenticate`` sends nothing still asks its provider.
+type whose ``authenticate`` sends nothing still asks its provider. A provider
+that answers with an error status is unhealthy with that status; one that
+gives no answer raises, so the device does not take it for a refusal.
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ async def test_jira_asks_myself_whether_it_accepts_the_token(token, healthy) -> 
 
     assert health["healthy"] is healthy
     assert requests == ["GET /rest/api/2/myself"]
-    assert healthy or "401" in health["error"]
+    assert healthy or (health["status_code"], "401" in health["error"]) == (401, True)
 
 
 @pytest.mark.asyncio
@@ -66,3 +68,16 @@ async def test_a_github_repository_asks_for_the_repository_with_the_token(token,
 
     assert health["healthy"] is healthy
     assert requests == ["GET /api/v3/repos/payroll/architecture"]
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_cannot_be_reached_gives_no_health_answer() -> None:
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("jira.example.test did not answer", request=request)
+
+    gene = JiraGene(config=JIRA_CONFIG, source_id="src-jira")
+    with FakeConnectorHttp(unreachable).serving(jira_gene):
+        await gene.authenticate()
+        with pytest.raises(httpx.TransportError):
+            await gene.health_check()
+    await gene.close()

@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Literal, NotRequired, TypedDict
 
+from memforge.local_agent.device_credentials import CredentialSite
 from memforge.local_agent.device_report import NOT_READY_CREDENTIAL, LocalAgentDevice
 
 
@@ -49,6 +50,29 @@ class SourceNotReadyReason(TypedDict):
     path: NotRequired[str]
 
 
+class TokenSharingSource(TypedDict):
+    id: str
+    name: str
+
+
+class SourceTokenInUse(TypedDict):
+    """The token the execution device runs a device Source with, as its latest report names it (design §10.7).
+
+    ``scope`` is ``site`` for the site's token or ``source`` for the Source's
+    own; ``check`` says, for the site's, whether it has signed in with this
+    Source's configuration. ``shared_with`` names the other Sources the
+    viewer sees that use the site's token, by name, and ``other_sources``
+    counts the rest, such as Sources of other workspaces: for the Source's
+    own token too, as the Sources a token stored for the site would change.
+    A Source uses it unless the token was refused for it.
+    """
+
+    scope: Literal["site", "source"]
+    check: Literal["accepted", "refused", "pending"] | None
+    shared_with: list[TokenSharingSource]
+    other_sources: int
+
+
 class SourceExecutionDevice(TypedDict):
     """The execution device of a device Source, as the source API exposes it (design §10.7).
 
@@ -59,8 +83,8 @@ class SourceExecutionDevice(TypedDict):
     installs. ``credential`` says how the Source's credential reaches the
     device; ``credential_site`` is the origin whose token a ``secret`` Source
     shares with the other Sources of its type there, or ``None`` when it
-    keeps its token alone; ``not_ready`` is what the device's latest report
-    says it lacks.
+    keeps its token alone; ``token`` is the token the device runs it with,
+    and ``not_ready`` what the device's latest report says it lacks.
     """
 
     id: str
@@ -70,6 +94,7 @@ class SourceExecutionDevice(TypedDict):
     required_version: str
     credential: DeviceCredential
     credential_site: str | None
+    token: SourceTokenInUse | None
     not_ready: list[SourceNotReadyReason]
 
 
@@ -85,6 +110,7 @@ def device_source_readiness(
     reveal_device: bool,
     credential: DeviceCredential,
     credential_site: str | None,
+    source_names: Mapping[str, str],
 ) -> tuple[SourceExecutionDevice | None, SourceConnectionStatus | None]:
     """Device and connection readiness of a device Source from its execution device's latest report.
 
@@ -96,7 +122,11 @@ def device_source_readiness(
     ready for the Source: a missing credential needs a sign-in
     (``authentication``), a missing device location a finished setup
     (``configuration``). Until its report names the Source at all, the
-    connection is not observed yet and is ``None``.
+    connection is not observed yet and is ``None``, as it is while the
+    device is still checking its site's token with the Source.
+
+    ``source_names`` are the names of the Sources the viewer sees, by id,
+    which name the Sources that share the device's token for this one.
     """
 
     device = next((device for device in devices if device.report.device_id == execution_device_id), None)
@@ -114,6 +144,13 @@ def device_source_readiness(
         connection = None
     elif readiness.ready:
         connection = {"state": "ready", "reason": None}
+    elif (
+        readiness.token is not None
+        and readiness.token.check == "pending"
+        and not any(reason.kind != NOT_READY_CREDENTIAL for reason in readiness.reasons)
+    ):
+        # The device is still checking its site's token with the Source: nothing for anyone to do yet.
+        connection = None
     elif any(reason.kind == NOT_READY_CREDENTIAL for reason in readiness.reasons):
         connection = {"state": "action_required", "reason": "authentication"}
     else:
@@ -136,7 +173,45 @@ def device_source_readiness(
             "required_version": server_version,
             "credential": credential,
             "credential_site": credential_site,
+            "token": (
+                _token_in_use(source_id, source_type, credential_site, device, source_names) if reveal_device else None
+            ),
             "not_ready": not_ready,
         },
         connection,
     )
+
+
+def _token_in_use(
+    source_id: str,
+    source_type: str,
+    credential_site: str | None,
+    device: LocalAgentDevice,
+    source_names: Mapping[str, str],
+) -> SourceTokenInUse | None:
+    readiness = device.report.sources.get(source_id)
+    token = readiness.token if readiness is not None else None
+    if token is None:
+        return None
+    site = token.site if token.scope == "site" else None
+    if site is None and credential_site is not None:
+        site = CredentialSite(source_type=source_type, origin=credential_site).key
+    sharing = [
+        other_id
+        for other_id, other in device.report.sources.items()
+        if other_id != source_id
+        and other.token is not None
+        and other.token.scope == "site"
+        and other.token.site == site
+        and other.token.check != "refused"
+    ]
+    shown = sorted(
+        ({"id": other_id, "name": source_names[other_id]} for other_id in sharing if other_id in source_names),
+        key=lambda entry: (entry["name"].casefold(), entry["id"]),
+    )
+    return {
+        "scope": token.scope,
+        "check": token.check,
+        "shared_with": shown,
+        "other_sources": len(sharing) - len(shown),
+    }

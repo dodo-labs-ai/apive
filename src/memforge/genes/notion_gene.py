@@ -75,7 +75,7 @@ from memforge.genes.notion_files import NotionFiles, split_signed_url
 from memforge.genes.notion_markdown import notion_markdown
 from memforge.genes.notion_properties import render_properties
 from memforge.genes.toolkit.config import list_config, tls_verify
-from memforge.genes.toolkit.http import ConnectorHttpClient
+from memforge.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from memforge.genes.toolkit.pacing import shared_rate_limiter
 from memforge.models import (
     AbsenceAnswer,
@@ -312,12 +312,13 @@ class NotionGene(DocumentGene):
         await super().close()
 
     async def health_check(self) -> dict:
-        try:
+        """Whether Notion accepts the integration token: ``GET /v1/users/me``; ``authenticate`` first."""
+
+        async def me() -> None:
             response = await self._notion().get("/v1/users/me")
             response.raise_for_status()
-            return {"healthy": True}
-        except Exception as exc:
-            return {"healthy": False, "error": str(exc)}
+
+        return await provider_answer(me)
 
     # ------------------------------------------------------------------
     # Discovery and listing

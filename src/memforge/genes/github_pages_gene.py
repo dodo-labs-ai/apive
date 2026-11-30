@@ -28,7 +28,7 @@ from memforge.genes.toolkit.config import (
     tls_verify,
 )
 from memforge.genes.toolkit.github_api import GitHubApi, GitHubRepository, github_rate_limit_wait
-from memforge.genes.toolkit.http import ConnectorHttpClient
+from memforge.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from memforge.github_repo_utils import decode_github_contents_payload
 from memforge.models import (
     ConfigCondition,
@@ -525,17 +525,16 @@ class GitHubPagesGene(DocumentGene):
         is published from through the REST API, which refuses a token GitHub
         does not accept.
         """
-        try:
-            response = await self._connected_client().request("HEAD", self._base_url)
-            if response.status_code >= 400 or self._auth_mode != AUTH_MODE_GITHUB_PAT:
-                return {"healthy": response.status_code < 400, "status_code": response.status_code}
-            ref = _repo_ref_from_pages_url(self._base_url)
-            if ref is None:
-                raise ValueError(_repository_backed_pages_url_error())
-            await self._github(ref).default_branch()
-            return {"healthy": True, "status_code": response.status_code}
-        except Exception as exc:
-            return {"healthy": False, "error": str(exc)}
+        response = await self._connected_client().request("HEAD", self._base_url)
+        if response.status_code >= 400:
+            # The published site serves every reader alike, so its error is no answer about the token.
+            raise RuntimeError(f"{self._base_url} answered HTTP {response.status_code}")
+        if self._auth_mode != AUTH_MODE_GITHUB_PAT:
+            return {"healthy": True}
+        ref = _repo_ref_from_pages_url(self._base_url)
+        if ref is None:
+            raise ValueError(_repository_backed_pages_url_error())
+        return await provider_answer(self._github(ref).default_branch)
 
     async def _content_item_for_url(
         self,

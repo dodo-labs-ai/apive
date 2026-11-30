@@ -9155,6 +9155,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTokenInUseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token the device runs the Source with, from its latest report; null when it holds none for the Source, has not reported it yet, or the viewer is not the execution owner."
           }
         },
         "required": [
@@ -9165,6 +9176,7 @@
           "required_version",
           "credential",
           "credential_site",
+          "token",
           "not_ready"
         ],
         "title": "SourceExecutionDeviceResponse",
@@ -10997,6 +11009,58 @@
         "title": "SourceSyncStopResponse",
         "type": "object"
       },
+      "SourceTokenInUseResponse": {
+        "description": "The token the execution device runs a device Source with, and the other Sources that share it.",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "refused",
+                  "pending"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a site's token, whether it has signed in with this Source's configuration: accepted, refused, or pending until the device has the provider's answer; null for the Source's own token.",
+            "title": "Check"
+          },
+          "other_sources": {
+            "description": "How many more Sources use that token on the device, such as Sources of other workspaces.",
+            "title": "Other Sources",
+            "type": "integer"
+          },
+          "scope": {
+            "description": "site: the token the device holds for the Source's site; source: the Source's own token.",
+            "enum": [
+              "site",
+              "source"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "shared_with": {
+            "description": "The other Sources the viewer sees that use the site's token on the device, by name: every one whose check is not refused. For the Source's own token, the Sources a token stored for the site would change.",
+            "items": {
+              "$ref": "#/components/schemas/TokenSharingSourceResponse"
+            },
+            "title": "Shared With",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "check",
+          "shared_with",
+          "other_sources"
+        ],
+        "title": "SourceTokenInUseResponse",
+        "type": "object"
+      },
       "SourceUpdatedResponse": {
         "properties": {
           "id": {
@@ -11511,6 +11575,24 @@
           "channels"
         ],
         "title": "TeamsTeamOption",
+        "type": "object"
+      },
+      "TokenSharingSourceResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TokenSharingSourceResponse",
         "type": "object"
       },
       "UnqueuedSource": {
