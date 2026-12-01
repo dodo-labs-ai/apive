@@ -23,27 +23,126 @@ The client sends every attempt through the limiter, retries included, and a
 response that asks to wait (a 429, or a 5xx with ``Retry-After``) holds back
 the next request of every client sharing it.
 
-A limiter paces the clients of one process that run on one event loop.
-Separate processes, such as Cloud's web and worker, each keep their own
-budget, and a 429 with ``Retry-After`` covers what they send together.
+A limiter paces the clients of one process, on whichever thread and event
+loop each runs: the daemon reads on its setup lane, its sync lane and its
+token checker at once, each on a thread with a loop of its own (ADR 0059),
+and they share each limiter through :class:`CrossLoopLock`. Separate
+processes, such as Cloud's web and worker, each keep their own budget, and a
+429 with ``Retry-After`` covers what they send together.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from threading import Lock
+from types import TracebackType
 from weakref import WeakValueDictionary
 
 import httpx
 
 from memforge.genes.toolkit.http import Sleep
 
-__all__ = ["RateLimiter", "shared_rate_limiter"]
+__all__ = ["CrossLoopLock", "RateLimiter", "shared_rate_limiter"]
 
 _SHARED_LIMITERS_LOCK = Lock()
 _SHARED_LIMITERS: WeakValueDictionary[str, RateLimiter] = WeakValueDictionary()
+
+
+class CrossLoopLock:
+    """A lock that coroutines take in turn, whatever thread and event loop each runs on::
+
+        lock = CrossLoopLock()
+        async with lock:
+            ...
+
+    :class:`asyncio.Lock` serves one event loop and is not thread-safe; a
+    process-wide limiter is shared by coroutines on several threads, each
+    with a loop of its own. This lock keeps its state under a
+    :class:`threading.Lock` and hands itself to the next waiter, first come
+    first served, on that waiter's own loop. A waiter cancelled while it
+    waits leaves the queue, and one cancelled as the lock reached it passes
+    the lock on. A loop run by :func:`asyncio.run` cancels its tasks before
+    it closes, so a waiter whose loop ends never keeps the lock.
+    """
+
+    def __init__(self) -> None:
+        self._guard = Lock()
+        self._locked = False
+        self._waiters: deque[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = deque()
+        # The waiter the lock is on its way to, until that waiter's loop takes it or passes it on.
+        self._granted: asyncio.Future[None] | None = None
+
+    def locked(self) -> bool:
+        """Whether a coroutine holds the lock, or it is on its way to one."""
+        with self._guard:
+            return self._locked
+
+    async def acquire(self) -> None:
+        loop = asyncio.get_running_loop()
+        with self._guard:
+            if not self._locked:
+                self._locked = True
+                return
+            waiter: asyncio.Future[None] = loop.create_future()
+            self._waiters.append((loop, waiter))
+        try:
+            await waiter
+        except BaseException:
+            with self._guard:
+                if waiter.done() and not waiter.cancelled():
+                    # It took the lock as it was cancelled: it passes the lock on.
+                    self._hand_on()
+                elif self._granted is waiter:
+                    # The lock was on its way to it; its loop may end before taking it, so it passes the lock on now.
+                    self._granted = None
+                    self._hand_on()
+                elif (loop, waiter) in self._waiters:
+                    self._waiters.remove((loop, waiter))
+            raise
+
+    def release(self) -> None:
+        with self._guard:
+            if not self._locked or self._granted is not None:
+                raise RuntimeError("CrossLoopLock is not held")
+            self._hand_on()
+
+    async def __aenter__(self) -> None:
+        await self.acquire()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.release()
+
+    def _hand_on(self) -> None:
+        """Send the held lock to the first waiter whose loop still runs, or free it; the caller holds ``_guard``."""
+        while self._waiters:
+            loop, waiter = self._waiters.popleft()
+            try:
+                loop.call_soon_threadsafe(self._take, waiter)
+            except RuntimeError:
+                # That waiter's loop is closed, and nothing awaits the waiter any more.
+                continue
+            self._granted = waiter
+            return
+        self._locked = False
+
+    def _take(self, waiter: asyncio.Future[None]) -> None:
+        """On the waiter's loop: give it the lock, unless it passed the lock on already or was cancelled meanwhile."""
+        with self._guard:
+            if self._granted is not waiter:
+                return
+            self._granted = None
+            if waiter.cancelled():
+                self._hand_on()
+                return
+            waiter.set_result(None)
 
 
 class RateLimiter:
@@ -63,6 +162,8 @@ class RateLimiter:
     ``sleep`` passed to :meth:`run` (``asyncio.sleep`` when none is), so a
     test controls both.
 
+    Coroutines on any thread and event loop of the process may share it.
+
     It spaces requests start to start, because a per-minute budget counts
     starts: a request that takes longer than the interval leaves the next one
     free to start as soon as it ends, and the budget is used in full.
@@ -74,7 +175,7 @@ class RateLimiter:
     def __init__(self, requests_per_minute: float, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._interval_seconds = _interval_seconds(requests_per_minute)
         self._clock = clock
-        self._lock = asyncio.Lock()
+        self._lock = CrossLoopLock()
         self._next_start_at: float | None = None
 
     @property
