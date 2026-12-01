@@ -27,16 +27,20 @@ the job; it builds the job from the configuration without secrets.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
+import traceback
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+
+import httpx
 
 from memforge.auth.browser_session import (
     CapturedBrowserSession,
     ensure_builtin_providers,
     provider_for_source_type,
 )
-from memforge.local_agent.device_credentials import DeviceCredentialStore
+from memforge.local_agent.device_credentials import DeviceCredentialsMissing, DeviceCredentialStore
 from memforge.local_agent.document_acquisition import acquisition_job_config
 from memforge.local_agent.setup_results import CredentialCheckResult
 from memforge.local_agent.source_contract import source_executor
@@ -52,11 +56,15 @@ __all__ = [
     "SiteTokenChecks",
     "credential_check_job_payload",
     "run_credential_check",
+    "sign_in_failure",
     "sign_in_with_provider",
     "signs_in_with_browser_session",
 ]
 
+_log = logging.getLogger(__name__)
+
 CREDENTIAL_CHECK_OPERATION = "credential_check"
+_REDACTED = "[redacted]"
 PRINCIPAL_CHANGED_ERROR = "principal_changed"
 
 SessionUploader = Callable[[str, CapturedBrowserSession], Mapping[str, Any]]
@@ -77,7 +85,14 @@ class ProviderRefused(RuntimeError):
 
 
 class ProviderUnavailable(RuntimeError):
-    """The provider answered ``health_check`` without judging the credential, such as with 429 or 503."""
+    """The provider answered ``health_check`` without judging the credential, such as with 429 or 503.
+
+    ``status_code`` is its answer's status, if it gave one.
+    """
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 async def sign_in_with_provider(gene: Any) -> None:
@@ -99,10 +114,55 @@ async def sign_in_with_provider(gene: Any) -> None:
         await gene.close()
     if health.get("healthy"):
         return
-    detail = health.get("error") or f"HTTP {health.get('status_code')}"
-    if health.get("status_code") in REFUSING_STATUSES:
+    status = health.get("status_code")
+    # The first line of the provider's answer, as a clause: an HTTP error's further lines point to reference pages.
+    detail = (str(health.get("error") or "").strip().splitlines() or [f"HTTP {status}"])[0].rstrip(" .")
+    if status in REFUSING_STATUSES:
         raise ProviderRefused(f"The provider did not accept the credential: {detail}")
-    raise ProviderUnavailable(f"The provider could not check the credential now: {detail}")
+    raise ProviderUnavailable(
+        f"The provider could not check the credential now: {detail}", status if isinstance(status, int) else None
+    )
+
+
+def sign_in_failure(exc: Exception, secrets: Iterable[str] = ()) -> str:
+    """The sentence a failed sign-in reports to the admin UI: what happened, then what to do.
+
+    A refusal or an unavailable provider says what the provider answered:
+    a refusal asks for another token, a busy or failing provider (429, 5xx)
+    for another try later, and any other answer, such as 400 or a redirect
+    to a sign-in page, for a look at the Source's connection settings. A
+    credential the device does not hold says where to enter it, and a
+    provider the device cannot reach says to check the connection. Anything
+    else is a fault on the device: the daemon's log records it with its
+    causes and stack, and the sentence points there instead of carrying the
+    exception's own text. ``secrets`` are the values signed in with, which
+    neither the sentence nor the log carries.
+    """
+
+    if isinstance(exc, ProviderRefused):
+        return f"{_without(str(exc), secrets)}. Enter another token."
+    if isinstance(exc, ProviderUnavailable):
+        busy = exc.status_code is None or exc.status_code == 429 or exc.status_code >= 500
+        advice = "Try again in a few minutes." if busy else "Check the source's connection settings, then try again."
+        return f"{_without(str(exc), secrets)}. {advice}"
+    if isinstance(exc, DeviceCredentialsMissing):
+        return str(exc)
+    if isinstance(exc, httpx.TransportError):
+        return "This computer could not reach the provider. Check its network connection or VPN, then try again."
+    _log.error("Signing in to the provider failed:\n%s", _without("".join(traceback.format_exception(exc)), secrets))
+    return (
+        "This computer could not sign in to the provider because of an unexpected error. "
+        "Try again; the MemForge daemon log on this computer has the details."
+    )
+
+
+def _without(text: str, values: Iterable[str]) -> str:
+    """``text`` with every value signed in with replaced, so a provider's answer never carries the token."""
+
+    for value in values:
+        if value:
+            text = text.replace(value, _REDACTED)
+    return text
 
 
 def signs_in_with_browser_session(source_type: str, config: Mapping[str, Any]) -> bool:
@@ -186,10 +246,26 @@ async def run_credential_check(
             )
         if not on_device:
             return failed("A server Source's credential is checked on the server", "ValueError")
-        await _sign_in_and_record(credentials, open_gene, source_id, source_type, config)
+        try:
+            await _sign_in_and_record(credentials, open_gene, source_id, source_type, config)
+        except Exception as exc:
+            return failed(
+                sign_in_failure(exc, _held_secrets(credentials, source_id, source_type, config)), type(exc).__name__
+            )
     except Exception as exc:
         return failed(str(exc), type(exc).__name__)
     return CredentialCheckResult(operation=CREDENTIAL_CHECK_OPERATION, source_id=source_id, authenticated=True)
+
+
+def _held_secrets(
+    credentials: DeviceCredentialStore, source_id: str, source_type: str, config: Mapping[str, Any]
+) -> list[str]:
+    """The secret values the device signs the Source in with, which a failure's sentence and log leave out."""
+
+    try:
+        return [str(value) for value in credentials.secrets(source_id, source_type, config).values() if value]
+    except Exception:
+        return []
 
 
 async def _sign_in_and_record(

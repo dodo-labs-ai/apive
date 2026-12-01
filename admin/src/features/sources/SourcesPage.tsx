@@ -182,7 +182,7 @@ export function SourcesPage() {
               Needs you <span className="font-normal text-muted-foreground">{attention.length}</span>
             </h2>
             {attention.length > ATTENTION_CARD_LIMIT ? (
-              <Button size="sm" variant="link" onClick={showAllNeedingAttention}>
+              <Button size="sm" variant="ghost" onClick={showAllNeedingAttention}>
                 View all {attention.length}
               </Button>
             ) : null}

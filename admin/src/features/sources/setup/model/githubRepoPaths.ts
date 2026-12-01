@@ -108,7 +108,7 @@ export function repoScopeSummary(
   const left = total - ready;
   const exclusions = pluralize(excludePaths.length, "exclusion");
   let detailLabel: string;
-  if (includePaths.length > 0) detailLabel = `${pluralize(left, "file")} outside the selected paths · ${exclusions}`;
+  if (includePaths.length > 0) detailLabel = `${pluralize(left, "file")} outside the selected paths, and ${exclusions}`;
   else if (left > 0) detailLabel = `${pluralize(left, "file")} left out by ${exclusions}`;
   else detailLabel = total === 1 ? "The one file is included." : `All ${pluralize(total, "file")} are included.`;
   return { readyLabel: `${pluralize(ready, "file")} ready to sync`, detailLabel };

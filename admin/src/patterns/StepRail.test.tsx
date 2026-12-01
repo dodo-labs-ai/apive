@@ -58,7 +58,7 @@ test("clicking a step opens it", async () => {
 });
 
 test("a long summary stays on one line within the rail and is whole in its tooltip", () => {
-  const jql = "Advanced (JQL) · project = PAYR AND type not in (Epic, Sub-task, Test Execution) ORDER BY updated DESC";
+  const jql = "Advanced (JQL); project = PAYR AND type not in (Epic, Sub-task, Test Execution) ORDER BY updated DESC";
   render(<StepRail aria-label="Setup steps" steps={[{ key: "scope", label: "Issues to sync", complete: true, summary: jql }]} current="scope" onSelect={vi.fn()} />);
 
   const summary = screen.getByText(jql);

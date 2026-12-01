@@ -76,7 +76,7 @@ describe("githubRepoPaths", () => {
     });
     expect(repoScopeSummary(NESTED, ["docs"], ["docs/archived-topics"])).toEqual({
       readyLabel: "2 files ready to sync",
-      detailLabel: "3 files outside the selected paths · 1 exclusion",
+      detailLabel: "3 files outside the selected paths, and 1 exclusion",
     });
   });
 

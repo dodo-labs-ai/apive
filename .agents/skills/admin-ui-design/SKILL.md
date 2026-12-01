@@ -1,6 +1,6 @@
 ---
 name: admin-ui-design
-description: "Layout, status-message, action and copy rules for the MemForge admin UI (admin/), drawn from GOV.UK, Primer, Carbon, Atlassian and NN/g guidance. Use before designing or changing an admin page, form, panel, notice, button group or UI copy, and when reviewing admin UI changes or screenshots."
+description: "Layout, type, status-message, action and copy rules for the MemForge admin UI (admin/), drawn from GOV.UK, Primer, Carbon, Atlassian and NN/g guidance. Use before designing or changing an admin page, form, panel, notice, button group or UI copy, and when reviewing admin UI changes or screenshots."
 ---
 
 # Admin UI design
@@ -12,7 +12,9 @@ These rules decide how an admin surface looks and reads. `admin/README.md` owns 
 - One task per area. A step or panel has a heading, its fields in the order a person fills them, and its actions at the end.
 - A field keeps its position whatever mode the page is in. If a choice such as Where it runs changes how a value is entered, the value stays in the same place in the order; only its control changes.
 - Show the object an action changes next to the action. Put **Change** on the row that names the computer, not at the bottom of a panel.
-- Group with a heading and spacing, not with nested borders. A bordered or tinted box inside another one needs a reason: it is a separate object, such as a choice card or a dialog.
+- Group with a heading and spacing, not with nested borders. A bordered or tinted box inside another one needs a reason: it is a separate object, such as a choice card, a dialog, or the computer a Source runs on.
+- Show a separate object as one card: a tinted header row naming it, with its state badge and its **Change**, over a `bg-card` body holding what belongs to it. Inside the card, statuses are plain lines, never a nested `Notice`.
+- A choice that changes what an action does is a field, such as a radio group above the button, not a second button for each variant. "Use it for: every Confluence source at wiki.example.com, or this source only" above **Save token**, not **Use a token for this source only** beside it.
 - Show related values as labeled properties, as `admin/README.md` says. Never join labels with a middle dot (`A · B`).
 
 ## Status messages
@@ -28,10 +30,21 @@ These rules decide how an admin surface looks and reads. `admin/README.md` owns 
 ## Actions
 
 - One primary (filled) button per page. On a form page it is the page's submit, such as **Save changes** or **Create source**.
-- An action inside a panel that takes effect at once, such as **Save token** or **Sign in**, is `outline`. Changes that open something, such as **Replace token** or **Use a token for this source only**, are `link` or `ghost`.
+- An action inside a panel, whether it takes effect at once, such as **Save token** or **Sign in**, or opens something, such as **Replace token**, is an `outline` button of `size="sm"`. A panel shows one such button at a time; a secondary one beside it, such as **Cancel**, is `ghost`.
+- Link styling, underlined text, is only for going to another page or document. An action that stays on the page never looks like a link, at rest or on hover.
 - Do not disable a button only because input is missing. Keep it enabled, and on use show the field error that says what to enter. Disable a button only while its action runs, or when it cannot run at all; then say why on the same row or in the status the page already shows. A form's submit may also stay disabled while the form has no changes.
-- Button labels are a verb and an object, one to three words, in sentence case: **Save token**, not **Save to <device>** or **OK**.
+- Button labels are a verb and an object, one to three words, in sentence case: **Save token**, not **Save to <device>** or **OK**. A label that needs a sentence to say what it affects is a choice; make it a field, and let the hint say the consequence.
 - A pending button says what it waits for, ending in an ellipsis: "Checking the token…".
+
+## Type
+
+Text has three levels, the ones `FormField` uses, and nothing in between:
+
+- Label: `text-sm font-medium`, for field labels, a card's name and the group a status belongs to.
+- Value: `text-sm`, for what a field holds and a status's own words.
+- Hint: `text-xs text-muted-foreground`, for help, what a status means and a disabled button's reason. Errors use the same size in `text-tone-danger-foreground`.
+
+Headings above a step are the page's own. Do not add sizes, weights or colors for emphasis; a status's tone colors its icon, and its title only when the person must act.
 
 ## Copy
 

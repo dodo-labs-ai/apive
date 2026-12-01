@@ -311,7 +311,9 @@ def test_a_token_the_provider_refuses_is_not_stored_and_its_value_is_not_in_the_
     result = _run(_payload(sealed), keys, store)
 
     assert result.authenticated is None
-    assert result.error == "The provider did not accept the credential: 401 Unauthorized for token [redacted]"
+    assert result.error == (
+        "The provider did not accept the credential: 401 Unauthorized for token [redacted]. Enter another token."
+    )
     assert store.site_secrets(JIRA_SITE) is None
 
 

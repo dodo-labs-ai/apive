@@ -25,7 +25,7 @@ function ConversationIcon({ kind, className }: { kind: TeamsConversation["kind"]
  * searchable list of what the Teams session can read (`teams_browse`), once
  * the session check says it is usable. When the check itself fails, the
  * picker names that failure rather than asking to connect. A stored id shows
- * as "Existing conversation · …" until the list names it. The field holds the
+ * as "Existing conversation ending …" until the list names it. The field holds the
  * ids.
  */
 export default function TeamsConversationPicker({ id, labelId, describedBy, value, onChange, onBlur, invalid, readOnly, config }: ConfigControlProps) {

@@ -63,5 +63,5 @@ test("a completed step's summary names its visible values: a URL's host, a choic
   };
 
   expect(groupSummary(confluence, "connection", state)).toBe("wiki.example.com");
-  expect(groupSummary(confluence, "scope", state)).toBe("Whole space · Spaces to Sync: 2");
+  expect(groupSummary(confluence, "scope", state)).toBe("Whole space; Spaces to Sync: 2");
 });

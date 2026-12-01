@@ -51,7 +51,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from memforge.local_agent.credential_check import sign_in_with_provider
+from memforge.local_agent.credential_check import sign_in_failure, sign_in_with_provider
 from memforge.local_agent.device_credentials import DeviceCredentialStore, credential_site
 from memforge.local_agent.setup_results import CredentialCheckResult, CredentialKeyResult
 from memforge.source_types import SOURCE_EXECUTOR_DEVICE
@@ -85,7 +85,6 @@ CREDENTIAL_KEY_EXPIRED = "credential_key_expired"
 CREDENTIAL_ENTRY_UNREADABLE = "credential_entry_unreadable"
 _CURVE = ec.SECP256R1()
 _IV_BYTES = 12
-_REDACTED = "[redacted]"
 
 
 def _b64(data: bytes) -> str:
@@ -294,7 +293,7 @@ async def run_credential_store(
     try:
         await sign_in_with_provider(open_gene(source_id, {**config, **secrets}))
     except Exception as exc:
-        return failed(_without(str(exc), secrets.values()), type(exc).__name__)
+        return failed(sign_in_failure(exc, secrets.values()), type(exc).__name__)
     if scope == SCOPE_SITE:
         assert site is not None
         credentials.set_site(site, secrets, source_id=source_id)
@@ -342,12 +341,3 @@ def _check_fields(secrets: Mapping[str, Any], fields: list[Any]) -> None:
     missing = [entry.label for entry in fields if entry.required and not str(secrets.get(entry.key) or "").strip()]
     if missing:
         raise SealedEntryRefused(CREDENTIAL_ENTRY_UNREADABLE, f"Enter {', '.join(missing)}.")
-
-
-def _without(text: str, values: Any) -> str:
-    """``text`` with every entered value replaced, so a provider's refusal never carries the token."""
-
-    for value in values:
-        if value:
-            text = text.replace(value, _REDACTED)
-    return text
