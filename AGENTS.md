@@ -21,6 +21,7 @@ Long procedures for specific tasks live in skills under `.agents/skills/`, linke
 - `plugin-release-validation`: before changing, cutting or testing the memory plugin for Codex or Claude Code.
 - `self-hosted-release-validation`: before validating a self-hosted release or public-beta readiness through Docker Compose.
 - `lifecycle-canary-convergence`: before another lifecycle retry, canary or data repair.
+- `admin-ui-design`: before designing, changing or reviewing an admin UI page, form, panel, notice, button group or its copy.
 
 ## Refactor/Deploy Goal Workflow
 

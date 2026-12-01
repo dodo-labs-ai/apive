@@ -106,10 +106,12 @@ function sameJson(a: unknown, b: unknown): boolean {
  *   chooses which of their devices runs the Source (a single device is
  *   chosen already); Save waits while the chosen device is offline or needs
  *   an update. A Source that runs on a device shows its device and what that
- *   device lacks, and lets whoever may change where it runs choose another
- *   computer: Move while the device is offline, Change computer otherwise. The folder picker
- *   runs on the chosen device. Save changes the executor and the execution
- *   device first, then the rest of the settings.
+ *   device lacks after the step's fields, where a server Source shows its
+ *   credential, and lets whoever may change where it runs choose another
+ *   computer with Change computer, which opens the device choice in the
+ *   device's place. The folder picker runs on the chosen device. Save
+ *   changes the executor and the execution device first, then the rest of
+ *   the settings.
  */
 export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetupFormProps) {
   const navigate = useNavigate();
@@ -446,6 +448,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             notes={notes}
             facts={groupFacts(step)}
             executor={step.group?.purpose === "connection" ? executorStep() : null}
+            device={step.group?.purpose === "connection" ? deviceStep() : null}
             onChange={changeField}
             onBlur={leaveField}
             checkSetup={
@@ -468,34 +471,47 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     }
   }
 
+  // A saved device Source shows its device, or the choice of another, after the connection step's fields.
+  const showsDeviceStep = savedOnDevice && executor === "device";
+
   /**
    * Where it runs, on the connection step: Server or My computer for a type
-   * that offers the choice, and the device's part, which is the device
-   * choice while the person chooses one, or else the device of a Source on
-   * a device, with what it lacks.
+   * that offers the choice, and the device choice while the person chooses
+   * one for a Source that does not run on a device yet.
    */
   function executorStep(): ReactNode {
-    const showsDevice = savedOnDevice && executor === "device" && !choosesDevice;
-    if (executorOptions.length === 0 && !showsDevice && !choosesDevice) return null;
+    const choosing = choosesDevice && !showsDeviceStep;
+    if (executorOptions.length === 0 && !choosing) return null;
     return (
       <div className="space-y-3">
         {executorOptions.length > 0 ? <WhereItRunsChoice executors={executorOptions} value={executor} onChange={setExecutor} /> : null}
-        {showsDevice ? (
-          <DeviceSetupStep
-            source={source!}
-            typeLabel={gene.display_name}
-            tokenFields={visibleFields(typeSchema, state).filter((field) => field.field_type === "secret")}
-            onMove={executorOptions.length > 0 ? () => setMoving(true) : undefined}
-          />
-        ) : null}
-        {choosesDevice ? (
-          <DeviceChoicePanel
-            choice={deviceChoice}
-            moving={savedOnDevice && storedDeviceId !== null}
-            namesDeviceFolder={gene.device_location_fields.length > 0}
-          />
-        ) : null}
+        {choosing ? <DeviceChoicePanel choice={deviceChoice} moving={false} namesDeviceFolder={gene.device_location_fields.length > 0} /> : null}
       </div>
+    );
+  }
+
+  /**
+   * The device of a saved device Source, after the connection step's fields: the device with what it lacks, or, once
+   * Change computer was chosen or while it has none, the choice of another in its place.
+   */
+  function deviceStep(): ReactNode {
+    if (!showsDeviceStep) return null;
+    if (choosesDevice) {
+      return (
+        <DeviceChoicePanel
+          choice={deviceChoice}
+          moving={storedDeviceId !== null}
+          namesDeviceFolder={gene.device_location_fields.length > 0}
+        />
+      );
+    }
+    return (
+      <DeviceSetupStep
+        source={source!}
+        typeLabel={gene.display_name}
+        tokenFields={visibleFields(typeSchema, state).filter((field) => field.field_type === "secret")}
+        onChangeComputer={executorOptions.length > 0 ? () => setMoving(true) : undefined}
+      />
     );
   }
 
@@ -599,13 +615,32 @@ interface GroupStepProps {
   facts: Property[];
   /** Where it runs, on the connection step. */
   executor: ReactNode;
+  /** The device of a Source on a device, on the connection step, after its fields. */
+  device: ReactNode;
   onChange: (key: string, value: FieldValue) => void;
   onBlur: (key: string) => void;
   checkSetup: ReactNode;
 }
 
-/** One of the type's groups: where the Source runs, its fields, what config-check states about the configuration, and "Check setup". */
-function GroupStep({ step, schema, state, sourceType, sourceId, issues, notes, facts, executor, onChange, onBlur, checkSetup }: GroupStepProps) {
+/**
+ * One of the type's groups: where the Source runs, its fields, the device that runs it with what it lacks, what
+ * config-check states about the configuration, and "Check setup".
+ */
+function GroupStep({
+  step,
+  schema,
+  state,
+  sourceType,
+  sourceId,
+  issues,
+  notes,
+  facts,
+  executor,
+  device,
+  onChange,
+  onBlur,
+  checkSetup,
+}: GroupStepProps) {
   return (
     <div className="space-y-5">
       {executor}
@@ -620,6 +655,7 @@ function GroupStep({ step, schema, state, sourceType, sourceId, issues, notes, f
         onChange={onChange}
         onBlur={onBlur}
       />
+      {device}
       {facts.length > 0 ? (
         <section aria-label="Detected settings" className="rounded-lg bg-muted/40 p-3">
           <PropertyList items={facts} />
