@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 from memforge.local_agent.device_report import DeviceReport, LocalAgentDevice
+from memforge.local_agent.source_contract import LocalAgentLane
 
 
 class LocalAgentBroker(Protocol):
@@ -23,6 +24,10 @@ class LocalAgentBroker(Protocol):
     :class:`DaemonWorkspaces` names; the broker leases only their jobs.
     """
 
+    async def record_local_agent_device(self, *, user_id: str, device: DeviceReport) -> None:
+        """Keep the device's latest report; the lease route records it once for each request (ADR 0059)."""
+        ...
+
     async def lease_local_agent_jobs(
         self,
         *,
@@ -31,10 +36,14 @@ class LocalAgentBroker(Protocol):
         acquisition_contracts: Mapping[str, int],
         limit: int,
         lease_seconds: int,
+        lane: LocalAgentLane | None = None,
     ) -> list[dict[str, Any]]:
-        """Keep the device's report and lease it up to ``limit`` of its user's due jobs.
+        """Lease the device up to ``limit`` of its user's due jobs of ``lane``.
 
-        A job that names a device is leased only by that device. A
+        The ``setup`` lane leases only setup jobs and the ``sync`` lane only
+        :data:`~memforge.local_agent.source_contract.LOCAL_AGENT_SYNC_OPERATIONS`,
+        each oldest first; with no lane, setup jobs come before sync jobs
+        (ADR 0059). A job that names a device is leased only by that device. A
         ``document_acquisition`` job is leased only while the device's report
         names its Source ready and the device's acquisition contract for its
         type equals ``acquisition_contracts``, the server's; the attempt

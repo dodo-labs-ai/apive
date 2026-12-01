@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from memforge.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
 from memforge.source_types import (
@@ -33,6 +33,21 @@ LOCAL_AGENT_SYNC_OPERATIONS = frozenset(
         ),
     }
 )
+LocalAgentLane = Literal["setup", "sync"]
+LOCAL_AGENT_SETUP_LANE: LocalAgentLane = "setup"
+"""The daemon lane of the jobs a person waits for in the admin UI: every operation outside the sync ones (ADR 0059)."""
+LOCAL_AGENT_SYNC_LANE: LocalAgentLane = "sync"
+"""The daemon lane of the jobs that collect a Source: :data:`LOCAL_AGENT_SYNC_OPERATIONS`."""
+LOCAL_AGENT_LANES: tuple[LocalAgentLane, ...] = (LOCAL_AGENT_SETUP_LANE, LOCAL_AGENT_SYNC_LANE)
+"""The lanes a server serves, which its lease answer names."""
+
+
+def local_agent_lane(operation: str) -> LocalAgentLane:
+    """The lane a job of ``operation`` runs in on the device."""
+
+    return LOCAL_AGENT_SYNC_LANE if operation in LOCAL_AGENT_SYNC_OPERATIONS else LOCAL_AGENT_SETUP_LANE
+
+
 # ``retry_failed_items`` marks a job a person requested: the sync its snapshot
 # starts retries every failed Document of the Source. ``dry_run`` asks a
 # conversation Source's job to report what its attempt would change instead of

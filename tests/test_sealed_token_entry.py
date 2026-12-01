@@ -251,10 +251,11 @@ def test_a_sources_own_token_is_reported_and_released_sources_leave_the_sites_li
     assert store.token_of("src-c", "confluence", {"base_url": JIRA_SITE.origin, "spaces": ["ENG"]}) is None
 
     store.keep_only(
-        [
+        request=store.lease_request_number(),
+        executed=[
             {"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG},
             {"id": "src-c", "type": "jira", "config": JIRA_TOKEN_CONFIG},
-        ]
+        ],
     )
     # src-a is gone: the site's token stays for src-c, which still waits for its check, and no longer names src-a.
     assert store.site_secrets(JIRA_SITE) == {"pat": TOKEN}
@@ -367,11 +368,12 @@ def test_a_sites_token_is_deleted_once_no_source_the_lease_answer_names_uses_it(
 
     # A Source with a token of its own and a browser-session Source do not use the site's token.
     released = store.keep_only(
-        [
+        request=store.lease_request_number(),
+        executed=[
             {"id": "src-own", "type": "jira", "config": JIRA_TOKEN_CONFIG},
             {"id": "src-cookie", "type": "jira", "config": JIRA_COOKIE_CONFIG},
             public_repo,
-        ]
+        ],
     )
 
     assert released == ([], [JIRA_SITE])

@@ -35,6 +35,8 @@ from memforge.local_agent.device_report import (
 from memforge.local_agent.document_acquisition import acquisition_job_config
 from memforge.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
 from memforge.local_agent.source_contract import (
+    LOCAL_AGENT_LANES,
+    LocalAgentLane,
     LOCAL_AGENT_SYNC_OPERATIONS,
     SourceSyncRunReceiptError,
     source_sync_run_id_from_completion,
@@ -53,6 +55,10 @@ class LocalAgentJobLeaseRequest(BaseModel):
     lease_seconds: int = Field(default=60, ge=1, le=3600)
     wait_seconds: int = Field(default=0, ge=0, le=25)
     device: dict[str, Any] | None = None
+    lane: LocalAgentLane | None = Field(
+        default=None,
+        description="Lease only jobs of this lane (ADR 0059); without one, either kind, setup jobs first.",
+    )
 
 
 class LocalAgentJobHeartbeatRequest(BaseModel):
@@ -251,27 +257,35 @@ def build_local_agent_host_router() -> APIRouter:
 
     @router.post("/jobs/lease")
     async def lease_local_agent_jobs(req: LocalAgentJobLeaseRequest, request: Request):
-        """Lease the device its due jobs.
+        """Lease the device its due jobs of the lane it names (ADR 0059).
 
-        The answer also names the server's version and acquisition contracts,
-        and the Sources this device executes, each with its type and its
-        configuration without secrets. The device reports its readiness for
-        each of them, and deletes the credentials it holds for any other
-        Source: one deleted, moved to the server or moved to another device.
+        The answer also names the lanes this server serves, the server's
+        version and acquisition contracts, and the Sources this device
+        executes, each with its type and its configuration without secrets.
+        The device reports its readiness for each of them, and deletes the
+        credentials it holds for any other Source: one deleted, moved to the
+        server or moved to another device. The device's report is recorded
+        once, before the wait, and the Sources are read when the answer is
+        made, so the answer is as current as its jobs.
         """
 
         requester = resolve_request_principal(request)
         device = _device_report(req.device)
         contracts = declared_acquisition_contracts()
-        answer: dict[str, Any] = {
-            "jobs": [],
-            "server": {"version": installed_version(), "acquisition_contracts": contracts},
-            EXECUTED_SOURCES_FIELD: [
-                _device_source_entry(source)
-                for source in await _device_sources(request, requester, device_id=device.device_id)
-            ],
-        }
         broker = _broker(request)
+        await broker.record_local_agent_device(user_id=requester, device=device)
+
+        async def answer(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+            return {
+                "jobs": [shape_local_agent_job(job) for job in jobs],
+                "lanes": list(LOCAL_AGENT_LANES),
+                "server": {"version": installed_version(), "acquisition_contracts": contracts},
+                EXECUTED_SOURCES_FIELD: [
+                    _device_source_entry(source)
+                    for source in await _device_sources(request, requester, device_id=device.device_id)
+                ],
+            }
+
         deadline = time.monotonic() + req.wait_seconds
         while True:
             jobs = await broker.lease_local_agent_jobs(
@@ -280,11 +294,12 @@ def build_local_agent_host_router() -> APIRouter:
                 acquisition_contracts=contracts,
                 limit=req.limit,
                 lease_seconds=req.lease_seconds,
+                lane=req.lane,
             )
             if jobs or req.wait_seconds <= 0 or time.monotonic() >= deadline:
-                return {**answer, "jobs": [shape_local_agent_job(job) for job in jobs]}
+                return await answer(jobs)
             if await request.is_disconnected():
-                return answer
+                return await answer([])
             await asyncio.sleep(min(0.5, max(deadline - time.monotonic(), 0)))
 
     @router.post("/jobs/{job_id}/heartbeat")

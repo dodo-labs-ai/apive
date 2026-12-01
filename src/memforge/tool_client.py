@@ -655,13 +655,18 @@ class ToolClient:
         limit: int = 5,
         lease_seconds: int = 60,
         wait_seconds: int = 0,
+        lane: str | None = None,
     ) -> dict[str, Any]:
-        """Lease this device's due jobs; ``device`` is its device report."""
-        return self._host_json(
-            "POST",
-            "/api/cloud/local-agent/jobs/lease",
-            {"limit": limit, "lease_seconds": lease_seconds, "wait_seconds": wait_seconds, "device": dict(device)},
-        )
+        """Lease this device's due jobs of ``lane``, or of either lane without one; ``device`` is its device report."""
+        body: dict[str, Any] = {
+            "limit": limit,
+            "lease_seconds": lease_seconds,
+            "wait_seconds": wait_seconds,
+            "device": dict(device),
+        }
+        if lane is not None:
+            body["lane"] = lane
+        return self._host_json("POST", "/api/cloud/local-agent/jobs/lease", body)
 
     def get_local_agent_status(self) -> dict[str, Any]:
         """Return the authenticated user's devices as the server last heard from each."""

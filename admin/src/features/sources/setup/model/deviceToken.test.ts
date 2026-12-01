@@ -37,7 +37,7 @@ describe("deviceTokenStep", () => {
 
   test("a source that needs a token opens the fields for the site's token, with a token of its own beside them", () => {
     expect(deviceTokenStep(device(null), "needs_credential", "Jira", "MacBook")).toMatchObject({
-      title: "Sign in required",
+      title: "Token required",
       entry: { scope: "site", alternative: { scope: "source" } },
     });
     expect(deviceTokenStep(device(null, null), "needs_credential", "Notion", "MacBook")).toMatchObject({

@@ -128,7 +128,8 @@ def test_a_daemon_leasing_from_another_server_keeps_the_first_servers_credential
     other = device_credentials.device_credentials(OTHER_SERVER)
 
     # The other server's answer names none of the Sources this device runs for the first server.
-    _lease_answers(other, log=lambda message: None).observe({"jobs": [], "sources": []})
+    answers = _lease_answers(other, log=lambda message: None)
+    answers.observe({"jobs": [], "sources": []}, request=answers.request_number())
 
     assert device_credentials.device_credentials(SERVER).get("src-wiki") == {"token": "first-token"}
 
@@ -265,11 +266,11 @@ def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agr
             "sources": [{"id": "src-kept", "type": "jira", "config": JIRA_TOKEN_CONFIG}],
         }
 
-    answers.observe(answer(ours))
-    answers.observe(answer(ours))
-    answers.observe(answer(other))
-    answers.observe(answer(other))
-    answers.observe(answer(ours))
+    answers.observe(answer(ours), request=answers.request_number())
+    answers.observe(answer(ours), request=answers.request_number())
+    answers.observe(answer(other), request=answers.request_number())
+    answers.observe(answer(other), request=answers.request_number())
+    answers.observe(answer(ours), request=answers.request_number())
 
     assert store.source_ids() == frozenset({"src-kept"})
     assert [source["id"] for source in answers.sources] == ["src-kept"]

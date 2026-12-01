@@ -93,13 +93,8 @@ def device_source(client, database) -> str:
 
 def _report(database: Database, report, *, seen: datetime | None = None) -> None:
     asyncio.run(
-        database.lease_local_agent_jobs(
-            user_id=EXECUTION_OWNER,
-            device=report,
-            acquisition_contracts=declared_acquisition_contracts(),
-            limit=1,
-            lease_seconds=60,
-            now=seen or datetime.now(timezone.utc),
+        database.record_local_agent_device(
+            user_id=EXECUTION_OWNER, device=report, now=seen or datetime.now(timezone.utc)
         )
     )
 

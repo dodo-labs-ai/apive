@@ -631,7 +631,7 @@ test("a device source's token is entered here and reaches its computer sealed, n
   });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
-  expect(within(step).getByText("Sign in required")).toBeInTheDocument();
+  expect(within(step).getByText("Token required")).toBeInTheDocument();
   expect(within(step).getByText("Alex's MacBook holds no token for this source yet. Enter it below.")).toBeInTheDocument();
   expect(within(step).getByText("Kept on Alex's MacBook for every Confluence source at wiki.example.com.")).toBeInTheDocument();
   expect(within(step).getByRole("button", { name: "Use a separate token for this source" })).toBeInTheDocument();
@@ -738,7 +738,7 @@ test("a site's token refused for this source opens the fields for a token of its
   });
 
   const step = await screen.findByRole("region", { name: "Your computer" });
-  expect(within(step).getByText("Sign in required")).toBeInTheDocument();
+  expect(within(step).getByText("Token not accepted")).toBeInTheDocument();
   expect(
     within(step).getByText("wiki.example.com did not accept Alex's MacBook's Confluence token for this source."),
   ).toBeInTheDocument();

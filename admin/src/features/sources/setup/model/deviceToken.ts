@@ -72,7 +72,7 @@ export function deviceTokenStep(
   if (token === null) {
     if (state === "needs_credential") {
       return {
-        title: "Sign in required",
+        title: "Token required",
         tone: "warn",
         summary: `${deviceName} holds no token for this source yet. Enter it below.`,
         entry: { scope: site ? "site" : "source", alternative: site ? SEPARATE : null },
@@ -100,7 +100,7 @@ export function deviceTokenStep(
   const host = site ?? "its site";
   if (token.check === "refused") {
     return {
-      title: "Sign in required",
+      title: "Token not accepted",
       tone: "warn",
       summary: `${site ?? "The site"} did not accept ${deviceName}'s ${typeLabel} token for this source.`,
       entry: { scope: "source", alternative: { label: `Replace the token for every source at ${host} instead`, scope: "site" } },

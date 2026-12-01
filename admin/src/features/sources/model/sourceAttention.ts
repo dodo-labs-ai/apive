@@ -100,6 +100,19 @@ function signInLabel(source: Source, label: string): string {
   return source.execution?.device?.credential === "secret" && source.ownership.viewer_is_execution_owner ? "Enter token" : label;
 }
 
+/** What the owner provides: a token, or a sign-in for a browser session or a server Source. */
+function credentialAttention(source: Source): Pick<SourceAttention, "title" | "detail"> {
+  const device = source.execution?.device;
+  const computer = device?.name ?? "Its computer";
+  if (device?.credential === "secret") {
+    return { title: "Token required", detail: `${computer} holds no token this source can sync with.` };
+  }
+  if (device) {
+    return { title: "Sign-in required", detail: `${computer} holds no sign-in this source can sync with.` };
+  }
+  return { title: "Sign-in required", detail: "The connection to this source expired. Sign in again to resume syncing." };
+}
+
 interface SourceAttentionInput {
   source: Source;
   readiness: SourceReadiness | null;
@@ -138,8 +151,7 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
     case "sign_in_required":
       return {
         reason: "sign_in_required",
-        title: "Sign-in required",
-        detail: "The connection to this source expired. Sign in again to resume syncing.",
+        ...credentialAttention(source),
         action: "sign_in",
         actionLabel: signInLabel(source, "Sign in"),
       };

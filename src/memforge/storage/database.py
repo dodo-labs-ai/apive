@@ -29,7 +29,10 @@ from memforge.derivation_work import DerivationWork
 from memforge.local_agent.device_report import DeviceReport, DeviceSourceReadiness, LocalAgentDevice
 from memforge.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
+    LOCAL_AGENT_SETUP_LANE,
+    LOCAL_AGENT_SYNC_LANE,
     LOCAL_AGENT_SYNC_OPERATIONS,
+    LocalAgentLane,
     LocalAgentLease,
     local_agent_completion_status,
     local_agent_retry_delay,
@@ -6987,9 +6990,10 @@ class Database:
         acquisition_contracts: Mapping[str, int],
         limit: int,
         lease_seconds: int,
+        lane: LocalAgentLane | None = None,
         now: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        """Keep the device's report and lease it up to ``limit`` of its user's due jobs.
+        """Lease the device up to ``limit`` of its user's due jobs of ``lane`` (ADR 0059).
 
         A job that names a device is leased only by that device; a
         ``document_acquisition`` job names its Source's execution device, and
@@ -6997,8 +7001,9 @@ class Database:
         its acquisition contract for the type equals ``acquisition_contracts``,
         the server's. The attempt records that contract. Any other device leaves such a
         job waiting, queued, without counting an attempt. Each leased attempt
-        records the device that holds it. A setup job, which a person waits
-        for, is leased before any sync job, each kind oldest first.
+        records the device that holds it. The ``setup`` lane leases only setup
+        jobs and the ``sync`` lane only sync jobs, each oldest first; with no
+        lane, a setup job is leased before any sync job.
         """
 
         lease_time = now or datetime.now(timezone.utc)
@@ -7016,12 +7021,18 @@ class Database:
             json.dumps(sorted(acquiring_types)),
         )
         sync_operations = json.dumps(sorted(LOCAL_AGENT_SYNC_OPERATIONS))
+        in_lane = {
+            None: "1 = 1",
+            LOCAL_AGENT_SETUP_LANE: "j.operation NOT IN (SELECT value FROM json_each(?))",
+            LOCAL_AGENT_SYNC_LANE: "j.operation IN (SELECT value FROM json_each(?))",
+        }[lane]
+        lane_args = () if lane is None else (sync_operations,)
         leased_ids: list[str] = []
         async with self._write_lock:
-            await self._record_local_agent_device(user_id=user_id, device=device, seen_at=now_iso)
             async with self.db.execute(
-                """SELECT j.job_id, j.operation, j.source_type FROM local_agent_jobs j
+                f"""SELECT j.job_id, j.operation, j.source_type FROM local_agent_jobs j
                    WHERE j.execution_owner_user_id = ?
+                     AND {in_lane}
                      AND ((j.status = 'queued' AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)) OR
                           (j.status = 'leased' AND j.leased_until <= ?))
                      AND (j.device_id IS NULL OR j.device_id = ?)
@@ -7040,7 +7051,7 @@ class Database:
                            AND active.job_id <> j.job_id
                      )
                    ORDER BY j.operation IN (SELECT value FROM json_each(?)), j.created_at, j.job_id LIMIT ?""",
-                (user_id, now_iso, now_iso, *routing, now_iso, sync_operations, limit),
+                (user_id, *lane_args, now_iso, now_iso, *routing, now_iso, sync_operations, limit),
             ) as cursor:
                 rows = await cursor.fetchall()
             for row in rows:
@@ -7332,6 +7343,16 @@ class Database:
                 await self.db.rollback()
                 raise
         return cancelled
+
+    async def record_local_agent_device(
+        self, *, user_id: str, device: DeviceReport, now: datetime | None = None
+    ) -> None:
+        """Keep the device's latest report, once for each lease request (ADR 0059)."""
+
+        seen_at = _utc_iso(now or datetime.now(timezone.utc))
+        async with self._write_lock:
+            await self._record_local_agent_device(user_id=user_id, device=device, seen_at=seen_at)
+            await self.db.commit()
 
     async def _record_local_agent_device(self, *, user_id: str, device: DeviceReport, seen_at: str) -> None:
         """Keep the device's latest report; the caller holds the write lock and commits."""
