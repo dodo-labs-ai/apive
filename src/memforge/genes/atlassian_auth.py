@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from memforge.genes.toolkit.http import Sleep
+from memforge.genes.toolkit.pacing import CrossLoopLock
 from memforge.models import AbsenceAnswer
 
 # Responses that say the requested record does not exist (any longer).
@@ -56,7 +57,7 @@ class AtlassianRequestLimiter:
     def __init__(self, *, min_interval_seconds: float = 0.0, clock: Callable[[], float] | None = None) -> None:
         self._min_interval_seconds = max(min_interval_seconds, 0.0)
         self._owner_intervals: dict[str, float] = {}
-        self._lock = asyncio.Lock()
+        self._lock = CrossLoopLock()
         self._next_request_at = 0.0
         self._clock = clock
 

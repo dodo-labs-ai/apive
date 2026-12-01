@@ -25,7 +25,8 @@
 - A computer runs setup jobs, which someone waits for in the admin UI, beside
   its syncs: entering a token, signing in, choosing a folder or browsing Teams
   starts within a second while the computer reads another Source. It still
-  reads one Source at a time.
+  reads one Source at a time. Setup jobs, syncs and token checks that call
+  the same site share that site's request pace.
 - While a computer reads a Source, the Sources page shows how far it got:
   the pages, issues or files it has found, then how many of them it has
   read and sent.
