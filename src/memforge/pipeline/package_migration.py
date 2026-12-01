@@ -80,7 +80,7 @@ if TYPE_CHECKING:
     from memforge.storage.document_store import DocumentStore
 
 __all__ = [
-    "PACKAGE_MIGRATION_COMMAND",
+    "AWAITS_PACKAGE_MIGRATION",
     "MigratedUnit",
     "PackageMigrationResult",
     "SourceMigrationPlan",
@@ -91,8 +91,13 @@ __all__ = [
 ]
 
 
-# The command that moves a local installation's package-path Sources.
-PACKAGE_MIGRATION_COMMAND = "memforge maintenance migrate-device-packages"
+# What a Source on a package path tells its owner. The move is the administrator's:
+# ``memforge maintenance migrate-device-packages`` on a local installation, and
+# the hosting service's own entry point to this module elsewhere.
+AWAITS_PACKAGE_MIGRATION = (
+    "This source is waiting for a one-time move to collection on its owner's computer. "
+    "The administrator of this MemForge server runs the move."
+)
 
 
 class Unrebuildable(ValueError):

@@ -34,6 +34,7 @@ from memforge.genes.local_markdown_gene import LocalMarkdownGene
 from memforge.github_repo_utils import build_github_repo_doc_id, parse_github_repo_url
 from memforge.models import Memory, slugify
 from memforge.pipeline.package_migration import (
+    AWAITS_PACKAGE_MIGRATION,
     apply_package_migration,
     package_path_sources,
     plan_package_migration,
@@ -780,12 +781,12 @@ def test_a_source_left_on_the_package_path_does_not_sync_until_it_moves(jira, mo
 
     # Both runs failed before the Gene reached Jira; no jira-<KEY> Document appeared.
     assert [status for status, _ in jira.runs(source_id)][-2:] == ["failed", "failed"]
-    # The Source shows the command that moves it.
+    # The Source says it waits for the administrator's move.
     listed = jira.client.get("/api/v1/sources")
     assert listed.status_code == 200, listed.text
     [shown] = [source for source in listed.json()["data"] if source["id"] == source_id]
     assert shown["sync"]["status"] == "failed"
-    assert "memforge maintenance migrate-device-packages" in shown["sync"]["error_message"]
+    assert shown["sync"]["error_message"] == f"{AWAITS_PACKAGE_MIGRATION} It syncs after the move."
     assert jira.documents(source_id) == held
     assert jira.extracted_documents(source_id) == []
 
@@ -810,7 +811,7 @@ def test_a_source_on_the_package_path_keeps_its_configuration_and_executor_until
     for answer in (saved, moved):
         assert answer.status_code == 409, answer.text
         assert answer.json()["detail"]["code"] == "source_awaits_package_migration"
-        assert "memforge maintenance migrate-device-packages" in answer.json()["detail"]["message"]
+        assert answer.json()["detail"]["message"].startswith(AWAITS_PACKAGE_MIGRATION)
     assert asyncio.run(jira.db.get_source(source_id))["config"] == stored["config"]
     assert [source["id"] for source in asyncio.run(package_path_sources(jira.db))] == [source_id]
     # A rename or a pause changes no configuration and is still saved.
