@@ -425,7 +425,7 @@ const CONNECTIVITY_MARKERS = [
   "i/o timeout",
 ];
 // A sign-in the source rejects; a bare "401" is not matched, for the same reason as "429".
-const SIGN_IN_REJECTED_MARKERS = ["bad credentials", "401 unauthorized", "http 401", "status code 401", "gh auth login"];
+const SIGN_IN_REJECTED_MARKERS = ["bad credentials", "401 unauthorized", "http 401", "status code 401"];
 
 function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: SourceSyncActivity["collectedBy"]): string {
   const messages = [error?.message, ...(error?.items ?? []).map((item) => item.error)]
@@ -477,9 +477,7 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
     if (collectedBy === "server") {
       return "The access token has expired or was revoked. Update it in Configure, then retry.";
     }
-    return normalized.includes("github cli") || normalized.includes("gh auth")
-      ? "Sign in to the GitHub CLI on this device, then retry sync."
-      : "The source rejected the sign-in on this device. Sign in again, then retry.";
+    return "The source refused this computer's credential. Replace the token, or sign in again, in Configure, then retry.";
   }
   if (connectivity) {
     return collectedBy === "local_agent"

@@ -107,6 +107,7 @@ __all__ = [
     "RequestLimiter",
     "RetryPolicy",
     "Sleep",
+    "provider_answer",
     "retry_after_seconds",
 ]
 
@@ -553,3 +554,19 @@ async def _read_and_close(response: httpx.Response) -> None:
         pass
     finally:
         await response.aclose()
+
+
+async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str, Any]:
+    """A Gene's ``health_check`` answer from one authenticated request.
+
+    ``{"healthy": True}`` when the request succeeds, and ``{"healthy": False,
+    "status_code": ..., "error": ...}`` when the provider answers it with an
+    error status. Anything else, such as a provider the device cannot reach,
+    raises: the provider gave no answer about the credential.
+    """
+
+    try:
+        await request()
+    except httpx.HTTPStatusError as exc:
+        return {"healthy": False, "status_code": exc.response.status_code, "error": str(exc)}
+    return {"healthy": True}

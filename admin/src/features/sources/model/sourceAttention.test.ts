@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { makeFailedItem, makeSource } from "@/test/sourceFixtures";
-import { OVERDUE_GRACE_MS, sourceAttention } from "./sourceAttention";
+import { OVERDUE_GRACE_MS, sourceAttention, sourceAttentionTone } from "./sourceAttention";
 import { sourceSyncActivityFromStatus } from "./sourceSyncActivity";
 
 const NOW = new Date("2026-09-29T12:00:00Z");
@@ -35,6 +35,43 @@ describe("sourceAttention", () => {
     });
     expect(attention).toMatchObject({ reason: "file_limit_exceeded", action: "configure_scope" });
     expect(attention?.detail).toContain(`Last sync matched ${count} files, exceeding its configured limit of 5000`);
+  });
+
+  test.each([
+    [true, { title: "Update local sync", action: "update_device", actionLabel: "Update" }],
+    [false, { title: "Waiting for user-2 to update local sync", action: null, actionLabel: null }],
+  ])("a source waiting for its device update, seen by its execution owner: %s", (viewerOwns, expected) => {
+    const source = makeSource({
+      ownership: { ...makeSource().ownership, execution_owner_user_id: "user-2", viewer_is_execution_owner: viewerOwns },
+    });
+    const attention = sourceAttention({ source, readiness: "update_local_sync", activity: { state: "failed" }, now: NOW });
+    expect(attention).toMatchObject({ reason: "update_local_sync", ...expected });
+    expect(sourceAttentionTone("update_local_sync")).toBe("warn");
+  });
+
+  test.each([
+    ["sign_in_required", "secret", true, "Enter token"],
+    ["account_mismatch", "secret", true, "Enter token"],
+    ["sign_in_required", "secret", false, "Sign in"],
+    ["sign_in_required", "browser_session", true, "Sign in"],
+    ["account_mismatch", "browser_session", true, "Sign in again"],
+  ] as const)("a device Source's %s fix, for a %s credential and an owner viewer %s, reads %s", (readiness, credential, viewerOwns, actionLabel) => {
+    const device = {
+      id: "dev-1",
+      name: "Alex's MacBook",
+      state: "online" as const,
+      not_ready: [],
+      installed_version: "0.2.0b7",
+      required_version: "0.2.0b7",
+      credential,
+      credential_site: null,
+      token: null,
+    };
+    const source = makeSource({
+      execution: { kind: "local_agent", operation: "document_acquisition", device },
+      ownership: { ...makeSource().ownership, viewer_is_execution_owner: viewerOwns },
+    });
+    expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
   });
 
   test("other failures offer a retry", () => {

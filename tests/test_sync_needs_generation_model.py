@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 import memforge.runtime as runtime
 from memforge.config import AppConfig
+from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from memforge.runtime import (
     GENERATION_MODEL_UNAVAILABLE,
     GENERATION_MODEL_UNAVAILABLE_MESSAGE,
@@ -20,6 +21,7 @@ from memforge.runtime import (
 )
 from memforge.scheduler import SyncScheduler
 from memforge.storage.database import Database
+from tests.device_report_fixture import DEVICE_ID, connect_device
 from tests.test_source_authority_api import _confluence_payload, _principal, _workspace_role
 
 SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
@@ -28,7 +30,6 @@ WIKI = {"base_url": "https://wiki.example.test", "spaces": ["PAY"], "pat": "wiki
 DEVICE_JIRA = {
     "base_url": "https://jira.example.test",
     "auth_mode": "browser_cookie",
-    "sync_mode": "local_agent",
     "query_mode": "advanced",
     "jql": "project = PAY",
 }
@@ -85,6 +86,7 @@ def _counts(database: Database) -> tuple[int, int]:
 
 
 async def _device_jira(database: Database) -> None:
+    """A Jira Source that its owner's laptop acquires."""
     await database.upsert_source(
         id="src-device-jira",
         type="jira",
@@ -94,6 +96,9 @@ async def _device_jira(database: Database) -> None:
         owner_user_id=OWNER,
         execution_owner_user_id=OWNER,
         created_by_user_id=OWNER,
+    )
+    await database.change_source_executor(
+        "src-device-jira", executor="device", config_json=json.dumps(DEVICE_JIRA), execution_device_id=DEVICE_ID
     )
 
 
@@ -115,19 +120,26 @@ def test_sync_now_of_a_server_source_starts_only_with_a_generation_model(tmp_pat
 
 
 @pytest.mark.parametrize("model", [False, True])
-def test_sync_now_of_a_local_agent_source_queues_its_job_only_with_a_generation_model(tmp_path, database, model):
+def test_sync_now_of_a_device_source_queues_its_acquisition_only_with_a_generation_model(tmp_path, database, model):
+    connect_device(database, OWNER)
     asyncio.run(_device_jira(database))
     headers = {"x-test-user": OWNER}
     with _client(tmp_path, database, model=model) as client:
         by_source = client.post("/api/v1/sources/src-device-jira/sync", headers=headers)
         by_job = client.post(
-            "/api/cloud/local-agent/jobs",
+            "/api/v1/local-agent/jobs",
             headers=headers,
-            json={"source_id": "src-device-jira", "source_type": "jira", "operation": "jira_sync", "payload": {}},
+            json={
+                "source_id": "src-device-jira",
+                "source_type": "jira",
+                "operation": DOCUMENT_ACQUISITION_OPERATION,
+                "payload": {},
+            },
         )
 
     if model:
-        assert (by_source.status_code, by_job.status_code) == (202, 201), by_job.text
+        assert by_source.status_code == 202, by_source.text
+        assert by_job.status_code == 201, by_job.text
     else:
         assert (by_source.status_code, by_source.json()) == (409, REFUSAL)
         assert (by_job.status_code, by_job.json()) == (409, REFUSAL)

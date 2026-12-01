@@ -52,5 +52,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     legacy_evidence_profiles=adapter.LEGACY_OBSERVATION_PROFILES,
     record_schemas=adapter.CANONICAL_RECORD_SCHEMAS,
     exports_pdf=True,
+    acquisition_contract=2,
+    credential_site_field="base_url",
     config=SourceConfigPolicy(facts=_facts),
 )

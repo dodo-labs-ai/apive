@@ -486,8 +486,9 @@ automatically** and choose a frequency. Scheduled runs use the same backend
 queue and source permissions as a manual sync; an already-running source is
 skipped until the next interval.
 
-To sync a local folder or repository, choose **Add source -> Local Repository**
-and run the printed CLI command. See [local-repo-sync.md](local-repo-sync.md).
+To sync a local folder or repository, choose **Add source -> Local Repository**,
+choose your computer in **Where it runs** and pick the folder. See
+[local-repo-sync.md](local-repo-sync.md).
 
 | Source | What is synced |
 | --- | --- |
@@ -497,7 +498,7 @@ and run the printed CLI command. See [local-repo-sync.md](local-repo-sync.md).
 | GitHub Pages | Rendered documentation pages |
 | Notion | Every page under the root pages and databases you share, database rows included, with their images and PDFs |
 | Microsoft Teams | Channel messages, group chats and direct messages |
-| Local Repository | Markdown, text, JSON and HTML files from a local folder or repo, uploaded by the local daemon |
+| Local Repository | Markdown, text, JSON and HTML files from a folder on one of your computers, read by its local daemon |
 
 ### Confluence
 
@@ -534,9 +535,10 @@ daemon.
 
 Choose **Browser session** instead for deployments where a personal access
 token is not available. MemForge then reads Jira with your signed-in browser's
-session, which the local daemon captures with
-`memforge adapter auth jira refresh --base-url <Jira URL>`. **Local sync**,
-which reads Jira from the daemon's machine, always uses a browser session.
+session: **Sign in**, in the source's Configure page, captures it through the
+local daemon on your computer. A source that runs on **My computer** takes
+either: enter its token in Configure, where it is sealed to that computer, or
+Sign in.
 
 ### Notion
 
