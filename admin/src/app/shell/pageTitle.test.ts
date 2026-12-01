@@ -32,14 +32,14 @@ test("names extension pages by the most specific navigation item", () => {
 });
 
 test("names the workspace on product pages", () => {
-  expect(documentTitle("/sources", undefined, "Payroll")).toBe("Sources · Payroll · MemForge");
-  expect(documentTitle("/sources/src-wiki", CLOUD, "Payroll")).toBe("Sources · Payroll · MemForge");
-  expect(documentTitle("/sources", undefined, undefined)).toBe("Sources · MemForge");
+  expect(documentTitle("/sources", undefined, "Payroll")).toBe("Sources – Payroll – MemForge");
+  expect(documentTitle("/sources/src-wiki", CLOUD, "Payroll")).toBe("Sources – Payroll – MemForge");
+  expect(documentTitle("/sources", undefined, undefined)).toBe("Sources – MemForge");
 });
 
 test("leaves the workspace out on extension pages", () => {
-  expect(documentTitle("/cloud/workspaces", CLOUD, "Payroll")).toBe("Workspaces · MemForge");
-  expect(documentTitle("/cloud/settings", CLOUD, "Payroll")).toBe("Settings · MemForge");
+  expect(documentTitle("/cloud/workspaces", CLOUD, "Payroll")).toBe("Workspaces – MemForge");
+  expect(documentTitle("/cloud/settings", CLOUD, "Payroll")).toBe("Settings – MemForge");
   expect(documentTitle("/cloud/account", CLOUD, "Payroll")).toBe("MemForge");
 });
 

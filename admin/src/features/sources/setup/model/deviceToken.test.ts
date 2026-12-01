@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { SourceExecutionDevice } from "../../model/types";
-import { deviceTokenStep, tokenEntryLine } from "./deviceToken";
+import { deviceTokenStep, tokenEntryLine, tokenScopes } from "./deviceToken";
 
 function device(token: SourceExecutionDevice["token"], site: string | null = "https://jira.example.com:8443"): SourceExecutionDevice {
   return {
@@ -22,61 +22,61 @@ function site(names: string[], others: number, check: "accepted" | "refused" | "
 
 describe("deviceTokenStep", () => {
   test.each([
-    [[], 0, "No other source uses it.", ["Replace token"]],
-    [["Bugs"], 0, "Bugs uses it too.", ["Replace the token for both sources", "Use a token for this source only"]],
-    [[], 1, "1 other source uses it too.", ["Replace the token for both sources", "Use a token for this source only"]],
-    [["Bugs", "Epics"], 0, "Bugs and Epics use it too.", ["Replace the token for all 3 sources", "Use a token for this source only"]],
-    [["Bugs", "Epics"], 2, "Bugs, Epics and 2 other sources use it too.", ["Replace the token for all 5 sources", "Use a token for this source only"]],
-  ])("a site's token shared with %j and %i more names them and labels each change", (names, others, sentence, labels) => {
+    [[], 0, "No other source uses it."],
+    [["Bugs"], 0, "Bugs uses it too."],
+    [[], 1, "1 other source uses it too."],
+    [["Bugs", "Epics"], 0, "Bugs and Epics use it too."],
+    [["Bugs", "Epics"], 2, "Bugs, Epics and 2 other sources use it too."],
+  ])("a site's token shared with %j and %i more names them, and replacing it starts with the site's scope", (names, others, sentence) => {
     const step = deviceTokenStep(device(site(names, others)), "ready", "Jira", "MacBook");
 
     expect(step).toMatchObject({ title: "Token accepted by jira.example.com:8443", settled: true });
     expect(step.summary).toBe(`MacBook keeps one Jira token for jira.example.com:8443. ${sentence}`);
-    expect(step.changes.map((change) => change.label)).toEqual(labels);
+    expect(step.change).toEqual({ label: "Replace token", scope: "site" });
     expect(step.entry).toBeNull();
   });
 
-  test("a source that needs a token opens the fields for the site's token, with a token of its own beside them", () => {
+  test("a source that needs a token opens the fields for the site's token, or its own without a site", () => {
     expect(deviceTokenStep(device(null), "needs_credential", "Jira", "MacBook")).toMatchObject({
       title: "Token required",
       tone: "warn",
       settled: false,
-      entry: { scope: "site", alternative: { scope: "source" } },
+      entry: "site",
+      change: null,
     });
-    expect(deviceTokenStep(device(null, null), "needs_credential", "Notion", "MacBook")).toMatchObject({
-      entry: { scope: "source", alternative: null },
-    });
+    expect(deviceTokenStep(device(null, null), "needs_credential", "Notion", "MacBook")).toMatchObject({ entry: "source" });
   });
 
-  test("a refused site token opens the fields for a token of the source's own; a pending one offers it", () => {
+  test("a refused site token opens the fields for a token of the source's own; a pending one offers to replace it", () => {
     expect(deviceTokenStep(device(site([], 0, "refused")), "needs_credential", "Jira", "MacBook")).toMatchObject({
       summary: "jira.example.com:8443 did not accept MacBook's Jira token for this source.",
-      entry: { scope: "source", alternative: { scope: "site" } },
+      entry: "source",
     });
     expect(deviceTokenStep(device(site([], 0, "pending")), "waiting", "Jira", "MacBook")).toMatchObject({
       title: "Checking the token",
       entry: null,
-      changes: [{ scope: "source" }],
+      change: { label: "Replace token", scope: "source" },
     });
   });
-  test("a token this page saved stands until the device reports a change, with the changes of a token of its scope only", () => {
+
+  test("a token this page saved stands until the device reports a change, with the change of a token of its scope only", () => {
     expect(deviceTokenStep(device(null), "needs_credential", "Jira", "MacBook", "site")).toEqual({
       title: "Token saved",
       tone: "ok",
       settled: true,
       summary: "jira.example.com:8443 accepted it. MacBook keeps it for every Jira source at jira.example.com:8443.",
       entry: null,
-      changes: [],
+      change: null,
     });
-    // A token of the Source's own, saved over the site's shared one: the site token's changes would contradict it.
+    // A token of the Source's own, saved over the site's shared one: the site token's change would contradict it.
     expect(deviceTokenStep(device(site(["Bugs"], 0)), "ready", "Jira", "MacBook", "source")).toMatchObject({
       summary: "jira.example.com:8443 accepted it. MacBook keeps it for this source only.",
-      changes: [],
+      change: null,
     });
-    expect(deviceTokenStep(device(site(["Bugs"], 0)), "ready", "Jira", "MacBook", "site").changes).toEqual([
-      { label: "Replace the token for both sources", scope: "site" },
-      { label: "Use a token for this source only", scope: "source" },
-    ]);
+    expect(deviceTokenStep(device(site(["Bugs"], 0)), "ready", "Jira", "MacBook", "site").change).toEqual({
+      label: "Replace token",
+      scope: "site",
+    });
     expect(deviceTokenStep(device(null, null), "needs_credential", "Notion", "MacBook", "source").summary).toBe(
       "The provider accepted it. MacBook keeps it for this source only.",
     );
@@ -88,8 +88,9 @@ describe("deviceTokenStep", () => {
       title: "Token not accepted",
       tone: "warn",
       summary: "jira.example.com:8443 did not accept the token MacBook keeps for this source.",
-      entry: { scope: "source", alternative: { scope: "site" } },
+      entry: "source",
     });
+    expect(deviceTokenStep(device(own), "ready", "Jira", "MacBook").change).toEqual({ label: "Replace token", scope: "source" });
   });
 
   test("a source that is not ready yet waits for its computer, whatever token it has", () => {
@@ -102,15 +103,26 @@ describe("deviceTokenStep", () => {
   });
 });
 
+describe("tokenScopes", () => {
+  test("offers the site's token and the source's own, or nothing to choose without a site", () => {
+    expect(tokenScopes(device(null), "Jira")).toEqual([
+      { scope: "site", label: "Every Jira source at jira.example.com:8443" },
+      { scope: "source", label: "This source only" },
+    ]);
+    expect(tokenScopes(device(null, null), "Notion")).toEqual([]);
+  });
+});
+
 describe("tokenEntryLine", () => {
-  test("says where the token is kept, and what storing it changes for other sources", () => {
-    expect(tokenEntryLine(device(null), "site", "Jira", "MacBook")).toBe("Kept on MacBook for every Jira source at jira.example.com:8443.");
-    expect(tokenEntryLine(device(site(["Bugs"], 0)), "site", "Jira", "MacBook")).toBe(
-      "Kept on MacBook for every Jira source at jira.example.com:8443. MacBook then checks it again with the other source that uses it.",
+  test("says where the token is kept and what storing it changes for other sources, leaving the scope to the choice", () => {
+    expect(tokenEntryLine(device(null), "site", "MacBook")).toBe("Kept on MacBook.");
+    expect(tokenEntryLine(device(site(["Bugs"], 0)), "site", "MacBook")).toBe(
+      "Kept on MacBook. MacBook then checks it again with the other source that uses it.",
     );
-    expect(tokenEntryLine(device(site(["Bugs"], 0)), "source", "Jira", "MacBook")).toBe("Kept on MacBook for this source only.");
-    expect(tokenEntryLine(device(site([], 0, "refused")), "source", "Jira", "MacBook")).toBe(
-      "Kept on MacBook for this source only. MacBook then deletes its token for jira.example.com:8443, which no other source uses.",
+    expect(tokenEntryLine(device(site(["Bugs"], 0)), "source", "MacBook")).toBe("Kept on MacBook.");
+    expect(tokenEntryLine(device(site([], 0, "refused")), "source", "MacBook")).toBe(
+      "Kept on MacBook. MacBook then deletes its token for jira.example.com:8443, which no other source uses.",
     );
+    expect(tokenEntryLine(device(null, null), "source", "MacBook")).toBe("Kept on MacBook for this source only.");
   });
 });

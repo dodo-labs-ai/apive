@@ -33,7 +33,7 @@ export function browsedConversations(result: TeamsBrowseResult | undefined): Tea
 
 /** A stored conversation id the picker has not resolved by listing, named by the end of its id. */
 export function storedConversation(id: string): TeamsConversation {
-  return { id, name: `Existing conversation · ${id.length > 16 ? id.slice(-16) : id}`, kind: "unknown" };
+  return { id, name: `Existing conversation ending ${id.length > 16 ? id.slice(-16) : id}`, kind: "unknown" };
 }
 
 /** The conversations whose name or team contains the search, ignoring case. */

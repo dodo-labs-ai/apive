@@ -7,14 +7,21 @@
   runs the Source, so the server relays it without holding it in plain form;
   the computer signs in to the provider with it and keeps it in its keyring
   only when the provider accepts it. Configure then says which token the
-  Source uses and which other Sources share it, and labels each change with
-  what it affects, such as Replace the token for all 3 sources or Use a token
-  for this source only. Configure shows the computer and its token after the
-  connection fields, where a server Source shows its token, with one status at
-  a time: a token just saved reads Token saved until the computer reports
-  again, instead of beside Token required. Entering a token needs an `https` page, or a
-  self-hosted Admin UI on the loopback address. `memforge source credentials
-  set` is removed.
+  Source uses and which other Sources share it. Entering or replacing a token
+  asks what it is used for: every Source of that type at the site, or this
+  Source only, starting with the one that fits. Configure shows the computer
+  as one card after the connection fields, where a server Source shows its
+  token: the computer's name, state and Change computer, then its token with
+  one status at a time. A token just saved reads Token saved until the
+  computer reports again, instead of beside Token required. Entering a token
+  needs an `https` page, or a self-hosted Admin UI on the loopback address.
+  `memforge source credentials set` is removed.
+- A computer that cannot sign in to a provider says why in a sentence: the
+  provider's answer and what to do, that it could not reach the provider, or
+  that the daemon log on that computer has the details of an unexpected
+  error. The admin UI no longer shows the error's raw text.
+- Browser tab titles and summaries no longer join their parts with a middle
+  dot: a tab reads Sources – Payroll – MemForge.
 - A computer keeps one token per site, a type at one origin, for Jira,
   Confluence and GitHub repository Sources: the other Sources of that site on
   the computer, in every workspace of the server, are ready without entering

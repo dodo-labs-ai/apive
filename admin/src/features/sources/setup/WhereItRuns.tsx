@@ -1,10 +1,12 @@
-import { AlertTriangle, CheckCircle2, Info, Loader2 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { AlertTriangle, CheckCircle2, Info, Laptop, Loader2 } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { ChoiceGroup, CopyableCommand, FormField, Notice, StatusBadge, toneText, type Tone } from "@/patterns";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { DAEMON_START_COMMAND, DEVICE_SETUP_COMMAND, DEVICE_UPGRADE_COMMAND } from "../model/deviceCommands";
 import type { SourceExecutor } from "../model/localAgentSources";
 import { canSealTokens } from "../model/sealedEntry";
@@ -12,7 +14,7 @@ import type { Source, SourceExecutionDevice } from "../model/types";
 import { useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
 import type { ConfigField } from "./model/configForm";
-import { deviceTokenStep, tokenEntryLine, type TokenChange, type TokenScope } from "./model/deviceToken";
+import { deviceTokenStep, tokenEntryLine, tokenScopes, type TokenScope } from "./model/deviceToken";
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 
@@ -188,41 +190,39 @@ function missingFolders(device: SourceExecutionDevice): string[] {
   return device.not_ready.flatMap((reason) => (reason.kind === "location" && reason.path ? [reason.path] : []));
 }
 
-/** The step's one status: a notice while the owner must act or wait, a plain line once it needs nothing. */
-function StepStatus({ title, summary, tone, settled }: { title: string; summary: string; tone: Tone; settled: boolean }) {
-  if (!settled) {
-    return (
-      <Notice tone={tone} icon={tone === "warn" ? AlertTriangle : Info} title={title}>
-        {summary}
-      </Notice>
-    );
-  }
+/**
+ * The credential's one status inside the device card: the state's icon in its color and the state's words, then
+ * what it means in the hint style. A card already groups the device, so its status is a line, never a nested notice.
+ */
+function StatusLine({ title, summary, tone }: { title: string; summary: string; tone: Tone }) {
+  const Icon = tone === "ok" ? CheckCircle2 : tone === "warn" ? AlertTriangle : Info;
   return (
-    <div role="status" className="space-y-0.5 text-sm">
-      <p className="flex items-center gap-1.5 font-medium">
-        <CheckCircle2 aria-hidden className={cn("size-4", toneText[tone])} />
+    <div role="status" className="space-y-1">
+      <p className={cn("flex items-center gap-1.5 text-sm", tone === "warn" ? toneText.warn : undefined)}>
+        <Icon aria-hidden className={cn("size-4 shrink-0", toneText[tone])} />
         {title}
       </p>
-      <p className="text-muted-foreground">{summary}</p>
+      <p className="text-xs text-muted-foreground">{summary}</p>
     </div>
   );
 }
 
 /**
  * A Source that runs on its execution device, as Configure shows it after
- * the type's own fields, where a server Source shows its credential: the
- * device on one row, with its state and, for whoever may change where the
- * Source runs (`onChangeComputer`), Change computer, which opens the device
- * choice in its place; then one status for what the device lacks, and what
- * the owner can do about it. Once a token is saved, focus moves to that
- * status, since the fields it was typed in close. A missing folder is Finish
- * setup, naming the folder; a credential is stored on the device, a token
- * entered here and sealed to the device (`tokenFields`, the type's secret
- * fields the configuration shows) or a browser session the Sign in action
- * captures there with a `credential_check` job. For a token, the owner sees
- * which token the device uses and which other Sources share it, and each
- * change is labelled with what it affects (`deviceTokenStep`). `typeLabel`
- * is the type's display name.
+ * the type's own fields, where a server Source shows its credential: one
+ * card for the device. Its header names the device and its state and, for
+ * whoever may change where the Source runs (`onChangeComputer`), offers
+ * Change computer, which opens the device choice in its place. Its body holds
+ * the credential: one status line, then one action or the token fields. A
+ * missing folder is Finish setup, naming the folder; a credential is stored
+ * on the device, a token entered here and sealed to the device
+ * (`tokenFields`, the type's secret fields the configuration shows) or a
+ * browser session the Sign in action captures there with a
+ * `credential_check` job. For a token, the owner sees which token the device
+ * uses and which other Sources share it (`deviceTokenStep`), and the fields
+ * ask what it is used for. Once a token is saved, focus moves to the status,
+ * since the fields it was typed in close. `typeLabel` is the type's display
+ * name.
  */
 export function DeviceSetupStep({
   source,
@@ -266,148 +266,176 @@ export function DeviceSetupStep({
     setSavedFor({ scope, report });
     requestAnimationFrame(() => status.current?.focus());
   };
-  const fieldsScope = open ?? token?.entry?.scope ?? null;
+  const fieldsScope = open ?? token?.entry ?? null;
+  const tokenLabel = tokenFields[0]?.label ?? "Token";
   // Another member sees what a token Source lacks in the token's own words, as its row names it.
   const credentialTitle = device.credential === "secret" ? "Token required" : "Sign-in required";
   const credentialNoun = device.credential === "secret" ? "token" : "credential";
+  // The body's label names what it is about: the folder a missing one blocks, else the credential.
+  const bodyLabel = folders.length > 0 ? "Folder" : device.credential === "secret" ? tokenLabel : "Sign-in";
+  // Open token fields carry the credential's label themselves.
+  const showsFields = folders.length === 0 && token !== null && fieldsScope !== null && canSealTokens();
+
+  const credential = (): ReactNode => {
+    if (folders.length > 0) {
+      return (
+        <StatusLine
+          title="Finish setup"
+          summary={folders
+            .map((folder) => `The folder ${folder} is missing on ${deviceName}. Create it there, or choose another folder.`)
+            .join(" ")}
+          tone="warn"
+        />
+      );
+    }
+    if (token !== null) {
+      const fields =
+        fieldsScope !== null ? (
+          <DeviceTokenForm
+            key={fieldsScope}
+            source={source}
+            device={device}
+            deviceName={deviceName}
+            typeLabel={typeLabel}
+            fields={tokenFields}
+            scope={fieldsScope}
+            onSaved={closeSaved}
+            onCancel={open !== null ? close : undefined}
+          />
+        ) : null;
+      return (
+        <>
+          {/* Changing a settled token opens the fields in its status's place. */}
+          {token.settled && showsFields ? null : <StatusLine title={token.title} summary={token.summary} tone={token.tone} />}
+          {fields ??
+            (token.change && !canSealTokens() ? (
+              <HttpsHint />
+            ) : token.change ? (
+              <div>
+                <Button type="button" size="sm" variant="outline" onClick={() => change(token.change!.scope)}>
+                  {token.change.label}
+                </Button>
+              </div>
+            ) : null)}
+        </>
+      );
+    }
+    if (ready) return <StatusLine title="Ready to sync" summary="Its credential is stored on that computer." tone="ok" />;
+    return (
+      <>
+        <StatusLine
+          title={needsCredential ? credentialTitle : `Waiting for ${deviceName}`}
+          summary={
+            needsCredential
+              ? `${deviceName} holds no ${credentialNoun} for this source yet.${
+                  owner ? " Sign in with the browser on that computer; MemForge keeps the session there." : ""
+                }`
+              : "This source syncs once that computer reports it is ready."
+          }
+          tone={needsCredential ? "warn" : "idle"}
+        />
+        {needsCredential ? (
+          owner ? (
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={signIn.isPending}
+                onClick={() => signIn.mutate({ id: source.id, type: source.type, deviceId: device.id })}
+              >
+                {signIn.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+                {signIn.isPending ? "Waiting for sign-in…" : "Sign in"}
+              </Button>
+              {signIn.error ? (
+                <p role="alert" className="text-xs text-tone-danger-foreground">
+                  {errorMessage(signIn.error)}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Only the person whose computer runs this source can store its credential.</p>
+          )
+        ) : null}
+      </>
+    );
+  };
 
   return (
-    <section aria-label="Your computer" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted-foreground">Runs on</span>
-        <span className="font-medium">{deviceName}</span>
+    <section aria-label="Your computer" className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/60 px-4 py-2.5">
+        <Laptop aria-hidden className="size-4 text-muted-foreground" />
+        <span className="text-sm font-medium">{deviceName}</span>
         <StatusBadge tone={DEVICE_STATES[device.state].tone}>{DEVICE_STATES[device.state].label}</StatusBadge>
         {onChangeComputer ? (
-          <Button type="button" size="sm" variant="link" className="ml-auto h-auto px-0" onClick={onChangeComputer}>
+          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onChangeComputer}>
             Change computer
           </Button>
         ) : null}
       </div>
-      <div ref={status} tabIndex={-1} className="outline-none">
-        {folders.length > 0 ? (
-          <Notice tone="warn" icon={AlertTriangle} title="Finish setup">
-            {folders.map((folder) => (
-              <p key={folder}>
-                The folder <span className="font-mono">{folder}</span> is missing on {deviceName}. Create it there, or choose
-                another folder.
-              </p>
-            ))}
-          </Notice>
-        ) : token ? (
-          <StepStatus title={token.title} summary={token.summary} tone={token.tone} settled={token.settled} />
-        ) : (
-          <StepStatus
-            title={ready ? "Ready to sync" : needsCredential ? credentialTitle : `Waiting for ${deviceName}`}
-            summary={
-              ready
-                ? "Its credential is stored on that computer."
-                : needsCredential
-                  ? `${deviceName} holds no ${credentialNoun} for this source yet.${owner ? " Sign in below." : ""}`
-                  : "This source syncs once that computer reports it is ready."
-            }
-            tone={ready ? "ok" : needsCredential ? "warn" : "idle"}
-            settled={ready}
-          />
-        )}
-      </div>
-      {token === null ? null : fieldsScope !== null ? (
-        <DeviceTokenForm
-          key={fieldsScope}
-          source={source}
-          device={device}
-          deviceName={deviceName}
-          fields={tokenFields}
-          scope={fieldsScope}
-          line={tokenEntryLine(device, fieldsScope, typeLabel, deviceName)}
-          alternative={open === null ? (token.entry?.alternative ?? undefined) : undefined}
-          onAlternative={change}
-          onSaved={() => closeSaved(fieldsScope)}
-          onCancel={open !== null ? close : undefined}
-        />
-      ) : token.changes.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {token.changes.map((option) => (
-            <Button
-              key={option.label}
-              type="button"
-              size="sm"
-              variant="link"
-              className="h-auto px-0"
-              onClick={() => change(option.scope)}
-            >
-              {option.label}
-            </Button>
-          ))}
+      <div className="space-y-3 px-4 py-4">
+        {showsFields ? null : <p className="text-sm leading-none font-medium">{bodyLabel}</p>}
+        <div ref={status} tabIndex={-1} className="space-y-3 outline-none">
+          {credential()}
         </div>
-      ) : null}
-      {needsCredential && !entersToken ? (
-        !owner ? (
-          <p className="text-sm text-muted-foreground">Only the person whose computer runs this source can store its credential.</p>
-        ) : (
-          <div className="space-y-1.5">
-            <p className="text-sm text-muted-foreground">Sign in with the browser on that computer. MemForge keeps the session there.</p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={signIn.isPending}
-              onClick={() => signIn.mutate({ id: source.id, type: source.type, deviceId: device.id })}
-            >
-              {signIn.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
-              {signIn.isPending ? "Waiting for sign-in…" : "Sign in"}
-            </Button>
-            {signIn.error ? (
-              <p role="alert" className="text-sm text-tone-danger-foreground">
-                {errorMessage(signIn.error)}
-              </p>
-            ) : null}
-          </div>
-        )
-      ) : null}
+      </div>
     </section>
+  );
+}
+
+/**
+ * What stands for the token fields and their opening action on a page that cannot seal a token: a hint, not a notice,
+ * since the step's status already says how the token stands.
+ */
+function HttpsHint() {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Entering a token needs HTTPS. Open MemForge over HTTPS, or on this computer's loopback address, to enter it.
+    </p>
   );
 }
 
 /** The line under the token fields that says where the token is kept, which describes each field. */
 const SCOPE_LINE_ID = "device-token-scope";
+/** The label of the scope choice above that line. */
+const SCOPE_LABEL_ID = "device-token-scope-label";
 
 /**
- * The fields of a token for a device Source, kept for `scope`: the site's
- * token or the Source's own, as `line` says under them. Save token seals
- * the token in this page to a one-time key of that computer, which signs in
- * to the provider with it and stores it only when the provider accepts it;
- * a token the provider refuses leaves the stored one as it was, and its
- * refusal shows above the button. Save token stays enabled with an empty
- * field and then asks for the value at the field; it is disabled only while
- * the entry runs or the computer cannot take it, which the row then says.
- * Entering a token needs a secure page, which is what WebCrypto requires.
- * `alternative` offers the other scope beside the line, through
- * `onAlternative`; `onSaved` runs once the computer stores the token, and
- * `onCancel` closes fields a change opened.
+ * The fields of a token for a device Source. With a site they offer its
+ * scope, the site's token or the Source's own, starting with `scope`; the
+ * line under them says what storing it changes for other Sources. Save
+ * token seals the token in this page to a one-time key of that computer,
+ * which signs in to the provider with it and stores it only when the
+ * provider accepts it; a token the provider refuses leaves the stored one as
+ * it was, and its refusal shows above the buttons. Save token stays enabled
+ * with an empty field and then asks for the value at the field; it is
+ * disabled only while the entry runs or the computer cannot take it, which
+ * the row then says. Entering a token needs a secure page, which is what
+ * WebCrypto requires. `onSaved` runs with the stored scope once the
+ * computer stores the token, and `onCancel` closes fields a change opened.
  */
 function DeviceTokenForm({
   source,
   device,
   deviceName,
+  typeLabel,
   fields,
-  scope,
-  line,
-  alternative,
-  onAlternative,
+  scope: initialScope,
   onSaved,
   onCancel,
 }: {
   source: Source;
   device: SourceExecutionDevice;
   deviceName: string;
+  typeLabel: string;
   fields: readonly ConfigField[];
   scope: TokenScope;
-  line: string;
-  alternative?: TokenChange;
-  onAlternative: (scope: TokenScope) => void;
-  onSaved: () => void;
+  onSaved: (scope: TokenScope) => void;
   onCancel?: () => void;
 }) {
+  const [scope, setScope] = useState<TokenScope>(initialScope);
+  const scopes = tokenScopes(device, typeLabel);
+  const line = tokenEntryLine(device, scope, deviceName);
   const entry = useTokenEntry();
   const [values, setValues] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
@@ -415,14 +443,7 @@ function DeviceTokenForm({
   const missing = new Set(fields.filter((field) => field.required && !(values[field.key] ?? "").trim()).map((field) => field.key));
   const reachable = device.state === "online";
 
-  if (!canSealTokens()) {
-    // A line, not a notice: the step's status already says a token is needed.
-    return (
-      <p className="text-sm text-muted-foreground">
-        Entering a token needs HTTPS. Open MemForge over HTTPS, or on this computer's loopback address, to enter it.
-      </p>
-    );
-  }
+  if (!canSealTokens()) return <HttpsHint />;
 
   function save() {
     if (entry.isPending || !reachable) return;
@@ -433,7 +454,7 @@ function DeviceTokenForm({
     const secrets = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
     setValues({});
     setTried(false);
-    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets, onSaved);
+    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets, () => onSaved(scope));
   }
 
   /** Enter saves the token, and never submits the Source's form around the step. */
@@ -446,11 +467,20 @@ function DeviceTokenForm({
   return (
     // A group, not a form: the step sits inside the Source's form, and a nested form's submit would also submit that one.
     <div role="group" aria-label="Token" className="space-y-3">
-      {fields.map((field) => {
+      {fields.map((field, index) => {
         const id = `device-token-${field.key}`;
         const error = tried && missing.has(field.key) ? `${field.label} is required.` : undefined;
+        const last = index === fields.length - 1;
         return (
-          <FormField key={field.key} label={field.label} htmlFor={id} error={error} errorId={`${id}-error`}>
+          <FormField
+            key={field.key}
+            label={field.label}
+            htmlFor={id}
+            error={error}
+            errorId={`${id}-error`}
+            hint={last && scopes.length === 0 ? line : null}
+            hintId={last && scopes.length === 0 ? SCOPE_LINE_ID : undefined}
+          >
             <Input
               id={id}
               type="password"
@@ -464,18 +494,32 @@ function DeviceTokenForm({
           </FormField>
         );
       })}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span id={SCOPE_LINE_ID} className="text-muted-foreground">
-          {line}
-        </span>
-        {alternative && !entry.isPending ? (
-          <Button type="button" size="sm" variant="link" className="h-auto px-0" onClick={() => onAlternative(alternative.scope)}>
-            {alternative.label}
-          </Button>
-        ) : null}
-      </div>
+      {scopes.length > 0 ? (
+        <div className="space-y-2">
+          <p id={SCOPE_LABEL_ID} className="text-sm leading-none font-medium">
+            Use it for
+          </p>
+          <RadioGroup
+            aria-labelledby={SCOPE_LABEL_ID}
+            aria-describedby={SCOPE_LINE_ID}
+            value={scope}
+            onValueChange={(value) => setScope(value as TokenScope)}
+            disabled={entry.isPending}
+          >
+            {scopes.map((option) => (
+              <Label key={option.scope} className="font-normal">
+                <RadioGroupItem value={option.scope} />
+                {option.label}
+              </Label>
+            ))}
+          </RadioGroup>
+          <p id={SCOPE_LINE_ID} className="text-xs text-muted-foreground">
+            {line}
+          </p>
+        </div>
+      ) : null}
       {entry.error ? (
-        <p role="alert" className="text-sm text-tone-danger-foreground">
+        <p role="alert" className="text-xs text-tone-danger-foreground">
           {errorMessage(entry.error)}
         </p>
       ) : null}
@@ -489,7 +533,7 @@ function DeviceTokenForm({
             Cancel
           </Button>
         ) : null}
-        {!reachable ? <span className="text-sm text-muted-foreground">{deviceName} must be online and up to date.</span> : null}
+        {!reachable ? <span className="text-xs text-muted-foreground">{deviceName} must be online and up to date.</span> : null}
       </div>
     </div>
   );

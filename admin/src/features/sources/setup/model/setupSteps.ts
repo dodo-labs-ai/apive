@@ -108,5 +108,5 @@ export function groupSummary(schema: ConfigSchema, groupKey: string, state: Conf
     .filter((field) => visible.has(field.key) && field.field_type !== "secret" && !field.advanced)
     .map((field) => summaryPart(schema, field, state))
     .filter((part): part is string => part !== null)
-    .join(" · ");
+    .join("; ");
 }

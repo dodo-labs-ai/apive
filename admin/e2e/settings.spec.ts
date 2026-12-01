@@ -440,7 +440,7 @@ test("Settings saves and validates a model, and asks before leaving with unsaved
 
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(mainNav(page).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveTitle("Settings · MemForge");
+  await expect(page).toHaveTitle("Settings – MemForge");
 
   const generation = page.getByRole("region", { name: "Generation model" });
   await expect(generation.getByText("Ready", { exact: true })).toBeVisible();

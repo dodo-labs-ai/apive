@@ -262,11 +262,11 @@ test("a long step summary stays inside the setup page at a narrow window", async
   await page.setViewportSize({ width: 800, height: 900 });
 
   await page.goto(appPath("sources/src-wiki/settings?step=scope"));
-  const summary = page.getByRole("navigation", { name: "Setup steps" }).getByText(`This page tree · ${pageUrl}`);
+  const summary = page.getByRole("navigation", { name: "Setup steps" }).getByText(`This page tree; ${pageUrl}`);
   await expect(summary).toBeVisible();
 
   // The main column does not scroll sideways.
   const overflow = await page.locator("main").evaluate((main: { scrollWidth: number; clientWidth: number }) => main.scrollWidth - main.clientWidth);
   expect(overflow).toBe(0);
-  await expect(summary).toHaveAttribute("title", `This page tree · ${pageUrl}`);
+  await expect(summary).toHaveAttribute("title", `This page tree; ${pageUrl}`);
 });

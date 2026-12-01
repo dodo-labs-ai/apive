@@ -380,11 +380,62 @@ def test_a_device_sources_token_is_checked_with_the_provider_through_the_types_h
     assert accepted.authenticated is True
     assert opened[0] == {**JIRA_TOKEN_CONFIG, "pat": "device-pat"}
     assert (refused.error, refused.error_type, refused.retryable) == (
-        "The provider did not accept the credential: 401 Unauthorized",
+        "The provider did not accept the credential: 401 Unauthorized. Enter another token.",
         "ProviderRefused",
         False,
     )
     assert "holds no token for Source src-unknown" in (missing.error or "")
+
+
+def test_a_device_sources_failed_sign_in_says_why_in_a_sentence_without_the_token(keyring, caplog) -> None:
+    import logging
+
+    import httpx
+
+    _store().set("src-token", {"pat": "device-pat"}, site=JIRA_SITE)
+    payload = {"source_id": "src-token", "source_type": "jira", "executor": "device", "config": JIRA_TOKEN_CONFIG}
+
+    def gene(health=None, fault=None):
+        class Gene:
+            async def authenticate(self):
+                return None
+
+            async def health_check(self):
+                if fault is not None:
+                    raise fault
+                return health
+
+            async def close(self):
+                return None
+
+        return lambda source_id, config: Gene()
+
+    answered = {
+        "healthy": False,
+        "status_code": 401,
+        "error": "Client error '401 Unauthorized' for url 'https://jira.example.com/rest?pat=device-pat'\n"
+        "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401",
+    }
+    refused, _ = _check(payload, opened=gene(answered))
+    rejected, _ = _check(payload, opened=gene({"healthy": False, "status_code": 400, "error": "400 Bad Request."}))
+    unreachable, _ = _check(payload, opened=gene(fault=httpx.ConnectError("nodename nor servname provided")))
+    with caplog.at_level(logging.ERROR, logger="memforge.local_agent.credential_check"):
+        faulted, _ = _check(payload, opened=gene(fault=KeyError("device-pat")))
+
+    assert refused.error == (
+        "The provider did not accept the credential: Client error '401 Unauthorized' for url "
+        "'https://jira.example.com/rest?pat=[redacted]'. Enter another token."
+    )
+    assert rejected.error == (
+        "The provider could not check the credential now: 400 Bad Request. "
+        "Check the source's connection settings, then try again."
+    )
+    assert unreachable.error == (
+        "This computer could not reach the provider. Check its network connection or VPN, then try again."
+    )
+    assert faulted.error is not None and "daemon log" in faulted.error
+    assert "KeyError" in caplog.text and "health_check" in caplog.text
+    assert "device-pat" not in caplog.text
 
 
 def test_a_credential_check_with_a_sites_token_records_an_acceptance_or_a_refusal_for_the_source(keyring) -> None:

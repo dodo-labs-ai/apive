@@ -79,7 +79,7 @@ test("a stored conversation shows as existing until the list names it", async ()
   renderWithApi(<Picker initial={["19:arch@thread.tacv2"]} onChange={vi.fn()} />, routes);
 
   const selected = screen.getByRole("list", { name: "Selected conversations" });
-  expect(within(selected).getByText(/^Existing conversation · /)).toBeInTheDocument();
+  expect(within(selected).getByText(/^Existing conversation ending /)).toBeInTheDocument();
   resolve();
   expect(await within(selected).findByText("Engineering / Architecture")).toBeInTheDocument();
 });
