@@ -74,11 +74,14 @@ describe("sourceAttention", () => {
     expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
   });
 
+  const refusedToken = { scope: "site", site: "jira https://jira.example.test", check: "refused" } as const;
+
   test.each([
-    ["secret", { title: "Token required", detail: "Alex's MacBook holds no token this source can sync with." }],
-    ["browser_session", { title: "Sign-in required", detail: "Alex's MacBook holds no sign-in this source can sync with." }],
-    [null, { title: "Sign-in required", detail: "The connection to this source expired. Sign in again to resume syncing." }],
-  ] as const)("a missing %s credential names what the source needs", (credential, expected) => {
+    ["secret", null, { title: "Token required", detail: "Alex's MacBook holds no token this source can sync with." }],
+    ["secret", refusedToken, { title: "Token not accepted", detail: "The site did not accept Alex's MacBook's token for this source." }],
+    ["browser_session", null, { title: "Sign-in required", detail: "Alex's MacBook holds no sign-in this source can sync with." }],
+    [null, null, { title: "Sign-in required", detail: "The connection to this source expired. Sign in again to resume syncing." }],
+  ] as const)("a missing %s credential, with token %o, names what the source needs", (credential, token, expected) => {
     const device = credential && {
       id: "dev-1",
       name: "Alex's MacBook",
@@ -88,7 +91,7 @@ describe("sourceAttention", () => {
       required_version: "0.2.0b7",
       credential,
       credential_site: null,
-      token: null,
+      token,
     };
     const source = device
       ? makeSource({ execution: { kind: "local_agent", operation: "document_acquisition", device } })

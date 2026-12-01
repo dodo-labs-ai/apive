@@ -174,6 +174,28 @@ def test_the_lease_answer_names_the_lanes_and_records_the_report_once_however_lo
     assert set(broker.lanes) == {"setup"}
 
 
+def test_the_lease_answer_names_the_sources_executed_when_it_answers_not_when_it_was_asked(monkeypatch) -> None:
+    from tests.test_local_agent_host_api import OWNER, _host, _wiki, _Workspace, _Workspaces
+
+    workspace = _Workspace(_wiki("src-staying"), _wiki("src-moving"))
+
+    class _MovingBroker(_CountingBroker):
+        async def lease_local_agent_jobs(self, **kwargs):
+            # The Source moves to another device while the lease waits.
+            workspace.sources[1]["execution_device_id"] = "dev-desk"
+            return await super().lease_local_agent_jobs(**kwargs)
+
+    client = _host(_MovingBroker(), _Workspaces({OWNER: {"team_alpha": workspace}}))
+
+    answer = client.post(
+        "/api/cloud/local-agent/jobs/lease",
+        json={"limit": 1, "wait_seconds": 1, "lane": "sync", "device": device_report().to_payload()},
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert [source["id"] for source in answer.json()["sources"]] == ["src-staying"]
+
+
 def test_a_lease_naming_another_lane_is_refused(monkeypatch) -> None:
     client = _host_client(monkeypatch, _CountingBroker())
 
@@ -269,6 +291,48 @@ def test_against_a_server_that_names_no_lanes_one_loop_leases_either_kind(tmp_pa
     assert handled == ["laj-key"]
 
 
+def test_the_setup_lane_ends_when_answers_stop_naming_lanes_and_starts_when_they_name_them_again(tmp_path) -> None:
+    server = _Server(serves_lanes=True)
+    setup_lanes: set[threading.Thread] = set()
+    lease = server.lease
+
+    def leasing(*, limit, wait_seconds, lease_seconds, lane):
+        if threading.current_thread().name == "memforge-setup-lane":
+            setup_lanes.add(threading.current_thread())
+        return lease(limit=limit, wait_seconds=wait_seconds, lease_seconds=lease_seconds, lane=lane)
+
+    server.lease = leasing
+    iterations = iter(range(10))
+
+    def between_iterations(seconds) -> None:
+        index = next(iterations)
+        if index == 0:
+            assert _until(lambda: setup_lanes), "the setup lane did not start"
+            server.serves_lanes = False
+        elif index == 2:
+            assert _until(lambda: not any(thread.is_alive() for thread in setup_lanes)), "the setup lane did not end"
+            server.serves_lanes = True
+
+    runner = _runner(tmp_path, server, lambda job: {})
+    runner.run_forever(
+        poll_interval_seconds=1, cloud_job_wait_seconds=0, stop_after_iterations=5, sleep=between_iterations
+    )
+
+    leased_lanes = [lane for lane, _ in server.leases]
+    assert leased_lanes[0] == LOCAL_AGENT_SYNC_LANE
+    assert None in leased_lanes
+    assert len(setup_lanes) == 2
+
+
+def _until(condition, seconds: float = 5.0) -> bool:
+    done = threading.Event()
+    for _ in range(int(seconds * 20)):
+        if condition():
+            return True
+        done.wait(0.05)
+    return bool(condition())
+
+
 def test_both_lanes_record_their_results_without_losing_one(tmp_path) -> None:
     store = LocalAgentStateStore(tmp_path / "state.json")
 
@@ -304,16 +368,22 @@ def _answers(store, *, checks=None) -> DeviceLeaseAnswers:
     )
 
 
-def test_an_answer_asked_for_before_a_credential_was_stored_does_not_release_it(credentials) -> None:
+def test_an_answer_asked_for_before_a_credential_was_stored_neither_releases_it_nor_changes_the_readiness_view(
+    credentials,
+) -> None:
     answers = _answers(credentials)
+    named = {"id": "src-kept", "type": "jira", "config": {"base_url": "https://jira.example.test"}}
+    answers.observe({"jobs": [], "sources": [named]}, request=answers.request_number())
     stale = answers.request_number()
     credentials.set("src-new", {"pat": "entered"}, site=None)
 
     answers.observe({"jobs": [], "sources": []}, request=stale)
 
     assert credentials.get("src-new") == {"pat": "entered"}
+    assert [source["id"] for source in answers.sources] == ["src-kept"]
     answers.observe({"jobs": [], "sources": []}, request=answers.request_number())
     assert credentials.get("src-new") is None
+    assert answers.sources == ()
 
 
 def test_an_answer_older_than_the_last_applied_one_is_not_applied(credentials) -> None:
@@ -351,3 +421,183 @@ def test_the_token_checker_checks_again_when_a_credential_is_stored(credentials)
         stop.set()
         checker.join(5)
     assert not checker.is_alive()
+
+
+def test_a_credential_read_while_another_lane_replaces_it_sees_the_old_or_the_new_one_whole(credentials) -> None:
+    old, new = {"user": "old", "pat": "old"}, {"user": "new", "pat": "new"}
+    credentials.set("src-a", old, site=None)
+    done = threading.Event()
+    seen: list[dict | None] = []
+
+    def replace() -> None:
+        for index in range(60):
+            credentials.set("src-a", new if index % 2 == 0 else old, site=None)
+        done.set()
+
+    writer = threading.Thread(target=replace)
+    writer.start()
+    while not done.is_set():
+        seen.append(credentials.get("src-a"))
+    writer.join()
+
+    assert seen
+    assert all(read in (old, new) for read in seen)
+
+
+def test_the_token_checker_keeps_checking_after_a_pass_fails(credentials) -> None:
+    passes: list[int] = []
+    logged: list[str] = []
+    again = threading.Event()
+
+    class _Checks:
+        def check(self, sources) -> None:
+            passes.append(len(passes))
+            if len(passes) == 1:
+                raise ValueError("Invalid device credential index")
+            again.set()
+
+    answers = DeviceLeaseAnswers(credentials, site_tokens=_Checks(), log=logged.append)
+    stop = threading.Event()
+    checker = threading.Thread(target=answers.check_site_tokens_until, args=(stop,), daemon=True)
+    checker.start()
+    try:
+        credentials.set("src-new", {"pat": "entered"}, site=None)
+        assert again.wait(5)
+    finally:
+        stop.set()
+        checker.join(5)
+    assert any("Invalid device credential index" in message for message in logged)
+
+
+def test_a_single_run_checks_site_tokens_once_after_its_lease(tmp_path) -> None:
+    server = _Server(serves_lanes=True)
+    passes: list[bool] = []
+    runner = _runner(tmp_path, server, lambda job: {})
+    runner.background_work = lambda stop: passes.append(stop.is_set())
+
+    runner.run_once()
+
+    assert server.leases == [(None, 0)]
+    assert passes == [True]
+
+
+# -- The daemon, end to end --
+
+JIRA_CONFIG = {"base_url": "https://jira.example.test", "auth_mode": "pat", "jql": "project = ACME"}
+JIRA_SITE = device_credentials.CredentialSite(source_type="jira", origin="https://jira.example.test")
+SITE_SOURCES = [
+    {"id": "src-a", "type": "jira", "config": JIRA_CONFIG},
+    {"id": "src-b", "type": "jira", "config": JIRA_CONFIG},
+]
+
+
+class _Provider:
+    """A provider whose sign-in accepts every token, or waits until it is let go."""
+
+    def __init__(self, *, answers: bool = True) -> None:
+        self.answering = threading.Event()
+        if answers:
+            self.answering.set()
+        self.asked = threading.Event()
+
+    def gene(self, source_type, source_id, config):
+        provider = self
+
+        class _Gene:
+            async def authenticate(self) -> None:
+                provider.asked.set()
+                await asyncio.to_thread(provider.answering.wait, 10)
+
+            async def health_check(self) -> dict:
+                return {"healthy": True}
+
+            async def close(self) -> None:
+                return None
+
+        return _Gene()
+
+
+def _daemon(tmp_path, server: _Server, credentials, provider: _Provider, handler) -> LocalAgentRunner:
+    answers = DeviceLeaseAnswers(
+        credentials,
+        site_tokens=SiteTokenChecks(credentials, open_gene=provider.gene, log=lambda message: None),
+        log=lambda message: None,
+    )
+
+    def lease(*, limit, wait_seconds, lease_seconds, lane):
+        request = answers.request_number()
+        answer = {
+            **server.lease(limit=limit, wait_seconds=wait_seconds, lease_seconds=lease_seconds, lane=lane),
+            "sources": SITE_SOURCES,
+        }
+        answers.observe(answer, request=request)
+        return answer
+
+    runner = _runner(tmp_path, server, handler)
+    runner.cloud_jobs_provider = lease
+    runner.background_work = answers.check_site_tokens_until
+    return runner
+
+
+def _run_in_background(runner: LocalAgentRunner) -> threading.Thread:
+    thread = threading.Thread(
+        target=runner.run_forever,
+        kwargs={"poll_interval_seconds": 1, "stop_after_iterations": 1, "sleep": lambda seconds: None},
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
+def test_a_sites_token_a_setup_job_stores_is_checked_with_its_other_sources_while_both_lanes_are_busy(
+    tmp_path, credentials
+) -> None:
+    server = _Server(serves_lanes=True)
+    server.queue(LOCAL_AGENT_SYNC_LANE, "laj-acquire", "document_acquisition")
+    server.queue(LOCAL_AGENT_SETUP_LANE, "laj-store", "credential_store")
+    release = threading.Event()
+
+    def handler(job):
+        if job["operation"] == "credential_store":
+            credentials.set_site(JIRA_SITE, {"pat": "entered"}, source_id="src-a")
+        assert release.wait(10)
+        return {}
+
+    daemon = _run_in_background(_daemon(tmp_path, server, credentials, _Provider(), handler))
+    try:
+        checked = False
+        for _ in range(50):
+            token = credentials.token_of("src-b", "jira", JIRA_CONFIG)
+            if token is not None and token.check == "accepted":
+                checked = True
+                break
+            threading.Event().wait(0.1)
+        assert checked, "the site's other Source was not checked while both lanes were busy"
+    finally:
+        release.set()
+        daemon.join(10)
+
+
+def test_a_provider_that_does_not_answer_a_token_check_delays_no_lease(tmp_path, credentials) -> None:
+    credentials.set_site(JIRA_SITE, {"pat": "entered"}, source_id="src-a")
+    provider = _Provider(answers=False)
+    server = _Server(serves_lanes=True)
+    server.queue(LOCAL_AGENT_SYNC_LANE, "laj-acquire", "document_acquisition")
+    keyed, release = threading.Event(), threading.Event()
+
+    def handler(job):
+        if job["operation"] == "credential_key":
+            keyed.set()
+            return {}
+        assert release.wait(10)
+        return {}
+
+    daemon = _run_in_background(_daemon(tmp_path, server, credentials, provider, handler))
+    try:
+        assert provider.asked.wait(5)
+        server.queue(LOCAL_AGENT_SETUP_LANE, "laj-key", "credential_key")
+        assert keyed.wait(5), "a setup job waited for a token check"
+    finally:
+        provider.answering.set()
+        release.set()
+        daemon.join(10)

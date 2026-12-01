@@ -21,6 +21,8 @@ DEFAULT_CLOUD_JOB_LEASE_SECONDS = 60
 DEFAULT_CLOUD_JOB_LEASE_LIMIT = 1
 DEFAULT_CLOUD_JOB_HEARTBEAT_INTERVAL_SECONDS = 20
 DEFAULT_CLOUD_JOB_PROGRESS_FLUSH_SECONDS = 2
+LANE_STOP_GRACE_SECONDS = 2.0
+"""How long a stopping daemon waits for its other threads; a job one still runs is retried when its lease expires."""
 
 
 class CloudJobLeaseLost(RuntimeError):
@@ -36,7 +38,7 @@ class LocalAgentRunner:
     for never waits for a sync. Against a server that names no lanes, one loop
     leases either kind. ``background_work`` runs beside the lanes until they
     stop, as the token checker does. :meth:`run_once` leases one job of either
-    kind.
+    kind, then makes one pass of ``background_work``.
     """
 
     def __init__(
@@ -73,11 +75,15 @@ class LocalAgentRunner:
         now: datetime | None = None,
         wait_seconds: int = 0,
     ) -> dict[str, Any]:
-        """Lease and execute one batch of server-owned local-agent jobs."""
+        """Lease and execute one batch of server-owned local-agent jobs, then make one pass of the background work."""
         results = self._run_cloud_jobs(
             now=now or datetime.now(timezone.utc),
             wait_seconds=wait_seconds,
         )
+        if self.background_work is not None:
+            stopped = threading.Event()
+            stopped.set()
+            self.background_work(stopped)
         return _runner_report(results)
 
     def _run_cloud_jobs(
@@ -134,7 +140,6 @@ class LocalAgentRunner:
                         stopped,
                         wait_seconds=wait_seconds,
                         poll_interval_seconds=poll_interval_seconds,
-                        sleep=sleep,
                         log=log,
                     ),
                     stop,
@@ -160,7 +165,7 @@ class LocalAgentRunner:
         finally:
             stop.set()
             for thread in companions:
-                thread.join()
+                thread.join(LANE_STOP_GRACE_SECONDS)
 
     def _run_setup_lane(
         self,
@@ -168,14 +173,13 @@ class LocalAgentRunner:
         *,
         wait_seconds: int,
         poll_interval_seconds: int,
-        sleep: Callable[[float], None],
         log: Callable[[str], None] | None,
     ) -> None:
         """Lease and run setup jobs one at a time while the server serves lanes and the daemon runs."""
 
         while not stop.is_set() and self._lanes_served:
             if self._run_lane_once(LOCAL_AGENT_SETUP_LANE, wait_seconds=wait_seconds, log=log) or wait_seconds <= 0:
-                sleep(max(int(poll_interval_seconds), 1))
+                stop.wait(max(int(poll_interval_seconds), 1))
 
     def _run_lane_once(
         self,

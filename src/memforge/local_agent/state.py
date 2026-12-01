@@ -18,7 +18,7 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-_RECORDING = threading.RLock()
+_RECORDING = threading.Lock()
 """Held while a record is read, changed and written back, since a daemon's lanes record from two threads (ADR 0059)."""
 
 

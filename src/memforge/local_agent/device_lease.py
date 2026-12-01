@@ -66,16 +66,24 @@ class DeviceLeaseAnswers:
 
         It runs on a thread of its own, beside the lanes, so no lease waits for
         a provider. A credential write or an applied answer wakes it; a check
-        that got no answer is made again a minute later at the earliest.
+        that got no answer is made again a minute later at the earliest. It
+        makes one pass before it looks at ``stop``, so with ``stop`` already
+        set it checks once and returns. A pass that fails, such as on an
+        unreadable credential index, is logged and made again on the next wake.
         """
 
         changes = credential_changes()
-        while not stop.is_set():
+        while True:
             changes.clear()
-            self._site_tokens.check(self._sources)
+            try:
+                self._site_tokens.check(self._sources)
+            except Exception as exc:
+                self._log(f"Could not check this device's site tokens: {exc}. They are checked again in a minute.")
             waited = 0.0
             while waited < SITE_TOKEN_RETRY_SECONDS and not stop.is_set() and not changes.wait(1.0):
                 waited += 1.0
+            if stop.is_set():
+                return
 
     def observe(self, answer: Mapping[str, Any], *, request: int) -> None:
         """Apply the answer to lease request ``request``, unless a newer answer or a credential write came first."""
@@ -89,6 +97,7 @@ class DeviceLeaseAnswers:
                     if request > self._applied:
                         self._applied = request
                         self._sources = sources
+                credential_changes().set()
                 released_sources, released_sites = released
                 for source_id in released_sources:
                     self._log(

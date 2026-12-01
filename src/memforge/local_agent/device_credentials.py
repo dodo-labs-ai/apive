@@ -273,7 +273,8 @@ class _CredentialOrder:
     applied only when its request was numbered after the last applied answer's
     and after the last write, so it never releases a credential stored since it
     was asked for. The counter is read and moved only under the credential
-    index's lock. ``changed`` is set by each write and each applied answer.
+    index's lock. ``changed`` is set by each write, and by the daemon once it
+    has applied an answer's Sources.
     """
 
     def __init__(self) -> None:
@@ -295,7 +296,6 @@ class _CredentialOrder:
         if request <= self._last_applied or request <= self._last_write:
             return False
         self._last_applied = request
-        self.changed.set()
         return True
 
 

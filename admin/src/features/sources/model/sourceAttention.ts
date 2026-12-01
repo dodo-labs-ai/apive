@@ -104,6 +104,9 @@ function signInLabel(source: Source, label: string): string {
 function credentialAttention(source: Source): Pick<SourceAttention, "title" | "detail"> {
   const device = source.execution?.device;
   const computer = device?.name ?? "Its computer";
+  if (device?.credential === "secret" && device.token?.check === "refused") {
+    return { title: "Token not accepted", detail: `The site did not accept ${computer}'s token for this source.` };
+  }
   if (device?.credential === "secret") {
     return { title: "Token required", detail: `${computer} holds no token this source can sync with.` };
   }
