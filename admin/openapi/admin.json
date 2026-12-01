@@ -3673,6 +3673,22 @@
             ],
             "title": "Device"
           },
+          "lane": {
+            "anyOf": [
+              {
+                "enum": [
+                  "setup",
+                  "sync"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lease only jobs of this lane (ADR 0059); without one, either kind, setup jobs first.",
+            "title": "Lane"
+          },
           "lease_seconds": {
             "default": 60,
             "maximum": 3600.0,
@@ -12123,7 +12139,7 @@
     },
     "/api/cloud/local-agent/jobs/lease": {
       "post": {
-        "description": "Lease the device its due jobs.\n\nThe answer also names the server's version and acquisition contracts,\nand the Sources this device executes, each with its type and its\nconfiguration without secrets. The device reports its readiness for\neach of them, and deletes the credentials it holds for any other\nSource: one deleted, moved to the server or moved to another device.",
+        "description": "Lease the device its due jobs of the lane it names (ADR 0059).\n\nThe answer also names the lanes this server serves, the server's\nversion and acquisition contracts, and the Sources this device\nexecutes, each with its type and its configuration without secrets.\nThe device reports its readiness for each of them, and deletes the\ncredentials it holds for any other Source: one deleted, moved to the\nserver or moved to another device. The device's report is recorded\nonce, before the wait, and the Sources are read when the answer is\nmade, so the answer is as current as its jobs.",
         "operationId": "lease_local_agent_jobs_api_cloud_local_agent_jobs_lease_post",
         "requestBody": {
           "content": {

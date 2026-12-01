@@ -74,7 +74,7 @@ describe("sourceAttention", () => {
     expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
   });
 
-  const refusedToken = { scope: "site", site: "jira https://jira.example.test", check: "refused" } as const;
+  const refusedToken = { scope: "site" as const, check: "refused" as const, other_sources: 0, shared_with: [] };
 
   test.each([
     ["secret", null, { title: "Token required", detail: "Alex's MacBook holds no token this source can sync with." }],
