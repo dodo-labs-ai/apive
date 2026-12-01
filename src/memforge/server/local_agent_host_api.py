@@ -299,7 +299,7 @@ def build_local_agent_host_router() -> APIRouter:
             if jobs or req.wait_seconds <= 0 or time.monotonic() >= deadline:
                 return await answer(jobs)
             if await request.is_disconnected():
-                return {"jobs": []}
+                return {"jobs": [], "lanes": list(LOCAL_AGENT_LANES)}
             await asyncio.sleep(min(0.5, max(deadline - time.monotonic(), 0)))
 
     @router.post("/jobs/{job_id}/heartbeat")

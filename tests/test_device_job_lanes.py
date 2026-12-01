@@ -312,6 +312,8 @@ def test_the_setup_lane_ends_when_answers_stop_naming_lanes_and_starts_when_they
         elif index == 2:
             assert _until(lambda: not any(thread.is_alive() for thread in setup_lanes)), "the setup lane did not end"
             server.serves_lanes = True
+        elif index == 3:
+            assert _until(lambda: len(setup_lanes) == 2), "the setup lane did not start again"
 
     runner = _runner(tmp_path, server, lambda job: {})
     runner.run_forever(
