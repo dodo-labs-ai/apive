@@ -105,7 +105,8 @@
 
 - Upgrading a self-hosted installation with a Jira Source on local agent sync
   or a GitHub repository Source on local push: these Sources hold what the old
-  path stored and do not sync until they move. Before you start the upgraded
+  path stored and do not sync until they move; their row says they wait for
+  the move. Before you start the upgraded
   server, run `memforge maintenance migrate-device-packages` to see what moves
   and what would be extracted again, then, with the server stopped,
   `memforge maintenance migrate-device-packages --apply`. It takes a recovery

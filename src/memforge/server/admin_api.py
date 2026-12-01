@@ -225,7 +225,7 @@ from memforge.runtime import (
 )
 from memforge.pipeline.collection_family import collection_family
 from memforge.pipeline.source_projection_adapters import DEFAULT_SOURCE_PROJECTION_ADAPTER
-from memforge.pipeline.package_migration import PACKAGE_MIGRATION_COMMAND, awaits_package_migration
+from memforge.pipeline.package_migration import AWAITS_PACKAGE_MIGRATION, awaits_package_migration
 from memforge.pipeline.stored_document import reprocess_preview
 from memforge.pipeline.device_acquisition import (
     AcquisitionNotReady,
@@ -2942,10 +2942,7 @@ def _require_package_migration_done(source: Mapping[str, Any]) -> None:
             status_code=409,
             detail={
                 "code": "source_awaits_package_migration",
-                "message": (
-                    "This Source is still on its device package path. Run "
-                    f"`{PACKAGE_MIGRATION_COMMAND}` before changing its configuration or where it runs."
-                ),
+                "message": f"{AWAITS_PACKAGE_MIGRATION} Its configuration and where it runs change once moved.",
             },
         )
 
