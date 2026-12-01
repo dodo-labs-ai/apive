@@ -2942,7 +2942,7 @@ def _require_package_migration_done(source: Mapping[str, Any]) -> None:
             status_code=409,
             detail={
                 "code": "source_awaits_package_migration",
-                "message": f"{AWAITS_PACKAGE_MIGRATION} Its configuration and where it runs change once moved.",
+                "message": f"{AWAITS_PACKAGE_MIGRATION} You can change its configuration and where it runs after the move.",
             },
         )
 

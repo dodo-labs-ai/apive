@@ -1134,7 +1134,7 @@ async def _run_source_sync_held(
     if replay is None and awaits_package_migration(source):
         # Its Units hold the packages of its old device path, which only the
         # migration rewrites into what the type's Gene reads.
-        raise SourceSyncBoundaryError(f"{AWAITS_PACKAGE_MIGRATION} It syncs once moved.")
+        raise SourceSyncBoundaryError(f"{AWAITS_PACKAGE_MIGRATION} It syncs after the move.")
     runtime = runtime or await build_sync_runtime(db, config)
     secret_fields = source_secret_fields(source["type"], GENE_REGISTRY)
     source_config = decrypt_source_config_for_runtime(source["config"], secret_fields=secret_fields)

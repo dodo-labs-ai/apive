@@ -91,12 +91,12 @@ __all__ = [
 ]
 
 
-# What a Source on a package path tells its owner. The move is an operator's:
+# What a Source on a package path tells its owner. The move is the administrator's:
 # ``memforge maintenance migrate-device-packages`` on a local installation, and
 # the hosting service's own entry point to this module elsewhere.
 AWAITS_PACKAGE_MIGRATION = (
-    "This source waits for its one-time move onto collection on its owner's computer, "
-    "which the operator of this MemForge server runs."
+    "This source is waiting for a one-time move to collection on its owner's computer. "
+    "The administrator of this MemForge server runs the move."
 )
 
 

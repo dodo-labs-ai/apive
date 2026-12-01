@@ -781,12 +781,12 @@ def test_a_source_left_on_the_package_path_does_not_sync_until_it_moves(jira, mo
 
     # Both runs failed before the Gene reached Jira; no jira-<KEY> Document appeared.
     assert [status for status, _ in jira.runs(source_id)][-2:] == ["failed", "failed"]
-    # The Source says it waits for the operator's move.
+    # The Source says it waits for the administrator's move.
     listed = jira.client.get("/api/v1/sources")
     assert listed.status_code == 200, listed.text
     [shown] = [source for source in listed.json()["data"] if source["id"] == source_id]
     assert shown["sync"]["status"] == "failed"
-    assert shown["sync"]["error_message"] == f"{AWAITS_PACKAGE_MIGRATION} It syncs once moved."
+    assert shown["sync"]["error_message"] == f"{AWAITS_PACKAGE_MIGRATION} It syncs after the move."
     assert jira.documents(source_id) == held
     assert jira.extracted_documents(source_id) == []
 
