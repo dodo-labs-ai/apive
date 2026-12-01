@@ -25,9 +25,10 @@ const MINUTE_MS = 60_000;
  * How long the page waits for each operation. A credential check, which may
  * wait for a browser sign-in, or the folder picker waits for the person at their computer for up to an hour; a Teams
  * sign-in gives up on its own after a few minutes, and listing conversations
- * may run one first. A token entry's key may wait for a run the computer is
- * finishing; its sealed token opens only within the key's ten minutes. The
- * rest only read.
+ * may run one first. A token entry's key waits for the computer's previous
+ * setup job, and on a daemon released before its setup lane (ADR 0059) for
+ * the sync it is running; its sealed token opens only within the key's ten
+ * minutes. The rest only read.
  */
 const SETUP_JOB_TIMEOUT_MS: Readonly<Record<SetupJobOperation, number>> = {
   credential_check: 60 * MINUTE_MS,

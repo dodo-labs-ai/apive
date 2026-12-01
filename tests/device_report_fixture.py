@@ -53,14 +53,5 @@ def connect_device(database, user_id: str, report: DeviceReport | None = None, *
     import asyncio
 
     report = report or device_report()
-    asyncio.run(
-        database.lease_local_agent_jobs(
-            user_id=user_id,
-            device=report,
-            acquisition_contracts=declared_acquisition_contracts(),
-            limit=0,
-            lease_seconds=60,
-            now=seen,
-        )
-    )
+    asyncio.run(database.record_local_agent_device(user_id=user_id, device=report, now=seen))
     return report

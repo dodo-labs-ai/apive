@@ -38,7 +38,7 @@ session is checked against the provider before each run
 The owner enters a token in the admin UI, sealed to the device
 (:mod:`memforge.local_agent.sealed_entry`); the daemon stores it only once
 the provider accepts it. The index holds every server's entry, and the daemon
-of each target, or a run of ``memforge daemon once``, may change it at the
+of each target, or a run of ``memforge adapter daemon once``, may change it at the
 same time from its own process, so each change holds an exclusive lock on a
 file beside it, with the operating system's own file lock: ``flock`` on macOS
 and Linux, ``msvcrt.locking`` on Windows.
@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -263,6 +264,50 @@ class _Held:
         }
 
 
+class _CredentialOrder:
+    """Orders the lease answers a daemon applies against its credential writes (ADR 0059).
+
+    A daemon's two lanes lease at once, so an answer can arrive after a newer
+    one, or after a setup job stored a credential the answer's Sources predate.
+    One counter numbers both lease requests and credential writes. An answer is
+    applied only when its request was numbered after the last applied answer's
+    and after the last write, so it never releases a credential stored since it
+    was asked for. The counter is read and moved only under the credential
+    index's lock. ``changed`` is set by each write, and by the daemon once it
+    has applied an answer's Sources.
+    """
+
+    def __init__(self) -> None:
+        self._counter = 0
+        self._last_write = 0
+        self._last_applied = 0
+        self.changed = threading.Event()
+
+    def next_request(self) -> int:
+        self._counter += 1
+        return self._counter
+
+    def wrote(self) -> None:
+        self._counter += 1
+        self._last_write = self._counter
+        self.changed.set()
+
+    def applies(self, request: int) -> bool:
+        if request <= self._last_applied or request <= self._last_write:
+            return False
+        self._last_applied = request
+        return True
+
+
+_ORDER = _CredentialOrder()
+
+
+def credential_changes() -> threading.Event:
+    """Set when this process stores a credential or applies a lease answer; the token checker waits on it."""
+
+    return _ORDER.changed
+
+
 class DeviceCredentialStore:
     """The provider credentials the device holds for one server's Sources: values in the keyring, names in the index."""
 
@@ -372,6 +417,12 @@ class DeviceCredentialStore:
         finally:
             temporary.unlink(missing_ok=True)
 
+    def lease_request_number(self) -> int:
+        """Number a lease request as it is sent, under the index's lock, so its answer can be ordered (ADR 0059)."""
+
+        with self._locked():
+            return _ORDER.next_request()
+
     def source_ids(self) -> frozenset[str]:
         """The Sources of this server this device holds a token of their own or a session for."""
 
@@ -388,6 +439,7 @@ class DeviceCredentialStore:
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name))
             held.sources[source_id] = _HeldSource(fields=tuple(secrets), site=site.key if site is not None else None)
             self._release_unused_session(held, previous.session)
+            _ORDER.wrote()
 
     def set_site(self, site: CredentialSite, secrets: Mapping[str, str], *, source_id: str) -> None:
         """Hold exactly ``secrets`` as the site's token, entered for ``source_id``, which then keeps none of its own.
@@ -410,6 +462,7 @@ class DeviceCredentialStore:
             for name in own.fields:
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name))
             self._release_unused_session(held, own.session)
+            _ORDER.wrote()
 
     def hold_session(self, source_id: str, provider: str, origin: str, cookie_header: str) -> None:
         """Keep the provider's session for ``origin`` and record that the Source signs in with it."""
@@ -420,11 +473,16 @@ class DeviceCredentialStore:
             self.keyring.set_password(DEVICE_SESSIONS_KEYRING_SERVICE, session, cookie_header)
             held.sources[source_id] = _HeldSource(fields=previous.fields, site=previous.site, session=session)
             self._release_unused_session(held, previous.session)
+            _ORDER.wrote()
 
     def get(self, source_id: str) -> dict[str, str] | None:
         """The Source's own token by field, or ``None`` when this device holds nothing of its own for it."""
 
-        recorded = self._held().sources.get(source_id)
+        with self._locked():
+            return self._own_secrets(self._servers().get(self.server, _Held()), source_id)
+
+    def _own_secrets(self, held: _Held, source_id: str) -> dict[str, str] | None:
+        recorded = held.sources.get(source_id)
         if recorded is None:
             return None
         return {
@@ -435,7 +493,11 @@ class DeviceCredentialStore:
     def site_secrets(self, site: CredentialSite) -> dict[str, str] | None:
         """The site's token by field, or ``None`` when this device holds none for it."""
 
-        recorded = self._held().sites.get(site.key)
+        with self._locked():
+            return self._site_secrets(self._servers().get(self.server, _Held()), site)
+
+    def _site_secrets(self, held: _Held, site: CredentialSite) -> dict[str, str] | None:
+        recorded = held.sites.get(site.key)
         if recorded is None:
             return None
         return {
@@ -477,12 +539,18 @@ class DeviceCredentialStore:
         return SiteTokenUse(site=site, token_id=recorded.token_id, check=recorded.check_of(source_id))
 
     def secrets(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> dict[str, str]:
-        """The token the Source runs with: its own whole, when it has one for its site, else its site's."""
+        """The token the Source runs with: its own whole, when it has one for its site, else its site's.
+
+        The index and the token's fields are read under one hold of the lock,
+        so a token being replaced is read whole, old or new.
+        """
 
         site = credential_site(source_type, config)
-        if self._held().sources.get(source_id, _HeldSource()).own_token_for(site):
-            return self.get(source_id) or {}
-        return (self.site_secrets(site) if site is not None else None) or {}
+        with self._locked():
+            held = self._servers().get(self.server, _Held())
+            if held.sources.get(source_id, _HeldSource()).own_token_for(site):
+                return self._own_secrets(held, source_id) or {}
+            return (self._site_secrets(held, site) if site is not None else None) or {}
 
     def _read(self, account: str, what: str) -> str:
         value = self.keyring.get_password(DEVICE_CREDENTIALS_KEYRING_SERVICE, account)
@@ -499,17 +567,24 @@ class DeviceCredentialStore:
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name))
             self._release_unused_session(held, recorded.session)
 
-    def keep_only(self, executed: Iterable[Mapping[str, Any]]) -> tuple[list[str], list[CredentialSite]]:
+    def keep_only(
+        self, executed: Iterable[Mapping[str, Any]], *, request: int
+    ) -> tuple[list[str], list[CredentialSite]] | None:
         """Forget what no Source in ``executed`` uses; return the Sources and sites forgotten.
 
-        ``executed`` are the Sources a lease answer says this device executes,
-        each with its id, type and configuration. A Source not among them loses
-        its own token and session; a site's token goes once none of them is of
-        its type at its origin and needs a token it does not keep apart.
+        ``executed`` are the Sources the answer to lease request ``request``
+        says this device executes, each with its id, type and configuration. A
+        Source not among them loses its own token and session; a site's token
+        goes once none of them is of its type at its origin and needs a token
+        it does not keep apart. An answer to a request numbered before the last
+        applied answer's or the last credential write is not applied, and
+        ``None`` is returned (ADR 0059).
         """
 
         named = {str(source["id"]): source for source in executed}
         with self._changing() as held:
+            if not _ORDER.applies(request):
+                return None
             released_sources = sorted(set(held.sources) - set(named))
             for source_id in released_sources:
                 recorded = held.sources.pop(source_id)

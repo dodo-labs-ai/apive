@@ -8,7 +8,12 @@ import threading
 import time
 from typing import Any, Callable
 
-from memforge.local_agent.source_contract import SourceSyncRunReceiptError
+from memforge.local_agent.source_contract import (
+    LOCAL_AGENT_SETUP_LANE,
+    LOCAL_AGENT_SYNC_LANE,
+    LocalAgentLane,
+    SourceSyncRunReceiptError,
+)
 from memforge.local_agent.state import LocalAgentStateStore
 from memforge.sync_progress import normalize_sync_progress_snapshot
 
@@ -16,6 +21,8 @@ DEFAULT_CLOUD_JOB_LEASE_SECONDS = 60
 DEFAULT_CLOUD_JOB_LEASE_LIMIT = 1
 DEFAULT_CLOUD_JOB_HEARTBEAT_INTERVAL_SECONDS = 20
 DEFAULT_CLOUD_JOB_PROGRESS_FLUSH_SECONDS = 2
+LANE_STOP_GRACE_SECONDS = 2.0
+"""How long a stopping daemon waits for its other threads; a job one still runs is retried when its lease expires."""
 
 
 class CloudJobLeaseLost(RuntimeError):
@@ -23,6 +30,17 @@ class CloudJobLeaseLost(RuntimeError):
 
 
 class LocalAgentRunner:
+    """Leases and runs a daemon's jobs (ADR 0059).
+
+    The resident daemon (:meth:`run_forever`) runs a setup lane beside its
+    sync lane against a server whose lease answer names both lanes: each lane
+    leases only its own jobs and runs one at a time, so a job a person waits
+    for never waits for a sync. Against a server that names no lanes, one loop
+    leases either kind. ``background_work`` runs beside the lanes until they
+    stop, as the token checker does. :meth:`run_once` leases one job of either
+    kind, then makes one pass of ``background_work``.
+    """
+
     def __init__(
         self,
         *,
@@ -33,7 +51,10 @@ class LocalAgentRunner:
         cloud_job_heartbeat: Callable[..., dict[str, Any]] | None = None,
         cloud_job_lease_seconds: int = DEFAULT_CLOUD_JOB_LEASE_SECONDS,
         cloud_job_heartbeat_interval_seconds: int = DEFAULT_CLOUD_JOB_HEARTBEAT_INTERVAL_SECONDS,
+        background_work: Callable[[threading.Event], None] | None = None,
     ) -> None:
+        self.background_work = background_work
+        self._lanes_served: bool | None = None
         self.state_store = state_store
         self.cloud_job_handler = cloud_job_handler
         self.cloud_jobs_provider = cloud_jobs_provider
@@ -54,11 +75,15 @@ class LocalAgentRunner:
         now: datetime | None = None,
         wait_seconds: int = 0,
     ) -> dict[str, Any]:
-        """Lease and execute one batch of server-owned local-agent jobs."""
+        """Lease and execute one batch of server-owned local-agent jobs, then make one pass of the background work."""
         results = self._run_cloud_jobs(
             now=now or datetime.now(timezone.utc),
             wait_seconds=wait_seconds,
         )
+        if self.background_work is not None:
+            stopped = threading.Event()
+            stopped.set()
+            self.background_work(stopped)
         return _runner_report(results)
 
     def _run_cloud_jobs(
@@ -66,9 +91,13 @@ class LocalAgentRunner:
         *,
         now: datetime,
         wait_seconds: int,
+        lane: LocalAgentLane | None = None,
+        after_lease: Callable[[], None] | None = None,
     ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
-        cloud_jobs, cloud_discovery_result = self._lease_cloud_jobs(now, wait_seconds=wait_seconds)
+        cloud_jobs, cloud_discovery_result = self._lease_cloud_jobs(now, wait_seconds=wait_seconds, lane=lane)
+        if after_lease is not None:
+            after_lease()
         if cloud_discovery_result is not None:
             self.state_store.record_result(cloud_discovery_result["task_id"], cloud_discovery_result)
             results.append(cloud_discovery_result)
@@ -87,35 +116,96 @@ class LocalAgentRunner:
         sleep: Callable[[float], None] = time.sleep,
         log: Callable[[str], None] | None = None,
     ) -> None:
-        iterations = 0
-        while True:
-            iteration_failed = False
-            try:
-                cloud_results = self._run_cloud_jobs(
-                    now=datetime.now(timezone.utc),
-                    wait_seconds=max(int(cloud_job_wait_seconds), 0),
+        """Run the lanes until stopped; ``stop_after_iterations`` counts the sync lane's leases.
+
+        The first lease is the sync lane's, without a wait. When its answer
+        names the lanes, the setup lane starts beside it; while answers name
+        none, the one loop leases without a lane. Every answer is read again,
+        so the setup lane starts or ends as the server does.
+        """
+
+        stop = threading.Event()
+        companions: list[threading.Thread] = []
+        if self.background_work is not None:
+            companions.append(_start_thread("memforge-background", self.background_work, stop))
+        setup_lane: list[threading.Thread] = []
+        wait_seconds = max(int(cloud_job_wait_seconds), 0)
+
+        def start_setup_lane() -> None:
+            # Right after the sync lane's lease, before the job it leased runs.
+            if self._lanes_served and not any(thread.is_alive() for thread in setup_lane):
+                thread = _start_thread(
+                    "memforge-setup-lane",
+                    lambda stopped: self._run_setup_lane(
+                        stopped,
+                        wait_seconds=wait_seconds,
+                        poll_interval_seconds=poll_interval_seconds,
+                        log=log,
+                    ),
+                    stop,
                 )
-            except Exception as exc:
-                iteration_failed = True
-                cloud_results = []
+                setup_lane[:] = [thread]
+                companions.append(thread)
+
+        try:
+            iterations = 0
+            while True:
+                lane = None if self._lanes_served is False else LOCAL_AGENT_SYNC_LANE
+                failed = self._run_lane_once(
+                    lane,
+                    wait_seconds=wait_seconds if self._lanes_served is not None else 0,
+                    log=log,
+                    after_lease=start_setup_lane,
+                )
+                iterations += 1
+                if stop_after_iterations is not None and iterations >= stop_after_iterations:
+                    return
+                if wait_seconds <= 0 or self.cloud_jobs_provider is None or failed:
+                    sleep(max(int(poll_interval_seconds), 1))
+        finally:
+            stop.set()
+            for thread in companions:
+                thread.join(LANE_STOP_GRACE_SECONDS)
+
+    def _run_setup_lane(
+        self,
+        stop: threading.Event,
+        *,
+        wait_seconds: int,
+        poll_interval_seconds: int,
+        log: Callable[[str], None] | None,
+    ) -> None:
+        """Lease and run setup jobs one at a time while the server serves lanes and the daemon runs."""
+
+        while not stop.is_set() and self._lanes_served:
+            if self._run_lane_once(LOCAL_AGENT_SETUP_LANE, wait_seconds=wait_seconds, log=log) or wait_seconds <= 0:
+                stop.wait(max(int(poll_interval_seconds), 1))
+
+    def _run_lane_once(
+        self,
+        lane: LocalAgentLane | None,
+        *,
+        wait_seconds: int,
+        log: Callable[[str], None] | None,
+        after_lease: Callable[[], None] | None = None,
+    ) -> bool:
+        """Lease and run one batch of ``lane``'s jobs; whether the lease or the iteration failed."""
+
+        try:
+            results = self._run_cloud_jobs(
+                now=datetime.now(timezone.utc), wait_seconds=wait_seconds, lane=lane, after_lease=after_lease
+            )
+        except Exception as exc:
+            if log is not None:
+                log(f"Local agent daemon iteration failed: {exc}")
+            try:
+                result = _runner_failed_result(datetime.now(timezone.utc), exc)
+                self.state_store.record_result(result["task_id"], result)
+            except Exception as state_exc:
                 if log is not None:
-                    log(f"Local agent daemon iteration failed: {exc}")
-                try:
-                    result = _runner_failed_result(datetime.now(timezone.utc), exc)
-                    self.state_store.record_result(result["task_id"], result)
-                except Exception as state_exc:
-                    if log is not None:
-                        log(f"Local agent daemon could not record runner failure: {state_exc}")
-            iterations += 1
-            if stop_after_iterations is not None and iterations >= stop_after_iterations:
-                return
-            if (
-                int(cloud_job_wait_seconds) <= 0
-                or self.cloud_jobs_provider is None
-                or iteration_failed
-                or _cloud_lease_failed(cloud_results)
-            ):
-                sleep(max(int(poll_interval_seconds), 1))
+                    log(f"Local agent daemon could not record runner failure: {state_exc}")
+            return True
+        return _cloud_lease_failed(results)
 
     def _run_cloud_job(self, job: dict[str, Any], now: datetime) -> dict[str, Any]:
         job_id = str(job.get("job_id") or "").strip()
@@ -243,6 +333,7 @@ class LocalAgentRunner:
         now: datetime,
         *,
         wait_seconds: int = 0,
+        lane: LocalAgentLane | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         if self.cloud_jobs_provider is None:
             return [], None
@@ -252,6 +343,7 @@ class LocalAgentRunner:
                 limit=DEFAULT_CLOUD_JOB_LEASE_LIMIT,
                 wait_seconds=wait_seconds,
                 lease_seconds=self.cloud_job_lease_seconds,
+                lane=lane,
             )
         except Exception as exc:  # a failed lease must not stop the daemon loop
             started_at = now.isoformat()
@@ -269,6 +361,11 @@ class LocalAgentRunner:
                 error_type="CloudJobLeaseError",
             )
         jobs = response.get("jobs") if isinstance(response, dict) else None
+        if isinstance(jobs, list):
+            served = response.get("lanes")
+            self._lanes_served = isinstance(served, list) and {LOCAL_AGENT_SETUP_LANE, LOCAL_AGENT_SYNC_LANE} <= set(
+                served
+            )
         if not isinstance(jobs, list):
             return [], _cloud_job_failed_result(
                 "cloud-jobs:lease",
@@ -501,6 +598,7 @@ def _call_cloud_jobs_provider(
     limit: int,
     wait_seconds: int,
     lease_seconds: int,
+    lane: LocalAgentLane | None = None,
 ) -> dict[str, Any]:
     try:
         signature = inspect.signature(provider)
@@ -513,6 +611,8 @@ def _call_cloud_jobs_provider(
         kwargs["wait_seconds"] = wait_seconds
     if "lease_seconds" in signature.parameters:
         kwargs["lease_seconds"] = lease_seconds
+    if "lane" in signature.parameters:
+        kwargs["lane"] = lane
     if kwargs:
         return provider(**kwargs)
     return provider()
@@ -583,3 +683,9 @@ def _positive_seconds(value: Any, *, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return parsed if parsed > 0 else default
+
+
+def _start_thread(name: str, work: Callable[[threading.Event], None], stop: threading.Event) -> threading.Thread:
+    thread = threading.Thread(target=work, args=(stop,), name=name, daemon=True)
+    thread.start()
+    return thread

@@ -19,8 +19,10 @@
   provider refuses for one Source, such as a GitHub fine-grained token that
   does not name its repository, leaves that Source waiting for a token of its
   own. A site's token is deleted once no Source on the computer uses it.
-- A computer takes setup jobs, which someone waits for in the admin UI, before
-  sync jobs; a run already in progress finishes first.
+- A computer runs setup jobs, which someone waits for in the admin UI, beside
+  its syncs: entering a token, signing in, choosing a folder or browsing Teams
+  starts within a second while the computer reads another Source. It still
+  reads one Source at a time.
 - While a computer reads a Source, the Sources page shows how far it got:
   the pages, issues or files it has found, then how many of them it has
   read and sent.
@@ -34,10 +36,11 @@
   until you choose one; removing a computer in Where it runs sends its Sources
   there.
 - Each computer reports, per Source it runs, whether it is ready, or what it
-  lacks: a credential, shown as Sign in required, or a folder, shown as Finish
-  setup with the path. `memforge daemon status` lists the same reasons. A
-  Source whose type needs neither, such as a public GitHub Pages site, is
-  ready without entering anything. In the Sources list, Sign in on a Source
+  lacks: a token, shown as Token required, or Token not accepted when the
+  provider refused the site's token; a browser sign-in, shown as Sign-in
+  required; or a folder, shown as Finish setup with the path. `memforge
+  daemon status` lists the same reasons. A Source whose type needs neither,
+  such as a public GitHub Pages site, is ready without entering anything. In the Sources list, Sign in on a Source
   your computer runs signs in there at once for a browser session; for a
   token, the action reads Enter token and opens Configure.
 - Device protocol: the lease answer names the Sources the device runs
@@ -45,8 +48,10 @@
   readiness (`sources`). A job completion names the device. An
   acquired input names its body by `body_sha256`, and the device first asks
   `POST /sources/{id}/acquisition/held-bodies` and uploads only bodies the
-  server does not hold for the Source. Devices and the server must run this
-  release together.
+  server does not hold for the Source. A lease names its lane, `setup` or
+  `sync`, and the answer names the lanes the server serves (`lanes`); a
+  device runs its setup lane only against a server that names it. Devices and
+  the server must run this release together.
 - The `local_markdown_preview_tree` local-agent operation is removed: a local
   folder has no Check setup, because only its computer reads it.
 - Local-agent jobs belong to their workspace's API: the admin UI queues them

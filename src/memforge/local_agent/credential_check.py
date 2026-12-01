@@ -219,12 +219,13 @@ SITE_TOKEN_RETRY_SECONDS = 60.0
 class SiteTokenChecks:
     """Signs each Source the device executes in with its site's token, until the provider accepts or refuses it.
 
-    The daemon runs it before each lease, on the Sources the previous lease
-    answer named, so a check never holds up a leased job. A check that gets
-    no answer, such as from a provider the device cannot reach, is made again
-    :data:`SITE_TOKEN_RETRY_SECONDS` later at the earliest, so a lease loop is
-    not held up by the same timeout every time; its first failure for a
-    token is logged once. A refusal is logged once, as it is recorded.
+    The daemon's token checker runs it on a thread of its own, on the Sources
+    the latest applied lease answer named, so no lease waits for a provider
+    (ADR 0059). A check that gets no answer, such as from a provider the
+    device cannot reach, is made again :data:`SITE_TOKEN_RETRY_SECONDS` later
+    at the earliest, so the checker does not call that provider again and
+    again; its first failure for a token is logged once. A refusal is logged
+    once, as it is recorded.
     """
 
     def __init__(

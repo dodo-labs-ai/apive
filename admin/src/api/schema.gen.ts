@@ -63,13 +63,16 @@ export interface paths {
         put?: never;
         /**
          * Lease Local Agent Jobs
-         * @description Lease the device its due jobs.
+         * @description Lease the device its due jobs of the lane it names (ADR 0059).
          *
-         *     The answer also names the server's version and acquisition contracts,
-         *     and the Sources this device executes, each with its type and its
-         *     configuration without secrets. The device reports its readiness for
-         *     each of them, and deletes the credentials it holds for any other
-         *     Source: one deleted, moved to the server or moved to another device.
+         *     The answer also names the lanes this server serves, the server's
+         *     version and acquisition contracts, and the Sources this device
+         *     executes, each with its type and its configuration without secrets.
+         *     The device reports its readiness for each of them, and deletes the
+         *     credentials it holds for any other Source: one deleted, moved to the
+         *     server or moved to another device. The device's report is recorded
+         *     once, before the wait, and the Sources are read when the answer is
+         *     made, so the answer is as current as its jobs.
          */
         post: operations["lease_local_agent_jobs_api_cloud_local_agent_jobs_lease_post"];
         delete?: never;
@@ -4162,6 +4165,11 @@ export interface components {
             device?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Lane
+             * @description Lease only jobs of this lane (ADR 0059); without one, either kind, setup jobs first.
+             */
+            lane?: ("setup" | "sync") | null;
             /**
              * Lease Seconds
              * @default 60

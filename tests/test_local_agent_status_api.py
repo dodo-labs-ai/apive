@@ -42,6 +42,7 @@ def _lease(client: TestClient, principal: str, **device) -> None:
     assert response.status_code == 200, response.text
     assert response.json() == {
         "jobs": [],
+        "lanes": ["setup", "sync"],
         "server": SERVER,
         "sources": [],
     }

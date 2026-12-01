@@ -487,21 +487,24 @@ def _build_local_agent_runner(
     def device() -> dict[str, Any]:
         return _this_device_report(server, lease_answers.sources)
 
-    def lease(limit: int = 1, wait_seconds: int = 0, lease_seconds: int = 60) -> dict[str, Any]:
-        # Before the lease, so a check's network calls never hold up a job it hands out.
-        lease_answers.check_site_tokens()
+    def lease(
+        limit: int = 1, wait_seconds: int = 0, lease_seconds: int = 60, lane: str | None = None
+    ) -> dict[str, Any]:
+        request = lease_answers.request_number()
         answer = client.lease_local_agent_jobs(
             device=device(),
             limit=limit,
             wait_seconds=wait_seconds,
             lease_seconds=lease_seconds,
+            lane=lane,
         )
         if not answer.get("error"):
-            lease_answers.observe(answer)
+            lease_answers.observe(answer, request=request)
         return answer
 
     return LocalAgentRunner(
         state_store=_local_agent_state_store(),
+        background_work=lease_answers.check_site_tokens_until,
         cloud_job_handler=lambda job, report_progress=None: _run_cloud_local_agent_job(
             job, client, browser=browser, report_progress=report_progress
         ),

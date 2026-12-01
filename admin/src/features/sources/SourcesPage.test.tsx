@@ -910,7 +910,7 @@ test("Runs on names the execution device, and the row shows what it still lacks"
   expect(within(ready).getByText("Alex's MacBook")).toBeInTheDocument();
   const signIn = within(table).getByText("Build notes").closest("tr")!;
   expect(within(signIn).getByText("Alex's MacBook")).toBeInTheDocument();
-  expect(within(signIn).getByText("Sign-in required")).toBeInTheDocument();
+  expect(within(signIn).getByText("Token required")).toBeInTheDocument();
   const unchosen = within(table).getByText("Team notes").closest("tr")!;
   expect(within(unchosen).getByText("Local sync")).toBeInTheDocument();
   expect(within(unchosen).getByText("Finish setup")).toBeInTheDocument();

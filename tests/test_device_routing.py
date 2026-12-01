@@ -61,8 +61,11 @@ def owned(tmp_path, wiki):  # noqa: F811
 
 
 def _lease(database, report, *, now: datetime = NOW) -> list[dict]:
-    return asyncio.run(
-        database.lease_local_agent_jobs(
+    """Record the device's report and lease its jobs, as the lease route does."""
+
+    async def lease() -> list[dict]:
+        await database.record_local_agent_device(user_id=LOCAL_DEV_USER_ID, device=report, now=now)
+        return await database.lease_local_agent_jobs(
             user_id=LOCAL_DEV_USER_ID,
             device=report,
             acquisition_contracts=declared_acquisition_contracts(),
@@ -70,7 +73,8 @@ def _lease(database, report, *, now: datetime = NOW) -> list[dict]:
             lease_seconds=60,
             now=now,
         )
-    )
+
+    return asyncio.run(lease())
 
 
 @pytest.mark.parametrize(

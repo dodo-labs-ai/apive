@@ -251,10 +251,11 @@ def test_a_sources_own_token_is_reported_and_released_sources_leave_the_sites_li
     assert store.token_of("src-c", "confluence", {"base_url": JIRA_SITE.origin, "spaces": ["ENG"]}) is None
 
     store.keep_only(
-        [
+        request=store.lease_request_number(),
+        executed=[
             {"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG},
             {"id": "src-c", "type": "jira", "config": JIRA_TOKEN_CONFIG},
-        ]
+        ],
     )
     # src-a is gone: the site's token stays for src-c, which still waits for its check, and no longer names src-a.
     assert store.site_secrets(JIRA_SITE) == {"pat": TOKEN}
@@ -367,11 +368,12 @@ def test_a_sites_token_is_deleted_once_no_source_the_lease_answer_names_uses_it(
 
     # A Source with a token of its own and a browser-session Source do not use the site's token.
     released = store.keep_only(
-        [
+        request=store.lease_request_number(),
+        executed=[
             {"id": "src-own", "type": "jira", "config": JIRA_TOKEN_CONFIG},
             {"id": "src-cookie", "type": "jira", "config": JIRA_COOKIE_CONFIG},
             public_repo,
-        ]
+        ],
     )
 
     assert released == ([], [JIRA_SITE])
@@ -627,4 +629,109 @@ def test_the_daemon_runs_both_entry_jobs_with_one_key_and_reports_results_their_
 
     assert (key["key_job_id"], key["workspace_id"]) == ("laj-key", WORKSPACE)
     assert (stored["authenticated"], stored["error"]) == (True, None)
+    assert store.site_secrets(JIRA_SITE) == {"pat": TOKEN}
+
+
+def test_a_sealed_token_entry_completes_while_the_daemon_holds_an_acquisition_open(tmp_path, database) -> None:
+    """ADR 0059: the daemon's setup lane runs both entry jobs while its sync lane acquires another Source."""
+
+    import threading
+
+    from memforge.local_agent.runner import LocalAgentRunner
+    from memforge.local_agent.state import LocalAgentStateStore
+
+    _source(database, "src-device", executor="device")
+    _source(database, "src-acquired", executor="device")
+    asyncio.run(
+        database.insert_local_agent_job(
+            job_id="laj-acquire",
+            source_id="src-acquired",
+            source_type="jira",
+            operation="document_acquisition",
+            payload={},
+            created_by_user_id=OWNER,
+            execution_owner_user_id=OWNER,
+            workspace_id=WORKSPACE,
+            device_id=DEVICE_ID,
+        )
+    )
+    keys, store = EntryKeys(), _store(tmp_path)
+    acquiring, keyed, stored = threading.Event(), threading.Event(), threading.Event()
+    key_jobs: list[tuple[dict, str]] = []
+
+    with TestClient(_app(tmp_path, database)) as client:
+
+        def lease(*, limit, wait_seconds, lease_seconds, lane):
+            body = {"limit": limit, "lease_seconds": lease_seconds, "lane": lane}
+            body["device"] = device_report(("src-acquired",)).to_payload()
+            return client.post("/api/cloud/local-agent/jobs/lease", headers={PRINCIPAL_HEADER: OWNER}, json=body).json()
+
+        def complete(job_id, attempt_count, status, result, error=None):
+            body = {"status": status, "attempt_count": attempt_count, "device_id": DEVICE_ID, "result": result}
+            return client.post(
+                f"/api/cloud/local-agent/jobs/{job_id}/complete", headers={PRINCIPAL_HEADER: OWNER}, json=body
+            ).json()
+
+        def handle(job):
+            if job["operation"] == "document_acquisition":
+                acquiring.set()
+                assert stored.wait(10), "the token entry waited for the acquisition"
+                return {}
+            if job["operation"] == "credential_key":
+                key = run_credential_key(
+                    job["payload"], key_job_id=job["job_id"], workspace_id=job["workspace_id"], keys=keys, now=NOW
+                )
+                key_jobs.append((job, key.public_key or ""))
+                keyed.set()
+                return key.model_dump()
+            result = asyncio.run(
+                run_credential_store(
+                    job["payload"],
+                    workspace_id=job["workspace_id"],
+                    keys=keys,
+                    credentials=store,
+                    open_gene=lambda source_id, config: _Gene(config),
+                    now=NOW,
+                )
+            )
+            stored.set()
+            return result.model_dump()
+
+        runner = LocalAgentRunner(
+            state_store=LocalAgentStateStore(tmp_path / "state.json"),
+            cloud_job_handler=handle,
+            cloud_jobs_provider=lease,
+            cloud_job_completer=complete,
+            cloud_job_heartbeat=lambda *args, **kwargs: {"ok": True},
+        )
+        daemon = threading.Thread(
+            target=runner.run_forever,
+            kwargs={"poll_interval_seconds": 1, "stop_after_iterations": 1, "sleep": lambda seconds: None},
+            daemon=True,
+        )
+        daemon.start()
+        try:
+            assert acquiring.wait(10)
+            assert _queue(client, "credential_key").status_code == 201
+            assert keyed.wait(10)
+            [(key_job, public_key)] = key_jobs
+            key_job_id = key_job["job_id"]
+            for _ in range(100):
+                if asyncio.run(database.get_local_agent_job(key_job_id))["status"] == "succeeded":
+                    break
+                threading.Event().wait(0.05)
+            binding = EntryBinding(
+                key_job_id=key_job_id,
+                workspace_id=key_job["workspace_id"],
+                source_id="src-device",
+                scope="site",
+                site=JIRA_SITE.key,
+            )
+            entry = {"key_job_id": key_job_id, "scope": "site", "sealed": seal(public_key, binding, {"pat": TOKEN})}
+            assert _queue(client, "credential_store", entry).status_code == 201
+            assert stored.wait(10)
+        finally:
+            stored.set()
+            daemon.join(10)
+
     assert store.site_secrets(JIRA_SITE) == {"pat": TOKEN}

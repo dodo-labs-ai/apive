@@ -74,6 +74,34 @@ describe("sourceAttention", () => {
     expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
   });
 
+  const refusedToken = { scope: "site" as const, check: "refused" as const, other_sources: 0, shared_with: [] };
+
+  test.each([
+    ["secret", null, { title: "Token required", detail: "Alex's MacBook holds no token this source can sync with." }],
+    ["secret", refusedToken, { title: "Token not accepted", detail: "The site did not accept Alex's MacBook's token for this source." }],
+    ["browser_session", null, { title: "Sign-in required", detail: "Alex's MacBook holds no sign-in this source can sync with." }],
+    [null, null, { title: "Sign-in required", detail: "The connection to this source expired. Sign in again to resume syncing." }],
+  ] as const)("a missing %s credential, with token %o, names what the source needs", (credential, token, expected) => {
+    const device = credential && {
+      id: "dev-1",
+      name: "Alex's MacBook",
+      state: "online" as const,
+      not_ready: [],
+      installed_version: "0.2.0b7",
+      required_version: "0.2.0b7",
+      credential,
+      credential_site: null,
+      token,
+    };
+    const source = device
+      ? makeSource({ execution: { kind: "local_agent", operation: "document_acquisition", device } })
+      : makeSource();
+    expect(sourceAttention({ source, readiness: "sign_in_required", activity: undefined, now: NOW })).toMatchObject({
+      reason: "sign_in_required",
+      ...expected,
+    });
+  });
+
   test("other failures offer a retry", () => {
     const attention = sourceAttention({ source: makeSource(), readiness: null, activity: { state: "failed", error: { message: "boom" } }, now: NOW });
     expect(attention).toMatchObject({ reason: "sync_failed", action: "retry" });

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 from typing import Any
 
 STATE_VERSION = 1
@@ -17,12 +18,17 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_RECORDING = threading.Lock()
+"""Held while a record is read, changed and written back, since a daemon's lanes record from two threads (ADR 0059)."""
+
+
 class LocalAgentStateStore:
     """Small JSON state store with atomic writes.
 
     The state is intentionally local-only. It records task outcomes so status
     commands and future daemon restarts can reason about what happened without
-    introducing a local database dependency for v1.
+    introducing a local database dependency for v1. Each record holds one lock
+    of the process while it reads, changes and writes the file.
     """
 
     def __init__(self, path: Path) -> None:
@@ -79,43 +85,45 @@ class LocalAgentStateStore:
         return cleaned
 
     def record_result(self, task_id: str, result: dict[str, Any]) -> dict[str, Any]:
-        payload = self.load()
-        tasks = dict(payload.get("tasks") or {})
-        previous = tasks.get(task_id) if isinstance(tasks.get(task_id), dict) else {}
-        run_count = int(previous.get("run_count") or 0) + 1
-        stored_result = _compact_result(result)
-        tasks[task_id] = {
-            "run_count": run_count,
-            "last_status": stored_result.get("status"),
-            "last_started_at": stored_result.get("started_at"),
-            "last_finished_at": stored_result.get("finished_at"),
-            "last_error": stored_result.get("error"),
-            "last_result": stored_result,
-            "updated_at": utc_now_iso(),
-        }
-        next_payload: dict[str, Any] = {"version": STATE_VERSION, "tasks": tasks}
-        if isinstance(payload.get("daemon"), dict):
-            next_payload["daemon"] = payload["daemon"]
-        return self.save(next_payload)
+        with _RECORDING:
+            payload = self.load()
+            tasks = dict(payload.get("tasks") or {})
+            previous = tasks.get(task_id) if isinstance(tasks.get(task_id), dict) else {}
+            run_count = int(previous.get("run_count") or 0) + 1
+            stored_result = _compact_result(result)
+            tasks[task_id] = {
+                "run_count": run_count,
+                "last_status": stored_result.get("status"),
+                "last_started_at": stored_result.get("started_at"),
+                "last_finished_at": stored_result.get("finished_at"),
+                "last_error": stored_result.get("error"),
+                "last_result": stored_result,
+                "updated_at": utc_now_iso(),
+            }
+            next_payload: dict[str, Any] = {"version": STATE_VERSION, "tasks": tasks}
+            if isinstance(payload.get("daemon"), dict):
+                next_payload["daemon"] = payload["daemon"]
+            return self.save(next_payload)
 
     def record_running(self, task_id: str, result: dict[str, Any]) -> dict[str, Any]:
-        payload = self.load()
-        tasks = dict(payload.get("tasks") or {})
-        previous = tasks.get(task_id) if isinstance(tasks.get(task_id), dict) else {}
-        stored_result = _compact_result(result)
-        tasks[task_id] = {
-            "run_count": int(previous.get("run_count") or 0),
-            "last_status": "running",
-            "last_started_at": stored_result.get("started_at"),
-            "last_finished_at": None,
-            "last_error": None,
-            "last_result": stored_result,
-            "updated_at": utc_now_iso(),
-        }
-        next_payload: dict[str, Any] = {"version": STATE_VERSION, "tasks": tasks}
-        if isinstance(payload.get("daemon"), dict):
-            next_payload["daemon"] = payload["daemon"]
-        return self.save(next_payload)
+        with _RECORDING:
+            payload = self.load()
+            tasks = dict(payload.get("tasks") or {})
+            previous = tasks.get(task_id) if isinstance(tasks.get(task_id), dict) else {}
+            stored_result = _compact_result(result)
+            tasks[task_id] = {
+                "run_count": int(previous.get("run_count") or 0),
+                "last_status": "running",
+                "last_started_at": stored_result.get("started_at"),
+                "last_finished_at": None,
+                "last_error": None,
+                "last_result": stored_result,
+                "updated_at": utc_now_iso(),
+            }
+            next_payload: dict[str, Any] = {"version": STATE_VERSION, "tasks": tasks}
+            if isinstance(payload.get("daemon"), dict):
+                next_payload["daemon"] = payload["daemon"]
+            return self.save(next_payload)
 
     def record_daemon_heartbeat(
         self,
@@ -125,22 +133,23 @@ class LocalAgentStateStore:
         command: list[str],
         target: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        payload = self.load()
-        daemon = {
-            "pid": int(pid),
-            "started_at": started_at,
-            "updated_at": utc_now_iso(),
-            "command": list(command),
-        }
-        if isinstance(target, dict):
-            daemon["target"] = deepcopy(target)
-        return self.save(
-            {
-                "version": STATE_VERSION,
-                "tasks": payload.get("tasks") if isinstance(payload.get("tasks"), dict) else {},
-                "daemon": daemon,
+        with _RECORDING:
+            payload = self.load()
+            daemon = {
+                "pid": int(pid),
+                "started_at": started_at,
+                "updated_at": utc_now_iso(),
+                "command": list(command),
             }
-        )
+            if isinstance(target, dict):
+                daemon["target"] = deepcopy(target)
+            return self.save(
+                {
+                    "version": STATE_VERSION,
+                    "tasks": payload.get("tasks") if isinstance(payload.get("tasks"), dict) else {},
+                    "daemon": daemon,
+                }
+            )
 
     def _quarantine_corrupt_state(self) -> None:
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
