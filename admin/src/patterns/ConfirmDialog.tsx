@@ -19,6 +19,8 @@ interface ConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   description: ReactNode;
+  /** A field the confirmation depends on, such as a choice, drawn between the description and the buttons. */
+  children?: ReactNode;
   confirmLabel: string;
   /** The label of the button that closes the dialog without acting. */
   cancelLabel?: string;
@@ -50,6 +52,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  children,
   confirmLabel,
   cancelLabel = "Cancel",
   tone = "default",
@@ -104,6 +107,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         {confirmationText !== undefined && !reviewing ? (
           <div className="space-y-1.5">
             <div className="flex items-start gap-2">

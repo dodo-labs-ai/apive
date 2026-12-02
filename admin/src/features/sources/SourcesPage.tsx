@@ -39,12 +39,11 @@ import {
   type SourceFilter,
   type SourceRow,
 } from "./model/sourceRows";
-import type { Source } from "./model/types";
+import type { ProcessAgainWay, Source } from "./model/types";
 import { sourceColumns } from "./sourceColumns";
 import { SourceTableContext } from "./sourceTableContext";
 import { DeviceUpdateDialog } from "./DeviceUpdateDialog";
-import { FullSyncDialog } from "./FullSyncDialog";
-import { ReReadSourceDialog } from "./ReReadSourceDialog";
+import { ProcessAgainDialog } from "./ProcessAgainDialog";
 import { SourceAccessChangeDialog } from "./SourceAccessChangeDialog";
 import { SourceDetailDrawer } from "./SourceDetailDrawer";
 import { useSourceActions } from "./useSourceActions";
@@ -74,8 +73,11 @@ export function SourcesPage() {
   const [filter, setFilter] = useState<SourceFilter>("all");
   const [openRowKey, setOpenRowKey] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Source | null>(null);
-  const [pendingReRead, setPendingReRead] = useState<Source | null>(null);
-  const [pendingFullSync, setPendingFullSync] = useState<Source | null>(null);
+  const [pendingProcessAgain, setPendingProcessAgain] = useState<{
+    source: Source;
+    ways: readonly ProcessAgainWay[];
+  } | null>(null);
+  const processAgain = (source: Source, ways: readonly ProcessAgainWay[]) => setPendingProcessAgain({ source, ways });
   const [pendingAccessChange, setPendingAccessChange] = useState<Source | null>(null);
   const [openUpdate, setOpenUpdate] = useState<DeviceUpdate | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -253,8 +255,7 @@ export function SourcesPage() {
               actions,
               onViewDetails: viewDetails,
               onDelete: setPendingDelete,
-              onReRead: setPendingReRead,
-              onFullSync: setPendingFullSync,
+              onProcessAgain: processAgain,
               onChangeAccess: setPendingAccessChange,
             }}
           >
@@ -279,7 +280,7 @@ export function SourcesPage() {
         projectName={openGroup?.title ?? ""}
         actions={actions}
         onChangeAccess={setPendingAccessChange}
-        onFullSync={setPendingFullSync}
+        onProcessAgain={processAgain}
         onOpenChange={(open) => {
           if (!open) setOpenRowKey(null);
         }}
@@ -305,17 +306,11 @@ export function SourcesPage() {
         onConfirm={() => deleteSource.mutateAsync(pendingDelete!.id)}
       />
 
-      <ReReadSourceDialog
-        source={pendingReRead}
+      <ProcessAgainDialog
+        source={pendingProcessAgain?.source ?? null}
+        ways={pendingProcessAgain?.ways ?? []}
         onOpenChange={(open) => {
-          if (!open) setPendingReRead(null);
-        }}
-      />
-
-      <FullSyncDialog
-        source={pendingFullSync}
-        onOpenChange={(open) => {
-          if (!open) setPendingFullSync(null);
+          if (!open) setPendingProcessAgain(null);
         }}
       />
 

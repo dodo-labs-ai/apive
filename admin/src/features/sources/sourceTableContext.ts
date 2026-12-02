@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { Source } from "./model/types";
+import type { ProcessAgainWay, Source } from "./model/types";
 import type { SourceActions } from "./useSourceActions";
 
 interface SourceTableContextValue {
@@ -7,8 +7,7 @@ interface SourceTableContextValue {
   actions: SourceActions;
   onViewDetails: (source: Source) => void;
   onDelete: (source: Source) => void;
-  onReRead: (source: Source) => void;
-  onFullSync: (source: Source) => void;
+  onProcessAgain: (source: Source, ways: readonly ProcessAgainWay[]) => void;
   onChangeAccess: (source: Source) => void;
 }
 

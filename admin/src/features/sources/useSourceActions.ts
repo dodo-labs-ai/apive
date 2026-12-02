@@ -15,7 +15,7 @@ import {
   type SourceSyncActivity,
   type SourceSyncRetryTarget,
 } from "./model/sourceSyncActivity";
-import type { Source } from "./model/types";
+import type { ProcessAgainWay, Source } from "./model/types";
 import { useCredentialCheck } from "./useCredentialCheck";
 import { useTeamsSignIn } from "./useTeamsSignIn";
 
@@ -104,10 +104,19 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
         retryTarget ? `Could not start the retry for ${source.name}` : `Could not start a sync for ${source.name}`,
       );
     },
-    /** Whether Full sync is offered for the source, and whether it can start now: an active source with no sync on its way. */
-    fullSyncControl(source: Source, activity: SourceSyncActivity | undefined) {
-      const visible = Boolean(source.capabilities?.can_force_resync);
-      return { visible, enabled: visible && source.status === "active" && this.syncControl(source, activity).enabled };
+    /**
+     * Whether Process again is offered for the source, and the ways it can run now. Processing the documents again
+     * takes the right to configure the source, and reading the whole source again (a full sync) the right to force a
+     * resync; either needs an active source with no sync on its way.
+     */
+    processAgainControl(source: Source, activity: SourceSyncActivity | undefined) {
+      const capabilities = source.capabilities;
+      const visible = Boolean(capabilities?.can_configure || capabilities?.can_force_resync);
+      const ready = source.status === "active" && this.syncControl(source, activity).enabled;
+      const ways: ProcessAgainWay[] = [];
+      if (ready && capabilities?.can_configure) ways.push("stored");
+      if (ready && capabilities?.can_force_resync) ways.push("full");
+      return { visible, ways };
     },
     /** Whether the source's sync can be stopped from here, by someone who can sync or pause it. */
     canStopSync(source: Source, activity: SourceSyncActivity | undefined) {

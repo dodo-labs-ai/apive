@@ -9,9 +9,10 @@ import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes } from "@/test/setupJobs";
 import { makeSource } from "@/test/sourceFixtures";
 import { SOURCE_TYPE_FORMS, sourceTypeSchema } from "@/test/sourceTypeForms";
-import { FullSyncDialog } from "./FullSyncDialog";
 import type { SourceAttentionAction } from "./model/sourceAttention";
 import type { SourceRow } from "./model/sourceRows";
+import type { ProcessAgainWay } from "./model/types";
+import { ProcessAgainDialog } from "./ProcessAgainDialog";
 import { SourceRowActions } from "./SourceRowActions";
 import { useSourceActions } from "./useSourceActions";
 
@@ -122,24 +123,47 @@ test.each(ACTIONS)("no action navigates outside the app (%s)", async (action) =>
   expect(attempts).toEqual([]);
 });
 
-/** A source's row menu wired to the Full sync confirmation, as the Sources page wires them. */
-function FullSyncHarness({ source }: { source: Source }) {
+/** A source's row menu wired to the Process again dialog, as the Sources page wires them. */
+function ProcessAgainHarness({ source, row: overrides }: { source: Source; row?: Partial<SourceRow> }) {
   const actions = useSourceActions({ onViewDetails: () => undefined, onUpdateDevice: () => undefined });
-  const [pending, setPending] = useState<Source | null>(null);
-  const row: SourceRow = { key: source.id, source, memoryCount: 0, activity: undefined, readiness: null, attention: null, failedItems: null };
+  const [pending, setPending] = useState<{ source: Source; ways: readonly ProcessAgainWay[] } | null>(null);
+  const row: SourceRow = {
+    key: source.id,
+    source,
+    memoryCount: 0,
+    activity: undefined,
+    readiness: null,
+    attention: null,
+    failedItems: null,
+    ...overrides,
+  };
   const ignore = () => undefined;
   return (
     <>
-      <SourceRowActions row={row} actions={actions} onViewDetails={ignore} onDelete={ignore} onReRead={ignore} onFullSync={setPending} onChangeAccess={ignore} />
-      <FullSyncDialog source={pending} onOpenChange={(open) => !open && setPending(null)} />
+      <SourceRowActions
+        row={row}
+        actions={actions}
+        onViewDetails={ignore}
+        onDelete={ignore}
+        onProcessAgain={(pendingSource, ways) => setPending({ source: pendingSource, ways })}
+        onChangeAccess={ignore}
+      />
+      <ProcessAgainDialog source={pending?.source ?? null} ways={pending?.ways ?? []} onOpenChange={(open) => !open && setPending(null)} />
     </>
   );
 }
 
-function renderFullSync(source: Source) {
-  return renderRoutes([{ path: "*", element: <FullSyncHarness source={source} /> }], {
+function renderProcessAgain(source: Source, row?: Partial<SourceRow>) {
+  return renderRoutes([{ path: "*", element: <ProcessAgainHarness source={source} row={row} /> }], {
     path: "/sources",
     api: {
+      "POST /api/v1/sources/src-wiki/reprocess": () => ({
+        source_id: "src-wiki",
+        units: [{ document_id: "doc-1", available: true }],
+        available_unit_count: 1,
+        unavailable_unit_count: 0,
+        estimated_model_calls: 12,
+      }),
       "POST /api/v1/sources/src-wiki/force-resync": () => ({
         ok: true,
         message: "Sync enqueued",
@@ -153,39 +177,106 @@ function renderFullSync(source: Source) {
   });
 }
 
-test("Full sync asks first and names the model cost", async () => {
-  const { calls } = renderFullSync(makeSource());
+test("Reading the whole source again is a choice in Process again that names its model cost", async () => {
+  const { calls } = renderProcessAgain(makeSource());
 
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: /Full sync/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
 
-  const dialog = await screen.findByRole("dialog", { name: "Run a full sync of Payroll wiki?" });
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  expect(within(dialog).getByRole("radio", { name: /Process the documents again/ })).toBeChecked();
+  const full = within(dialog).getByRole("radio", { name: /Read the whole source again/ });
   expect(dialog).toHaveTextContent("unchanged ones included");
-  expect(dialog).toHaveTextContent("as many model calls as the source's first sync");
-  expect(dialog).toHaveTextContent("use Re-read all documents in the source's row menu instead");
-  expect(calls.some((request) => request.method === "POST")).toBe(false);
+  expect(dialog).toHaveTextContent("as many model calls as the first sync");
+  await userEvent.click(full);
+  expect(calls.some((request) => new URL(request.url).pathname.endsWith("/force-resync"))).toBe(false);
 
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start full sync" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Read source again" }));
 
-  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Full sync started for Payroll wiki"));
-  expect(calls.filter((request) => request.method === "POST").map((request) => new URL(request.url).pathname)).toEqual([
-    "/api/v1/sources/src-wiki/force-resync",
-  ]);
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Reading all of Payroll wiki again"));
+  expect(
+    calls.filter((request) => new URL(request.url).pathname.endsWith("/force-resync")).map((request) => request.method),
+  ).toEqual(["POST"]);
 });
 
-test("Full sync is hidden without can_force_resync", async () => {
-  renderFullSync(makeSource({ capabilities: { ...makeSource().capabilities!, can_force_resync: false } }));
+test("Process again offers only stored documents without can_force_resync", async () => {
+  renderProcessAgain(makeSource({ capabilities: { ...makeSource().capabilities!, can_force_resync: false } }));
+
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  expect(within(dialog).getByRole("radio", { name: /Process the documents again/ })).toBeChecked();
+  expect(within(dialog).queryByRole("radio", { name: /Read the whole source again/ })).not.toBeInTheDocument();
+});
+
+test("Process again waits while the source is paused", async () => {
+  renderProcessAgain(makeSource({ status: "paused" }));
 
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
 
-  expect(await screen.findByRole("menuitem", { name: /Re-read all documents/ })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: /Full sync/ })).not.toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Process again…" })).toHaveAttribute("aria-disabled", "true");
 });
 
-test("Full sync waits while the source is paused", async () => {
-  renderFullSync(makeSource({ status: "paused" }));
+test("Process again offers only the whole source to a viewer who cannot configure it, with no document count", async () => {
+  const { calls } = renderProcessAgain(makeSource({ capabilities: { ...makeSource().capabilities!, can_configure: false } }));
+
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  expect(within(dialog).getByRole("radio", { name: /Read the whole source again/ })).toBeChecked();
+  expect(within(dialog).queryByRole("radio", { name: /Process the documents again/ })).not.toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Read source again" }));
+
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Reading all of Payroll wiki again"));
+  expect(calls.map((request) => new URL(request.url).pathname)).not.toContain("/api/v1/sources/src-wiki/reprocess");
+});
+
+test("Process again starts from the default choice each time it opens", async () => {
+  renderProcessAgain(makeSource());
+
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
+  let dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  await userEvent.click(within(dialog).getByRole("radio", { name: /Read the whole source again/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
+  dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  expect(within(dialog).getByRole("radio", { name: /Process the documents again/ })).toBeChecked();
+});
+
+test("the menu leaves out Sync now while the row's button syncs", async () => {
+  renderProcessAgain(makeSource());
+
+  expect(screen.getByRole("button", { name: "Sync now" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+
+  expect(await screen.findByRole("menuitem", { name: "Process again…" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Sync now" })).not.toBeInTheDocument();
+});
+
+test("the menu keeps Sync now when the row's button runs another fix", async () => {
+  renderProcessAgain(makeSource(), {
+    attention: { reason: "unmapped", title: "No project", detail: "", action: "assign_project", actionLabel: "Choose a project" },
+  });
 
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
 
-  expect(await screen.findByRole("menuitem", { name: /Full sync/ })).toHaveAttribute("aria-disabled", "true");
+  expect(await screen.findByRole("menuitem", { name: "Sync now" })).toBeInTheDocument();
+});
+
+test("the menu offers Stop sync for a running sync when the row's button runs the source's fix", async () => {
+  renderProcessAgain(makeSource(), {
+    activity: { state: "active" },
+    attention: { reason: "unmapped", title: "No project", detail: "", action: "assign_project", actionLabel: "Choose a project" },
+  });
+
+  expect(screen.getByRole("button", { name: "Choose a project" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
+
+  expect(await screen.findByRole("menuitem", { name: "Stop sync" })).toBeInTheDocument();
 });
