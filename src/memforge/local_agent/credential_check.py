@@ -13,12 +13,16 @@ server builds the job from the Source and hands it to the requester's daemon:
   only.
 - A device Source that signs in with a token has the token the device holds
   (entered through :mod:`memforge.local_agent.sealed_entry`) checked with the
-  provider by :func:`sign_in_with_provider`. For a site's token, the answer
-  is recorded as the token's check for that Source.
+  provider by :func:`sign_in_with_provider`, and the answer is recorded
+  against the credential it ran with: a site's token's check for that
+  Source, or a refusal of its own token or of no token.
 
 :class:`SiteTokenChecks` makes the same check, without a job, for each
 Source a lease answer names whose site's token has not yet signed in with its
-configuration.
+configuration. :func:`confirm_refusal` makes it after the provider refused a
+``document_acquisition`` run, so a token that stopped working, or a site that
+asks for a token the Source runs without, stops the Source until its owner
+enters one.
 
 The server holds no credential for a device Source and never sends one in
 the job; it builds the job from the configuration without secrets.
@@ -40,7 +44,12 @@ from memforge.auth.browser_session import (
     ensure_builtin_providers,
     provider_for_source_type,
 )
-from memforge.local_agent.device_credentials import DeviceCredentialsMissing, DeviceCredentialStore
+from memforge.local_agent.device_credentials import (
+    TOKEN_INSTRUCTION,
+    CredentialInUse,
+    DeviceCredentialsMissing,
+    DeviceCredentialStore,
+)
 from memforge.local_agent.document_acquisition import acquisition_job_config
 from memforge.local_agent.setup_results import CredentialCheckResult
 from memforge.local_agent.source_contract import source_executor
@@ -54,7 +63,9 @@ __all__ = [
     "REFUSING_STATUSES",
     "SessionUploader",
     "SiteTokenChecks",
+    "confirm_refusal",
     "credential_check_job_payload",
+    "refused_by_provider",
     "run_credential_check",
     "sign_in_failure",
     "sign_in_with_provider",
@@ -81,7 +92,13 @@ resource the configuration names is not visible with it (404, as GitHub answers 
 
 
 class ProviderRefused(RuntimeError):
-    """The provider refused a credential for the configuration: ``health_check`` answered one of :data:`REFUSING_STATUSES`."""
+    """The provider refused a credential for the configuration: ``health_check`` answered one of :data:`REFUSING_STATUSES`.
+
+    ``credential`` is the device Source's credential the refusal was recorded
+    against, if any.
+    """
+
+    credential: CredentialInUse | None = None
 
 
 class ProviderUnavailable(RuntimeError):
@@ -102,14 +119,19 @@ async def sign_in_with_provider(gene: Any) -> None:
     nothing; ``health_check`` makes the authenticated request that proves
     the credential, such as Jira's ``/rest/api/2/myself``. Raises
     :class:`ProviderRefused` when the provider refuses the credential,
-    :class:`ProviderUnavailable` when it answers with another error status,
-    and whatever ``authenticate`` or ``health_check`` raise, such as for a
-    provider that cannot be reached.
+    :class:`ProviderUnavailable` when it answers with another error status or
+    with an error that declares itself transient, such as a rate limit that
+    outlasted the request's retries, and whatever else ``authenticate`` or
+    ``health_check`` raise, such as for a provider that cannot be reached.
     """
 
     try:
         await gene.authenticate()
         health = await gene.health_check()
+    except Exception as exc:
+        if getattr(exc, "retryable", False) is True and not isinstance(exc, httpx.TransportError):
+            raise ProviderUnavailable(f"The provider could not check the credential now: {exc}") from exc
+        raise
     finally:
         await gene.close()
     if health.get("healthy"):
@@ -275,17 +297,78 @@ async def _sign_in_and_record(
     source_type: str,
     config: Mapping[str, Any],
 ) -> None:
-    """Sign the Source in with the token the device holds; for a site's token, record an acceptance or a refusal."""
+    """Sign the Source in with the token it runs with, or none, and record whether the provider accepted it.
 
-    use = credentials.site_token_use(source_id, source_type, config)
+    A :class:`ProviderRefused` it raises names the credential it recorded the refusal against.
+    """
+
+    used = credentials.credential_in_use(source_id, source_type, config)
     try:
         await sign_in_with_provider(open_gene(source_id, credentials.gene_config(source_id, source_type, config)))
-    except ProviderRefused:
-        if use is not None:
-            credentials.record_check(use, source_id, accepted=False)
+    except ProviderRefused as exc:
+        if used is not None:
+            credentials.record_answer(source_id, used, accepted=False)
+            exc.credential = used
         raise
-    if use is not None:
-        credentials.record_check(use, source_id, accepted=True)
+    if used is not None:
+        credentials.record_answer(source_id, used, accepted=True)
+
+
+def refused_by_provider(exc: BaseException) -> bool:
+    """Whether a failed run's error, or an error it was raised from, is a provider answer that refuses a credential.
+
+    A rate limit the provider kept answering, or an error that declares
+    itself transient, refuses nothing, whatever status it carries.
+    """
+
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "retryable", False) is True:
+            return False
+        if isinstance(current, httpx.HTTPStatusError) and current.response.status_code in REFUSING_STATUSES:
+            return True
+        current = current.__cause__
+    return False
+
+
+async def confirm_refusal(
+    credentials: DeviceCredentialStore,
+    open_gene: Callable[[str, Mapping[str, Any]], Any],
+    source_id: str,
+    source_type: str,
+    config: Mapping[str, Any],
+) -> str | None:
+    """After the provider refused a run, sign the Source in again with its token; on a refusal, say what to do.
+
+    A run can be refused for its scope as well as its token, such as a
+    branch GitHub does not have, so the sign-in the type's ``health_check``
+    makes decides, as it does for an entered token. A refusal is recorded
+    against the credential the Source runs with, which the device then no
+    longer holds, and the returned sentence asks for a token. ``None`` when
+    the Source signs in with no token field, or the sign-in is accepted or
+    gets no answer, so the run's own error stands.
+    """
+
+    try:
+        if credentials.credential_in_use(source_id, source_type, config) is None:
+            return None
+        await _sign_in_and_record(credentials, open_gene, source_id, source_type, config)
+    except ProviderRefused as exc:
+        refused = exc.credential
+        if refused is None:
+            return None
+        where = refused.site.origin if refused.site is not None else "The provider"
+        if refused.scope == "none":
+            return f"{where} requires a token for Source {source_id}. {TOKEN_INSTRUCTION}."
+        return (
+            f"{where} did not accept this device's token for Source {source_id}. "
+            "Enter another token in the Source's Configure page in MemForge."
+        )
+    except Exception:
+        return None
+    return None
 
 
 SITE_TOKEN_RETRY_SECONDS = 60.0

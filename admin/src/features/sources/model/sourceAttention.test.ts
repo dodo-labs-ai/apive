@@ -75,10 +75,12 @@ describe("sourceAttention", () => {
   });
 
   const refusedToken = { scope: "site" as const, check: "refused" as const, other_sources: 0, shared_with: [] };
+  const ownToken = { scope: "source" as const, check: null, other_sources: 0, shared_with: [] };
 
   test.each([
     ["secret", null, { title: "Token required", detail: "Alex's MacBook holds no token this source can sync with." }],
     ["secret", refusedToken, { title: "Token not accepted", detail: "The site did not accept Alex's MacBook's token for this source." }],
+    ["secret", ownToken, { title: "Token not accepted", detail: "The site did not accept Alex's MacBook's token for this source." }],
     ["browser_session", null, { title: "Sign-in required", detail: "Alex's MacBook holds no sign-in this source can sync with." }],
     [null, null, { title: "Sign-in required", detail: "The connection to this source expired. Sign in again to resume syncing." }],
   ] as const)("a missing %s credential, with token %o, names what the source needs", (credential, token, expected) => {

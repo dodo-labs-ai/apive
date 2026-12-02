@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A device Source whose provider refuses its token now waits for a new one,
+  and Configure says Token required or Token not accepted. Before, a token
+  that stopped working, or a site that asks for a token where the type's is
+  optional (a GitHub Enterprise repository read without one), showed the
+  Source ready, with No token needed, and every run failed with 401. When the
+  provider refuses a run, the computer signs in again with the token the
+  Source ran with, or with none, and records a refusal against it; a new
+  token clears it. A rate limit that outlasts a request's retries raises
+  `ConnectorRateLimited`, which is retryable, refuses no token, and makes a
+  sign-in say to try again later. `DeviceCredentialStore.record_answer()` and `credential_in_use()`
+  replace `record_check()`.
 - A new release retries the failed Documents of an earlier one where each
   Source is collected. A device Source re-reads just those Documents on its
   computer. A Teams Source is collected again, since a failed conversation is

@@ -227,12 +227,13 @@ def test_a_site_token_check_without_an_answer_stays_pending_and_is_made_again_a_
 def test_the_answer_of_a_check_made_with_a_replaced_site_token_is_dropped(tmp_path) -> None:
     keys, store = EntryKeys(), _store(tmp_path)
     assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
-    use = store.site_token_use("src-b", "jira", JIRA_TOKEN_CONFIG)
-    assert use is not None and use.check == "pending"
+    used = store.credential_in_use("src-b", "jira", JIRA_TOKEN_CONFIG)
+    assert used is not None and used.scope == "site"
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
 
     # Another process stores a new token for the site while a check with the old one is out.
     store.set_site(JIRA_SITE, {"pat": "new-token"}, source_id="src-a")
-    store.record_check(use, "src-b", accepted=True)
+    store.record_answer("src-b", used, accepted=True)
 
     assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
 

@@ -102,6 +102,7 @@ __all__ = [
     "DEFAULT_RETRY_POLICY",
     "IDEMPOTENT_METHODS",
     "ConnectorHttpClient",
+    "ConnectorRateLimited",
     "ConnectorUnreachableError",
     "RateLimit",
     "RequestLimiter",
@@ -192,6 +193,18 @@ class ConnectorUnreachableError(httpx.TransportError):
     The message names the product, the URL, the number of attempts and the
     last transport error, and asks the user to check the VPN or network. The
     provider may be reachable again later, so the failure is retryable.
+    """
+
+    retryable = True
+
+
+class ConnectorRateLimited(httpx.HTTPStatusError):
+    """The provider kept rate limiting a request until its attempts ran out.
+
+    It carries the provider's last answer, such as a 403 a GitHub secondary
+    limit sends, which says nothing about the credential: a sign-in that ends
+    this way gets no answer, and a run that fails this way refuses no token.
+    The limit lifts, so the failure is retryable.
     """
 
     retryable = True
@@ -485,15 +498,16 @@ class ConnectorHttpClient:
     ) -> httpx.HTTPStatusError:
         tried = _attempts_phrase(attempts)
         if rate_limited:
-            message = (
+            return ConnectorRateLimited(
                 f"{self.product_name} rate limit persisted after {tried} for {url}. "
-                "Retry later or reduce the source sync frequency."
+                "Retry later or reduce the source sync frequency.",
+                request=response.request,
+                response=response,
             )
-        else:
-            message = (
-                f"{self.product_name} answered {response.status_code} {response.reason_phrase} "
-                f"after {tried} for {url}. Retry later."
-            )
+        message = (
+            f"{self.product_name} answered {response.status_code} {response.reason_phrase} "
+            f"after {tried} for {url}. Retry later."
+        )
         return httpx.HTTPStatusError(message, request=response.request, response=response)
 
     def _unreachable(self, url: str, attempts: int, exc: httpx.TransportError) -> ConnectorUnreachableError:
@@ -561,12 +575,15 @@ async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str,
 
     ``{"healthy": True}`` when the request succeeds, and ``{"healthy": False,
     "status_code": ..., "error": ...}`` when the provider answers it with an
-    error status. Anything else, such as a provider the device cannot reach,
-    raises: the provider gave no answer about the credential.
+    error status. Anything else, such as a provider the device cannot reach or
+    one that kept rate limiting the request, raises: the provider gave no
+    answer about the credential.
     """
 
     try:
         await request()
+    except ConnectorRateLimited:
+        raise
     except httpx.HTTPStatusError as exc:
         return {"healthy": False, "status_code": exc.response.status_code, "error": str(exc)}
     return {"healthy": True}
