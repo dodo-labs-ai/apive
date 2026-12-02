@@ -2036,10 +2036,17 @@ class SyncService:
         with; any other is refused with :class:`SourceSyncBoundaryError`. It
         is refused while another run of the Source is pending or running
         (:class:`~memforge.source_activity.SourceSyncRunActive`).
+
+        A reprocess starts only while a generation model can be called. One a
+        device acquired processes what its job already acquired, so it is
+        queued regardless and the worker ends it if there is still no model:
+        refusing it would only send the device to acquire again.
         """
         source = await self.require_reprocessable(source_id, document_ids)
-        if input_snapshot_id is None and source_runs_on_device(source):
-            raise SourceSyncBoundaryError(f"device Source {source_id} is reprocessed by its device's job")
+        if input_snapshot_id is None:
+            if source_runs_on_device(source):
+                raise SourceSyncBoundaryError(f"device Source {source_id} is reprocessed by its device's job")
+            await self.require_generation_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
             raise ValueError("source config revision changed before sync enqueue")
         return await self.db.enqueue_source_sync_run(
@@ -2060,10 +2067,10 @@ class SyncService:
         """The Source, once a reprocess of these Documents may start; raises the reason otherwise.
 
         A reprocess keeps the sync cursor, so the Source must have one, and it
-        needs a generation model and at least one Document.
+        needs at least one Document. Whoever starts it also checks that a
+        generation model can be called.
         """
         source = await self.ensure_source_can_sync(source_id)
-        await self.require_generation_model()
         if not document_ids:
             raise ValueError("reprocess needs at least one Document")
         if not await self.has_sync_cursor(source_id):

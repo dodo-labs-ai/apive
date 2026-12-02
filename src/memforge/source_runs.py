@@ -249,8 +249,11 @@ class SourceRuns:
         Document of an earlier release. Either starts where the Source is
         collected, so a device Source's retry waits for its device.
 
-        A Source that is paused, inactive, cannot sync or has no device to
-        take its job keeps its rows. So does one with a run or job already
+        A reprocess waits for an open scope transition, and a transition run
+        retries no failed Document, so a Source with one keeps its rows for the
+        first sync after the transition completes. A Source that is paused,
+        inactive, cannot sync or has no device to take its job keeps its rows
+        too. So does one with a run or job already
         open: an open sync retries every failed Document of an earlier
         release, and after an open reprocess of other Documents the next sync
         does.
@@ -275,6 +278,15 @@ class SourceRuns:
                 if collection_family_class(str(source["type"])).reads_failed_documents_alone and (
                     await self.sync_service.has_sync_cursor(source_id)
                 ):
+                    if await self.db.get_open_projection_scope_transition(source_id) is not None:
+                        logger.info(
+                            "Release %s leaves %d failed Document(s) of %s to the first sync after its scope "
+                            "transition",
+                            release,
+                            len(document_ids),
+                            source_id,
+                        )
+                        continue
                     await self.reprocess(source, document_ids, requested_by=None)
                 else:
                     await self.sync(source, requested_by=None, trigger=RELEASE_RECOVERY_TRIGGER)

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 import memforge.runtime as runtime
 from memforge.config import AppConfig
 from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from memforge.models import SyncState
 from memforge.runtime import (
     GENERATION_MODEL_UNAVAILABLE,
     GENERATION_MODEL_UNAVAILABLE_MESSAGE,
@@ -225,19 +226,23 @@ async def test_the_sync_service_refuses_a_run_without_a_generation_model(tmp_pat
 
 
 async def test_what_a_local_agent_already_collected_is_queued_for_its_run_to_end(tmp_path, database):
-    # Refusing it would only send the agent to collect again; the worker ends the run instead.
     await _device_jira(database)
-    service = SyncService(database, _config(tmp_path, model=False))
-
-    run = await service.enqueue_source(
-        "src-device-jira", trigger=runtime.LOCAL_AGENT_TRIGGER, input_snapshot_id="laj-collected:1"
+    await database.upsert_sync_state(
+        SyncState(source="src-device-jira", last_sync_at=datetime.now(timezone.utc), last_sync_status="success")
     )
+    service = SyncService(database, _config(tmp_path, model=False))
+    source = await database.get_source("src-device-jira")
 
-    assert run.status == "pending"
     # A person's sync or reprocess sends the device a job, which waits for a model.
     source_runs = SourceRuns(service, jobs=database, document_store=LocalDocumentStore(str(tmp_path / "documents")))
-    source = await database.get_source("src-device-jira")
     with pytest.raises(GenerationModelUnavailable):
         await source_runs.sync(source, requested_by=OWNER)
     with pytest.raises(GenerationModelUnavailable):
         await source_runs.reprocess(source, ("jira-PAY-1",), requested_by=OWNER)
+
+    # What the device already collected is queued regardless, since refusing it would only send the
+    # device to collect again; the worker ends the run instead.
+    run = await service.enqueue_source(
+        "src-device-jira", trigger=runtime.LOCAL_AGENT_TRIGGER, input_snapshot_id="laj-collected:1"
+    )
+    assert run.status == "pending"

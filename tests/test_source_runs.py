@@ -446,3 +446,44 @@ async def test_the_job_route_starts_a_sync_job_as_the_sync_route_does(db, tmp_pa
     # A person's job retries every failed Document, whichever route starts it.
     assert (job["payload"]["force_full_sync"], job["payload"]["retry_failed_items"]) == (True, True)
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "execution_device_required")
+
+
+async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_model(db) -> None:
+    # Refusing it would only send the device to acquire again; the worker ends the run instead.
+    from memforge.local_agent.source_contract import local_agent_source_config_revision
+
+    source = await _device_wiki(db)
+    await _synced(db, source["id"])
+    service = SyncService(db, AppConfig())
+    assert not await service.generation_model_available()
+
+    run = await service.enqueue_reprocess(
+        source["id"],
+        ("doc-1",),
+        input_snapshot_id="laj-acquired:1",
+        source_config_revision=local_agent_source_config_revision(source),
+    )
+
+    assert (run.status, run.reprocess_document_ids) == ("pending", ("doc-1",))
+
+
+async def test_a_new_release_leaves_a_source_in_a_scope_transition_to_its_next_sync(db, source_runs) -> None:
+    from memforge.source_projection import ProjectionScopeTransition
+    from memforge.source_projection_config import canonical_projection_scope
+
+    source = await _device_wiki(db)
+    await _synced(db, source["id"])
+    await _failed_by_an_earlier_release(db, source["id"], "doc-1")
+    await db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id="transition-1",
+            source_id=source["id"],
+            previous_scope=canonical_projection_scope("confluence", {**CONFLUENCE, "spaces": ["OLD"]}),
+            target_scope=canonical_projection_scope("confluence", CONFLUENCE),
+        )
+    )
+
+    # A reprocess would wait for the transition, and a transition run retries no failed Document.
+    assert await source_runs.retry_failures_of_earlier_releases() == 0
+    assert await _open_jobs(db, source["id"]) == []
+    assert len(await db.list_source_item_failures(source_id=source["id"])) == 1
