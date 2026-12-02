@@ -54,7 +54,6 @@ __all__ = [
     "ACQUISITION_ATTEMPT_PAYLOAD_FIELD",
     "CONFIG_PAYLOAD_FIELD",
     "DOCUMENT_ACQUISITION_OPERATION",
-    "REPROCESS_PAYLOAD_FIELD",
     "SINCE_PAYLOAD_FIELD",
     "AcquiredArtifact",
     "AcquiredBodyRequired",
@@ -75,8 +74,6 @@ CONFIG_PAYLOAD_FIELD = "config"
 """The job payload field holding the configuration the device runs the Gene with, without secrets."""
 SINCE_PAYLOAD_FIELD = "since"
 """The job payload field holding the instant discovery reads changes from, or ``None`` to discover everything."""
-REPROCESS_PAYLOAD_FIELD = "reprocess"
-"""The job payload field naming the Documents of a reprocess; such a job neither discovers nor lists."""
 ACQUISITION_ATTEMPT_PAYLOAD_FIELD = "acquisition_attempt"
 """The job payload field counting the job's acquisition attempt: 1, and one more for each job that acquires
 again after its predecessor's run failed on what its acquisition answered."""

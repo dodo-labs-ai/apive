@@ -21,7 +21,7 @@ import math
 import threading
 import uuid
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -1081,6 +1081,44 @@ class GeneSyncOrchestrator:
             )
             item_failures[failure.document_id] = failure
 
+        async def read_undiscovered(doc_ids: Collection[str], *, rediscovering: bool) -> tuple[list[ContentItem], int]:
+            """Read each Document the run processes without discovering it, as the family reads it.
+
+            In a sync, a Document the provider no longer returns leaves
+            nothing to retry: its ledger row settles, and the run's absence
+            check accounts for a held one. A reprocess checks no absence, so
+            it reports such a Document as failed and keeps its Unit until a
+            sync removes it. Any other Document that cannot be read fails at
+            ``fetch``. Returns the items read and how many Documents failed.
+            """
+
+            items: list[ContentItem] = []
+            failed = 0
+            for doc_id in sorted(doc_ids):
+                failure = ledger.get(doc_id)
+                try:
+                    item, stored = await family.document_input(doc_id, rediscovering=rediscovering, failure=failure)
+                except StoredDocumentUnavailable as exc:
+                    if not reprocessing and exc.reason is StoredDocumentUnavailableReason.PROVIDER_DOCUMENT_MISSING:
+                        settled_doc_ids.add(doc_id)
+                        continue
+                    failed += 1
+                    fail_document(
+                        _run_item_failure(
+                            exc,
+                            document_id=doc_id,
+                            title=failure.title if failure is not None else doc_id,
+                            stage="fetch",
+                            store=self.db,
+                        ),
+                        error=str(exc),
+                    )
+                    continue
+                if stored is not None:
+                    stored_documents[doc_id] = stored
+                items.append(item)
+            return items, failed
+
         try:
             recovered = await self._resume_source_derivations(
                 source_id=source_id,
@@ -1128,24 +1166,8 @@ class GeneSyncOrchestrator:
                 # stored input holds, such as one a failure recorded.
                 if rediscovering:
                     await gene.authenticate()
-                items = []
-                for doc_id in sorted(reprocess_doc_ids or ()):
-                    try:
-                        item, stored = await family.document_input(
-                            doc_id,
-                            rediscovering=rediscovering,
-                            failure=ledger.get(doc_id),
-                        )
-                    except StoredDocumentUnavailable as exc:
-                        docs_failed += 1
-                        fail_document(
-                            _run_item_failure(exc, document_id=doc_id, title=doc_id, stage="fetch", store=self.db),
-                            error=str(exc),
-                        )
-                        continue
-                    if stored is not None:
-                        stored_documents[doc_id] = stored
-                    items.append(item)
+                items, unread = await read_undiscovered(reprocess_doc_ids or (), rediscovering=rediscovering)
+                docs_failed += unread
                 if not rediscovering and any(item.item_id not in stored_documents for item in items):
                     await gene.authenticate()
                 indexed_doc_ids: set[str] = set()
@@ -1257,36 +1279,12 @@ class GeneSyncOrchestrator:
                 settled_doc_ids.update(ledger_partition.settled)
                 # A failed Document that discovery did not return is read the
                 # way a reprocess reads it.
-                for doc_id in sorted(
-                    retried_doc_ids - crawled_doc_ids - ledger_partition.settled - ledger_partition.untried
-                ):
-                    try:
-                        item, stored = await family.document_input(
-                            doc_id,
-                            rediscovering=rediscovering,
-                            failure=ledger.get(doc_id),
-                        )
-                    except StoredDocumentUnavailable as exc:
-                        if exc.reason is StoredDocumentUnavailableReason.PROVIDER_DOCUMENT_MISSING:
-                            # Nothing is left to retry: the provider no longer
-                            # has the item, or it left the query.
-                            settled_doc_ids.add(doc_id)
-                            continue
-                        docs_failed += 1
-                        fail_document(
-                            _run_item_failure(
-                                exc,
-                                document_id=doc_id,
-                                title=ledger[doc_id].title,
-                                stage="fetch",
-                                store=self.db,
-                            ),
-                            error=str(exc),
-                        )
-                        continue
-                    if stored is not None:
-                        stored_documents[doc_id] = stored
-                    items.append(item)
+                retried_items, unread = await read_undiscovered(
+                    retried_doc_ids - crawled_doc_ids - ledger_partition.settled - ledger_partition.untried,
+                    rediscovering=rediscovering,
+                )
+                items.extend(retried_items)
+                docs_failed += unread
                 if member_transition_id is not None and not force_full_sync:
                     # A Document already committed under the transition is not
                     # fetched again; one that changed since is discovered by

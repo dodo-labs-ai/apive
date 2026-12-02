@@ -812,7 +812,7 @@ async def test_sync_service_rejects_paused_source_at_start_boundary(db, tmp_path
 
 @pytest.mark.asyncio
 async def test_sync_service_does_not_queue_paused_source(db, tmp_path):
-    from memforge.runtime import SyncService
+    from memforge.runtime import SourcePausedError, SyncService
 
     source_id = "src-paused-queued"
     await db.upsert_source(
@@ -827,7 +827,9 @@ async def test_sync_service_does_not_queue_paused_source(db, tmp_path):
 
     sync_service = SyncService(db, _config(tmp_path))
 
-    assert await sync_service.request_source_sync(source_id) is False
+    with pytest.raises(SourcePausedError):
+        await sync_service.enqueue_source(source_id, trigger="request")
+    assert await db.get_latest_source_sync_run(source_id=source_id) is None
 
 
 @pytest.mark.asyncio
@@ -854,7 +856,7 @@ async def test_queued_sync_stops_quietly_if_source_is_paused_before_execution(db
     )
     sync_service = SyncService(db, _config(tmp_path))
 
-    assert await sync_service.request_source_sync(source_id, delay_seconds=0) is True
+    assert (await sync_service.enqueue_source(source_id, trigger="request")).coalesced is False
     queued_run = await db.enqueue_source_sync_run(source_id=source_id, trigger="request")
     await db.upsert_source(
         id=source_id,
@@ -2965,10 +2967,14 @@ async def test_force_resync_preserves_existing_sync_state_until_new_run_succeeds
         workspace_id = "default"
 
         def __init__(self):
+            self.db = db
             self.enqueued: list[tuple[str, str, bool]] = []
 
         def is_running(self, source_id: str):
             return False
+
+        async def ensure_source_can_sync(self, checked_source_id: str):
+            return await db.get_source(checked_source_id)
 
         async def enqueue_source(
             self,

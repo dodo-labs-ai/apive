@@ -9713,6 +9713,49 @@
         "title": "SourceProjectsResponse",
         "type": "object"
       },
+      "SourceReprocessJobQueuedResponse": {
+        "description": "The job queued to reprocess a device Source's Documents on its device; its run is the reprocess.",
+        "properties": {
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Document Ids",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "queued",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "message",
+          "source_id",
+          "job_id",
+          "status",
+          "document_ids"
+        ],
+        "title": "SourceReprocessJobQueuedResponse",
+        "type": "object"
+      },
       "SourceReprocessQueuedResponse": {
         "description": "The reprocess run queued for the Documents.",
         "properties": {
@@ -11614,13 +11657,14 @@
       "UnqueuedSource": {
         "properties": {
           "reason": {
-            "description": "Why the Source's reprocess was not queued: another run is pending or running, the Source is paused or no longer active, it has not completed a sync, it was deleted meanwhile, or its projection scope is changing.",
+            "description": "Why the Source's reprocess was not queued: another run or job is open, the Source is paused or no longer active, it has not completed a sync, it was deleted meanwhile, no device is set to run it, or its projection scope is changing.",
             "enum": [
               "source_busy",
               "source_paused",
               "source_not_active",
               "source_not_synced",
               "source_missing",
+              "source_device_missing",
               "projection_scope_transition_open"
             ],
             "title": "Reason",
@@ -17831,7 +17875,7 @@
     },
     "/api/v1/sources/{source_id}/reprocess": {
       "post": {
-        "description": "Reprocess the Source Units of these Documents with the current adapter and compiler.\n\nA Source that can ask its provider for one Document by id reads each\nDocument's current state from the provider; any other Source reads the\nstored input, so it needs no local daemon. ``all_documents`` takes every\ncurrent Document of the Source. ``dry_run`` reports what the run would\nread and an estimate of its model calls without writing or contacting\nthe provider. A queued Document the run cannot reprocess is recorded as\na failed item of the run.",
+        "description": "Reprocess the Source Units of these Documents with the current adapter and compiler.\n\nA Source that can ask its provider for one Document by id reads each\nDocument's current state from the provider; any other Source reads the\nstored input. A device Source reaches its provider only from its\ndevice, so its reprocess is a job there, and the response names the\njob. ``all_documents`` takes every current Document of the Source.\n``dry_run`` reports what the run would read and an estimate of its\nmodel calls without writing or contacting the provider. A queued\nDocument the run cannot reprocess is recorded as a failed item of the\nrun.",
         "operationId": "reprocess_source_documents_api_v1_sources__source_id__reprocess_post",
         "parameters": [
           {
@@ -17869,11 +17913,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceReprocessQueuedResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceReprocessQueuedResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourceReprocessJobQueuedResponse"
+                    }
+                  ],
+                  "title": "Response 202 Reprocess Source Documents Api V1 Sources  Source Id  Reprocess Post"
                 }
               }
             },
-            "description": "The queued run."
+            "description": "The queued run, or the job that reprocesses a device Source on its device."
           },
           "422": {
             "content": {
@@ -18092,7 +18144,7 @@
     },
     "/api/v1/sources/{source_id}/sync": {
       "post": {
-        "description": "Trigger a manual sync for a source. Returns immediately; sync runs in background.",
+        "description": "Sync the Source where it is collected. Returns at once; the sync runs in the background.\n\n``retry_target`` starts a pending run of the Source now, past its\nretry delay.",
         "operationId": "trigger_sync_api_v1_sources__source_id__sync_post",
         "parameters": [
           {

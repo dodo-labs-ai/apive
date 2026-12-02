@@ -37,6 +37,19 @@ class SourceSyncRunActive(SourceActivityConflict):
         self.run_id = run_id
 
 
+class SourceCollectionJobActive(SourceActivityConflict):
+    """Raised when a reprocess is requested while another job of the Source is queued or leased.
+
+    A reprocess on a device is a job of its own, as an operator reprocess on
+    the server is a run of its own: it waits for the Source's open job to end.
+    ``job_id`` names that job.
+    """
+
+    def __init__(self, message: str, *, job_id: str) -> None:
+        super().__init__(message)
+        self.job_id = job_id
+
+
 class SourceAcquisitionLeased(SourceActivityConflict):
     """Raised when a Source change waits for a device that holds the Source's acquisition job.
 

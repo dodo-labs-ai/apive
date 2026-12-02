@@ -2454,11 +2454,13 @@ export interface paths {
          *
          *     A Source that can ask its provider for one Document by id reads each
          *     Document's current state from the provider; any other Source reads the
-         *     stored input, so it needs no local daemon. ``all_documents`` takes every
-         *     current Document of the Source. ``dry_run`` reports what the run would
-         *     read and an estimate of its model calls without writing or contacting
-         *     the provider. A queued Document the run cannot reprocess is recorded as
-         *     a failed item of the run.
+         *     stored input. A device Source reaches its provider only from its
+         *     device, so its reprocess is a job there, and the response names the
+         *     job. ``all_documents`` takes every current Document of the Source.
+         *     ``dry_run`` reports what the run would read and an estimate of its
+         *     model calls without writing or contacting the provider. A queued
+         *     Document the run cannot reprocess is recorded as a failed item of the
+         *     run.
          */
         post: operations["reprocess_source_documents_api_v1_sources__source_id__reprocess_post"];
         delete?: never;
@@ -2548,7 +2550,10 @@ export interface paths {
         put?: never;
         /**
          * Trigger Sync
-         * @description Trigger a manual sync for a source. Returns immediately; sync runs in background.
+         * @description Sync the Source where it is collected. Returns at once; the sync runs in the background.
+         *
+         *     ``retry_target`` starts a pending run of the Source now, past its
+         *     retry delay.
          */
         post: operations["trigger_sync_api_v1_sources__source_id__sync_post"];
         delete?: never;
@@ -6428,6 +6433,27 @@ export interface components {
             source_id: string;
         };
         /**
+         * SourceReprocessJobQueuedResponse
+         * @description The job queued to reprocess a device Source's Documents on its device; its run is the reprocess.
+         */
+        SourceReprocessJobQueuedResponse: {
+            /** Document Ids */
+            document_ids: string[];
+            /** Job Id */
+            job_id: string;
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "queued";
+        };
+        /**
          * SourceReprocessQueuedResponse
          * @description The reprocess run queued for the Documents.
          */
@@ -7214,10 +7240,10 @@ export interface components {
         UnqueuedSource: {
             /**
              * Reason
-             * @description Why the Source's reprocess was not queued: another run is pending or running, the Source is paused or no longer active, it has not completed a sync, it was deleted meanwhile, or its projection scope is changing.
+             * @description Why the Source's reprocess was not queued: another run or job is open, the Source is paused or no longer active, it has not completed a sync, it was deleted meanwhile, no device is set to run it, or its projection scope is changing.
              * @enum {string}
              */
-            reason: "source_busy" | "source_paused" | "source_not_active" | "source_not_synced" | "source_missing" | "projection_scope_transition_open";
+            reason: "source_busy" | "source_paused" | "source_not_active" | "source_not_synced" | "source_missing" | "source_device_missing" | "projection_scope_transition_open";
             /** Source Id */
             source_id: string;
         };
@@ -11322,13 +11348,13 @@ export interface operations {
                     "application/json": components["schemas"]["ReprocessPreviewResponse"];
                 };
             };
-            /** @description The queued run. */
+            /** @description The queued run, or the job that reprocesses a device Source on its device. */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceReprocessQueuedResponse"];
+                    "application/json": components["schemas"]["SourceReprocessQueuedResponse"] | components["schemas"]["SourceReprocessJobQueuedResponse"];
                 };
             };
             /** @description Validation Error */

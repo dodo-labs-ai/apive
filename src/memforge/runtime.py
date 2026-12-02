@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +38,7 @@ from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
 from memforge.local_agent.source_contract import (
     local_agent_source_config_revision,
     local_agent_sync_operation,
+    source_collection_operation,
     source_runs_on_device,
 )
 from memforge.source_projection_config import (
@@ -76,7 +77,7 @@ from memforge.pipeline.sync import (
 )
 from memforge.retrieval import vector_index
 from memforge.release import current_release
-from memforge.source_item_failures import REMOVAL_STAGE, FailedItemRetry
+from memforge.source_item_failures import FailedItemRetry
 from memforge.source_secrets import decrypt_source_config_for_runtime, source_secret_fields
 from memforge.source_activity import (
     SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE,
@@ -97,10 +98,6 @@ if TYPE_CHECKING:
     from memforge.storage.database import Database
 
 logger = logging.getLogger(__name__)
-
-# The trigger of the sync a new release queues for a Source with failed
-# Documents of an earlier release and no sync cursor.
-RELEASE_RECOVERY_TRIGGER = "release_recovery"
 
 
 def failed_item_retry_for_run(run: SourceSyncRun) -> FailedItemRetry:
@@ -1954,7 +1951,8 @@ class SyncService:
         if not await self.generation_model_available():
             raise GenerationModelUnavailable()
 
-    async def _ensure_source_can_sync(self, source_id: str) -> dict:
+    async def ensure_source_can_sync(self, source_id: str) -> dict:
+        """The Source, once it can sync: it exists, is active and its type syncs; raises the reason otherwise."""
         source = await self.db.get_source(source_id)
         if source is None:
             raise ValueError(f"Source not found: {source_id}")
@@ -1978,7 +1976,15 @@ class SyncService:
         retry_run_id: str | None = None,
         retry_failed_items: bool = False,
     ) -> SourceSyncRun:
-        """Queue a sync of the Source, or coalesce into its active run.
+        """Queue the server's sync run of the Source, or coalesce into its active run.
+
+        This admits the run the server executes; a request to sync a Source
+        goes through :class:`memforge.source_runs.SourceRuns`, which starts a
+        Source collected on a device with that device's job. Such a Source's
+        run is admitted only bound to what its job collected
+        (``input_snapshot_id``), or as the retry of one of its runs
+        (``retry_run_id``); any other is refused with
+        :class:`SourceSyncBoundaryError`.
 
         A ``manual`` or ``force`` sync, or one with ``retry_failed_items``,
         retries every failed Document of the Source; a local agent's sync
@@ -1989,7 +1995,9 @@ class SyncService:
         queued regardless and the worker ends it if there is still no model:
         refusing it would only send the agent to collect again.
         """
-        source = await self._ensure_source_can_sync(source_id)
+        source = await self.ensure_source_can_sync(source_id)
+        if input_snapshot_id is None and retry_run_id is None and source_collection_operation(source) is not None:
+            raise SourceSyncBoundaryError(f"Source {source_id} is collected on a device; its job starts its run")
         if trigger != LOCAL_AGENT_TRIGGER:
             await self.require_generation_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
@@ -2019,98 +2027,30 @@ class SyncService:
         input_snapshot_id: str | None = None,
         source_config_revision: str | None = None,
     ) -> SourceSyncRun:
-        """Queue an operator reprocess of the Source Units of these Documents.
+        """Queue the server's reprocess run of the Source Units of these Documents.
 
-        It keeps the sync cursor, so the Source must have one; it is refused
-        while another run of the Source is pending or running. A reprocess a
-        device acquired is bound to that job attempt (``input_snapshot_id``)
-        and the configuration revision it acquired with.
+        This admits the run the server executes; a request to reprocess goes
+        through :class:`memforge.source_runs.SourceRuns`. A device Source's
+        reprocess is admitted only bound to the job attempt that acquired it
+        (``input_snapshot_id``) and the configuration revision it acquired
+        with; any other is refused with :class:`SourceSyncBoundaryError`. It
+        is refused while another run of the Source is pending or running
+        (:class:`~memforge.source_activity.SourceSyncRunActive`).
+
+        A reprocess starts only while a generation model can be called. One a
+        device acquired processes what its job already acquired, so it is
+        queued regardless and the worker ends it if there is still no model:
+        refusing it would only send the device to acquire again.
         """
-        source = await self._ensure_source_can_sync(source_id)
-        await self.require_generation_model()
-        if not document_ids:
-            raise ValueError("reprocess needs at least one Document")
-        if not await self._has_sync_cursor(source_id):
-            raise SourceSyncBoundaryError(f"Source {source_id} has not completed a sync to reprocess")
+        source = await self.require_reprocessable(source_id, document_ids)
+        if input_snapshot_id is None:
+            if source_runs_on_device(source):
+                raise SourceSyncBoundaryError(f"device Source {source_id} is reprocessed by its device's job")
+            await self.require_generation_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
             raise ValueError("source config revision changed before sync enqueue")
-        return await self._enqueue_reprocess_run(
-            source, document_ids, input_snapshot_id=input_snapshot_id, source_config_revision=source_config_revision
-        )
-
-    async def enqueue_release_recovery(self) -> int:
-        """Queue one run per Source to retry the failed Documents another release recorded.
-
-        Each such Document is retried once with this release's code, without
-        waiting for a scheduled sync, so a Source without a schedule recovers
-        too. A Source with a sync cursor reprocesses those Documents. A Source
-        that has never completed a sync has no cursor for a reprocess to keep,
-        so it syncs: its discovery is complete, and the run retries every
-        failed Document of an earlier release. A Source that is paused,
-        inactive or cannot sync keeps its rows; one whose run is already
-        pending or running retries them in that run. Returns the number of
-        runs queued.
-        """
-        release = current_release()
-        failed_by_source: dict[str, list[str]] = {}
-        for failure in await self.db.list_source_item_failures():
-            if failure.recorded_by_another_release(release) and failure.stage != REMOVAL_STAGE:
-                failed_by_source.setdefault(failure.source_id, []).append(failure.document_id)
-        if failed_by_source and not await self.generation_model_available():
-            logger.info(
-                "Release %s queued no retry for the failed Documents of %d Source(s): no generation model can be called",
-                release,
-                len(failed_by_source),
-            )
-            return 0
-        queued = 0
-        for source_id, document_ids in sorted(failed_by_source.items()):
-            try:
-                source = await self._ensure_source_can_sync(source_id)
-                if await self._has_sync_cursor(source_id):
-                    await self._enqueue_reprocess_run(source, tuple(document_ids))
-                else:
-                    await self.enqueue_source(source_id, trigger=RELEASE_RECOVERY_TRIGGER)
-            except SourceActivityConflict:
-                logger.info(
-                    "Release %s retries %d failed Document(s) of %s in its active sync run",
-                    release,
-                    len(document_ids),
-                    source_id,
-                )
-                continue
-            except (
-                ValueError,
-                SourcePausedError,
-                SourceNotActiveError,
-                SourceSyncUnsupportedError,
-                GenerationModelUnavailable,
-            ) as exc:
-                logger.info("Release %s cannot retry the failed Documents of %s yet: %s", release, source_id, exc)
-                continue
-            queued += 1
-            logger.info(
-                "Release %s queued a retry of %d failed Document(s) of %s recorded by another release",
-                release,
-                len(document_ids),
-                source_id,
-            )
-        return queued
-
-    async def _has_sync_cursor(self, source_id: str) -> bool:
-        state = await self.db.get_sync_state(source_id)
-        return state is not None and state.last_sync_at is not None
-
-    async def _enqueue_reprocess_run(
-        self,
-        source: dict,
-        document_ids: tuple[str, ...],
-        *,
-        input_snapshot_id: str | None = None,
-        source_config_revision: str | None = None,
-    ) -> SourceSyncRun:
         return await self.db.enqueue_source_sync_run(
-            source_id=str(source["id"]),
+            source_id=source_id,
             workspace_id=self.workspace_id,
             trigger="reprocess",
             input_snapshot_id=input_snapshot_id,
@@ -2123,8 +2063,27 @@ class SyncService:
             reprocess_document_ids=tuple(document_ids),
         )
 
+    async def require_reprocessable(self, source_id: str, document_ids: Collection[str]) -> dict:
+        """The Source, once a reprocess of these Documents may start; raises the reason otherwise.
+
+        A reprocess keeps the sync cursor, so the Source must have one, and it
+        needs at least one Document. Whoever starts it also checks that a
+        generation model can be called.
+        """
+        source = await self.ensure_source_can_sync(source_id)
+        if not document_ids:
+            raise ValueError("reprocess needs at least one Document")
+        if not await self.has_sync_cursor(source_id):
+            raise SourceSyncBoundaryError(f"Source {source_id} has not completed a sync to reprocess")
+        return source
+
+    async def has_sync_cursor(self, source_id: str) -> bool:
+        """Whether the Source has completed a sync, so a run can keep its cursor."""
+        state = await self.db.get_sync_state(source_id)
+        return state is not None and state.last_sync_at is not None
+
     async def start_source(self, source_id: str, *, force_full_sync: bool = False) -> asyncio.Task:
-        await self._ensure_source_can_sync(source_id)
+        await self.ensure_source_can_sync(source_id)
         if self.is_running(source_id):
             raise SyncAlreadyRunningError(f"Sync already running for {source_id}")
         task = asyncio.create_task(
@@ -2171,15 +2130,6 @@ class SyncService:
             if not entered_slot:
                 self.tasks.pop(source_id, None)
                 self.progress.pop(source_id, None)
-
-    async def request_source_sync(self, source_id: str, *, delay_seconds: float = 1.0) -> bool:
-        """Queue one durable sync pass for a source, coalescing duplicates."""
-        del delay_seconds
-        try:
-            run = await self.enqueue_source(source_id, trigger="request")
-        except (SourcePausedError, SourceNotActiveError, SourceSyncUnsupportedError, GenerationModelUnavailable):
-            return False
-        return not run.coalesced
 
     async def retire_expired_memories(self) -> int:
         runtime = await self.runtime_provider.build_sync_runtime(self.db, self.config)

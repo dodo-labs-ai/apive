@@ -2379,6 +2379,8 @@ def sources_reprocess(
     Reads each Document's current state from the provider when the source can
     ask for one Document by id, and its stored input otherwise: every
     ReadingGroup is extracted and every Support is read over the whole Unit.
+    A source that runs on a computer reads its Documents there, so the
+    response names that computer's job instead of a run.
     """
     if bool(document_ids) == all_documents:
         raise click.UsageError("Name the Documents with --document, or pass --all.")

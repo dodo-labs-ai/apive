@@ -46,9 +46,15 @@ class LocalAgentJobStore(Protocol):
         ``device_id`` is the one device of the execution owner that may lease
         the job; the caller names a ``document_acquisition`` job's Source's
         execution device. A job coalesces only with one that names the same
-        device. ``next_attempt_at`` is the earliest time a daemon may lease a
-        job this call creates. Raises ``ValueError`` for a retry target that
-        does not match.
+        device, and only with one of its own kind: a dry run with a dry run,
+        a collection with a collection. A reprocess, whose payload names its
+        Documents (``REPROCESS_PAYLOAD_FIELD``), never coalesces: it raises
+        :class:`~memforge.source_activity.SourceCollectionJobActive` while
+        another job of the Source is queued or leased, and a collection
+        requested while it is open is a new job that runs after it.
+        ``next_attempt_at`` is the earliest time a daemon may lease a job this
+        call creates. Raises ``ValueError`` for a retry target that does not
+        match.
         """
         ...
 

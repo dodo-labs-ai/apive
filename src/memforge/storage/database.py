@@ -32,6 +32,7 @@ from memforge.local_agent.source_contract import (
     LOCAL_AGENT_SETUP_LANE,
     LOCAL_AGENT_SYNC_LANE,
     LOCAL_AGENT_SYNC_OPERATIONS,
+    REPROCESS_PAYLOAD_FIELD,
     LocalAgentLane,
     LocalAgentLease,
     local_agent_completion_status,
@@ -56,6 +57,7 @@ from memforge.source_activity import (
     SourceActivityConflict,
     SourceActivityKind,
     SourceActivityLease,
+    SourceCollectionJobActive,
     SourceSyncHeartbeat,
     SourceSyncRunActive,
 )
@@ -6871,8 +6873,12 @@ class Database:
     ) -> tuple[str, bool]:
         """Coalesce work inside the caller's source-write transaction.
 
-        A dry run coalesces only with another dry run, and a real collection
-        only with a real one, so neither takes the other's place.
+        A dry run coalesces only with another dry run, and a collection only
+        with another collection, so neither takes the other's place. A
+        reprocess, whose payload names its Documents, never coalesces: it is
+        refused with :class:`SourceCollectionJobActive` while another job of
+        the Source is queued or leased, and a collection requested while it is
+        open becomes a job that runs after it.
         """
         source_lock = await self.db.execute(
             "UPDATE sources SET status = status WHERE id = ?",
@@ -6919,7 +6925,14 @@ class Database:
         ) as cursor:
             existing = None
             async for row in cursor:
-                if bool(json.loads(row["payload_json"] or "{}").get("dry_run")) == bool(payload.get("dry_run")):
+                open_payload = json.loads(row["payload_json"] or "{}")
+                if payload.get(REPROCESS_PAYLOAD_FIELD):
+                    raise SourceCollectionJobActive(
+                        f"Source {source_id} has an open job: {row['job_id']}", job_id=str(row["job_id"])
+                    )
+                if not open_payload.get(REPROCESS_PAYLOAD_FIELD) and bool(open_payload.get("dry_run")) == bool(
+                    payload.get("dry_run")
+                ):
                     existing = row
                     break
         if existing is not None:

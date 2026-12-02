@@ -23,10 +23,10 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, ClassVar, Literal, cast
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from memforge.conversations.collections import StoredCollections
-from memforge.genes import gene_exports_pdf
+from memforge.genes import gene_class, gene_exports_pdf
 from memforge.genes.base import SourceConfigurationError
 from memforge.genes.conversation_gene import CollectionAttempt, ConversationGene
 from memforge.genes.document_gene import DocumentGene
@@ -74,6 +74,7 @@ __all__ = [
     "ExcludedScopeGeneFactory",
     "LedgerPartition",
     "collection_family",
+    "collection_family_class",
     "listing_partition",
 ]
 
@@ -187,6 +188,15 @@ class CollectionFamily(ABC):
 
     records_transition_members: ClassVar[bool] = False
     """Whether a Document that commits during an open scope transition is recorded as one of its members."""
+
+    reads_failed_documents_alone: ClassVar[bool]
+    """Whether a run can read a failed Document without collecting the Source again.
+
+    Where it can, a retry of failed Documents reprocesses just those
+    Documents. Where it cannot, only the Source's next collection reaches
+    them, so a retry syncs the Source. Where the run executes, on the server
+    or on a device, does not change the answer.
+    """
 
     def __init__(
         self,
@@ -348,6 +358,7 @@ class DocumentFamily(CollectionFamily):
 
     gene: DocumentGene
     records_transition_members = True
+    reads_failed_documents_alone = True
 
     def __init__(
         self,
@@ -801,9 +812,16 @@ class DocumentFamily(CollectionFamily):
 
 
 class ConversationFamily(CollectionFamily):
-    """A conversation Source: each run plans from its bound collection attempt."""
+    """A conversation Source: each run plans from its bound collection attempt.
+
+    A conversation Unit's content lives in the collection attempt that
+    planned it, which a run drops once it ends. A failed conversation Unit is
+    therefore reached only by a new collection, which plans it again while
+    its content is in reach.
+    """
 
     gene: ConversationGene
+    reads_failed_documents_alone = False
 
     def prepare(
         self,
@@ -880,6 +898,26 @@ class ConversationFamily(CollectionFamily):
         return () if reprocessing else self.gene.unreadable_conversations()
 
 
+_FAMILIES: Mapping[CollectionFamilyKind, type[CollectionFamily]] = {
+    CollectionFamilyKind.DOCUMENT: DocumentFamily,
+    CollectionFamilyKind.CONVERSATION: ConversationFamily,
+}
+
+
+def collection_family_class(source_type: str) -> type[CollectionFamily]:
+    """The family of a registered source type; the source-type contract gives every registered Gene one.
+
+    It answers what holds for every Source of the type, such as
+    :attr:`CollectionFamily.reads_failed_documents_alone`, without a Gene.
+    """
+
+    gene_cls = gene_class(source_type)
+    kind = gene_family(gene_cls)
+    if kind is None:
+        raise ValueError(f"{gene_cls.__name__} belongs to no collection family and has no sync run")
+    return _FAMILIES[kind]
+
+
 def collection_family(
     gene: Gene,
     *,
@@ -890,8 +928,6 @@ def collection_family(
     """The family of a sync run's Gene; the source-type contract gives every registered Gene one."""
 
     kind = gene_family(type(gene))
-    if kind is CollectionFamilyKind.DOCUMENT:
-        return DocumentFamily(cast(DocumentGene, gene), db=db, doc_store=doc_store, source_id=source_id)
-    if kind is CollectionFamilyKind.CONVERSATION:
-        return ConversationFamily(cast(ConversationGene, gene), db=db, doc_store=doc_store, source_id=source_id)
-    raise ValueError(f"{type(gene).__name__} belongs to no collection family and has no sync run")
+    if kind is None:
+        raise ValueError(f"{type(gene).__name__} belongs to no collection family and has no sync run")
+    return _FAMILIES[kind](gene, db=db, doc_store=doc_store, source_id=source_id)
