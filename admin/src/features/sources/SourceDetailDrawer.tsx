@@ -9,12 +9,12 @@ import { sourceAttentionTone } from "./model/sourceAttention";
 import { failedItemsTitle, retryingAfterUpgradeTitle } from "./model/sourceFailedItems";
 import { presentSourceSyncActivity } from "./model/sourceSyncActivity";
 import type { SourceRow } from "./model/sourceRows";
-import type { Source } from "./model/types";
+import type { ProcessAgainWay, Source } from "./model/types";
 import { sourceRunsOn } from "./sourceRunsOn";
 import { SourceAccessLabel, SourceAccessTransitionSection } from "./SourceAccess";
 import { SourceEvaluationChip } from "./SourceEvaluationChip";
 import { SourceIcon } from "./SourceIcon";
-import { FullSyncMenuItem } from "./SourceRowActions";
+import { ProcessAgainMenuItem } from "./SourceRowActions";
 import { SourceScopeTransitionSection } from "./SourceScopeTransitionSection";
 import type { SourceActions } from "./useSourceActions";
 
@@ -24,7 +24,7 @@ interface SourceDetailDrawerProps {
   projectName: string;
   actions: SourceActions;
   onChangeAccess: (source: Source) => void;
-  onFullSync: (source: Source) => void;
+  onProcessAgain: (source: Source, ways: readonly ProcessAgainWay[]) => void;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -34,7 +34,7 @@ export function SourceDetailDrawer({
   projectName,
   actions,
   onChangeAccess,
-  onFullSync,
+  onProcessAgain,
   onOpenChange,
 }: SourceDetailDrawerProps) {
   const sharedWorkspace = useSharedWorkspace();
@@ -47,8 +47,8 @@ export function SourceDetailDrawer({
   const canStop = actions.canStopSync(source, activity);
   const canSync = Boolean(source.capabilities?.can_sync) && source.status === "active";
   const canChangeAccess = canChangeSourceAccess(source, sharedWorkspace);
-  const fullSync = actions.fullSyncControl(source, activity);
-  const hasMenu = canChangeAccess || fullSync.visible;
+  const processAgain = actions.processAgainControl(source, activity);
+  const hasMenu = canChangeAccess || processAgain.visible;
 
   return (
     <DetailDrawer
@@ -79,9 +79,9 @@ export function SourceDetailDrawer({
                 <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`More actions for ${source.name}`} />}>
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-64">
-                  {fullSync.visible ? (
-                    <FullSyncMenuItem enabled={fullSync.enabled} onClick={() => onFullSync(source)} />
+                <DropdownMenuContent align="start" className="w-60">
+                  {processAgain.visible ? (
+                    <ProcessAgainMenuItem ways={processAgain.ways} onClick={() => onProcessAgain(source, processAgain.ways)} />
                   ) : null}
                   {canChangeAccess ? (
                     <DropdownMenuItem onClick={() => onChangeAccess(source)}>Change who can use this source</DropdownMenuItem>

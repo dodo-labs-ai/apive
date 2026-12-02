@@ -427,7 +427,7 @@ function reprocessPosts(calls: Request[]) {
 async function openReRead() {
   const table = await screen.findByRole("table", { name: "Sources" });
   await userEvent.click(await within(table).findByRole("button", { name: "More actions for Payroll wiki" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: /Re-read all documents/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
 }
 
 const QUEUED = {
@@ -440,7 +440,7 @@ const QUEUED = {
   document_ids: [],
 };
 
-test("Re-read all documents says how many documents and model calls it takes, then re-reads the ones it can", async () => {
+test("Process again says how many documents and model calls it takes, then processes the ones it can", async () => {
   const { calls } = renderPage([makeSource()], {
     "POST /api/v1/sources/src-wiki/reprocess": async (request: Request) =>
       (await request.clone().json()).dry_run
@@ -459,47 +459,49 @@ test("Re-read all documents says how many documents and model calls it takes, th
   });
   await openReRead();
 
-  const dialog = await screen.findByRole("dialog", { name: "Re-read all 2 documents?" });
-  expect(dialog).toHaveTextContent("Every document in Payroll wiki is processed again with the current models.");
-  expect(dialog).toHaveTextContent("about 940 model calls");
-  expect(dialog).toHaveTextContent("1 document can't be re-read from what was stored and stay as they are.");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Re-read documents" }));
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
+  expect(within(dialog).getByRole("radio", { name: /Process the documents again/ })).toBeChecked();
+  expect(await within(dialog).findByText(/2 documents, about 940 model calls/)).toBeInTheDocument();
+  expect(dialog).toHaveTextContent("1 document can't be processed again and stay as they are.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Process documents" }));
 
-  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Re-reading 2 documents in Payroll wiki"));
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Processing 2 documents of Payroll wiki again"));
   expect(await reprocessPosts(calls)).toEqual([
     { all_documents: true, dry_run: true },
     { document_ids: ["doc-1", "doc-2"], all_documents: false, dry_run: false },
   ]);
 });
 
-test("Re-read all documents still re-reads every document when the documents cannot be counted", async () => {
+test("Process again still processes every document when the documents cannot be counted", async () => {
   const { calls } = renderPage([makeSource()], {
     "POST /api/v1/sources/src-wiki/reprocess": async (request: Request) =>
       (await request.clone().json()).dry_run ? errorResponse(504, "Gateway timeout") : QUEUED,
   });
   await openReRead();
 
-  const dialog = await screen.findByRole("dialog", { name: "Re-read all documents?" });
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
   expect(await within(dialog).findByText(/^Couldn't count the documents and model calls/)).toBeInTheDocument();
-  expect(dialog).toHaveTextContent("Any that can't be re-read from what was stored show as failed items.");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Re-read documents" }));
+  expect(dialog).toHaveTextContent("any that can't be processed show as failed items.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Process documents" }));
 
-  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Re-reading Payroll wiki"));
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Processing Payroll wiki again"));
   expect((await reprocessPosts(calls)).at(-1)).toEqual({ all_documents: true, dry_run: false });
 });
 
 test.each([
   ["source_has_no_documents", "This source has no documents yet. Sync it first."],
   ["source_sync_not_supported", "source_sync_not_supported"],
-])("Re-read all documents shows the refusal %s and offers no re-read", async (code, shown) => {
+])("Process again shows the refusal %s, offers no processing of the documents and starts on the whole source", async (code, shown) => {
   renderPage([makeSource()], {
     "POST /api/v1/sources/src-wiki/reprocess": () => errorResponse(409, code),
   });
   await openReRead();
 
-  const dialog = await screen.findByRole("dialog", { name: "Re-read all documents?" });
+  const dialog = await screen.findByRole("dialog", { name: "Process Payroll wiki again" });
   expect(await within(dialog).findByText(shown)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Re-read documents" })).toBeDisabled();
+  expect(within(dialog).getByRole("radio", { name: /Read the whole source again/ })).toBeChecked();
+  await userEvent.click(within(dialog).getByRole("radio", { name: /Process the documents again/ }));
+  expect(within(dialog).getByRole("button", { name: "Process documents" })).toBeDisabled();
 });
 
 test("Stop sync stops the running sync of a source, from its row and from its drawer", async () => {
@@ -738,7 +740,7 @@ test("a source with issues links to its evaluation", async () => {
   expect(router.state.location.pathname + router.state.location.search).toBe("/evaluation?source_id=src-wiki");
 });
 
-test("the drawer shows the evaluation chip and offers Full sync", async () => {
+test("the drawer shows the evaluation chip and offers Process again", async () => {
   renderPage([makeSource()], {
     "GET /api/v1/agent-evaluations/online-overview": () =>
       makeOverview({
@@ -754,9 +756,9 @@ test("the drawer shows the evaluation chip and offers Full sync", async () => {
   );
 
   await userEvent.click(within(drawer).getByRole("button", { name: "More actions for Payroll wiki" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: /Full sync/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Process again…" }));
 
-  expect(await screen.findByRole("dialog", { name: "Run a full sync of Payroll wiki?" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Process Payroll wiki again" })).toBeInTheDocument();
 });
 
 test("deleting a source asks for one confirmation that names what it removes, with nothing to type", async () => {

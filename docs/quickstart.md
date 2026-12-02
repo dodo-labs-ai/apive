@@ -375,8 +375,9 @@ A sync reads only the documents that changed, so the images in the others stay
 unread when you switch to a model that reads images. When such a model replaces
 one that read text only, Settings offers to re-read the documents that have
 images. You can also re-read every document of a source at any time with
-**Re-read all documents** in its menu on the **Sources** page, which says first
-how many model calls it takes, or from the command line:
+**Process again…** in its menu on the **Sources** page: choose **Process the
+documents again**, which says first how many model calls it takes. Or use the
+command line:
 
 ```bash
 memforge sources reprocess <source-id> --all --dry-run

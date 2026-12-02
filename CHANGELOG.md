@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A Source's menu on the Sources page names its groups: Sync, For me and
+  Manage, with Delete source last. **Process again…** replaces Re-read all
+  documents and Full sync: one dialog asks whether to process the documents
+  MemForge has again or read the whole source again, and says under each
+  choice what it costs in model calls. A viewer who cannot configure the
+  Source is offered only reading it again, and when the server refuses to
+  process the documents, the dialog starts on reading the whole source. The
+  menu leaves out Sync now when the row's button already runs it, and its
+  items carry no descriptions. `ConfirmDialog` takes `children`, a field drawn
+  between its description and its buttons.
+
 - A device Source's run rides out a MemForge server that is briefly
   unavailable. A call the computer makes to the server while acquiring a run
   that the server, or the gateway in front of it, answers with 408, 429, 502,

@@ -74,7 +74,7 @@ test("hidden in a standalone workspace", async () => {
 
   const drawer = await openDrawer();
   await userEvent.click(within(drawer).getByRole("button", { name: "More actions for Payroll wiki" }));
-  expect(await screen.findByRole("menuitem", { name: /Full sync/ })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Process again…" })).toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "Change who can use this source" })).not.toBeInTheDocument();
 });
 
