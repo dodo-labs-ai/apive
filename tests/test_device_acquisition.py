@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -1422,6 +1423,71 @@ def test_a_daemon_job_for_a_source_this_device_holds_no_credentials_for_fails_wi
     assert result["retryable"] is False
     assert f"This device holds no token for Source {SOURCE_ID}" in result["error"]
     assert wiki.calls == []
+
+
+def test_a_daemon_job_the_provider_refuses_for_its_token_stops_the_source_until_a_new_token(
+    deployments, wiki, held_wiki_token, monkeypatch
+):
+    import memforge.main as main
+    from memforge.local_agent.device_credentials import device_credentials
+
+    _server, device, client, lease = deployments
+    wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+    request = httpx.Request("GET", "https://wiki.example.com/api/pages")
+
+    async def revoked(self, since=None):
+        raise httpx.HTTPStatusError("401 Unauthorized", request=request, response=httpx.Response(401, request=request))
+        yield  # pragma: no cover - an async generator that fails on its first read
+
+    async def refused(self) -> dict:
+        return {"healthy": False, "status_code": 401, "error": "Client error '401 Unauthorized'"}
+
+    monkeypatch.setattr(WikiGene, "discover", revoked)
+    monkeypatch.setattr(WikiGene, "health_check", refused, raising=False)
+
+    result = main._run_cloud_document_acquisition_job(job, _routed_client(client))
+
+    assert result["retryable"] is False
+    assert result["error_type"] == "ProviderRefused"
+    assert result["error"].endswith("Enter another token in the Source's Configure page in MemForge.")
+    assert WIKI_TOKEN not in result["error"]
+    credentials = device_credentials(DAEMON_SERVER)
+    assert not credentials.holds_credentials(SOURCE_ID, "wiki", payload["config"])
+    credentials.set(SOURCE_ID, {"token": "wiki-new-token"}, site=None)
+    assert credentials.holds_credentials(SOURCE_ID, "wiki", payload["config"])
+
+
+def test_a_daemon_job_refused_for_its_scope_keeps_its_own_error_and_its_token(
+    deployments, wiki, held_wiki_token, monkeypatch
+):
+    import memforge.main as main
+    from memforge.local_agent.device_credentials import device_credentials
+
+    _server, device, client, lease = deployments
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+    request = httpx.Request("GET", "https://wiki.example.com/api/pages/missing-root")
+
+    async def missing_root(self, since=None):
+        raise httpx.HTTPStatusError("404 Not Found", request=request, response=httpx.Response(404, request=request))
+        yield  # pragma: no cover - an async generator that fails on its first read
+
+    async def signs_in(self) -> dict:
+        return {"healthy": True}
+
+    monkeypatch.setattr(WikiGene, "discover", missing_root)
+    monkeypatch.setattr(WikiGene, "health_check", signs_in, raising=False)
+
+    result = main._run_cloud_document_acquisition_job(job, _routed_client(client))
+
+    assert (result["error"], result["error_type"], result["retryable"]) == ("404 Not Found", "HTTPStatusError", False)
+    assert device_credentials(DAEMON_SERVER).holds_credentials(SOURCE_ID, "wiki", payload["config"])
 
 
 def test_the_daemon_job_stops_when_its_lease_is_lost(deployments, wiki, held_wiki_token):

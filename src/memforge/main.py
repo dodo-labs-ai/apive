@@ -3014,14 +3014,19 @@ def _run_cloud_document_acquisition_job(
     The Gene runs with the credentials this device holds for the Source, and
     a browser session is checked against the provider before anything is
     read. A missing credential or a refused session fails the job without a
-    retry, because only the owner can renew it. A manifest above the bound
-    every device manifest has fails the job with the count, and does not
-    retry either: the same scope is as large next time.
+    retry, because only the owner can renew it. A run the provider refuses
+    has its token checked once more (:func:`confirm_refusal`): a token the
+    provider refuses, or a site that asks for one the Source runs without,
+    fails the job the same way and leaves the Source waiting for a token. A
+    manifest above the bound every device manifest has fails the job with
+    the count, and does not retry either: the same scope is as large next
+    time.
     """
 
     from memforge.genes import gene_class
     from memforge.llm.structured import failure_retryable
     from memforge.local_agent.acquisition_daemon import acquire_document_source
+    from memforge.local_agent.credential_check import ProviderRefused, confirm_refusal, refused_by_provider
     from memforge.local_agent.device_credentials import check_browser_session, device_credentials
     from memforge.local_agent.document_acquisition import CONFIG_PAYLOAD_FIELD
     from memforge.local_agent.runner import CloudJobLeaseLost
@@ -3069,6 +3074,25 @@ def _run_cloud_document_acquisition_job(
     except CloudJobLeaseLost:
         raise
     except Exception as exc:
+        refusal = None
+        if refused_by_provider(exc):
+            refusal = asyncio.run(
+                confirm_refusal(
+                    credentials,
+                    lambda source_id, config: gene_cls(config=dict(config), source_id=source_id),
+                    source_id,
+                    source_type,
+                    payload.get(CONFIG_PAYLOAD_FIELD) or {},
+                )
+            )
+        if refusal is not None:
+            return {
+                "operation": operation,
+                "source_id": source_id,
+                "error": refusal,
+                "error_type": ProviderRefused.__name__,
+                "retryable": False,
+            }
         return {
             "operation": operation,
             "source_id": source_id,

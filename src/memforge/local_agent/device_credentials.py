@@ -20,6 +20,14 @@ both lists again from the Source it was entered for
 rest). Each stored token has an id of its own, so the answer of a check made
 with a token another process has since replaced is dropped.
 
+A token can stop working after it was accepted, as one that expires does,
+and a type whose token is optional, such as GitHub repository, runs with none
+until a provider asks for one. So a sign-in the provider refuses is recorded
+against the credential the Source ran with (:class:`CredentialInUse`): its
+site's token, as above, its own token, or no token at all. A refused credential
+is not held, so the Source waits for its owner to enter a token, and a new one
+clears the refusal because it is another credential.
+
 A device can serve more than one MemForge server, each with its own Sources,
 so everything it holds belongs to the server it holds it for: the index keeps
 one entry per server's API origin, and every keyring account starts with that
@@ -66,6 +74,7 @@ __all__ = [
     "DEVICE_SESSIONS_KEYRING_SERVICE",
     "SIGN_IN_INSTRUCTION",
     "TOKEN_INSTRUCTION",
+    "CredentialInUse",
     "CredentialSite",
     "DeviceCredentialStore",
     "SiteTokenCheck",
@@ -179,12 +188,39 @@ class DeviceCredentialsMissing(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class CredentialInUse:
+    """The token a device Source runs with: its site's (``site``), its own (``source``), or ``none``.
+
+    ``token_id`` is the stored token's id, empty for no token, and ``site``
+    the site its configuration names. A refusal is recorded only while the
+    Source still runs with this credential.
+    """
+
+    scope: Literal["site", "source", "none"]
+    token_id: str
+    site: CredentialSite | None
+
+    @property
+    def refusal(self) -> str:
+        """How the index names this credential when a Source's own token or no token is refused."""
+
+        return f"{self.scope}:{self.token_id}"
+
+
+@dataclass(frozen=True, slots=True)
 class _HeldSource:
-    """What the index records for one Source: its own token's fields and site, and the browser session it signs in with."""
+    """What the index records for one Source.
+
+    That is its own token's fields, site and id, the browser session it
+    signs in with, and ``refused``, the :attr:`CredentialInUse.refusal` of its
+    own token or of no token once the provider refused it.
+    """
 
     fields: tuple[str, ...] = ()
     site: str | None = None
     session: str | None = None
+    token_id: str = ""
+    refused: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"fields": sorted(self.fields)}
@@ -192,7 +228,15 @@ class _HeldSource:
             payload["site"] = self.site
         if self.session is not None:
             payload["session"] = self.session
+        if self.token_id:
+            payload["token_id"] = self.token_id
+        if self.refused is not None:
+            payload["refused"] = self.refused
         return payload
+
+    @property
+    def empty(self) -> bool:
+        return not self.fields and self.session is None and self.refused is None
 
     def own_token_for(self, site: CredentialSite | None) -> bool:
         """Whether the Source holds a token of its own entered for ``site``, the site its configuration names now."""
@@ -383,10 +427,13 @@ class DeviceCredentialStore:
                     raise ValueError(f"Invalid device credential index: {self.path}")
                 session = recorded.get("session")
                 site = recorded.get("site")
+                refused = recorded.get("refused")
                 held.sources[str(source_id)] = _HeldSource(
                     fields=tuple(str(name) for name in recorded["fields"]),
                     site=CredentialSite.from_key(str(site)).key if site is not None else None,
                     session=str(session) if session is not None else None,
+                    token_id=str(recorded.get("token_id") or ""),
+                    refused=str(refused) if refused is not None else None,
                 )
             for key, recorded in sites.items():
                 if (
@@ -424,7 +471,7 @@ class DeviceCredentialStore:
             return _ORDER.next_request()
 
     def source_ids(self) -> frozenset[str]:
-        """The Sources of this server this device holds a token of their own or a session for."""
+        """The Sources of this server this device keeps an entry for: a token of their own, a session, or a refusal."""
 
         return frozenset(self._held().sources)
 
@@ -437,7 +484,9 @@ class DeviceCredentialStore:
                 self.keyring.set_password(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name), value)
             for name in set(previous.fields) - set(secrets):
                 self._delete_secret(DEVICE_CREDENTIALS_KEYRING_SERVICE, self._account(source_id, name))
-            held.sources[source_id] = _HeldSource(fields=tuple(secrets), site=site.key if site is not None else None)
+            held.sources[source_id] = _HeldSource(
+                fields=tuple(secrets), site=site.key if site is not None else None, token_id=uuid.uuid4().hex
+            )
             self._release_unused_session(held, previous.session)
             _ORDER.wrote()
 
@@ -471,12 +520,12 @@ class DeviceCredentialStore:
         with self._changing() as held:
             previous = held.sources.get(source_id, _HeldSource())
             self.keyring.set_password(DEVICE_SESSIONS_KEYRING_SERVICE, session, cookie_header)
-            held.sources[source_id] = _HeldSource(fields=previous.fields, site=previous.site, session=session)
+            held.sources[source_id] = replace(previous, session=session)
             self._release_unused_session(held, previous.session)
             _ORDER.wrote()
 
     def get(self, source_id: str) -> dict[str, str] | None:
-        """The Source's own token by field, or ``None`` when this device holds nothing of its own for it."""
+        """The Source's own token by field: empty when it keeps only a session or a refusal, ``None`` without an entry."""
 
         with self._locked():
             return self._own_secrets(self._servers().get(self.server, _Held()), source_id)
@@ -509,16 +558,57 @@ class DeviceCredentialStore:
 
         return self._site_token_use(source_id, source_type, config, self._held())
 
-    def record_check(self, use: SiteTokenUse, source_id: str, *, accepted: bool) -> None:
-        """Record whether the site's token of ``use`` signed in with the Source's configuration.
+    def credential_in_use(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> CredentialInUse | None:
+        """The token the Source runs with, or ``None`` when its configuration shows no token field."""
 
-        The answer is dropped when the site holds another token by now, or none.
+        return self._credential_in_use(source_id, source_type, config, self._held())
+
+    def _credential_in_use(
+        self, source_id: str, source_type: str, config: Mapping[str, Any], held: _Held
+    ) -> CredentialInUse | None:
+        from memforge.local_agent.device_sources import credential_fields
+
+        try:
+            if not credential_fields(source_type, config):
+                return None
+        except ValueError:
+            return None
+        site = credential_site(source_type, config)
+        own = held.sources.get(source_id, _HeldSource())
+        if own.own_token_for(site):
+            return CredentialInUse(scope="source", token_id=own.token_id, site=site)
+        recorded = held.sites.get(site.key) if site is not None else None
+        if recorded is not None:
+            return CredentialInUse(scope="site", token_id=recorded.token_id, site=site)
+        return CredentialInUse(scope="none", token_id="", site=site)
+
+    def record_answer(self, source_id: str, used: CredentialInUse, *, accepted: bool) -> None:
+        """Record whether the provider accepted ``used`` for the Source's configuration.
+
+        A site's token keeps its answer in the site's lists. A Source's own
+        token, or no token, keeps a refusal in the Source's entry, and an
+        acceptance clears it. The answer is dropped when the Source runs with
+        another credential by now, such as a token stored since.
         """
 
         with self._changing() as held:
-            recorded = held.sites.get(use.site.key)
-            if recorded is not None and recorded.token_id == use.token_id:
-                held.sites[use.site.key] = recorded.checked(source_id, accepted=accepted)
+            own = held.sources.get(source_id, _HeldSource())
+            if used.scope == "site":
+                recorded = held.sites.get(used.site.key) if used.site is not None else None
+                if recorded is not None and recorded.token_id == used.token_id and not own.own_token_for(used.site):
+                    held.sites[used.site.key] = recorded.checked(source_id, accepted=accepted)
+                return
+            if used.scope == "source":
+                current = own.own_token_for(used.site) and own.token_id == used.token_id
+            else:
+                current = not own.own_token_for(used.site) and (used.site is None or used.site.key not in held.sites)
+            if not current:
+                return
+            entry = replace(own, refused=None if accepted else used.refusal)
+            if entry.empty:
+                held.sources.pop(source_id, None)
+            else:
+                held.sources[source_id] = entry
 
     def token_of(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> SourceToken | None:
         """The token this device runs the Source with, and for a site's token its check; ``None`` when it holds none."""
@@ -652,12 +742,17 @@ class DeviceCredentialStore:
         site's, which must have signed in with this Source's configuration;
         and, when it signs in with a browser session, the session of its
         origin. A configuration
-        that needs neither is held with nothing stored. The check reads which
-        fields the index records, not their values.
+        that needs neither is held with nothing stored. A Source's own token,
+        or no token, that the provider refused for it is not held either,
+        until another credential replaces it. The check reads which fields the
+        index records, not their values.
         """
 
         held = self._held()
         own = held.sources.get(source_id, _HeldSource())
+        used = self._credential_in_use(source_id, source_type, config, held)
+        if used is not None and used.scope != "site" and own.refused == used.refusal:
+            return False
         site = credential_site(source_type, config)
         if own.own_token_for(site):
             fields = own.fields
