@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
@@ -2896,7 +2896,9 @@ def _run_cloud_local_agent_job(
     return handler()
 
 
-# The MemForge server, or the gateway in front of it, was briefly unable to answer.
+# The statuses with which the MemForge server, or the gateway in front of it,
+# says it was briefly unable to answer. The server sends none of the
+# model-provider statuses (425, 529) that a model call also retries.
 _SERVER_UNAVAILABLE_STATUSES = frozenset(
     {
         HTTPStatus.REQUEST_TIMEOUT,
@@ -2906,41 +2908,87 @@ _SERVER_UNAVAILABLE_STATUSES = frozenset(
         HTTPStatus.GATEWAY_TIMEOUT,
     }
 )
+# How many times in all an acquisition call is sent while the server is
+# briefly unavailable, with a pause of 2, 4 and 8 seconds between sends.
+_SERVER_CALL_ATTEMPTS = 4
+
+
+def _server_briefly_unavailable(response: Mapping[str, Any]) -> bool:
+    """Whether the server failed a call only because it, or its gateway, was briefly unavailable.
+
+    That is a call answered 408, 429, 502, 503 or 504, or one never answered
+    with JSON: the server could not be reached, the connection broke or timed
+    out, or the body was cut short.
+    """
+
+    if not response.get("error"):
+        return False
+    status = response.get("status_code")
+    if isinstance(status, int):
+        return status in _SERVER_UNAVAILABLE_STATUSES
+    return response.get("error") == API_UNAVAILABLE_ERROR
 
 
 class AcquisitionCallFailed(RuntimeError):
-    """An acquisition call the MemForge server did not complete, with the status it answered.
+    """An acquisition call the MemForge server did not complete, with the status it last answered.
 
-    The call is ``retryable`` when the server never answered it, or answered
-    408, 429, 502, 503 or 504: the server was briefly unavailable, and the job's
-    next attempt runs the acquisition again. Any other answer fails the same
-    way again.
+    The call is ``retryable`` when the server was still briefly unavailable
+    at its last send: the job's next attempt runs the acquisition again. Any
+    other answer fails the same way again.
     """
 
     def __init__(self, what: str, response: Mapping[str, Any]) -> None:
         super().__init__(f"{what} failed: {response.get('detail') or response.get('error')}")
         status = response.get("status_code")
         self.status_code: int | None = status if isinstance(status, int) else None
-        if self.status_code is None:
-            self.retryable = response.get("error") == API_UNAVAILABLE_ERROR
-        else:
-            self.retryable = self.status_code in _SERVER_UNAVAILABLE_STATUSES
+        self.retryable = _server_briefly_unavailable(response)
 
 
 class _ClientAcquisitionTransport:
     """Hands one job attempt's acquisition to the server through the API client.
 
-    A call the server does not complete fails the attempt with
-    :class:`AcquisitionCallFailed`; the job store runs a retryable failure
-    again as a new attempt, after its backoff.
+    Every acquisition call is safe to send again: held bodies and stored
+    extras are reads, a manifest sent again is answered with the requests
+    first recorded for it, an input or artifact uploaded again is kept once,
+    the same answers are accepted again, and a processing request joins the
+    run it already started. So a call the server answers while briefly
+    unavailable is sent again after a pause, up to ``_SERVER_CALL_ATTEMPTS``
+    times. A call it still does not complete fails the attempt with
+    :class:`AcquisitionCallFailed`, and the job store runs a retryable
+    failure again as a new attempt, after its backoff.
     """
 
-    def __init__(self, client: ToolClient, *, source_id: str, job_id: str, attempt_count: int) -> None:
+    def __init__(
+        self,
+        client: ToolClient,
+        *,
+        source_id: str,
+        job_id: str,
+        attempt_count: int,
+        sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+    ) -> None:
         self._client = client
         self._source_id = source_id
         self._job_id = job_id
         self._attempt_count = attempt_count
+        self._sleep = sleep
         self._manifest_sha256 = ""
+
+    async def _send(self, call: Callable[..., dict[str, Any]], **arguments: Any) -> dict[str, Any]:
+        """The server's answer to one call of the attempt, sent again while the server is briefly unavailable."""
+
+        for attempt in range(1, _SERVER_CALL_ATTEMPTS + 1):
+            response = await asyncio.to_thread(
+                call,
+                source_id=self._source_id,
+                local_agent_job_id=self._job_id,
+                local_agent_attempt_count=self._attempt_count,
+                **arguments,
+            )
+            if attempt == _SERVER_CALL_ATTEMPTS or not _server_briefly_unavailable(response):
+                return response
+            await self._sleep(2**attempt)
+        raise AssertionError("unreachable")
 
     def _checked(self, response: dict[str, Any], what: str) -> dict[str, Any]:
         _raise_if_local_agent_lease_not_current(response)
@@ -2952,13 +3000,7 @@ class _ClientAcquisitionTransport:
         from memforge.local_agent.document_acquisition import AcquisitionRequests
 
         response = self._checked(
-            await asyncio.to_thread(
-                self._client.submit_acquisition_manifest,
-                source_id=self._source_id,
-                local_agent_job_id=self._job_id,
-                local_agent_attempt_count=self._attempt_count,
-                manifest=manifest.to_payload(),
-            ),
+            await self._send(self._client.submit_acquisition_manifest, manifest=manifest.to_payload()),
             "submitting the acquisition manifest",
         )
         self._manifest_sha256 = str(response["manifest_sha256"])
@@ -2966,22 +3008,15 @@ class _ClientAcquisitionTransport:
 
     async def stored_extras(self, item_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         response = self._checked(
-            await asyncio.to_thread(
-                self._client.read_acquisition_stored_extras,
-                source_id=self._source_id,
-                local_agent_job_id=self._job_id,
-                local_agent_attempt_count=self._attempt_count,
-                item_ids=list(item_ids),
-            ),
+            await self._send(self._client.read_acquisition_stored_extras, item_ids=list(item_ids)),
             "reading the stored extras",
         )
         return {str(item_id): dict(extra) for item_id, extra in (response.get("stored_extras") or {}).items()}
 
     async def upload_artifact(self, item: ContentItem, artifact: RawSourceArtifact, body: bytes) -> str:
         response = self._checked(
-            await asyncio.to_thread(
+            await self._send(
                 self._client.push_source_artifact,
-                source_id=self._source_id,
                 source_unit_key=item.item_id,
                 provider_key=artifact.provider_key,
                 provider_revision=artifact.provider_revision,
@@ -2990,8 +3025,6 @@ class _ClientAcquisitionTransport:
                 filename=artifact.filename,
                 media_type=artifact.media_type,
                 content=body,
-                local_agent_job_id=self._job_id,
-                local_agent_attempt_count=self._attempt_count,
             ),
             f"uploading artifact {artifact.provider_key}",
         )
@@ -2999,13 +3032,7 @@ class _ClientAcquisitionTransport:
 
     async def held_bodies(self, body_sha256s: Sequence[str]) -> set[str]:
         response = self._checked(
-            await asyncio.to_thread(
-                self._client.read_held_acquired_bodies,
-                source_id=self._source_id,
-                local_agent_job_id=self._job_id,
-                local_agent_attempt_count=self._attempt_count,
-                body_sha256s=list(body_sha256s),
-            ),
+            await self._send(self._client.read_held_acquired_bodies, body_sha256s=list(body_sha256s)),
             "asking which bodies the server holds",
         )
         return {str(digest) for digest in response.get("held") or ()}
@@ -3013,30 +3040,27 @@ class _ClientAcquisitionTransport:
     async def upload_input(self, package: AcquiredInputPackage, body: bytes | None) -> None:
         from memforge.local_agent.document_acquisition import ACQUIRED_BODY_REQUIRED, AcquiredBodyRequired
 
-        response = await asyncio.to_thread(
-            self._client.upload_acquired_input,
-            source_id=self._source_id,
-            local_agent_job_id=self._job_id,
-            local_agent_attempt_count=self._attempt_count,
-            package=package.to_payload(),
-            body=body,
-        )
+        response = await self._send(self._client.upload_acquired_input, package=package.to_payload(), body=body)
         if response.get("status_code") == HTTPStatus.CONFLICT and response.get("detail") == ACQUIRED_BODY_REQUIRED:
             raise AcquiredBodyRequired(package.body_sha256)
         self._checked(response, f"uploading the acquired input of {package.item.item_id}")
 
     async def submit_answers(self, answers: AcquisitionAnswers) -> None:
         self._checked(
-            await asyncio.to_thread(
+            await self._send(
                 self._client.submit_acquisition_answers,
-                source_id=self._source_id,
-                local_agent_job_id=self._job_id,
-                local_agent_attempt_count=self._attempt_count,
                 manifest_sha256=self._manifest_sha256,
                 answers=answers.to_payload(),
             ),
             "submitting the acquisition answers",
         )
+
+    async def start_processing(self) -> dict[str, Any]:
+        """Ask the server to process the attempt's acquisition; the answer is returned as the server gave it."""
+
+        response = await self._send(self._client.start_source_processing)
+        _raise_if_local_agent_lease_not_current(response)
+        return response
 
 
 def _run_cloud_document_acquisition_job(
@@ -3056,8 +3080,9 @@ def _run_cloud_document_acquisition_job(
     fails the job the same way and leaves the Source waiting for a token. A
     manifest above the bound every device manifest has fails the job with
     the count, and does not retry either: the same scope is as large next
-    time. A call the MemForge server leaves unanswered, or answers while
-    briefly unavailable, fails the attempt as retryable.
+    time. A call to the MemForge server is sent again while the server is
+    briefly unavailable; one it stays unavailable for fails the attempt as
+    retryable.
     """
 
     from memforge.genes import gene_class
@@ -3092,6 +3117,8 @@ def _run_cloud_document_acquisition_job(
             _sync_progress_snapshot(phase=phase, completed=completed, total=total, unit=unit),
         )
 
+    transport = _ClientAcquisitionTransport(client, source_id=source_id, job_id=job_id, attempt_count=attempt_count)
+
     async def acquire() -> Any:
         await check_browser_session(
             source_type,
@@ -3100,7 +3127,7 @@ def _run_cloud_document_acquisition_job(
         return await acquire_document_source(
             payload,
             open_gene=open_gene,
-            transport=_ClientAcquisitionTransport(client, source_id=source_id, job_id=job_id, attempt_count=attempt_count),
+            transport=transport,
             exports_pdf=bool(descriptor and descriptor.exports_pdf),
             report=report,
         )
@@ -3137,12 +3164,7 @@ def _run_cloud_document_acquisition_job(
             "error_type": type(exc).__name__,
             "retryable": failure_retryable(exc),
         }
-    sync_result = client.start_source_processing(
-        source_id=source_id,
-        local_agent_job_id=job_id,
-        local_agent_attempt_count=attempt_count,
-    )
-    _raise_if_local_agent_lease_not_current(sync_result)
+    sync_result = asyncio.run(transport.start_processing())
     result: dict[str, Any] = {
         "operation": operation,
         "source_id": source_id,
