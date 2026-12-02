@@ -1491,8 +1491,11 @@ def test_a_daemon_job_refused_for_its_scope_keeps_its_own_error_and_its_token(
     assert device_credentials(DAEMON_SERVER).holds_credentials(SOURCE_ID, "wiki", payload["config"])
 
 
-def _answering(tool_client, route: str, answers: list[dict]) -> list[str]:
-    """Answer the daemon API client's first calls to ``route`` with ``answers``, in order; return every call sent to it."""
+def _answering(tool_client, route: str, answers: list[dict], *, delivered: bool = False) -> list[str]:
+    """Answer the daemon API client's first calls to ``route`` with ``answers``, in order; return every call sent to it.
+
+    A ``delivered`` call reaches the server first, and only its answer is lost.
+    """
 
     from urllib.parse import urlsplit
 
@@ -1503,6 +1506,8 @@ def _answering(tool_client, route: str, answers: list[dict]) -> list[str]:
         if urlsplit(url).path.endswith(route):
             sent.append(url)
             if len(sent) <= len(answers):
+                if delivered:
+                    reach_server(method, url, body)
                 return answers[len(sent) - 1]
         return reach_server(method, url, body)
 
@@ -1541,16 +1546,18 @@ def _leased_job(device, lease, wiki) -> dict:
     return {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
 
 
-@pytest.mark.parametrize("route", ["/acquisition/held-bodies", "/acquisition/inputs", "/process"])
+@pytest.mark.parametrize("delivered", [False, True], ids=["unsent", "answer-lost"])
+@pytest.mark.parametrize("route", ["/acquisition/held-bodies", "/acquisition/inputs", "/acquisition/manifest"])
 def test_a_call_the_server_answers_while_briefly_unavailable_is_sent_again_within_the_attempt(
-    deployments, wiki, held_wiki_token, pauses, route
+    deployments, wiki, held_wiki_token, pauses, route, delivered
 ):
     import memforge.main as main
 
-    _server, device, client, lease = deployments
+    server, device, client, lease = deployments
     job = _leased_job(device, lease, wiki)
+    _server_run(server, FIRST_RUN)
     tool_client = _routed_client(client)
-    sent = _answering(tool_client, route, [BAD_GATEWAY])
+    sent = _answering(tool_client, route, [BAD_GATEWAY], delivered=delivered)
 
     result = main._run_cloud_document_acquisition_job(job, tool_client)
 
@@ -1559,6 +1566,27 @@ def test_a_call_the_server_answers_while_briefly_unavailable_is_sent_again_withi
     assert result["sync_started"] is True
     assert len(sent) == 2
     assert pauses == [2]
+    asyncio.run(
+        SourceSyncWorker(device.db, AppConfig(), runtime_provider=_RuntimeProvider(device), worker_id="worker-test").run_once()
+    )
+    assert asyncio.run(_end_state(device)) == asyncio.run(_end_state(server))
+
+
+def test_a_daemon_job_asks_for_processing_once_and_retries_a_failed_request_as_a_new_attempt(
+    deployments, wiki, held_wiki_token, pauses
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    job = _leased_job(device, lease, wiki)
+    tool_client = _routed_client(client)
+    sent = _answering(tool_client, "/process", [BAD_GATEWAY])
+
+    result = main._run_cloud_document_acquisition_job(job, tool_client)
+
+    assert (result["error"], result["sync_started"], result["retryable"]) == ("source sync failed to start", False, True)
+    assert len(sent) == 1
+    assert pauses == []
 
 
 def test_a_daemon_job_the_server_stays_unavailable_for_fails_as_retryable_and_runs_again_as_a_new_attempt(

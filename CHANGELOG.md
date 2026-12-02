@@ -3,15 +3,18 @@
 ## Unreleased
 
 - A device Source's run rides out a MemForge server that is briefly
-  unavailable. A call the computer makes to the server during a run that the
-  server, or the gateway in front of it, answers with 408, 429, 502, 503 or
-  504, or never answers with JSON, is sent again after 2, 4 and 8 seconds;
-  every acquisition call is safe to send twice. A call the server stays
+  unavailable. A call the computer makes to the server while acquiring a run
+  that the server, or the gateway in front of it, answers with 408, 429, 502,
+  503 or 504, or never answers with JSON, is sent again after 2, 4 and 8
+  seconds; each of these calls is safe to send twice. A call the server stays
   unavailable for fails the attempt as retryable, and the job runs again
-  after its backoff. Before, the status was dropped and the run failed for
-  good, for example with "asking which bodies the server holds failed: 502
-  Bad Gateway". The failure is an `AcquisitionCallFailed` that carries the
-  `status_code`; any other answer still fails without a retry.
+  after its backoff. The request that starts processing is sent once, since
+  sent again after its run ended it would start another; a failed one is
+  retried as a new attempt, as before. Before, an acquisition call's status
+  was dropped and the run failed for good, for example with "asking which
+  bodies the server holds failed: 502 Bad Gateway". The failure is an
+  `AcquisitionCallFailed` that carries the `status_code`; any other answer
+  still fails without a retry.
 - A device Source whose provider refuses its token now waits for a new one,
   and Configure says Token required or Token not accepted. Before, a token
   that stopped working, or a site that asks for a token where the type's is

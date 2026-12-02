@@ -2908,9 +2908,9 @@ _SERVER_UNAVAILABLE_STATUSES = frozenset(
         HTTPStatus.GATEWAY_TIMEOUT,
     }
 )
-# How many times in all an acquisition call is sent while the server is
-# briefly unavailable, with a pause of 2, 4 and 8 seconds between sends.
-_SERVER_CALL_ATTEMPTS = 4
+# The pauses, in seconds, before each further send of an acquisition call
+# the server answers while briefly unavailable.
+_SERVER_CALL_PAUSES = (2, 4, 8)
 
 
 def _server_briefly_unavailable(response: Mapping[str, Any]) -> bool:
@@ -2947,13 +2947,12 @@ class AcquisitionCallFailed(RuntimeError):
 class _ClientAcquisitionTransport:
     """Hands one job attempt's acquisition to the server through the API client.
 
-    Every acquisition call is safe to send again: held bodies and stored
-    extras are reads, a manifest sent again is answered with the requests
-    first recorded for it, an input or artifact uploaded again is kept once,
-    the same answers are accepted again, and a processing request joins the
-    run it already started. So a call the server answers while briefly
-    unavailable is sent again after a pause, up to ``_SERVER_CALL_ATTEMPTS``
-    times. A call it still does not complete fails the attempt with
+    Every call it makes is safe to send again: held bodies and stored extras
+    are reads, a manifest sent again is answered with the requests first
+    recorded for it, an input or artifact uploaded again is kept once, and
+    the same answers are accepted again. So a call the server answers while
+    briefly unavailable is sent again after each of ``_SERVER_CALL_PAUSES``.
+    A call it still does not complete fails the attempt with
     :class:`AcquisitionCallFailed`, and the job store runs a retryable
     failure again as a new attempt, after its backoff.
     """
@@ -2977,18 +2976,21 @@ class _ClientAcquisitionTransport:
     async def _send(self, call: Callable[..., dict[str, Any]], **arguments: Any) -> dict[str, Any]:
         """The server's answer to one call of the attempt, sent again while the server is briefly unavailable."""
 
-        for attempt in range(1, _SERVER_CALL_ATTEMPTS + 1):
-            response = await asyncio.to_thread(
-                call,
+        def send() -> dict[str, Any]:
+            return call(
                 source_id=self._source_id,
                 local_agent_job_id=self._job_id,
                 local_agent_attempt_count=self._attempt_count,
                 **arguments,
             )
-            if attempt == _SERVER_CALL_ATTEMPTS or not _server_briefly_unavailable(response):
-                return response
-            await self._sleep(2**attempt)
-        raise AssertionError("unreachable")
+
+        response = await asyncio.to_thread(send)
+        for pause in _SERVER_CALL_PAUSES:
+            if not _server_briefly_unavailable(response):
+                break
+            await self._sleep(pause)
+            response = await asyncio.to_thread(send)
+        return response
 
     def _checked(self, response: dict[str, Any], what: str) -> dict[str, Any]:
         _raise_if_local_agent_lease_not_current(response)
@@ -3054,13 +3056,6 @@ class _ClientAcquisitionTransport:
             ),
             "submitting the acquisition answers",
         )
-
-    async def start_processing(self) -> dict[str, Any]:
-        """Ask the server to process the attempt's acquisition; the answer is returned as the server gave it."""
-
-        response = await self._send(self._client.start_source_processing)
-        _raise_if_local_agent_lease_not_current(response)
-        return response
 
 
 def _run_cloud_document_acquisition_job(
@@ -3164,7 +3159,15 @@ def _run_cloud_document_acquisition_job(
             "error_type": type(exc).__name__,
             "retryable": failure_retryable(exc),
         }
-    sync_result = asyncio.run(transport.start_processing())
+    # Processing is asked for once: the request joins the attempt's run only
+    # while that run is active, so a request sent again after it ended would
+    # start another. A failed request is retried as a new attempt.
+    sync_result = client.start_source_processing(
+        source_id=source_id,
+        local_agent_job_id=job_id,
+        local_agent_attempt_count=attempt_count,
+    )
+    _raise_if_local_agent_lease_not_current(sync_result)
     result: dict[str, Any] = {
         "operation": operation,
         "source_id": source_id,
