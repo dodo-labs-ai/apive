@@ -33,7 +33,7 @@ from memforge.local_agent.device_report import (
     declared_acquisition_contracts,
 )
 from memforge.local_agent.document_acquisition import acquisition_job_config
-from memforge.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
+from memforge.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS, device_site_tokens
 from memforge.local_agent.source_contract import (
     LOCAL_AGENT_LANES,
     LocalAgentLane,
@@ -104,6 +104,24 @@ class LocalAgentJobResponse(BaseModel):
     finished_at: str | None
 
 
+class LocalAgentDeviceSiteToken(BaseModel):
+    """A site's token the device keeps, which serves its type's Sources at the origin on that device."""
+
+    source_type: str = Field(description="The document type the token is kept for.")
+    origin: str = Field(
+        description=(
+            "The site's origin, as the device report names it: the scheme and host in lower case, a default port "
+            "left out."
+        ),
+    )
+    sources: int = Field(
+        description=(
+            "How many Sources on the device use the token, in every workspace: each whose check is accepted or "
+            "pending, not refused. It names none of them."
+        ),
+    )
+
+
 class LocalAgentDeviceStatus(BaseModel):
     device_id: str
     name: str
@@ -116,6 +134,12 @@ class LocalAgentDeviceStatus(BaseModel):
     )
     status: Literal["online", "offline"]
     last_seen_at: str
+    site_tokens: list[LocalAgentDeviceSiteToken] = Field(
+        description=(
+            "The site tokens the device keeps, from its latest report: each one at least one Source on the device "
+            "uses. A token typed for one of these sites replaces it for those Sources."
+        ),
+    )
 
 
 class LocalAgentDeviceSource(BaseModel):
@@ -371,10 +395,13 @@ def build_local_agent_host_router() -> APIRouter:
     async def read_local_agent_status(request: Request):
         """Each of the caller's devices by its latest report, online while that report is recent.
 
-        It also names the caller's device Sources with the device that
-        executes each, and the server's version and acquisition contracts,
-        from which a device tells, per Source it executes, whether it is
-        ready, waits for a credential or a folder, or waits for an update.
+        Each device names the site tokens it keeps, with how many Sources
+        on it use each, in every workspace, so Configure tells before a Source
+        is saved on the device whether it would use a token kept there. It
+        also names the caller's device Sources with the device that executes
+        each, and the server's version and acquisition contracts, from which a
+        device tells, per Source it executes, whether it is ready, waits for a
+        credential or a folder, or waits for an update.
         """
 
         requester = resolve_request_principal(request)
@@ -391,6 +418,7 @@ def build_local_agent_host_router() -> APIRouter:
                     else "offline"
                 ),
                 "last_seen_at": device.last_seen_at.isoformat(),
+                "site_tokens": device_site_tokens(device.report),
             }
             for device in await _broker(request).list_local_agent_devices(requester)
         ]

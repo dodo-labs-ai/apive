@@ -3394,6 +3394,33 @@
         "title": "LocalAgentDeviceRemovedResponse",
         "type": "object"
       },
+      "LocalAgentDeviceSiteToken": {
+        "description": "A site's token the device keeps, which serves its type's Sources at the origin on that device.",
+        "properties": {
+          "origin": {
+            "description": "The site's origin, as the device report names it: the scheme and host in lower case, a default port left out.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "source_type": {
+            "description": "The document type the token is kept for.",
+            "title": "Source Type",
+            "type": "string"
+          },
+          "sources": {
+            "description": "How many Sources on the device use the token, in every workspace: each whose check is accepted or pending, not refused. It names none of them.",
+            "title": "Sources",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_type",
+          "origin",
+          "sources"
+        ],
+        "title": "LocalAgentDeviceSiteToken",
+        "type": "object"
+      },
       "LocalAgentDeviceSource": {
         "description": "A Source whose acquisition runs on one of the caller's devices, with its configuration without secrets.",
         "properties": {
@@ -3459,6 +3486,14 @@
             "title": "Name",
             "type": "string"
           },
+          "site_tokens": {
+            "description": "The site tokens the device keeps, from its latest report: each one at least one Source on the device uses. A token typed for one of these sites replaces it for those Sources.",
+            "items": {
+              "$ref": "#/components/schemas/LocalAgentDeviceSiteToken"
+            },
+            "title": "Site Tokens",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "online",
@@ -3478,7 +3513,8 @@
           "version",
           "acquisition_contracts",
           "status",
-          "last_seen_at"
+          "last_seen_at",
+          "site_tokens"
         ],
         "title": "LocalAgentDeviceStatus",
         "type": "object"
@@ -12380,7 +12416,7 @@
     },
     "/api/cloud/local-agent/status": {
       "get": {
-        "description": "Each of the caller's devices by its latest report, online while that report is recent.\n\nIt also names the caller's device Sources with the device that\nexecutes each, and the server's version and acquisition contracts,\nfrom which a device tells, per Source it executes, whether it is\nready, waits for a credential or a folder, or waits for an update.",
+        "description": "Each of the caller's devices by its latest report, online while that report is recent.\n\nEach device names the site tokens it keeps, with how many Sources\non it use each, in every workspace, so Configure tells before a Source\nis saved on the device whether it would use a token kept there. It\nalso names the caller's device Sources with the device that executes\neach, and the server's version and acquisition contracts, from which a\ndevice tells, per Source it executes, whether it is ready, waits for a\ncredential or a folder, or waits for an update.",
         "operationId": "read_local_agent_status_api_cloud_local_agent_status_get",
         "responses": {
           "200": {

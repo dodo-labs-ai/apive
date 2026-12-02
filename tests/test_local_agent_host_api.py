@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from memforge.config import AppConfig
 from memforge.local_agent.broker import DeviceSourceDirectory
+from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason, SourceToken
 from memforge.server.admin_api import create_admin_app
 from memforge.server.local_agent_host_api import build_local_agent_host_router
 from memforge.storage.database import Database
@@ -118,6 +119,58 @@ def test_a_daemon_reads_and_releases_the_device_sources_of_every_workspace_it_se
     assert sorted(removed.json()["source_ids"]) == ["src-alpha", "src-beta"]
     assert [source["execution_device_id"] for source in beta.sources] == [None, "dev-desk"]
     assert asyncio.run(broker.list_local_agent_devices(OWNER)) == []
+
+
+def test_each_device_names_the_site_tokens_it_keeps_with_how_many_sources_use_each(broker):
+    wiki = "confluence https://wiki.example.test"
+    alpha, beta = _Workspace(_wiki("src-alpha")), _Workspace(_wiki("src-beta"))
+    client = _host(broker, _Workspaces({OWNER: {"team_alpha": alpha, "team_beta": beta}}))
+    sources = {
+        "src-alpha": DeviceSourceReadiness(token=SourceToken(scope="site", site=wiki, check="accepted")),
+        # A Source of the other workspace, and one of a workspace the owner has left: both use the token.
+        "src-beta": DeviceSourceReadiness(token=SourceToken(scope="site", site=wiki, check="pending")),
+        "src-left": DeviceSourceReadiness(token=SourceToken(scope="site", site=wiki, check="accepted")),
+        # The token was refused for this one, which does not use it.
+        "src-refused": DeviceSourceReadiness(
+            reasons=(NotReadyReason(kind="credential"),),
+            token=SourceToken(scope="site", site=wiki, check="refused"),
+        ),
+        "src-own": DeviceSourceReadiness(token=SourceToken(scope="source")),
+        "src-issues": DeviceSourceReadiness(
+            token=SourceToken(scope="site", site="jira https://wiki.example.test", check="accepted")
+        ),
+        # A site whose token every Source was refused for shows no token anyone uses.
+        "src-gone": DeviceSourceReadiness(
+            reasons=(NotReadyReason(kind="credential"),),
+            token=SourceToken(scope="site", site="github_repo https://github.example.com", check="refused"),
+        ),
+    }
+    asyncio.run(broker.record_local_agent_device(user_id=OWNER, device=device_report(not_ready=sources)))
+    asyncio.run(
+        broker.record_local_agent_device(
+            user_id=OTHER, device=device_report(not_ready=sources, device_id="dev-other", name="Other")
+        )
+    )
+
+    status = client.get("/api/cloud/local-agent/status").json()
+    [device] = status["devices"]
+
+    # Counts only: no Source is named, whichever workspace it belongs to.
+    assert device["site_tokens"] == [
+        {"source_type": "confluence", "origin": "https://wiki.example.test", "sources": 3},
+        {"source_type": "jira", "origin": "https://wiki.example.test", "sources": 1},
+    ]
+
+
+def test_a_device_report_names_a_sites_token_by_its_type_and_origin(broker):
+    client = _host(broker, _Workspaces({OWNER: {}}))
+    report = device_report().to_payload()
+    token = {"scope": "site", "site": "wiki", "check": "accepted"}
+    report["sources"] = {"src-a": {"ready": True, "reasons": [], "token": token}}
+
+    response = client.post("/api/cloud/local-agent/jobs/lease", json={"limit": 1, "device": report})
+
+    assert response.status_code == 422
 
 
 def test_a_job_is_read_only_by_its_people_while_its_workspace_is_served(broker):

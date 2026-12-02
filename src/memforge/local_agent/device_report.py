@@ -124,8 +124,11 @@ class SourceToken:
             if self.site is not None or self.check is not None:
                 raise ValueError("a Source's own token names no site or check")
         elif self.scope == "site":
-            if not isinstance(self.site, str) or not self.site or len(self.site) > DEVICE_SITE_MAX_CHARS:
+            if not isinstance(self.site, str) or len(self.site) > DEVICE_SITE_MAX_CHARS:
                 raise ValueError("a site's token names its site")
+            source_type, _, origin = self.site.partition(" ")
+            if not source_type or not origin:
+                raise ValueError("a site's token names its site as its type and origin")
             if self.check not in SITE_TOKEN_CHECKS:
                 raise ValueError(f"a site's token check is one of {', '.join(SITE_TOKEN_CHECKS)}")
         else:
@@ -229,6 +232,23 @@ class DeviceReport:
         """The Sources the device reports ready to run."""
 
         return frozenset(source_id for source_id, readiness in self.sources.items() if readiness.ready)
+
+    def site_token_users(self) -> dict[str, frozenset[str]]:
+        """The Sources that use each site's token the device keeps, by site key.
+
+        A Source uses its site's token while the report names that token for
+        it and its check is not ``refused``: ``accepted``, or ``pending``
+        until the device has the provider's answer. A site has an entry while
+        at least one Source uses its token; the device may still keep a token
+        every Source was refused for, which no entry shows.
+        """
+
+        users: dict[str, set[str]] = {}
+        for source_id, readiness in self.sources.items():
+            token = readiness.token
+            if token is not None and token.scope == "site" and token.site is not None and token.check != "refused":
+                users.setdefault(token.site, set()).add(source_id)
+        return {site: frozenset(source_ids) for site, source_ids in users.items()}
 
     def to_payload(self) -> dict[str, Any]:
         return {

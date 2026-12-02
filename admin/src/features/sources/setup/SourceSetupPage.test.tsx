@@ -588,16 +588,16 @@ test("a server source moves to My computer through the executor change, and empt
 /**
  * The routes of a server Source that Save changes moves to My computer: the executor change, after which the Sources
  * list answers it as running on Alex's MacBook for `site` (wiki.example.com unless given), which has not reported it
- * yet, beside `others`, and the jobs of a token entry, or `store` instead.
+ * yet, and the jobs of a token entry, or `store` instead.
  */
 function moveToDeviceRoutes(
   created: Parameters<typeof setupJobRoutes>[1],
-  { store, site = WIKI, others = [] }: { store?: FakeSetupJob; site?: string | null; others?: Source[] } = {},
+  { store, site = WIKI }: { store?: FakeSetupJob; site?: string | null } = {},
 ): Record<string, Route> {
   let current: Source = makeSource({ config: CONFLUENCE_CONFIG });
   return {
     ...setupJobRoutes(tokenEntryJobs(store), created),
-    "GET /api/v1/sources": () => ({ data: [current, ...others] }),
+    "GET /api/v1/sources": () => ({ data: [current] }),
     "PUT /api/v1/sources/src-wiki/executor": () => {
       current = deviceSource("secret", { connection_status: null }, site);
       return { executor: "device", cancelled_jobs: 0 };
@@ -623,7 +623,7 @@ test("a server source moving to My computer shows the computer's card in the tok
   expect(field).toHaveValue("token-2");
   // The type names its site by the Wiki URL, so the card asks what the token is used for, starting with the site.
   expect(within(card).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
-  expect(field).toHaveAccessibleDescription("Kept on Alex's MacBook.");
+  expect(field).toHaveAccessibleDescription("Kept on Alex's MacBook. Other Confluence sources at wiki.example.com on Alex's MacBook use it too.");
   // Save changes stays the page's one action; the card has no Save token of its own before the source runs there.
   expect(within(card).queryByRole("button", { name: "Save token" })).not.toBeInTheDocument();
   await userEvent.clear(field);
@@ -826,28 +826,217 @@ test("leaving while Create source enters the typed token asks nothing, since the
   expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
 });
 
-test("the chosen computer's card says a site's token is checked again with the sources there that use it", async () => {
-  const siteToken: DeviceToken = { scope: "site", check: "accepted", shared_with: [{ id: "src-epics", name: "Epics" }], other_sources: 0 };
-  const release = deviceSource("secret", { id: "src-release", name: "Release notes", ...READY }, WIKI, siteToken);
+/** The viewer's computer, which keeps the Confluence token for wiki.example.com that `sources` Sources there use. */
+function keepsWikiToken(sources = 2) {
+  return makeLocalSyncStatus([makeDevice({ site_tokens: [{ source_type: "confluence", origin: WIKI, sources }] })]);
+}
+
+test("a chosen computer that keeps the site's token says the source uses it, and Save changes only moves the source", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const { calls } = renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { ...moveToDeviceRoutes(created), "GET /api/cloud/local-agent/status": () => keepsWikiToken() },
+  });
+
+  // A token typed for the server stays in the form, but the closed fields never enter it.
+  await userEvent.type(await screen.findByLabelText("Personal Access Token"), "server-token");
+  await chooseMyComputer();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).getByRole("status")).toHaveTextContent("Uses Alex's MacBook's token");
+  expect(
+    within(card).getByText(
+      "Alex's MacBook keeps one Confluence token for wiki.example.com, which 2 sources use. This source uses it too once saved, and Alex's MacBook checks it then.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  expect(within(card).queryByRole("radio")).not.toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Replace token" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki/executor")).toEqual({ executor: "device", execution_device_id: "dev-1" });
+  expect(await within(await screen.findByRole("region", { name: "Your computer" })).findByText("Waiting for Alex's MacBook")).toBeInTheDocument();
+  expect(created).toEqual([]);
+  expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
+});
+
+test("Replace token on the chosen computer's card opens the fields for the site, and Save changes enters the typed token", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const routes = moveToDeviceRoutes(created);
+  const queue = routes["POST /api/v1/local-agent/jobs"]!;
+  const release: Partial<Record<string, () => void>> = {};
+  routes["POST /api/v1/local-agent/jobs"] = async (request) => {
+    const { operation } = (await request.clone().json()) as { operation: string };
+    await new Promise<void>((resolve) => (release[operation] = resolve));
+    return queue(request);
+  };
   renderSetup("/sources/src-wiki/settings?step=connection", {
-    sources: [makeSource({ config: CONFLUENCE_CONFIG }), release],
-    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus() },
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { ...routes, "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
   });
 
   await chooseMyComputer();
   const card = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.click(within(card).getByRole("button", { name: "Replace token" }));
+  expect(within(card).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
   expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
-    "Kept on Alex's MacBook. Alex's MacBook then checks it again with the other sources that use it.",
+    "Replaces the token Alex's MacBook keeps for wiki.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
   );
+  // Cancel closes the fields again, dropping what was typed, and the card says the source uses the kept token.
+  await userEvent.type(within(card).getByLabelText("Personal Access Token"), "dropped-token");
+  await userEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+  expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  await waitFor(() => expect(within(card).getByText("Uses Alex's MacBook's token").closest("[tabindex='-1']")).toHaveFocus());
+
+  await userEvent.click(within(card).getByRole("button", { name: "Replace token" }));
+  expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("");
+  await userEvent.type(within(card).getByLabelText("Personal Access Token"), "rotated-token");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  // The card keeps the fields it enters the token from, held, until the entry ends.
+  const entering = () => {
+    const held = within(screen.getByRole("region", { name: "Your computer" }));
+    expect(held.getByLabelText("Personal Access Token")).toBeDisabled();
+    expect(held.queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
+    expect(held.queryByRole("button", { name: "Replace token" })).not.toBeInTheDocument();
+  };
+  await screen.findByRole("button", { name: "Waiting for Alex's MacBook…" });
+  entering();
+  await waitFor(() => expect(release.credential_key).toBeDefined());
+  release.credential_key!();
+  await screen.findByRole("button", { name: "Checking the token…" });
+  entering();
+  await waitFor(() => expect(release.credential_store).toBeDefined());
+  release.credential_store!();
+
+  expect(await screen.findByText("Token saved")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+  expect(created[1]).toMatchObject({ source_id: "src-wiki", device_id: "dev-1", payload: { scope: "site" } });
+  expect(JSON.stringify(created)).not.toContain("rotated-token");
+});
+
+test("the chosen computer's card recognises a site's token that only another workspace's sources use", async () => {
+  // This workspace lists no other source on the computer; the server counts the computer's sources in every workspace.
+  renderSetup("/sources/new/confluence?step=connection", {
+    routes: { "GET /api/v1/sources": () => ({ data: [] }), "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
+  });
+
+  await chooseMyComputer();
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "HTTPS://Wiki.Example.com:443/display/PAY");
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).getByText("Uses Alex's MacBook's token")).toBeInTheDocument();
+  expect(within(card).getByText(/which 1 source uses\./)).toBeInTheDocument();
+  expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+});
+
+/** Mistypes the Wiki URL as wiki.example.co, a site the computer keeps no token for, which a typed "m" fixes. */
+async function mistypeWikiUrl() {
+  const url = screen.getByLabelText("Wiki URL");
+  await userEvent.clear(url);
+  await userEvent.type(url, "https://wiki.example.co");
+}
+
+test("a token typed in the open fields stays open to replace the site's kept token once the Wiki URL names that site", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { ...moveToDeviceRoutes(created), "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
+  });
+
+  await chooseMyComputer();
+  await mistypeWikiUrl();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(card).getByLabelText("Personal Access Token"), "typed-token-123");
+  // Fixing the Wiki URL names the site the computer keeps a token for; the typed token now replaces it.
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "m");
+  expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
+  expect(within(card).queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
+  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
+    "Replaces the token Alex's MacBook keeps for wiki.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  expect(await screen.findByText("Token saved")).toBeInTheDocument();
+  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
+});
+
+test("a token typed in the open fields stays open to replace the kept token when Change computer picks a computer that keeps it", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: {
+      "GET /api/cloud/local-agent/status": () =>
+        makeLocalSyncStatus([
+          makeDevice(),
+          makeDevice({
+            device_id: "dev-desktop",
+            name: "Alex's desktop",
+            site_tokens: [{ source_type: "confluence", origin: WIKI, sources: 1 }],
+          }),
+        ]),
+    },
+  });
+
+  await chooseMyComputer();
+  await userEvent.click(await screen.findByRole("radio", { name: /Alex's MacBook/ }));
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  await userEvent.type(within(card).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.click(within(card).getByRole("button", { name: "Change computer" }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Alex's desktop/ }));
+
+  const desktop = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(desktop).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
+  expect(within(desktop).queryByText("Uses Alex's desktop's token")).not.toBeInTheDocument();
+  expect(within(desktop).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
+    "Replaces the token Alex's desktop keeps for wiki.example.com, which 1 other source uses. Alex's desktop then checks it again with that source.",
+  );
+});
+
+test("empty fields close once the Wiki URL names a site the chosen computer keeps a token for", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
+  });
+
+  await chooseMyComputer();
+  await mistypeWikiUrl();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).getByLabelText("Personal Access Token")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "m");
+  expect(within(card).getByText("Uses Alex's MacBook's token")).toBeInTheDocument();
+  expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+});
+
+test("a chosen computer without the site's token keeps the fields open and says what storing it for the site means", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: {
+      "GET /api/cloud/local-agent/status": () =>
+        makeLocalSyncStatus([
+          makeDevice({
+            site_tokens: [
+              { source_type: "confluence", origin: "https://docs.example.com", sources: 2 },
+              { source_type: "jira", origin: WIKI, sources: 1 },
+            ],
+          }),
+        ]),
+    },
+  });
+
+  await chooseMyComputer();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
+  expect(within(card).getByLabelText("Personal Access Token")).toBeInTheDocument();
+  expect(within(card).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
+  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
+    "Kept on Alex's MacBook. Other Confluence sources at wiki.example.com on Alex's MacBook use it too.",
+  );
+  expect(within(card).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });
 
 test("a token typed before the move is kept for this source alone when Use it for says so, keeping what was typed", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const siteToken: DeviceToken = { scope: "site", check: "accepted", shared_with: [], other_sources: 0 };
-  const release = deviceSource("secret", { id: "src-release", name: "Release notes", ...READY }, WIKI, siteToken);
   renderSetup("/sources/src-wiki/settings?step=connection", {
-    sources: [makeSource({ config: CONFLUENCE_CONFIG }), release],
-    routes: moveToDeviceRoutes(created, { others: [release] }),
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: moveToDeviceRoutes(created),
   });
 
   await chooseMyComputer();
@@ -855,7 +1044,7 @@ test("a token typed before the move is kept for this source alone when Use it fo
   await userEvent.type(within(card).getByLabelText("Personal Access Token"), "own-token");
   await userEvent.click(within(card).getByRole("radio", { name: "This source only" }));
   expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("own-token");
-  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription("Kept on Alex's MacBook.");
+  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription("Kept on Alex's MacBook for this source only.");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
   const kept = await screen.findByText("wiki.example.com accepted it. Alex's MacBook keeps it for this source only.");
@@ -1095,7 +1284,9 @@ test("a device source's token is entered here and reaches its computer sealed, n
   expect(within(step).getByText("Alex's MacBook holds no token for this source yet. Enter it below.")).toBeInTheDocument();
   expect(within(step).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
   expect(within(step).getByRole("radio", { name: "This source only" })).not.toBeChecked();
-  expect(within(step).getByText("Kept on Alex's MacBook.")).toBeInTheDocument();
+  expect(
+    within(step).getByText("Kept on Alex's MacBook. Other Confluence sources at wiki.example.com on Alex's MacBook use it too."),
+  ).toBeInTheDocument();
   const save = within(step).getByRole("button", { name: "Save token" });
   await userEvent.click(save);
   const field = within(step).getByLabelText("Personal Access Token");
@@ -1219,7 +1410,11 @@ test("a site's token shows the sources that share it, and its replacement starts
 
   await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
   expect(within(step).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
-  expect(within(step).getByText("Kept on Alex's MacBook. Alex's MacBook then checks it again with the other sources that use it.")).toBeInTheDocument();
+  expect(
+    within(step).getByText(
+      "Replaces the token Alex's MacBook keeps for wiki.example.com, which 2 other sources use. Alex's MacBook then checks it again with those sources.",
+    ),
+  ).toBeInTheDocument();
   await userEvent.click(within(step).getByRole("button", { name: "Cancel" }));
   expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
 
@@ -1245,7 +1440,7 @@ test("a shared site's token is replaced for this source alone through the scope 
   const step = await screen.findByRole("region", { name: "Your computer" });
   await userEvent.click(within(step).getByRole("button", { name: "Replace token" }));
   await userEvent.click(within(step).getByRole("radio", { name: "This source only" }));
-  expect(within(step).getByText("Kept on Alex's MacBook.")).toBeInTheDocument();
+  expect(within(step).getByText("Kept on Alex's MacBook for this source only.")).toBeInTheDocument();
   await userEvent.type(within(step).getByLabelText("Personal Access Token"), "own-token");
   await userEvent.click(within(step).getByRole("button", { name: "Save token" }));
 
@@ -1289,12 +1484,14 @@ test("a site's token refused for this source opens the fields for a token of its
   ).toBeInTheDocument();
   expect(within(step).getByRole("radio", { name: "This source only" })).toBeChecked();
   expect(
-    within(step).getByText("Kept on Alex's MacBook. Alex's MacBook then deletes its token for wiki.example.com, which no other source uses."),
+    within(step).getByText(
+      "Kept on Alex's MacBook for this source only. Alex's MacBook then deletes its token for wiki.example.com, which no other source uses.",
+    ),
   ).toBeInTheDocument();
   // The site's scope keeps what was typed, and says what storing it there changes.
   await userEvent.type(within(step).getByLabelText("Personal Access Token"), "site-token");
   await userEvent.click(within(step).getByRole("radio", { name: "Every Confluence source at wiki.example.com" }));
-  expect(within(step).getByText("Kept on Alex's MacBook.")).toBeInTheDocument();
+  expect(within(step).getByText("Replaces the token Alex's MacBook keeps for wiki.example.com, which no other source uses.")).toBeInTheDocument();
   expect(within(step).getByLabelText("Personal Access Token")).toHaveValue("site-token");
   await userEvent.click(within(step).getByRole("button", { name: "Save token" }));
 
