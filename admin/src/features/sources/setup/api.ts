@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { projectQueryKeys, unwrap, useApi, type components } from "@/api";
 import { localSyncKeys } from "@/features/local-sync";
-import { sourceKeys } from "../api";
+import { sourceKeys, sourcesQuery } from "../api";
 import type { SourceExecutor } from "../model/localAgentSources";
 
 type Schemas = components["schemas"];
@@ -127,6 +127,13 @@ export function useChangeSourceExecutor(sourceId: string) {
       unwrap(api.PUT("/api/v1/sources/{source_id}/executor", { params: { path: { source_id: sourceId } }, body })),
     onSuccess: invalidate,
   });
+}
+
+/** Reads the Sources list once, through its query, such as right after a Source moved to a device. */
+export function useReadSources() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useCallback(async () => (await queryClient.fetchQuery(sourcesQuery(api))).data, [api, queryClient]);
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {

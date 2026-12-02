@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Info, Laptop, Loader2 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { ChoiceGroup, CopyableCommand, FormField, Notice, StatusBadge, toneText, type Tone } from "@/patterns";
@@ -14,7 +14,16 @@ import type { Source, SourceExecutionDevice } from "../model/types";
 import { useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
 import type { ConfigField } from "./model/configForm";
-import { deviceTokenStep, tokenEntryLine, tokenScopes, type TokenScope } from "./model/deviceToken";
+import {
+  deviceTokenStep,
+  reportedTokenPlace,
+  tokenEntryLine,
+  tokenScopes,
+  type EnteredToken,
+  type TokenPlace,
+  type TokenScope,
+  type TokenScopeOption,
+} from "./model/deviceToken";
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 
@@ -52,14 +61,19 @@ const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: stri
   },
 };
 
-/** Configure's Where it runs: Server or My computer, from the executors the type declares. */
+/**
+ * Configure's Where it runs: Server or My computer, from the executors the type declares; `disabled` while a save
+ * enters a token on the chosen computer.
+ */
 export function WhereItRunsChoice({
   executors,
   value,
+  disabled = false,
   onChange,
 }: {
   executors: readonly SourceExecutor[];
   value: SourceExecutor;
+  disabled?: boolean;
   onChange: (executor: SourceExecutor) => void;
 }) {
   return (
@@ -72,6 +86,7 @@ export function WhereItRunsChoice({
         aria-labelledby="source-executor-label"
         choices={executors.map((executor) => ({ value: executor, ...EXECUTOR_CHOICES[executor] }))}
         value={value}
+        disabled={disabled}
         onValueChange={(next) => onChange(next as SourceExecutor)}
       />
     </div>
@@ -83,18 +98,30 @@ export function WhereItRunsChoice({
  * reports, with name, version and state, one of which runs the Source (a
  * single device is chosen already), and the step that makes the chosen one
  * ready while it is not. Save then makes the chooser the execution owner
- * and the chosen device the execution device. `moving` says the Source runs
- * on another device now; for a type whose configuration names a folder on
- * the device, that computer's folder becomes the Source.
+ * and the chosen device the execution device, which keeps the Source's
+ * credential. `moving` says the Source runs on another device now; for a
+ * type whose configuration names a folder on the device, that computer's
+ * folder becomes the Source. `onCancel` keeps the computer chosen before the
+ * choice opened.
  */
-export function DeviceChoicePanel({ choice, moving, namesDeviceFolder }: { choice: DeviceChoice; moving: boolean; namesDeviceFolder: boolean }) {
+export function DeviceChoicePanel({
+  choice,
+  moving,
+  namesDeviceFolder,
+  onCancel,
+}: {
+  choice: DeviceChoice;
+  moving: boolean;
+  namesDeviceFolder: boolean;
+  onCancel?: () => void;
+}) {
   const step = choice.step ? DEVICE_STEPS[choice.step] : null;
   return (
     <section aria-label="Your computers" className="space-y-3 rounded-lg border p-4">
       <p className="text-sm text-muted-foreground">
         {namesDeviceFolder
           ? "The chosen computer runs this source, and its folder picker opens there."
-          : "The chosen computer runs this source. After you save, you enter its credential here and it is stored on that computer."}
+          : "The chosen computer runs this source and keeps its credential."}
       </p>
       {moving && namesDeviceFolder ? (
         <Notice tone="warn" icon={AlertTriangle} title="The new computer's folder becomes the source">
@@ -143,6 +170,13 @@ export function DeviceChoicePanel({ choice, moving, namesDeviceFolder }: { choic
             ))}
         </>
       )}
+      {onCancel ? (
+        <div>
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -207,6 +241,49 @@ function StatusLine({ title, summary, tone }: { title: string; summary: string; 
   );
 }
 
+/** The token a device reports for the Source: fields a change opened stay open until it changes. */
+function tokenReport(device: SourceExecutionDevice | null | undefined): string {
+  return `${device?.token?.scope ?? "none"} ${device?.token?.check ?? ""}`;
+}
+
+/** The token report with the Source's readiness: a token saved on this page shows as saved until it changes. */
+function readinessReport(source: Source): string {
+  return `${tokenReport(source.execution?.device)} ${source.connection_status?.state ?? ""} ${source.connection_status?.reason ?? ""}`;
+}
+
+/**
+ * A computer as one card, for it is an object of its own: a tinted header naming it with its state and, for whoever
+ * may change where the Source runs (`onChangeComputer`), Change computer, over a body holding what the Source needs
+ * there.
+ */
+function DeviceCard({
+  name,
+  state,
+  onChangeComputer,
+  children,
+}: {
+  name: string;
+  state: ChooserDevice["state"];
+  onChangeComputer?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label="Your computer" className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/60 px-4 py-2.5">
+        <Laptop aria-hidden className="size-4 text-muted-foreground" />
+        <span className="text-sm font-medium">{name}</span>
+        <StatusBadge tone={DEVICE_STATES[state].tone}>{DEVICE_STATES[state].label}</StatusBadge>
+        {onChangeComputer ? (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onChangeComputer}>
+            Change computer
+          </Button>
+        ) : null}
+      </div>
+      <div className="space-y-3 px-4 py-4">{children}</div>
+    </section>
+  );
+}
+
 /**
  * A Source that runs on its execution device, as Configure shows it after
  * the type's own fields, where a server Source shows its credential: one
@@ -221,26 +298,45 @@ function StatusLine({ title, summary, tone }: { title: string; summary: string; 
  * `credential_check` job. For a token, the owner sees which token the device
  * uses and which other Sources share it (`deviceTokenStep`), and the fields
  * ask what it is used for. Once a token is saved, focus moves to the status,
- * since the fields it was typed in close. `typeLabel` is the type's display
- * name.
+ * since the fields it was typed in close. `entered` is a token Save changes
+ * entered as the Source moved to this device, shown as Save token's own
+ * result: Token saved, or its refusal over open fields; `onEnteredShown` hands
+ * it back once shown, so a later mount shows what the device reports.
+ * `typeLabel` is the type's display name.
  */
 export function DeviceSetupStep({
   source,
   typeLabel,
   tokenFields,
+  entered = null,
+  onEnteredShown,
   onChangeComputer,
 }: {
   source: Source;
   typeLabel: string;
   tokenFields: readonly ConfigField[];
+  entered?: EnteredToken | null;
+  onEnteredShown?: () => void;
   onChangeComputer?: () => void;
 }) {
   const signIn = useCredentialCheck();
   const status = useRef<HTMLDivElement>(null);
   // The fields a change opened, for the token in use then: a report of another token, or another check, closes them.
-  const [changing, setChanging] = useState<{ scope: TokenScope; token: string } | null>(null);
+  const [changing, setChanging] = useState<{ scope: TokenScope; token: string } | null>(() =>
+    entered?.refusal ? { scope: entered.scope, token: tokenReport(source.execution?.device) } : null,
+  );
   // The scope of a token this page saved, for the report then: the step shows it until the token or the readiness changes.
-  const [savedFor, setSavedFor] = useState<{ scope: TokenScope; report: string } | null>(null);
+  const [savedFor, setSavedFor] = useState<{ scope: TokenScope; report: string } | null>(() =>
+    entered && !entered.refusal ? { scope: entered.scope, report: readinessReport(source) } : null,
+  );
+  // Why the token Save changes entered was not stored, for the token in use then: shown at the fields until the owner
+  // closes them, opens them anew or saves again, or a report of another token or another check arrives.
+  const [refusalFor, setRefusal] = useState<{ message: string; token: string } | null>(() =>
+    entered?.refusal ? { message: entered.refusal, token: tokenReport(source.execution?.device) } : null,
+  );
+  useEffect(() => {
+    if (entered) onEnteredShown?.();
+  }, [entered, onEnteredShown]);
   const device = source.execution?.device;
   if (!device) return null;
   const owner = source.ownership.viewer_is_execution_owner;
@@ -249,20 +345,26 @@ export function DeviceSetupStep({
   const entersToken = owner && device.credential === "secret";
   const folders = missingFolders(device);
   const deviceName = device.name ?? "its owner's computer";
-  const reported = `${device.token?.scope ?? "none"} ${device.token?.check ?? ""}`;
-  const report = `${reported} ${source.connection_status?.state ?? ""} ${source.connection_status?.reason ?? ""}`;
+  const reported = tokenReport(device);
+  const report = readinessReport(source);
   const saved = savedFor?.report === report ? savedFor.scope : null;
   const token = entersToken
     ? deviceTokenStep(device, ready ? "ready" : needsCredential ? "needs_credential" : "waiting", typeLabel, deviceName, saved)
     : null;
   const open = changing?.token === reported ? changing.scope : null;
+  const refusal = refusalFor?.token === reported ? refusalFor.message : null;
   const change = (scope: TokenScope) => {
     setSavedFor(null);
+    setRefusal(null);
     setChanging({ scope, token: reported });
   };
-  const close = () => setChanging(null);
+  const close = () => {
+    setChanging(null);
+    setRefusal(null);
+  };
   const closeSaved = (scope: TokenScope) => {
     setChanging(null);
+    setRefusal(null);
     setSavedFor({ scope, report });
     requestAnimationFrame(() => status.current?.focus());
   };
@@ -299,8 +401,9 @@ export function DeviceSetupStep({
             typeLabel={typeLabel}
             fields={tokenFields}
             scope={fieldsScope}
+            refusal={refusal}
             onSaved={closeSaved}
-            onCancel={open !== null ? close : undefined}
+            onCancel={open !== null && token.entry === null ? close : undefined}
           />
         ) : null;
       return (
@@ -362,24 +465,98 @@ export function DeviceSetupStep({
   };
 
   return (
-    <section aria-label="Your computer" className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/60 px-4 py-2.5">
-        <Laptop aria-hidden className="size-4 text-muted-foreground" />
-        <span className="text-sm font-medium">{deviceName}</span>
-        <StatusBadge tone={DEVICE_STATES[device.state].tone}>{DEVICE_STATES[device.state].label}</StatusBadge>
-        {onChangeComputer ? (
-          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onChangeComputer}>
-            Change computer
-          </Button>
-        ) : null}
+    <DeviceCard name={deviceName} state={device.state} onChangeComputer={onChangeComputer}>
+      {showsFields ? null : <p className="text-sm leading-none font-medium">{bodyLabel}</p>}
+      <div ref={status} tabIndex={-1} className="space-y-3 outline-none">
+        {credential()}
       </div>
-      <div className="space-y-3 px-4 py-4">
-        {showsFields ? null : <p className="text-sm leading-none font-medium">{bodyLabel}</p>}
-        <div ref={status} tabIndex={-1} className="space-y-3 outline-none">
-          {credential()}
+    </DeviceCard>
+  );
+}
+
+/**
+ * The computer chosen in Where it runs for a Source not saved on it yet, in the place a saved device Source shows its
+ * device and a server Source its token: one card, as a saved device Source's, with the computer's state and Change
+ * computer while the person has another computer (`onChangeComputer`). Its body holds the type's token fields
+ * (`tokenFields`), whose `values` are the form's own, so a token typed for the server stays when Where it runs changes.
+ * For a configuration with a site (`place`, from the type's `credential_site_field`), they ask Use it for, as a saved
+ * Source's do, with `scope` chosen, the Source's own without a site; the line under them says what storing it changes
+ * for the Sources there. Save changes saves the Source on the computer, then enters a typed token there through sealed
+ * token entry with the chosen scope; empty fields only move the Source. While the computer is offline or needs an
+ * update, the page's submit (`submitLabel`, Save changes or Create source) waits, and the card says why and how to fix
+ * it above the fields, which keep what was typed. `entering` holds the fields while the entry runs.
+ */
+export function ChosenDeviceStep({
+  device,
+  typeLabel,
+  tokenFields,
+  values,
+  place,
+  scope,
+  submitLabel,
+  entering,
+  onChange,
+  onScopeChange,
+  onChangeComputer,
+}: {
+  device: ChooserDevice;
+  typeLabel: string;
+  tokenFields: readonly ConfigField[];
+  values: Readonly<Record<string, unknown>>;
+  place: TokenPlace;
+  scope: TokenScope;
+  submitLabel: string;
+  entering: boolean;
+  onChange: (key: string, value: string) => void;
+  onScopeChange: (scope: TokenScope) => void;
+  onChangeComputer?: () => void;
+}) {
+  const waiting = device.state === "online" ? null : DEVICE_STEPS[device.state === "offline" ? "start" : "update"];
+  const body = (): ReactNode => {
+    if (tokenFields.length === 0) {
+      return <p className="text-xs text-muted-foreground">After you save, this card shows what {device.name} needs to sync this source.</p>;
+    }
+    if (!canSealTokens()) {
+      return (
+        <>
+          <p className="text-sm leading-none font-medium">{tokenFields[0]!.label}</p>
+          <HttpsHint />
+        </>
+      );
+    }
+    return (
+      <div role="group" aria-label="Token" className="space-y-3">
+        <TokenFields
+          fields={tokenFields}
+          values={values}
+          disabled={entering}
+          onChange={onChange}
+          scopes={tokenScopes(place.site, typeLabel)}
+          scope={scope}
+          onScopeChange={onScopeChange}
+          line={tokenEntryLine(place, scope, device.name)}
+        />
+      </div>
+    );
+  };
+  return (
+    <DeviceCard name={device.name} state={device.state} onChangeComputer={entering ? undefined : onChangeComputer}>
+      {waiting ? (
+        <div className="space-y-2">
+          <StatusLine
+            title={waiting.title}
+            summary={
+              device.state === "offline"
+                ? `${submitLabel} waits until ${device.name} is online. Run this on that computer to start MemForge.`
+                : `${submitLabel} waits until ${device.name} runs this server's MemForge version. Run this on that computer to update it.`
+            }
+            tone="warn"
+          />
+          {waiting.command ? <CopyableCommand command={waiting.command} /> : null}
         </div>
-      </div>
-    </section>
+      ) : null}
+      {body()}
+    </DeviceCard>
   );
 }
 
@@ -401,76 +578,42 @@ const SCOPE_LINE_ID = "device-token-scope";
 const SCOPE_LABEL_ID = "device-token-scope-label";
 
 /**
- * The fields of a token for a device Source. With a site they offer its
- * scope, the site's token or the Source's own, starting with `scope`; the
- * line under them says what storing it changes for other Sources. Save
- * token seals the token in this page to a one-time key of that computer,
- * which signs in to the provider with it and stores it only when the
- * provider accepts it; a token the provider refuses leaves the stored one as
- * it was, and its refusal shows above the buttons. Save token stays enabled
- * with an empty field and then asks for the value at the field; it is
- * disabled only while the entry runs or the computer cannot take it, which
- * the row then says. Entering a token needs a secure page, which is what
- * WebCrypto requires. `onSaved` runs with the stored scope once the
- * computer stores the token, and `onCancel` closes fields a change opened.
+ * A device token's fields, then, for a token that can be kept for a site (`scopes`), Use it for, starting with `scope`,
+ * and the line that says where the token is kept and what storing it changes (`line`), under the choice or, without
+ * one, under the last field. Changing the scope keeps what was typed. `missing` names the fields that show their
+ * required error; `disabled` holds the fields and the choice while a token is entered. The token fields of a Source on
+ * its device and of the computer chosen before it runs there both draw them.
  */
-function DeviceTokenForm({
-  source,
-  device,
-  deviceName,
-  typeLabel,
+function TokenFields({
   fields,
-  scope: initialScope,
-  onSaved,
-  onCancel,
+  values,
+  missing = new Set(),
+  disabled,
+  onChange,
+  onKeyDown,
+  scopes,
+  scope,
+  onScopeChange,
+  line,
 }: {
-  source: Source;
-  device: SourceExecutionDevice;
-  deviceName: string;
-  typeLabel: string;
   fields: readonly ConfigField[];
+  values: Readonly<Record<string, unknown>>;
+  missing?: ReadonlySet<string>;
+  disabled: boolean;
+  onChange: (key: string, value: string) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  scopes: readonly TokenScopeOption[];
   scope: TokenScope;
-  onSaved: (scope: TokenScope) => void;
-  onCancel?: () => void;
+  onScopeChange: (scope: TokenScope) => void;
+  line: string;
 }) {
-  const [scope, setScope] = useState<TokenScope>(initialScope);
-  const scopes = tokenScopes(device, typeLabel);
-  const line = tokenEntryLine(device, scope, deviceName);
-  const entry = useTokenEntry();
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [tried, setTried] = useState(false);
-  const site = device.credential_site ?? null;
-  const missing = new Set(fields.filter((field) => field.required && !(values[field.key] ?? "").trim()).map((field) => field.key));
-  const reachable = device.state === "online";
-
-  if (!canSealTokens()) return <HttpsHint />;
-
-  function save() {
-    if (entry.isPending || !reachable) return;
-    if (missing.size > 0) {
-      setTried(true);
-      return;
-    }
-    const secrets = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
-    setValues({});
-    setTried(false);
-    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site, scope }, secrets, () => onSaved(scope));
-  }
-
-  /** Enter saves the token, and never submits the Source's form around the step. */
-  function saveOnEnter(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    save();
-  }
-
   return (
-    // A group, not a form: the step sits inside the Source's form, and a nested form's submit would also submit that one.
-    <div role="group" aria-label="Token" className="space-y-3">
+    <>
       {fields.map((field, index) => {
         const id = `device-token-${field.key}`;
-        const error = tried && missing.has(field.key) ? `${field.label} is required.` : undefined;
+        const error = missing.has(field.key) ? `${field.label} is required.` : undefined;
         const last = index === fields.length - 1;
+        const value = values[field.key];
         return (
           <FormField
             key={field.key}
@@ -487,9 +630,10 @@ function DeviceTokenForm({
               autoComplete="new-password"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${id}-error ${SCOPE_LINE_ID}` : SCOPE_LINE_ID}
-              value={values[field.key] ?? ""}
-              onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
-              onKeyDown={saveOnEnter}
+              disabled={disabled}
+              value={typeof value === "string" ? value : ""}
+              onChange={(event) => onChange(field.key, event.target.value)}
+              onKeyDown={onKeyDown}
             />
           </FormField>
         );
@@ -503,8 +647,8 @@ function DeviceTokenForm({
             aria-labelledby={SCOPE_LABEL_ID}
             aria-describedby={SCOPE_LINE_ID}
             value={scope}
-            onValueChange={(value) => setScope(value as TokenScope)}
-            disabled={entry.isPending}
+            onValueChange={(value) => onScopeChange(value as TokenScope)}
+            disabled={disabled}
           >
             {scopes.map((option) => (
               <Label key={option.scope} className="font-normal">
@@ -518,9 +662,97 @@ function DeviceTokenForm({
           </p>
         </div>
       ) : null}
-      {entry.error ? (
+    </>
+  );
+}
+
+/**
+ * The fields of a token for a device Source. With a site they offer its
+ * scope, the site's token or the Source's own, starting with `scope`; the
+ * line under them says what storing it changes for other Sources. Save
+ * token seals the token in this page to a one-time key of that computer,
+ * which signs in to the provider with it and stores it only when the
+ * provider accepts it; a token the provider refuses leaves the stored one as
+ * it was, and its refusal shows above the buttons. Save token stays enabled
+ * with an empty field and then asks for the value at the field; it is
+ * disabled only while the entry runs or the computer cannot take it, which
+ * the row then says. Entering a token needs a secure page, which is what
+ * WebCrypto requires. `refusal` says why a token entered before was not
+ * stored, until Save token runs again. `onSaved` runs with the stored scope
+ * once the computer stores the token, and `onCancel` closes fields a change
+ * opened.
+ */
+function DeviceTokenForm({
+  source,
+  device,
+  deviceName,
+  typeLabel,
+  fields,
+  scope: initialScope,
+  refusal,
+  onSaved,
+  onCancel,
+}: {
+  source: Source;
+  device: SourceExecutionDevice;
+  deviceName: string;
+  typeLabel: string;
+  fields: readonly ConfigField[];
+  scope: TokenScope;
+  refusal: string | null;
+  onSaved: (scope: TokenScope) => void;
+  onCancel?: () => void;
+}) {
+  const [scope, setScope] = useState<TokenScope>(initialScope);
+  const place = reportedTokenPlace(device);
+  const scopes = tokenScopes(place.site, typeLabel);
+  const line = tokenEntryLine(place, scope, deviceName);
+  const entry = useTokenEntry();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [tried, setTried] = useState(false);
+  const missing = new Set(fields.filter((field) => field.required && !(values[field.key] ?? "").trim()).map((field) => field.key));
+  const reachable = device.state === "online";
+  const failure = entry.error ? errorMessage(entry.error) : entry.isIdle ? refusal : null;
+
+  if (!canSealTokens()) return <HttpsHint />;
+
+  function save() {
+    if (entry.isPending || !reachable) return;
+    if (missing.size > 0) {
+      setTried(true);
+      return;
+    }
+    const secrets = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()));
+    setValues({});
+    setTried(false);
+    entry.save({ sourceId: source.id, sourceType: source.type, deviceId: device.id, site: place.site, scope }, secrets, { onSaved: () => onSaved(scope) });
+  }
+
+  /** Enter saves the token, and never submits the Source's form around the step. */
+  function saveOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    save();
+  }
+
+  return (
+    // A group, not a form: the step sits inside the Source's form, and a nested form's submit would also submit that one.
+    <div role="group" aria-label="Token" className="space-y-3">
+      <TokenFields
+        fields={fields}
+        values={values}
+        missing={tried ? missing : undefined}
+        disabled={entry.isPending}
+        onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
+        onKeyDown={saveOnEnter}
+        scopes={scopes}
+        scope={scope}
+        onScopeChange={setScope}
+        line={line}
+      />
+      {failure ? (
         <p role="alert" className="text-xs text-tone-danger-foreground">
-          {errorMessage(entry.error)}
+          {failure}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">

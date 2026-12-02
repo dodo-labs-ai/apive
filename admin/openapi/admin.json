@@ -2804,6 +2804,18 @@
             "title": "Auth Method",
             "type": "string"
           },
+          "credential_site_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The configuration field whose URL names the site a device token can be kept for. The site is that URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every Source of the type at that origin shares the site's token on a device; null when the type keeps a token per Source.",
+            "title": "Credential Site Field"
+          },
           "data_shape": {
             "title": "Data Shape",
             "type": "string"
@@ -2872,7 +2884,8 @@
           "auth_method",
           "data_shape",
           "execution_kinds",
-          "executors"
+          "executors",
+          "credential_site_field"
         ],
         "title": "GeneMetadataResponse",
         "type": "object"

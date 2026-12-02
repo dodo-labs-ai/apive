@@ -16,6 +16,12 @@ export interface TokenEntry {
   scope: "site" | "source";
 }
 
+/** What the page does once the entry ends: the device stored the token, or `error` says why it did not. */
+export interface TokenEntryOutcome {
+  onSaved?: () => void;
+  onFailed?: (error: unknown) => void;
+}
+
 /** What the entry waits for: the computer's one-time key, then the computer signing in with the token. */
 export type TokenEntryStage = "key" | "store";
 
@@ -55,11 +61,12 @@ function keyExpired(error: unknown): boolean {
  * it, and a sync the device runs between the two jobs can outlast it, so an
  * expired key runs the entry once more with a fresh one.
  *
- * `save(entry, secrets, onSaved)` starts it, and calls `onSaved` once the
- * device has stored the token. The token is held in a ref until it is
- * sealed, never in the mutation's variables, which the query cache keeps;
- * `stage` says which job the page waits for. Every list that shows the
- * Source's readiness reads again after.
+ * `save(entry, secrets, { onSaved, onFailed })` starts it, and calls
+ * `onSaved` once the device has stored the token, or `onFailed` with why it
+ * did not. The token is held in a ref until it is sealed, never in the
+ * mutation's variables, which the query cache keeps; `stage` says which job
+ * the page waits for. Every list that shows the Source's readiness reads
+ * again before either is called.
  */
 export function useTokenEntry() {
   const queryClient = useQueryClient();
@@ -109,11 +116,15 @@ export function useTokenEntry() {
   // A second Save before the page re-renders as pending would start a second entry, which the first one's job refuses as busy.
   const saving = useRef(false);
   const save = useCallback(
-    (entry: TokenEntry, token: Record<string, string>, onSaved?: () => void) => {
+    (entry: TokenEntry, token: Record<string, string>, outcome: TokenEntryOutcome = {}) => {
       if (saving.current) return;
       saving.current = true;
       secrets.current = token;
-      mutate(entry, { onSuccess: () => onSaved?.(), onSettled: () => (saving.current = false) });
+      mutate(entry, {
+        onSuccess: () => outcome.onSaved?.(),
+        onError: (error) => outcome.onFailed?.(error),
+        onSettled: () => (saving.current = false),
+      });
     },
     [mutate],
   );

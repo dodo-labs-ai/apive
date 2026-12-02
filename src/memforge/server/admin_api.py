@@ -1829,6 +1829,14 @@ class GeneMetadataResponse(BaseModel):
             "of the device chosen in Where it runs fills."
         ),
     )
+    credential_site_field: str | None = Field(
+        description=(
+            "The configuration field whose URL names the site a device token can be kept for. The site is that "
+            "URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every "
+            "Source of the type at that origin shares the site's token on a device; null when the type keeps a "
+            "token per Source."
+        ),
+    )
 
 
 class ConfigConditionResponse(BaseModel):
@@ -3878,6 +3886,13 @@ def _type_device_location_fields(source_type: str) -> list[str]:
 
     descriptor = source_type_descriptor(source_type)
     return list(descriptor.device_location_fields) if descriptor is not None else []
+
+
+def _type_credential_site_field(source_type: str) -> str | None:
+    """The configuration field of a type whose URL names the site its device tokens are kept for."""
+
+    descriptor = source_type_descriptor(source_type)
+    return descriptor.credential_site_field if descriptor is not None else None
 
 
 def _source_secret_fields(source_type: str) -> tuple[str, ...]:
@@ -6895,6 +6910,7 @@ def create_admin_app(
                 execution_kinds=list(g.execution_kinds),
                 executors=_type_executors(g.name),
                 device_location_fields=_type_device_location_fields(g.name),
+                credential_site_field=_type_credential_site_field(g.name),
             )
             for g in genes
         ]

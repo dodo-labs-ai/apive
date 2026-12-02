@@ -37,11 +37,15 @@ function sourcesAreChanging(sources: Source[]): boolean {
   );
 }
 
+/** The Sources list, as the rows show it and a page reads it once, such as right after a save. */
+export function sourcesQuery(api: ApiClient) {
+  return queryOptions({ queryKey: sourceKeys.list, queryFn: () => unwrap(api.GET("/api/v1/sources")) });
+}
+
 export function useSources() {
   const api = useApi();
   const query = useQuery({
-    queryKey: sourceKeys.list,
-    queryFn: () => unwrap(api.GET("/api/v1/sources")),
+    ...sourcesQuery(api),
     select: (response) => response.data,
     refetchInterval: (current) =>
       sourcesAreChanging(current.state.data?.data ?? EMPTY_SOURCES) ? ACTIVE_POLL_MS : false,
