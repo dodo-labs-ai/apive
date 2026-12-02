@@ -1,5 +1,6 @@
 import type { Tone } from "@/patterns";
-import type { SourceExecutionDevice } from "../../model/types";
+import { credentialSite } from "../../model/credentialSite";
+import type { Source, SourceExecutionDevice } from "../../model/types";
 
 /** Where a token entered for a device Source is kept: the site's token, or the Source's own. */
 export type TokenScope = "site" | "source";
@@ -35,6 +36,61 @@ export interface TokenStep {
   summary: string;
   entry: TokenScope | null;
   change: TokenChange | null;
+}
+
+/**
+ * A token entered with Save changes while a Source moved to a device, which the device step shows once the Source runs
+ * there, as Save token's own result: stored for `scope`, or, with `refusal` saying why, not stored.
+ */
+export interface EnteredToken {
+  scope: TokenScope;
+  refusal: string | null;
+}
+
+/**
+ * What the token fields say about the token they keep: the site's origin a token can be kept for (`site`, null for a
+ * type or a configuration without one), and the site's token on the computer as the Source finds it there: whether the
+ * Source uses it (`usesSiteToken`) and how many other Sources do (`othersOnSiteToken`).
+ */
+export interface TokenPlace {
+  site: string | null;
+  usesSiteToken: boolean;
+  othersOnSiteToken: number;
+}
+
+/** The token place of a Source that runs on its device, from the device's report. */
+export function reportedTokenPlace(device: SourceExecutionDevice): TokenPlace {
+  const token = device.token ?? null;
+  const usesSiteToken = token?.scope === "site";
+  return {
+    site: device.credential_site ?? null,
+    usesSiteToken,
+    othersOnSiteToken: usesSiteToken ? token.shared_with.length + token.other_sources : 0,
+  };
+}
+
+/**
+ * The token place of a Source before it runs on computer `deviceId`, at `site` (the `credentialSite` of its
+ * configuration): it uses no token there yet. The site's token there is used by another Source of `sourceType` at that
+ * site, the site the server reports read in the same form, whose report shows it, with the Sources that report names;
+ * `sourceId` is the Source itself, absent while it is created.
+ */
+export function chosenTokenPlace(
+  sources: readonly Source[],
+  sourceType: string,
+  deviceId: string,
+  sourceId: string | undefined,
+  site: string | null,
+): TokenPlace {
+  const place = { site, usesSiteToken: false, othersOnSiteToken: 0 };
+  if (site === null) return place;
+  for (const other of sources) {
+    const device = other.execution?.device;
+    const token = device?.token;
+    if (other.id === sourceId || other.type !== sourceType || device?.id !== deviceId || credentialSite(device.credential_site) !== site) continue;
+    if (token?.scope === "site") return { ...place, othersOnSiteToken: 1 + token.shared_with.length + token.other_sources };
+  }
+  return place;
 }
 
 /** A scope the token fields offer, labelled with the Sources it covers. */
@@ -173,30 +229,28 @@ function reportedTokenStep(device: SourceExecutionDevice, state: DeviceSourceSta
   };
 }
 
-/** The scopes the token fields offer: the site's token or the Source's own, or none to choose without a site. */
-export function tokenScopes(device: SourceExecutionDevice, typeLabel: string): TokenScopeOption[] {
-  if (!device.credential_site) return [];
+/** The scopes the token fields offer at `site`: the site's token or the Source's own, or none to choose without a site. */
+export function tokenScopes(site: string | null, typeLabel: string): TokenScopeOption[] {
+  if (site === null) return [];
   return [
-    { scope: "site", label: `Every ${typeLabel} source at ${siteHost(device.credential_site)}` },
+    { scope: "site", label: `Every ${typeLabel} source at ${siteHost(site)}` },
     { scope: "source", label: "This source only" },
   ];
 }
 
 /**
- * The line under the token fields: where the token is kept and what storing it changes for other Sources. Beside a
- * scope choice it leaves the scope to the choice's labels.
+ * The line under the token fields: where the token is kept and what storing it for `scope` changes for other Sources
+ * (`place`). Beside a scope choice it leaves the scope to the choice's labels.
  */
-export function tokenEntryLine(device: SourceExecutionDevice, scope: TokenScope, deviceName: string): string {
-  const site = device.credential_site ? siteHost(device.credential_site) : null;
-  const token = device.token ?? null;
-  if (site === null) return `Kept on ${deviceName} for this source only.`;
-  const sharing = token?.scope === "site" ? token.shared_with.length + token.other_sources : 0;
+export function tokenEntryLine(place: TokenPlace, scope: TokenScope, deviceName: string): string {
+  if (place.site === null) return `Kept on ${deviceName} for this source only.`;
+  const sharing = place.othersOnSiteToken;
   const kept = `Kept on ${deviceName}.`;
   if (scope === "site") {
     if (sharing === 0) return kept;
     return `${kept} ${deviceName} then checks it again with the other ${sharing === 1 ? "source that uses" : "sources that use"} it.`;
   }
-  return token?.scope === "site" && sharing === 0
-    ? `${kept} ${deviceName} then deletes its token for ${site}, which no other source uses.`
+  return place.usesSiteToken && sharing === 0
+    ? `${kept} ${deviceName} then deletes its token for ${siteHost(place.site)}, which no other source uses.`
     : kept;
 }

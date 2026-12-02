@@ -3817,6 +3817,11 @@ export interface components {
         GeneMetadataResponse: {
             /** Auth Method */
             auth_method: string;
+            /**
+             * Credential Site Field
+             * @description The configuration field whose URL names the site a device token can be kept for. The site is that URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every Source of the type at that origin shares the site's token on a device; null when the type keeps a token per Source.
+             */
+            credential_site_field: string | null;
             /** Data Shape */
             data_shape: string;
             /** Default Sync Interval Minutes */

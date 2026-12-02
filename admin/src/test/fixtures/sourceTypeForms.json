@@ -2,6 +2,7 @@
   "genes": [
     {
       "auth_method": "pat",
+      "credential_site_field": "base_url",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Wiki pages and documentation",
@@ -18,6 +19,7 @@
     },
     {
       "auth_method": "pat",
+      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Rendered documentation pages from GitHub Pages sites",
@@ -34,6 +36,7 @@
     },
     {
       "auth_method": "github_repo",
+      "credential_site_field": "repo_url",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Repository files from GitHub or GitHub Enterprise, scoped by folders and file types",
@@ -50,6 +53,7 @@
     },
     {
       "auth_method": "pat",
+      "credential_site_field": "base_url",
       "data_shape": "ticket",
       "default_sync_interval_minutes": 360,
       "description": "Tickets, decisions, and work items",
@@ -66,6 +70,7 @@
     },
     {
       "auth_method": "local_adapter",
+      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 0,
       "description": "Files from a folder on one of your computers, read by its MemForge daemon",
@@ -83,6 +88,7 @@
     },
     {
       "auth_method": "api_key",
+      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Pages and database rows shared with an internal connection",
@@ -99,6 +105,7 @@
     },
     {
       "auth_method": "browser_cookie",
+      "credential_site_field": null,
       "data_shape": "message",
       "default_sync_interval_minutes": 60,
       "description": "Channel messages, group chats, and direct messages",

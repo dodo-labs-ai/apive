@@ -1,24 +1,29 @@
 import { AlertTriangle, Info, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useSearchParams, type Blocker } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useSearchParams, type Blocker } from "react-router-dom";
 import { toast } from "sonner";
 import { useProjects, useSharedWorkspace, type components } from "@/api";
 import { errorMessage } from "@/lib/errors";
-import { SOURCE_SETTINGS_STEP_PARAM, SOURCES_PATH } from "@/lib/paths";
+import { SOURCE_SETTINGS_STEP_PARAM, SOURCES_PATH, sourceSettingsPath } from "@/lib/paths";
 import { Notice, PropertyList, StepRail, useUnsavedChangesGuard, type Property, type RailStep } from "@/patterns";
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { sourceExecutor, type SourceExecutor } from "../model/localAgentSources";
 import { sourceProjectBinding } from "../model/projectBinding";
+import { useSources } from "../api";
+import { credentialSite } from "../model/credentialSite";
+import { canSealTokens } from "../model/sealedEntry";
 import { ACCESS_CHOICES, type AccessPolicy } from "../model/sourceAccess";
 import { scopeChangeErrorMessage } from "../model/sourceScopeTransition";
 import type { Source } from "../model/types";
+import { useTokenEntry } from "../useTokenEntry";
 import {
   useChangeSourceExecutor,
   useConfigCheck,
   useCreateSource,
   useCheckSetup,
   useDebouncedScopeChangePreview,
+  useReadSources,
   useUpdateSource,
   type CreateSourceBody,
   type UpdateSourceBody,
@@ -26,6 +31,7 @@ import {
 import { CheckSetupPanel } from "./CheckSetupPanel";
 import { ConfigGroupFields } from "./ConfigGroupFields";
 import { offersCheckSetup } from "./model/checkSetup";
+import { chosenTokenPlace, type EnteredToken, type TokenPlace, type TokenScope } from "./model/deviceToken";
 import {
   comparisonString,
   defaultValues,
@@ -49,14 +55,14 @@ import {
 } from "./model/productSteps";
 import { activeSyncRunOf, runningSyncOfRefusedSave } from "./model/runningSyncSave";
 import { scopeChangeNotice } from "./model/scopeChangeNotice";
-import { deviceFormSchema, executorChoices } from "./model/sourceExecutor";
+import { deviceFormSchema, executorChoices, type ChooserDevice } from "./model/sourceExecutor";
 import { configIssuesOf, issueView, type FieldIssue } from "./model/setupIssues";
 import { checkSetupGroup, groupComplete, groupSummary, issueCountsByGroup, setupSteps, type SetupStep } from "./model/setupSteps";
 import { AccessStep, BasicsStep, ProjectStep, ScheduleStep } from "./ProductSteps";
 import { useRunningSyncSave } from "./useRunningSyncSave";
 import { SetupDeviceContext } from "./setupDevice";
 import { useDeviceChoice } from "./useDeviceChoice";
-import { DeviceChoicePanel, DeviceSetupStep, WhereItRunsChoice } from "./WhereItRuns";
+import { ChosenDeviceStep, DeviceChoicePanel, DeviceSetupStep, WhereItRunsChoice } from "./WhereItRuns";
 
 type GeneMetadata = components["schemas"]["GeneMetadataResponse"];
 type SavePayload = CreateSourceBody | UpdateSourceBody;
@@ -88,6 +94,26 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** What the page leaves for once saved, and the token result it hands a new Source's settings. */
+interface SavedPage {
+  to: string;
+  state?: { enteredToken: EnteredToken };
+}
+
+/** What a save sends that the page compares its fields with to tell what is unsaved. */
+interface SavedSettings {
+  name: string;
+  values: ConfigValues;
+  config: Record<string, unknown>;
+  projectKey: string | null;
+  schedule: SyncSchedule;
+}
+
+/** The token result a create handed to this page, which opens on the new Source's settings. */
+function enteredTokenOf(state: unknown): EnteredToken | null {
+  return (state as Partial<SavedPage["state"]> | null)?.enteredToken ?? null;
+}
+
 /**
  * Creates a Source of one type, or edits one, drawn from the type's form
  * description: Basics, the type's groups, Access, Project and Schedule, one
@@ -102,19 +128,33 @@ function sameJson(a: unknown, b: unknown): boolean {
  * - A save while a sync runs asks to stop it first or wait.
  * - Leaving with unsaved changes asks first.
  * - A type that runs on the server or a device shows Where it runs on its
- *   connection step. On My computer the form holds no secret, and the person
- *   chooses which of their devices runs the Source (a single device is
- *   chosen already); Save waits while the chosen device is offline or needs
- *   an update. A Source that runs on a device shows its device and what that
- *   device lacks after the step's fields, where a server Source shows its
- *   credential, and lets whoever may change where it runs choose another
- *   computer with Change computer, which opens the device choice in the
- *   device's place. The folder picker runs on the chosen device. Save
- *   changes the executor and the execution device first, then the rest of
- *   the settings.
+ *   connection step. On My computer the configuration holds no secret, and
+ *   the person chooses which of their devices runs the Source (a single
+ *   device is chosen already); Save waits while the chosen device is offline
+ *   or needs an update. The device follows the step's fields, where a server
+ *   Source shows its credential, as one card. Before the Source runs on it,
+ *   the chosen computer's card shows its state, says why Save waits while it
+ *   is not online, and holds the type's token fields, which share their
+ *   values with the server's, with Use it for when the type's
+ *   `credential_site_field` names a site, and Change computer while the
+ *   person has another. Save then saves the Source on that computer and
+ *   enters a typed token there through sealed token entry, with the scope
+ *   chosen; Where it runs holds while it does. An edit that moved the Source
+ *   before its other settings were refused still enters the token there.
+ * - A save that puts a Source of a type that signs in on a computer, by a
+ *   move or a create, ends on the Source's connection step, whose device
+ *   step shows what the Source needs there: the entered token's result, or
+ *   the device's report. So does a save while such a token is still entered;
+ *   any other save returns to the Sources list.
+ * - A Source that runs on a device shows its device and what that device
+ *   lacks, and lets whoever may change where it runs choose another computer
+ *   with Change computer, which opens the device choice in the device's
+ *   place. The folder picker runs on the chosen device. Save changes the
+ *   executor and the execution device first, then the rest of the settings.
  */
 export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetupFormProps) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const sharedWorkspace = useSharedWorkspace();
   const projects = useProjects();
@@ -132,6 +172,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const storedDeviceId = source?.execution?.device?.id ?? null;
   const runsOnlyOnDevice = Boolean(gene.executors && !gene.executors.includes("server"));
   const [moving, setMoving] = useState(false);
+  // The computer whose card's Change computer was chosen before the Source runs on one: the choice shows in the card's
+  // place until another computer is chosen.
+  const [changingFrom, setChangingFrom] = useState<string | null>(null);
+  // What a token typed in the chosen computer's card is used for, which Save then enters it with.
+  const [chosenScope, setChosenScope] = useState<TokenScope>("site");
   // The device choice shows while a Source moves to My computer or to another device, or has no device;
   // a type that runs only on a device and is not saved on one yet chooses the device its folder picker opens on.
   const choosesDevice = executor === "device" ? !savedOnDevice || moving || storedDeviceId === null : runsOnlyOnDevice && !savedOnDevice;
@@ -140,8 +185,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const sendsDevice = executor === "device" && choosesDevice;
   const deviceChanged = sendsDevice && savedOnDevice && (chosenDeviceId ?? null) !== storedDeviceId;
   const awaitsDevice = sendsDevice && !deviceChoice.ready;
+  // A save that puts the Source on the chosen computer: a create there, a move from the server, or another computer.
+  const putsOnComputer = sendsDevice && (!source || executorChanged || deviceChanged);
+  const listedSources = useSources().data;
 
-  const [initial] = useState(() => {
+  const [initial, setInitial] = useState<SavedSettings>(() => {
     const values = defaultValues(typeSchema, source?.config ?? {});
     return {
       name: source?.name ?? "",
@@ -163,7 +211,16 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [refusalIssues, setRefusalIssues] = useState<FieldIssue[] | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [checkingBeforeSave, setCheckingBeforeSave] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<SavedPage | null>(null);
+  const tokenEntry = useTokenEntry();
+  const readSources = useReadSources();
+  // A token typed in the chosen computer's card, from Save until its entry ends: the computer it is entered on, and
+  // whether the Source's settings are saved, so leaving then discards nothing.
+  const [entering, setEntering] = useState<{ device: ChooserDevice; saved: boolean } | null>(null);
+  // That entry, once the Source runs on the computer; a save while it runs waits for its result.
+  const entry = useRef<Promise<EnteredToken> | null>(null);
+  // How that entry went, which the device step shows once the Source runs there.
+  const [enteredToken, setEnteredToken] = useState<EnteredToken | null>(() => enteredTokenOf(location.state));
 
   const configCheck = useConfigCheck(gene.name, sourceId, executor);
   const createSource = useCreateSource();
@@ -194,19 +251,39 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     !sameJson(schedule, initial.schedule) ||
     access !== null;
   const dirty = settingsDirty || executorChanged || deviceChanged;
-  const blocker = useUnsavedChangesGuard(dirty && !saved);
+  const blocker = useUnsavedChangesGuard(dirty && !saved && !entering?.saved);
 
   // Declared after the guard, so the guard has let go of the saved page before it leaves.
   useEffect(() => {
     if (!saved) return;
     toast.success(source ? `${name.trim()} saved` : `${name.trim()} created`);
-    navigate(SOURCES_PATH);
+    navigate(saved.to, { state: saved.state });
   }, [saved, source, name, navigate]);
+
+  // A token result handed over by a create shows once; a reload shows what the device reports.
+  useEffect(() => {
+    if (enteredTokenOf(location.state)) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [location, navigate]);
 
   const secretKeys = useMemo(
     () => typeSchema.fields.filter((field) => field.field_type === "secret").map((field) => field.key),
     [typeSchema],
   );
+  // A type that signs in, with a token or a browser session, whose computer's card shows what the Source needs there.
+  const signsIn = secretKeys.length > 0 || gene.auth_method === "browser_cookie";
+  // The type's token fields the configuration shows, which a computer's card holds on My computer.
+  const tokenFields = visibleFields(typeSchema, state).filter((field) => field.field_type === "secret");
+
+  /**
+   * What the chosen computer's token fields keep a token for: the site the configuration's `credential_site_field`
+   * names, with the Sources there that use its token, and the scope chosen, which is the Source's own without a site.
+   */
+  function chosenTokenFields(device: ChooserDevice): { place: TokenPlace; scope: TokenScope } {
+    const siteField = gene.credential_site_field ?? null;
+    const site = siteField === null ? null : credentialSite(values[siteField]);
+    const place = chosenTokenPlace(listedSources ?? [], gene.name, device.id, sourceId, site);
+    return { place, scope: site === null ? "source" : chosenScope };
+  }
   const scopeChanged =
     source !== undefined && canEditConfig && schema.fields.some((field) => field.scope && !sameJson(config[field.key], initial.config[field.key]));
   const missing = missingRequired(schema, state);
@@ -214,10 +291,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const scopeNotice = scopeChanged ? scopeChangeNotice(scopePreview) : null;
   const scopeRefused = scopeNotice?.tone === "danger";
 
-  /** The secrets the person typed, which a move to the server sends with the executor change. */
-  function typedSecrets(): Record<string, string> {
+  /**
+   * The secrets the person typed, of `keys`: a move to the server sends them with the executor change, and a move to
+   * a computer enters those of its card there.
+   */
+  function typedSecrets(keys: readonly string[] = secretKeys): Record<string, string> {
     return Object.fromEntries(
-      secretKeys.flatMap((key) => {
+      keys.flatMap((key) => {
         const value = valuesRef.current[key];
         return typeof value === "string" && value.trim() !== "" ? [[key, value]] : [];
       }),
@@ -228,9 +308,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
    * Saves an edited Source: a changed executor or execution device first,
    * with the secrets a move to the server needs, then the other settings,
    * whose configuration then leaves the secrets out, as the executor change
-   * already holds them.
+   * already holds them. `onMoved` runs once the executor change is saved.
    */
-  async function saveSource(payload: UpdateSourceBody) {
+  async function saveSource(payload: UpdateSourceBody, onMoved: () => void) {
     if (!executorChanged && !deviceChanged) {
       await updateSource.mutateAsync(payload);
       return;
@@ -238,6 +318,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     await changeExecutor.mutateAsync(
       executor === "server" ? { executor, secrets: typedSecrets() } : { executor, execution_device_id: chosenDeviceId ?? null },
     );
+    onMoved();
     if (!settingsDirty) return;
     const config = payload.config
       ? Object.fromEntries(Object.entries(payload.config).filter(([key]) => !secretKeys.includes(key)))
@@ -245,12 +326,99 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     await updateSource.mutateAsync({ ...payload, ...(config ? { config } : {}) });
   }
 
+  function withoutSecrets(values: ConfigValues): ConfigValues {
+    return Object.fromEntries(Object.entries(values).filter(([key]) => !secretKeys.includes(key)));
+  }
+
+  /** Empties the token fields once their token is on its way to the computer, as Save token does. */
+  function clearTypedSecrets() {
+    const next = withoutSecrets(valuesRef.current);
+    valuesRef.current = next;
+    setValues(next);
+  }
+
+  /** The settings a save sends, taken as it starts, without the secrets a computer's card holds. */
+  function sentSettings(): SavedSettings {
+    const values = withoutSecrets(valuesRef.current);
+    return { name, values, config: serializeConfig(typeSchema, values), projectKey, schedule };
+  }
+
+  /**
+   * Enters the token typed in the chosen computer's card on that computer, once the Source runs there, for `chosen`,
+   * and resolves with how it went. The entry binds the site the server names for the saved Source, which the computer
+   * derives again; where the server names none, the token is the Source's own, whatever the card offered.
+   */
+  function enterToken(savedId: string, device: ChooserDevice, token: Record<string, string>, chosen: TokenScope): Promise<EnteredToken> {
+    clearTypedSecrets();
+    const run = (async (): Promise<EnteredToken> => {
+      let scope = chosen;
+      try {
+        const saved = (await readSources()).find((candidate) => candidate.id === savedId);
+        const site = saved?.execution?.device?.credential_site ?? null;
+        if (site === null) scope = "source";
+        return await new Promise<EnteredToken>((resolve) =>
+          tokenEntry.save({ sourceId: savedId, sourceType: gene.name, deviceId: device.id, site, scope }, token, {
+            onSaved: () => resolve({ scope, refusal: null }),
+            onFailed: (error) => resolve({ scope, refusal: errorMessage(error) }),
+          }),
+        );
+      } catch (error) {
+        return { scope, refusal: errorMessage(error) };
+      }
+    })();
+    entry.current = run;
+    return run;
+  }
+
+  const clearEnteredToken = useCallback(() => setEnteredToken(null), []);
+
+  /** Shows how the entry went in the Source's device step, which then replaces the chosen computer's card. */
+  function showEnteredToken(result: EnteredToken) {
+    entry.current = null;
+    setEntering(null);
+    setEnteredToken(result);
+  }
+
+  /**
+   * Ends a save on the Source's connection step, whose device step shows what the Source needs on its computer: the
+   * entered token's `result`, or, without one, the device's report. An edit stays, `sent` its new starting point, so
+   * an edit made while the token was entered stays unsaved; a new Source opens on its own settings.
+   */
+  function finishOnComputer(savedId: string, sent: SavedSettings, result: EnteredToken | null) {
+    const connection = steps.find((step) => step.group?.purpose === "connection")?.key;
+    if (!source) {
+      setSaved({ to: sourceSettingsPath(savedId, connection), state: result ? { enteredToken: result } : undefined });
+      return;
+    }
+    if (result) showEnteredToken(result);
+    setInitial(sent);
+    if (connection) openStep(connection);
+    toast.success(`${sent.name.trim()} saved`);
+  }
+
   async function persist(payload: SavePayload) {
     setSaveError(null);
+    const sent = sentSettings();
+    const endsOnComputer = putsOnComputer && signsIn;
+    // A token typed in the chosen computer's card, entered there once the Source runs on it.
+    const device = executor === "device" && !savedOnDevice && canSealTokens() ? deviceChoice.chosen : null;
+    const token = device ? typedSecrets(tokenFields.map((field) => field.key)) : {};
+    const holdsToken = device !== null && Object.keys(token).length > 0;
+    const scope = device ? chosenTokenFields(device).scope : "source";
+    if (holdsToken) setEntering({ device, saved: false });
+    const progress = { savedId: sourceId, moved: false };
+    const moved = () => {
+      progress.moved = true;
+      setMoving(false);
+      setChangingFrom(null);
+    };
     try {
-      if (source) await saveSource(payload as UpdateSourceBody);
-      else await createSource.mutateAsync(payload as CreateSourceBody);
+      if (source) await saveSource(payload as UpdateSourceBody, moved);
+      else progress.savedId = (await createSource.mutateAsync(payload as CreateSourceBody)).id;
     } catch (error) {
+      // A Source that moved before its other settings were refused runs on the computer, which takes the token still.
+      if (holdsToken && progress.moved) void enterToken(sourceId!, device, token, scope).then(showEnteredToken);
+      else if (holdsToken) setEntering(null);
       if (runningSyncOfRefusedSave(error) === null) {
         const issues = configIssuesOf(error);
         if (issues) {
@@ -262,7 +430,14 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       }
       throw error;
     }
-    setSaved(true);
+    // A save waits for a token being entered, whose result shows on the connection step.
+    const running = holdsToken ? enterToken(progress.savedId!, device, token, scope) : entry.current;
+    if (!running && !endsOnComputer) {
+      setSaved({ to: SOURCES_PATH });
+      return;
+    }
+    if (running) setEntering((current) => current && { ...current, saved: true });
+    finishOnComputer(progress.savedId!, sent, running ? await running : null);
   }
   const runningSync = useRunningSyncSave<SavePayload>({ sourceId, activeRunId: activeSyncRunOf(source), save: persist });
 
@@ -421,8 +596,22 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   });
 
   const saving =
-    checkingBeforeSave || createSource.isPending || updateSource.isPending || changeExecutor.isPending || runningSync.stopping;
-  const saveLabel = source ? "Save changes" : "Create source";
+    checkingBeforeSave ||
+    createSource.isPending ||
+    updateSource.isPending ||
+    changeExecutor.isPending ||
+    runningSync.stopping ||
+    entering !== null;
+  // While a typed token is entered, the button says what it waits for, as Save token does.
+  const saveLabel = tokenEntry.isPending
+    ? tokenEntry.stage === "key"
+      ? `Waiting for ${entering?.device.name ?? "the computer"}…`
+      : "Checking the token…"
+    : saving
+      ? "Saving…"
+      : source
+        ? "Save changes"
+        : "Create source";
   const previous = steps[currentIndex - 1];
   const next = steps[currentIndex + 1];
 
@@ -471,45 +660,79 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     }
   }
 
-  // A saved device Source shows its device, or the choice of another, after the connection step's fields.
-  const showsDeviceStep = savedOnDevice && executor === "device";
-
   /**
    * Where it runs, on the connection step: Server or My computer for a type
-   * that offers the choice, and the device choice while the person chooses
-   * one for a Source that does not run on a device yet.
+   * that offers the choice, and, for a type that runs only on a device, the
+   * device choice its folder picker opens on.
    */
   function executorStep(): ReactNode {
-    const choosing = choosesDevice && !showsDeviceStep;
+    const choosing = choosesDevice && executor !== "device";
     if (executorOptions.length === 0 && !choosing) return null;
     return (
       <div className="space-y-3">
-        {executorOptions.length > 0 ? <WhereItRunsChoice executors={executorOptions} value={executor} onChange={setExecutor} /> : null}
+        {executorOptions.length > 0 ? (
+          <WhereItRunsChoice executors={executorOptions} value={executor} disabled={entering !== null} onChange={setExecutor} />
+        ) : null}
         {choosing ? <DeviceChoicePanel choice={deviceChoice} moving={false} namesDeviceFolder={gene.device_location_fields.length > 0} /> : null}
       </div>
     );
   }
 
   /**
-   * The device of a saved device Source, after the connection step's fields: the device with what it lacks, or, once
-   * Change computer was chosen or while it has none, the choice of another in its place.
+   * The computer on My computer, after the connection step's fields. Before the Source runs on one, the chosen
+   * computer's card with the token fields, whatever its state, or the choice while none is chosen or Change computer
+   * was chosen; the card stays while Save enters a typed token. A saved device Source shows its device with what it
+   * lacks, or, once Change computer was chosen or while it has none, the choice of another in its place.
    */
   function deviceStep(): ReactNode {
-    if (!showsDeviceStep) return null;
+    const namesDeviceFolder = gene.device_location_fields.length > 0;
+    const chosenCard = (device: ChooserDevice, onChangeComputer?: () => void) => {
+      const fields = chosenTokenFields(device);
+      return (
+        <ChosenDeviceStep
+          device={device}
+          typeLabel={gene.display_name}
+          tokenFields={tokenFields}
+          values={values}
+          place={fields.place}
+          scope={fields.scope}
+          submitLabel={source ? "Save changes" : "Create source"}
+          entering={entering !== null}
+          onChange={changeField}
+          onScopeChange={setChosenScope}
+          onChangeComputer={onChangeComputer}
+        />
+      );
+    };
+    if (entering) return chosenCard(entering.device);
+    if (executor !== "device") return null;
+    if (!savedOnDevice) {
+      const chosen = deviceChoice.chosen;
+      const changing = chosen !== null && changingFrom === chosen.id;
+      if (!chosen || changing) {
+        return (
+          <DeviceChoicePanel
+            choice={deviceChoice}
+            moving={false}
+            namesDeviceFolder={namesDeviceFolder}
+            onCancel={changing ? () => setChangingFrom(null) : undefined}
+          />
+        );
+      }
+      return chosenCard(chosen, deviceChoice.devices.length > 1 ? () => setChangingFrom(chosen.id) : undefined);
+    }
     if (choosesDevice) {
       return (
-        <DeviceChoicePanel
-          choice={deviceChoice}
-          moving={storedDeviceId !== null}
-          namesDeviceFolder={gene.device_location_fields.length > 0}
-        />
+        <DeviceChoicePanel choice={deviceChoice} moving={storedDeviceId !== null} namesDeviceFolder={namesDeviceFolder} />
       );
     }
     return (
       <DeviceSetupStep
         source={source!}
         typeLabel={gene.display_name}
-        tokenFields={visibleFields(typeSchema, state).filter((field) => field.field_type === "secret")}
+        tokenFields={tokenFields}
+        entered={enteredToken}
+        onEnteredShown={clearEnteredToken}
         onChangeComputer={executorOptions.length > 0 ? () => setMoving(true) : undefined}
       />
     );
@@ -585,7 +808,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
               Cancel
             </Button>
             <Button type="submit" disabled={saving || scopeRefused || awaitsDevice || (source !== undefined && !dirty)}>
-              {saving ? "Saving…" : saveLabel}
+              {saveLabel}
             </Button>
           </div>
         </div>
@@ -615,7 +838,7 @@ interface GroupStepProps {
   facts: Property[];
   /** Where it runs, on the connection step. */
   executor: ReactNode;
-  /** The device of a Source on a device, on the connection step, after its fields. */
+  /** The computer on My computer, or its choice, on the connection step, after its fields. */
   device: ReactNode;
   onChange: (key: string, value: FieldValue) => void;
   onBlur: (key: string) => void;
@@ -623,7 +846,7 @@ interface GroupStepProps {
 }
 
 /**
- * One of the type's groups: where the Source runs, its fields, the device that runs it with what it lacks, what
+ * One of the type's groups: where the Source runs, its fields, the computer that runs it with its credential, what
  * config-check states about the configuration, and "Check setup".
  */
 function GroupStep({

@@ -510,6 +510,25 @@ def test_gene_metadata_declares_available_execution_kinds(tmp_path):
     assert genes["confluence"]["device_location_fields"] == []
 
 
+def test_gene_metadata_names_the_field_whose_url_is_a_device_tokens_site(tmp_path):
+    from memforge.server.admin_api import create_admin_app
+
+    app = create_admin_app(config=_config(tmp_path))
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/genes")
+
+    assert response.status_code == 200
+    genes = {gene["name"]: gene for gene in response.json()}
+    # A site's token is shared by the type's device Sources at that URL's origin.
+    assert genes["confluence"]["credential_site_field"] == "base_url"
+    assert genes["jira"]["credential_site_field"] == "base_url"
+    assert genes["github_repo"]["credential_site_field"] == "repo_url"
+    # A type without one keeps each token for its Source.
+    assert genes["notion"]["credential_site_field"] is None
+    assert genes["teams"]["credential_site_field"] is None
+
+
 def test_gene_execution_kinds_define_ordinary_sync_capability():
     from memforge.genes import source_type_supports_sync
 

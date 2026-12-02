@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Moving a Source to My computer in Configure takes its token with one Save
+  changes. The chosen computer's card stands where the server's token field
+  was, with the computer's state, and holds the token fields, keeping what
+  was typed. For a type whose token can be kept for a site, the fields ask
+  Use it for, every source of the type at the site or this source only, as
+  a saved device Source's do. Save changes, or Create source, saves the
+  Source on that computer, enters a typed token there for the chosen scope,
+  and ends on the Source's connection step with Token saved, the provider's
+  refusal above open fields, or, with the fields left empty, what the
+  computer reports. While the computer is offline or needs an update, the
+  card says why Save changes waits and how to fix it. Before, choosing My
+  computer hid the token field, and the token could be entered only after
+  saving, with a second button, Save token. `GET /api/v1/genes` names each
+  type's `credential_site_field`, the configuration field whose URL's origin
+  is the site a device token can be kept for, or null for a type that keeps
+  each token for one Source.
 - A Source's menu on the Sources page names its groups: Sync, For me and
   Manage, with Delete source last. **Process again…** replaces Re-read all
   documents and Full sync: one dialog asks whether to process the documents
@@ -12,7 +28,6 @@
   menu leaves out Sync now when the row's button already runs it, and its
   items carry no descriptions. `ConfirmDialog` takes `children`, a field drawn
   between its description and its buttons.
-
 - A device Source's run rides out a MemForge server that is briefly
   unavailable. A call the computer makes to the server while acquiring a run
   that the server, or the gateway in front of it, answers with 408, 429, 502,

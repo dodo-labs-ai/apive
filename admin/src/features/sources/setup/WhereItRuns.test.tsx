@@ -1,0 +1,65 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { Source, SourceExecutionDevice } from "../model/types";
+import { renderWithApi } from "@/test/renderWithApi";
+import { makeSource } from "@/test/sourceFixtures";
+import { sourceTypeSchema } from "@/test/sourceTypeForms";
+import { DeviceSetupStep } from "./WhereItRuns";
+
+const WIKI = "https://wiki.example.com";
+const TOKEN_FIELDS = sourceTypeSchema("confluence").fields.filter((field) => field.field_type === "secret");
+const REFUSED = { scope: "site" as const, refusal: "401 Unauthorized for token [redacted]" };
+
+/** A Confluence Source on Alex's MacBook, its owner viewing, with `token` and `connection_status` as reported. */
+function onComputer(token: SourceExecutionDevice["token"], connection_status: Source["connection_status"]): Source {
+  return makeSource({
+    config: { base_url: WIKI, sync_mode: "space", spaces: ["PAY"] },
+    connection_status,
+    ownership: { ...makeSource().ownership, execution_owner_user_id: "local", viewer_is_execution_owner: true },
+    execution: {
+      kind: "local_agent",
+      operation: "document_acquisition",
+      device: {
+        id: "dev-1",
+        name: "Alex's MacBook",
+        state: "online",
+        not_ready: [],
+        installed_version: "0.2.0b7",
+        required_version: "0.2.0b7",
+        credential: "secret",
+        credential_site: WIKI,
+        token,
+      },
+    },
+  });
+}
+
+function step(source: Source) {
+  return <DeviceSetupStep source={source} typeLabel="Confluence" tokenFields={TOKEN_FIELDS} entered={REFUSED} />;
+}
+
+test("a refusal handed over by Save changes leaves once the computer reports another token", () => {
+  const { rerender } = renderWithApi(step(onComputer(null, { state: "action_required", reason: "authentication" })), {});
+  expect(screen.getByRole("alert")).toHaveTextContent("401 Unauthorized for token [redacted]");
+
+  // The site's token, stored from another Source, is accepted, then refused: the fields reopen without the old refusal.
+  rerender(step(onComputer({ scope: "site", check: "accepted", shared_with: [], other_sources: 1 }, { state: "ready", reason: null })));
+  expect(screen.queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+  rerender(
+    step(onComputer({ scope: "site", check: "refused", shared_with: [], other_sources: 1 }, { state: "action_required", reason: "authentication" })),
+  );
+  expect(screen.getByLabelText("Personal Access Token")).toHaveValue("");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a refusal handed over by Save changes leaves when Enter a token opens the fields anew", async () => {
+  renderWithApi(step(onComputer(null, null)), {});
+  const card = screen.getByRole("region", { name: "Your computer" });
+  expect(within(card).getByRole("alert")).toHaveTextContent("401 Unauthorized for token [redacted]");
+
+  await userEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(within(card).getByRole("button", { name: "Enter a token" }));
+  expect(within(card).getByLabelText("Personal Access Token")).toBeInTheDocument();
+  expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
+});
