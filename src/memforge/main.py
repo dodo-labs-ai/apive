@@ -54,7 +54,7 @@ from memforge.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
     SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
 )
-from memforge.tool_client import ToolClient
+from memforge.tool_client import API_UNAVAILABLE_ERROR, ToolClient
 from memforge.workspace_bindings import (
     WORKSPACE_SELECTION_REQUIRED_CODE,
     WorkspaceBindingError,
@@ -2896,8 +2896,44 @@ def _run_cloud_local_agent_job(
     return handler()
 
 
+# The MemForge server, or the gateway in front of it, was briefly unable to answer.
+_SERVER_UNAVAILABLE_STATUSES = frozenset(
+    {
+        HTTPStatus.REQUEST_TIMEOUT,
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.BAD_GATEWAY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        HTTPStatus.GATEWAY_TIMEOUT,
+    }
+)
+
+
+class AcquisitionCallFailed(RuntimeError):
+    """An acquisition call the MemForge server did not complete, with the status it answered.
+
+    The call is ``retryable`` when the server never answered it, or answered
+    408, 429, 502, 503 or 504: the server was briefly unavailable, and the job's
+    next attempt runs the acquisition again. Any other answer fails the same
+    way again.
+    """
+
+    def __init__(self, what: str, response: Mapping[str, Any]) -> None:
+        super().__init__(f"{what} failed: {response.get('detail') or response.get('error')}")
+        status = response.get("status_code")
+        self.status_code: int | None = status if isinstance(status, int) else None
+        if self.status_code is None:
+            self.retryable = response.get("error") == API_UNAVAILABLE_ERROR
+        else:
+            self.retryable = self.status_code in _SERVER_UNAVAILABLE_STATUSES
+
+
 class _ClientAcquisitionTransport:
-    """Hands one job attempt's acquisition to the server through the API client."""
+    """Hands one job attempt's acquisition to the server through the API client.
+
+    A call the server does not complete fails the attempt with
+    :class:`AcquisitionCallFailed`; the job store runs a retryable failure
+    again as a new attempt, after its backoff.
+    """
 
     def __init__(self, client: ToolClient, *, source_id: str, job_id: str, attempt_count: int) -> None:
         self._client = client
@@ -2909,7 +2945,7 @@ class _ClientAcquisitionTransport:
     def _checked(self, response: dict[str, Any], what: str) -> dict[str, Any]:
         _raise_if_local_agent_lease_not_current(response)
         if response.get("error"):
-            raise RuntimeError(f"{what} failed: {response.get('detail') or response.get('error')}")
+            raise AcquisitionCallFailed(what, response)
         return response
 
     async def submit_manifest(self, manifest: AcquisitionManifest) -> AcquisitionRequests:
@@ -3020,7 +3056,8 @@ def _run_cloud_document_acquisition_job(
     fails the job the same way and leaves the Source waiting for a token. A
     manifest above the bound every device manifest has fails the job with
     the count, and does not retry either: the same scope is as large next
-    time.
+    time. A call the MemForge server leaves unanswered, or answers while
+    briefly unavailable, fails the attempt as retryable.
     """
 
     from memforge.genes import gene_class

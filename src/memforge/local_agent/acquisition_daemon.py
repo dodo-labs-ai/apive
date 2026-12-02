@@ -357,7 +357,13 @@ class _Acquirer:
         return tuple(acquired)
 
     async def _again(self, call: Callable[[], Awaitable[T]]) -> T:
-        """Make one provider call, again after a pause when it fails, as the server run retries a Document."""
+        """Make one provider call, again after a pause when it fails, as the server run retries a Document.
+
+        Calls to the MemForge server are made once. One that fails ends the
+        attempt, and the job store runs a retryable failure again as a new
+        attempt after its backoff, with a fresh attempt fence: a gateway that
+        drops a connection may already have passed the request on.
+        """
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:

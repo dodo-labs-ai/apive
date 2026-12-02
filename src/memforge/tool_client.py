@@ -25,6 +25,9 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 # Error bodies are small JSON documents; a larger body is kept as bounded text.
 ERROR_BODY_MAX_BYTES = 64_000
 ERROR_TEXT_MAX_CHARS = 1000
+# The error of a request the MemForge server never answered: it could not be
+# reached, the connection broke or timed out, or its answer was not JSON.
+API_UNAVAILABLE_ERROR = "MemForge API unavailable"
 
 
 class NoRedirectHandler(HTTPRedirectHandler):
@@ -243,7 +246,7 @@ class ToolClient:
             return http_error_payload(exc, "MemForge API request failed")
         except (OSError, URLError, json.JSONDecodeError) as exc:
             return {
-                "error": "MemForge API unavailable",
+                "error": API_UNAVAILABLE_ERROR,
                 "api_url": url,
                 "detail": str(exc),
             }
@@ -845,7 +848,7 @@ class ToolClient:
             return http_error_payload(exc, "MemForge API request failed")
         except (OSError, URLError, json.JSONDecodeError) as exc:
             return {
-                "error": "MemForge API unavailable",
+                "error": API_UNAVAILABLE_ERROR,
                 "api_url": url,
                 "detail": str(exc),
             }

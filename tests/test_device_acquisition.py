@@ -75,6 +75,7 @@ from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
 from memforge.storage.database import Database
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.sync_progress import source_progress_unit
+from memforge.tool_client import API_UNAVAILABLE_ERROR
 from tests.device_report_fixture import DEVICE_ID, leasing_device
 from tests.gene_fixture import FakeGene
 from tests.source_type_fixture import register_test_source_type
@@ -1488,6 +1489,96 @@ def test_a_daemon_job_refused_for_its_scope_keeps_its_own_error_and_its_token(
 
     assert (result["error"], result["error_type"], result["retryable"]) == ("404 Not Found", "HTTPStatusError", False)
     assert device_credentials(DAEMON_SERVER).holds_credentials(SOURCE_ID, "wiki", payload["config"])
+
+
+def _answering_once(tool_client, route: str, answer: dict):
+    """The daemon API client, with its first call to the acquisition ``route`` answered by ``answer`` instead of the server."""
+
+    reach_server = tool_client._http_json
+    answered: list[str] = []
+
+    def http_json(method: str, url: str, body: dict | None) -> dict:
+        if url.endswith(f"/acquisition/{route}") and not answered:
+            answered.append(url)
+            return answer
+        return reach_server(method, url, body)
+
+    tool_client._http_json = http_json  # type: ignore[method-assign]
+    return tool_client
+
+
+# What the daemon API client returns for a gateway's 502 page, which is not JSON.
+BAD_GATEWAY = {"error": "MemForge API request failed", "status_code": 502, "code": None, "detail": "502 Bad Gateway"}
+
+
+def test_a_daemon_job_the_server_answers_while_briefly_unavailable_runs_again_as_a_new_attempt(
+    deployments, wiki, held_wiki_token
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+    tool_client = _answering_once(_routed_client(client), "held-bodies", BAD_GATEWAY)
+
+    failed = main._run_cloud_document_acquisition_job(job, tool_client)
+    retried = main._run_cloud_document_acquisition_job({**job, "attempt_count": 2}, tool_client)
+
+    assert failed["error"] == "asking which bodies the server holds failed: 502 Bad Gateway"
+    assert (failed["error_type"], failed["retryable"]) == ("AcquisitionCallFailed", True)
+    assert retried.get("error") is None, retried
+    assert retried["counts"] == {"discovered": 1, "uploaded": 1, "failed": 0}
+    assert retried["sync_started"] is True
+
+
+@pytest.mark.parametrize(
+    ("answer", "retryable"),
+    [
+        ({**BAD_GATEWAY, "status_code": 408, "detail": "Request Timeout"}, True),
+        ({**BAD_GATEWAY, "status_code": 429, "detail": "Too Many Requests"}, True),
+        ({**BAD_GATEWAY, "status_code": 503, "detail": "Service Unavailable"}, True),
+        ({**BAD_GATEWAY, "status_code": 504, "detail": "Gateway Timeout"}, True),
+        ({"error": API_UNAVAILABLE_ERROR, "detail": "timed out"}, True),
+        ({**BAD_GATEWAY, "status_code": 400, "detail": "invalid body_sha256s"}, False),
+        ({**BAD_GATEWAY, "status_code": 500, "detail": "Internal Server Error"}, False),
+    ],
+)
+def test_a_daemon_job_retries_a_failed_server_call_only_when_the_server_was_briefly_unavailable(
+    deployments, wiki, held_wiki_token, answer, retryable
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+
+    result = main._run_cloud_document_acquisition_job(job, _answering_once(_routed_client(client), "held-bodies", answer))
+
+    assert result["error"] == f"asking which bodies the server holds failed: {answer['detail']}"
+    assert result["retryable"] is retryable
+
+
+def test_a_daemon_job_whose_input_upload_meets_a_bad_gateway_is_retryable(deployments, wiki, held_wiki_token):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    job = {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+
+    result = main._run_cloud_document_acquisition_job(job, _answering_once(_routed_client(client), "inputs", BAD_GATEWAY))
+
+    assert result["error"].startswith("uploading the acquired input of ")
+    assert result["error"].endswith(" failed: 502 Bad Gateway")
+    assert (result["error_type"], result["retryable"]) == ("AcquisitionCallFailed", True)
 
 
 def test_the_daemon_job_stops_when_its_lease_is_lost(deployments, wiki, held_wiki_token):
