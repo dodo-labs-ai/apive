@@ -75,7 +75,8 @@ function deviceSource(state: "online" | "offline" | "update_required", connectio
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
-      device: { id: "dev-macbook", name: "Alex's MacBook", state, not_ready: [], installed_version: "0.2.0b8", required_version: "0.2.0b7", credential: "secret", credential_site: null, token: null },
+      credential_site: null,
+      device: { id: "dev-macbook", name: "Alex's MacBook", state, not_ready: [], installed_version: "0.2.0b8", required_version: "0.2.0b7", credential: "secret", token: null },
     },
     connection_status: connection,
   });
@@ -114,7 +115,7 @@ test("update local sync comes after offline and checking and before every connec
 });
 
 test("a Source on its type's local path reads the viewer's own daemon", () => {
-  const source = makeSource({ execution: { kind: "local_agent", operation: "teams_sync" } });
+  const source = makeSource({ execution: { kind: "local_agent", operation: "teams_sync", credential_site: null } });
   assert.equal(sourceDeviceReadiness(source, "unavailable"), "unavailable");
   assert.equal(sourceDeviceReadiness(makeSource(), "ready"), "ready");
 });

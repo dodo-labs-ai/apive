@@ -27,7 +27,7 @@ const SOURCE = {
   created_at: "2026-09-01T00:00:00Z",
   project_binding: { mode: "fixed", project_key: "PAY" },
   capabilities: { can_sync: true, can_subscribe: true, can_configure: true, can_configure_connection: true, can_delete: true },
-  execution: { kind: "server", operation: null },
+  execution: { kind: "server", operation: null, credential_site: "https://wiki.example.com" },
   enabled_for_me: true,
   pinned_for_me: false,
   sync_schedule: null,
@@ -40,7 +40,7 @@ const RESPONSES: Record<string, unknown> = {
   "GET /api/v1/source-list/preferences": { sort_mode: "name" },
   "GET /api/cloud/local-agent/status": localSyncStatus(true),
   "GET /api/v1/local-agent/jobs/current": { data: [] },
-  "POST /api/v1/genes/confluence/config-check": { derived: {}, facts: [], issues: [] },
+  "POST /api/v1/genes/confluence/config-check": { derived: {}, facts: [], issues: [], credential_site: "https://wiki.example.com" },
 };
 
 /** Stubs the API: `routes` answers first, then the shared responses; anything else is a 404 the test would notice. */
@@ -158,7 +158,7 @@ test("a Teams source is created with the conversations its session lists", async
   await stubApi(page, {
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
     "GET /api/v1/genes/teams/config-schema": (route) => route.fulfill({ json: FORMS.schemas.teams }),
-    "POST /api/v1/genes/teams/config-check": (route) => route.fulfill({ json: { derived: {}, facts: [], issues: [] } }),
+    "POST /api/v1/genes/teams/config-check": (route) => route.fulfill({ json: { derived: {}, facts: [], issues: [], credential_site: null } }),
     "POST /api/v1/sources": (route) => {
       created.push(route.request().postDataJSON());
       return route.fulfill({ json: { id: "src-teams", name: "Team chats", type: "teams", access_policy: "private" } });
@@ -210,7 +210,11 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
   await stubApi(page, {
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
     "GET /api/v1/genes/github_repo/config-schema": (route) => route.fulfill({ json: FORMS.schemas.github_repo }),
-    "POST /api/v1/genes/github_repo/config-check": (route) => route.fulfill({ json: { derived: {}, facts: [], issues: [] } }),
+    // The server names the repository URL's origin as the site, once the configuration has one.
+    "POST /api/v1/genes/github_repo/config-check": (route) => {
+      const repoUrl = (route.request().postDataJSON() as { config: { repo_url?: string } }).config.repo_url;
+      return route.fulfill({ json: { derived: {}, facts: [], issues: [], credential_site: repoUrl ? new URL(repoUrl).origin : null } });
+    },
     "POST /api/v1/genes/github_repo/browse-tree": (route) =>
       route.fulfill({
         json: {

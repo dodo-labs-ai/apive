@@ -306,8 +306,9 @@ def _move_to_the_device(deployment: Deployment, source_id: str) -> None:
         f"/api/v1/sources/{source_id}/executor", json={"executor": "device", "execution_device_id": DEVICE_ID}
     )
     assert moved.status_code == 200, moved.text
-    # The owner enters the token for the Source's site, as the entry stores it: checked with this Source.
-    site = credential_site(deployment.kind.source_type, deployment.kind.config)
+    # The owner enters the token for the saved Source's site, as the entry stores it: checked with this Source.
+    saved = asyncio.run(deployment.db.get_source(source_id))
+    site = credential_site(deployment.kind.source_type, saved["config"])
     secrets = {deployment.kind.secret: deployment.kind.token}
     if site is None:
         device_credentials(DAEMON_SERVER).set(source_id, secrets, site=None)

@@ -335,8 +335,8 @@ from memforge.local_agent.credential_check import (
     CREDENTIAL_CHECK_OPERATION,
     credential_check_job_payload,
     signs_in_with_browser_session,
+    token_site,
 )
-from memforge.local_agent.device_credentials import credential_site
 from memforge.local_agent.sealed_entry import (
     CREDENTIAL_KEY_EXPIRED,
     CREDENTIAL_KEY_OPERATION,
@@ -1829,12 +1829,12 @@ class GeneMetadataResponse(BaseModel):
             "of the device chosen in Where it runs fills."
         ),
     )
-    credential_site_field: str | None = Field(
+    shares_site_token: bool = Field(
         description=(
-            "The configuration field whose URL names the site a device token can be kept for. The site is that "
-            "URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every "
-            "Source of the type at that origin shares the site's token on a device; null when the type keeps a "
-            "token per Source."
+            "Whether a device keeps the type's tokens per site: the device Sources of the type at one origin share "
+            "one token there. The server names a Source's site, config-check's credential_site for a configuration "
+            "and execution.credential_site for a saved Source, and the site is not known until a configuration "
+            "names it; false when the type keeps each token per Source."
         ),
     )
 
@@ -1918,6 +1918,15 @@ class ConfigCheckResponse(BaseModel):
     )
     facts: list[ConfigFactResponse]
     issues: list[FieldIssueResponse]
+    credential_site: str | None = Field(
+        description=(
+            "The origin of the site whose token a device keeps for a Source with this configuration, as the save "
+            "would complete and normalize it, also while the Gene's own field checks report issues (not when the "
+            "type's input or TLS checks refuse it first): the scheme and host in lower case, the default port left "
+            "out. The device Sources of the type at that origin share one token. Null when the type keeps each "
+            "token per Source, the configuration names no site yet, or it signs in with a browser session."
+        ),
+    )
 
 
 class DiscoveryPreviewRequest(BaseModel):
@@ -2239,13 +2248,6 @@ class SourceExecutionDeviceResponse(BaseModel):
             "a credential_check job."
         ),
     )
-    credential_site: str | None = Field(
-        description=(
-            "For a Source that signs in with a token, the origin whose token it shares with its type's other "
-            "device Sources there, entered once for the site; null when its type keeps each token per Source "
-            "or it signs in with a browser session."
-        ),
-    )
     token: SourceTokenInUseResponse | None = Field(
         description=(
             "The token the device runs the Source with, from its latest report; null when it holds none for the "
@@ -2263,6 +2265,14 @@ class SourceExecutionDeviceResponse(BaseModel):
 class SourceExecutionResponse(BaseModel):
     kind: Literal["server", "local_agent"]
     operation: str | None
+    credential_site: str | None = Field(
+        description=(
+            "The origin of the site whose token a device keeps for the Source, from its saved configuration, on the "
+            "server or a device: the device Sources of its type at that origin share one token there, entered once "
+            "for the site. Null when its type keeps each token per Source, its configuration names no site, or it "
+            "signs in with a browser session."
+        ),
+    )
     device: SourceExecutionDeviceResponse | None = Field(
         default=None,
         description=(
@@ -3348,11 +3358,12 @@ async def _plan_config_change(
             secret_fields=_source_secret_fields(source_type),
         )
         config = _store_source_config(source_type, config)
+        stored_namespace = _stored_provider_namespace(source_type, source["config"])
     except SourceConfigInvalid as exc:
         raise _config_invalid_response(exc) from exc
     except (SecretConfigurationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if _provider_namespace_config(source_type, config) != _provider_namespace_config(source_type, source["config"]):
+    if _provider_namespace_config(source_type, config) != stored_namespace:
         raise HTTPException(status_code=409, detail="source_provider_namespace_immutable")
     current_scope = _sync_scope_config(source_type, source["config"])
     target_scope = _sync_scope_config(source_type, config)
@@ -3888,11 +3899,11 @@ def _type_device_location_fields(source_type: str) -> list[str]:
     return list(descriptor.device_location_fields) if descriptor is not None else []
 
 
-def _type_credential_site_field(source_type: str) -> str | None:
-    """The configuration field of a type whose URL names the site its device tokens are kept for."""
+def _type_shares_site_token(source_type: str) -> bool:
+    """Whether a device keeps the type's tokens per site, which its ``credential_site_field`` names."""
 
     descriptor = source_type_descriptor(source_type)
-    return descriptor.credential_site_field if descriptor is not None else None
+    return descriptor is not None and descriptor.credential_site_field is not None
 
 
 def _source_secret_fields(source_type: str) -> tuple[str, ...]:
@@ -3958,6 +3969,26 @@ def _public_source_config(source_type: str, config: dict[str, Any]) -> dict[str,
 
     policy = _config_policy(source_type)
     return policy.public(dict(config)) if policy.public else config
+
+
+def _stored_provider_namespace(source_type: str, config: Mapping[str, Any]) -> dict[str, Any]:
+    """The provider namespace of a stored configuration, as the type's Gene normalizes one on save.
+
+    A saved configuration's namespace is compared with it, so both name what
+    the Gene derives alike, such as the GitHub Pages ``base_url`` its scope
+    URL names. Only the namespace is read, and a type without namespace
+    fields is not normalized at all, since it has nothing to compare: a
+    stored field outside the namespace is not checked again here.
+    """
+
+    descriptor = source_type_descriptor(source_type)
+    if descriptor is None or not descriptor.namespace_fields:
+        return {}
+    normalized = copy.deepcopy(dict(config))
+    normalizer = getattr(GENE_REGISTRY.get(source_type), "normalize_config", None)
+    if callable(normalizer):
+        normalizer(normalized)
+    return _provider_namespace_config(source_type, normalized)
 
 
 def _provider_namespace_config(source_type: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -6910,7 +6941,7 @@ def create_admin_app(
                 execution_kinds=list(g.execution_kinds),
                 executors=_type_executors(g.name),
                 device_location_fields=_type_device_location_fields(g.name),
-                credential_site_field=_type_credential_site_field(g.name),
+                shares_site_token=_type_shares_site_token(g.name),
             )
             for g in genes
         ]
@@ -7038,6 +7069,7 @@ def create_admin_app(
             derived=derived,
             facts=[ConfigFactResponse(label=label, value=value) for label, value in facts],
             issues=[FieldIssueResponse(key=issue.key, message=issue.message) for issue in issues],
+            credential_site=token_site(name, config),
         )
 
     @gene_router.post("/{name}/preview-discovery", response_model=DiscoveryPreviewResponse)
@@ -7222,6 +7254,8 @@ def create_admin_app(
         now = datetime.now(timezone.utc)
         source_names = {str(s["id"]): str(s.get("name") or "") for s in sources}
         for s in sources:
+            site = token_site(str(s["type"]), s.get("config") or {})
+            s["execution"] = {**s["execution"], "credential_site": site}
             if source_runs_on_device(s):
                 owner = execution_owner_user_id(s) or ""
                 if owner not in owner_devices:
@@ -7231,7 +7265,6 @@ def create_admin_app(
                     if signs_in_with_browser_session(str(s["type"]), s.get("config") or {})
                     else "secret"
                 )
-                site = credential_site(str(s["type"]), s.get("config") or {})
                 device, connection = device_source_readiness(
                     source_id=str(s["id"]),
                     source_type=str(s["type"]),
@@ -7242,7 +7275,7 @@ def create_admin_app(
                     now=now,
                     reveal_device=owner == viewer_id,
                     credential=credential,
-                    credential_site=site.origin if credential == "secret" and site is not None else None,
+                    credential_site=site,
                     source_names=source_names,
                 )
                 s["execution"] = {**s["execution"], "device": device}
@@ -10846,7 +10879,8 @@ def create_admin_app(
         device and succeeded
         (409 ``credential_key_not_ready``), less than the key's lifetime ago
         (409 ``credential_key_expired``); the device itself refuses a key it
-        no longer holds. ``scope`` is ``site`` only for a type with a site.
+        no longer holds. ``scope`` is ``site`` only for a Source the server
+        names a site for (:func:`token_site`).
         """
 
         key_job_id = entry.get("key_job_id")
@@ -10864,12 +10898,12 @@ def create_admin_app(
                 status_code=400,
                 detail={"code": "credential_store_entry_invalid", "message": "The sealed token is malformed. Save the token again."},
             )
-        if scope == SCOPE_SITE and credential_site(str(source["type"]), source.get("config") or {}) is None:
+        if scope == SCOPE_SITE and token_site(str(source["type"]), source.get("config") or {}) is None:
             raise HTTPException(
                 status_code=400,
                 detail={
                     "code": "credential_store_scope_invalid",
-                    "message": "This source's type keeps each token per source, not per site.",
+                    "message": "This source keeps its token for itself, not for a site.",
                 },
             )
         key_job = await _job_store(request).get_local_agent_job(key_job_id)

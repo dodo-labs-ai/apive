@@ -263,3 +263,78 @@ def test_jira_config_check_reports_the_auth_mode_save_stores(client, submitted, 
     assert response.status_code == 200, response.text
     assert response.json()["derived"] == derived
     assert response.json()["issues"] == issues
+
+
+# The site whose token a device keeps for each submitted configuration, null where the type keeps a token per Source.
+CREDENTIAL_SITES = {
+    "confluence": "https://wiki.example.test",
+    "github_pages": "https://pages.example.test",
+    "github_repo": "https://github.example.test",
+    "jira": "https://jira.example.test",
+    "local_markdown": None,
+    "notion": None,
+    "teams": None,
+}
+
+
+@pytest.mark.parametrize("source_type", sorted(SUBMITTED))
+def test_config_check_names_the_site_the_saved_source_reports(client, source_type):
+    checked = _check(client, source_type, SUBMITTED[source_type])
+    created = client.post(
+        "/api/v1/sources",
+        json={"type": source_type, "name": "Checked", "access_policy": "workspace", "config": SUBMITTED[source_type]},
+    )
+    assert created.status_code == 200, created.text
+    listed = client.get("/api/v1/sources", headers={"x-test-user": "owner-user", "x-test-workspace-role": "member"})
+    [row] = [row for row in listed.json()["data"] if row["id"] == created.json()["id"]]
+
+    assert checked.json()["credential_site"] == CREDENTIAL_SITES[source_type]
+    assert row["execution"]["credential_site"] == CREDENTIAL_SITES[source_type]
+
+
+@pytest.mark.parametrize(
+    ("config", "site"),
+    [
+        (
+            {
+                "auth_mode": "github_pat",
+                "sync_mode": "single_page",
+                "page_url": "https://Pages.Example.TEST:443/org/site/a/",
+            },
+            "https://pages.example.test",
+        ),
+        (
+            {"auth_mode": "none", "sync_mode": "subtree", "root_url": "https://docs.example.test/handbook/"},
+            "https://docs.example.test",
+        ),
+        (
+            {"auth_mode": "none", "sync_mode": "explicit_list", "pages": ["https://docs.example.test:8443/a/"]},
+            "https://docs.example.test:8443",
+        ),
+        # No scope URL yet: the site is not known.
+        ({"auth_mode": "github_pat", "sync_mode": "single_page"}, None),
+    ],
+)
+def test_config_check_names_a_github_pages_site_from_its_scope_url(client, config, site):
+    response = _check(client, "github_pages", config)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["credential_site"] == site
+
+
+def test_config_check_names_the_site_while_other_fields_have_issues(client):
+    response = _check(
+        client, "github_repo", {"repo_url": "https://github.example.test/platform/cookbook", "max_files": 0}
+    )
+
+    assert [issue["key"] for issue in response.json()["issues"]] == ["max_files"]
+    assert response.json()["credential_site"] == "https://github.example.test"
+
+
+def test_config_check_names_no_site_for_a_browser_session(client):
+    response = _check(
+        client, "jira", {"base_url": "https://jira.example.test", "projects": ["PAY"], "auth_mode": "browser_cookie"}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["credential_site"] is None

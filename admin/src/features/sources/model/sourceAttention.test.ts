@@ -64,11 +64,10 @@ describe("sourceAttention", () => {
       installed_version: "0.2.0b7",
       required_version: "0.2.0b7",
       credential,
-      credential_site: null,
       token: null,
     };
     const source = makeSource({
-      execution: { kind: "local_agent", operation: "document_acquisition", device },
+      execution: { kind: "local_agent", operation: "document_acquisition", credential_site: null, device },
       ownership: { ...makeSource().ownership, viewer_is_execution_owner: viewerOwns },
     });
     expect(sourceAttention({ source, readiness, activity: undefined, now: NOW })).toMatchObject({ action: "sign_in", actionLabel });
@@ -92,11 +91,10 @@ describe("sourceAttention", () => {
       installed_version: "0.2.0b7",
       required_version: "0.2.0b7",
       credential,
-      credential_site: null,
       token,
     };
     const source = device
-      ? makeSource({ execution: { kind: "local_agent", operation: "document_acquisition", device } })
+      ? makeSource({ execution: { kind: "local_agent", operation: "document_acquisition", credential_site: null, device } })
       : makeSource();
     expect(sourceAttention({ source, readiness: "sign_in_required", activity: undefined, now: NOW })).toMatchObject({
       reason: "sign_in_required",

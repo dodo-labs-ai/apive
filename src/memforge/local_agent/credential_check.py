@@ -49,6 +49,7 @@ from memforge.local_agent.device_credentials import (
     CredentialInUse,
     DeviceCredentialsMissing,
     DeviceCredentialStore,
+    credential_site,
 )
 from memforge.local_agent.document_acquisition import acquisition_job_config
 from memforge.local_agent.setup_results import CredentialCheckResult
@@ -70,6 +71,7 @@ __all__ = [
     "sign_in_failure",
     "sign_in_with_provider",
     "signs_in_with_browser_session",
+    "token_site",
 ]
 
 _log = logging.getLogger(__name__)
@@ -193,6 +195,23 @@ def signs_in_with_browser_session(source_type: str, config: Mapping[str, Any]) -
     ensure_builtin_providers()
     provider = provider_for_source_type(source_type)
     return provider is not None and provider.uses_browser_session(dict(config))
+
+
+def token_site(source_type: str, config: Mapping[str, Any]) -> str | None:
+    """The origin of the site whose token a Source with this configuration keeps on a device, or ``None``.
+
+    That is :func:`~memforge.local_agent.device_credentials.credential_site`'s
+    origin: the device Sources of the type at that origin share one token. It
+    is ``None`` when the type keeps each token per Source, the configuration
+    names no site yet, or it signs in with a browser session rather than a
+    token. ``config`` is the configuration as saved, completed and normalized,
+    so a site a type derives, such as a GitHub Pages site root, is named.
+    """
+
+    if signs_in_with_browser_session(source_type, config):
+        return None
+    site = credential_site(source_type, config)
+    return site.origin if site is not None else None
 
 
 def credential_check_job_payload(source: Mapping[str, Any]) -> dict[str, Any]:

@@ -17,10 +17,16 @@ from memforge.local_agent.device_credentials import (
     DeviceCredentialsMissing,
     DeviceCredentialStore,
     check_browser_session,
+    credential_site,
 )
 from memforge.local_agent.device_lease import DeviceLeaseAnswers
 from memforge.local_agent.device_identity import DeviceIdentityStore
-from memforge.local_agent.device_report import DeviceReport, NotReadyReason, declared_acquisition_contracts
+from memforge.local_agent.device_report import (
+    DeviceReport,
+    NotReadyReason,
+    SourceToken,
+    declared_acquisition_contracts,
+)
 from memforge.release import installed_version
 from tests.test_daemon_service import FakeKeyring
 
@@ -475,6 +481,33 @@ def test_a_credential_check_with_a_sites_token_records_an_acceptance_or_a_refusa
     assert accepted.authenticated is True
     assert store.token_of("src-other", "jira", JIRA_TOKEN_CONFIG).check == "accepted"
     assert store.holds_credentials("src-other", "jira", JIRA_TOKEN_CONFIG)
+
+
+PAGES_HOST = "https://pages.github.example.test"
+HANDBOOK_PAGES = {
+    "auth_mode": "github_pat",
+    "sync_mode": "single_page",
+    "base_url": f"{PAGES_HOST}/acme/handbook",
+    "page_url": f"{PAGES_HOST}/acme/handbook/start/",
+}
+RUNBOOK_PAGES = {**HANDBOOK_PAGES, "base_url": f"{PAGES_HOST}/acme/runbook", "page_url": f"{PAGES_HOST}/acme/runbook/"}
+
+
+def test_github_pages_sources_on_one_pages_host_share_its_sites_token(keyring) -> None:
+    site = credential_site("github_pages", HANDBOOK_PAGES)
+    store = _store()
+    store.set_site(site, {"pat": "pages-pat"}, source_id="src-handbook")
+
+    assert site == CredentialSite(source_type="github_pages", origin=PAGES_HOST)
+    assert credential_site("github_pages", RUNBOOK_PAGES) == site
+    assert store.gene_config("src-handbook", "github_pages", HANDBOOK_PAGES) == {**HANDBOOK_PAGES, "pat": "pages-pat"}
+    # Another site on the same host uses the token once it has signed in with that Source's configuration.
+    assert store.token_of("src-runbook", "github_pages", RUNBOOK_PAGES) == SourceToken(
+        scope="site", site=site.key, check="pending"
+    )
+    # A configuration stored before its site root was kept names no site, so its token is its own.
+    without_site = {key: value for key, value in HANDBOOK_PAGES.items() if key != "base_url"}
+    assert credential_site("github_pages", without_site) is None
 
 
 # -- The device's Sources in `memforge daemon status` --

@@ -112,12 +112,14 @@ class SourceTypeDescriptor:
     a Unit's stored input must then hold. ``acquisition_contract`` is a
     document type's acquisition contract: an integer that changes whenever
     what the Gene's acquisition returns changes in a way its interpretation
-    depends on, so a device acquires a type's runs only while its contract
-    equals the server's (ADR 0058). ``executors`` is the set of executors
-    a document type's acquisition can run on, from :data:`SOURCE_EXECUTORS`;
-    a type whose items exist only on the owner's machine declares the device
-    alone. Configure offers the choice from it; a conversation type's
-    collection is its ``local_agent`` and leaves it unread.
+    depends on, or the site a device names for the type's token
+    (``credential_site_field``) changes, so a device acquires a type's runs
+    only while its contract equals the server's (ADR 0058). ``executors`` is
+    the set of executors a document type's acquisition can run on, from
+    :data:`SOURCE_EXECUTORS`; a type whose items exist only on the owner's
+    machine declares the device alone. Configure offers the choice from it; a
+    conversation type's collection is its ``local_agent`` and leaves it
+    unread.
     ``device_location_fields`` are the configuration fields that name a
     folder on a device Source's execution device: the device is ready for the
     Source only while each names an existing, readable folder there, and the
