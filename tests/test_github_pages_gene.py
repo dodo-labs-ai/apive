@@ -770,12 +770,15 @@ async def test_the_health_check_asks_the_site_with_head():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("repository_status", "healthy"), [(200, True), (401, False)])
-async def test_with_a_token_the_health_check_also_asks_github_for_the_repository(repository_status, healthy):
-    root = "https://github-pages.example.test/pages/org/repo/"
+async def test_with_a_token_the_health_check_asks_github_only_for_the_repository(repository_status, healthy):
+    root = "https://pages.github-pages.example.test/org/repo/"
     repository = "https://github-pages.example.test/api/v3/repos/org/repo"
+    login = "https://github-pages.example.test/login"
     site = Site(
         {
-            root.rstrip("/"): page(),
+            # A private site sends every reader without a browser session to the login page, token or not.
+            root.rstrip("/"): lambda _request: httpx.Response(302, headers={"location": login}),
+            login: page(),
             repository: lambda _request: httpx.Response(repository_status, json={"default_branch": "main"}),
         }
     )
@@ -786,7 +789,7 @@ async def test_with_a_token_the_health_check_also_asks_github_for_the_repository
     health = await gene.health_check()
 
     assert health["healthy"] is healthy
-    assert site.requests == [("HEAD", root.rstrip("/")), ("GET", repository)]
+    assert site.requests == [("GET", repository)]
 
 
 @pytest.mark.asyncio

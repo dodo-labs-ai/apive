@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A computer now checks a GitHub Pages Source's token by reading the
+  repository the site is published from, the way its runs read every page,
+  and no longer asks the site itself. A private Enterprise Pages site signs
+  readers in with a browser session and sends a token to GitHub's login
+  page, so Save token and Save changes on My computer failed with an
+  unexpected error for every private GitHub Pages site, whatever the token.
+
 - A GitHub Pages Source on My computer keeps its token for its site, the
   Pages host its page URL names, so the GitHub Pages sources at one host
   share one token on a computer, as Jira, Confluence and GitHub repository

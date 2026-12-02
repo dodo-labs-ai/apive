@@ -518,23 +518,25 @@ class GitHubPagesGene(DocumentGene):
         return NormalizedContent(item=raw.item, markdown_body=markdown, source_semantics=source_semantics)
 
     async def health_check(self) -> dict:
-        """Whether the site answers and, with a token, whether GitHub accepts it; ``authenticate`` first.
+        """Whether the Source can read its pages the way a run reads them; ``authenticate`` first.
 
-        The site answers ``HEAD`` below 400. A published site answers whatever
-        the token, so with one the check also reads the repository the site
-        is published from through the REST API, which refuses a token GitHub
-        does not accept.
+        With a token a run reads every page from the repository the site is
+        published from, through the REST API, so the check reads that
+        repository, and GitHub refuses a token it does not accept. The site
+        itself is never asked: a private Enterprise site signs readers in
+        with a browser session and sends a token to its login page. Without
+        a token a run reads the published site, which answers ``HEAD`` below
+        400.
         """
+        if self._auth_mode == AUTH_MODE_GITHUB_PAT:
+            ref = _repo_ref_from_pages_url(self._base_url)
+            if ref is None:
+                raise ValueError(_repository_backed_pages_url_error())
+            return await provider_answer(self._github(ref).default_branch)
         response = await self._connected_client().request("HEAD", self._base_url)
         if response.status_code >= 400:
-            # The published site serves every reader alike, so its error is no answer about the token.
             raise RuntimeError(f"{self._base_url} answered HTTP {response.status_code}")
-        if self._auth_mode != AUTH_MODE_GITHUB_PAT:
-            return {"healthy": True}
-        ref = _repo_ref_from_pages_url(self._base_url)
-        if ref is None:
-            raise ValueError(_repository_backed_pages_url_error())
-        return await provider_answer(self._github(ref).default_branch)
+        return {"healthy": True}
 
     async def _content_item_for_url(
         self,
