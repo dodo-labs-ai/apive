@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- When the computer chosen for a Source in Configure already keeps a token
+  for the Source's site, the computer's card says so before the Source is
+  saved: "Uses <computer>'s token", with how many sources on that computer
+  use it, the token fields closed and Replace token to open them, starting
+  with the site's scope. Save changes then only moves the Source, which uses
+  that token. With the fields open, the line under Use it for says what
+  storing the token changes: the other sources of the type at the site on
+  that computer use it too, or it replaces the token the computer keeps
+  there for the sources that use it. Before, the card guessed from the
+  current workspace's Sources list only, so a token used only by another
+  workspace's Sources was missed and a token typed for the site silently
+  replaced it. `GET /api/cloud/local-agent/status` names, for each device,
+  its `site_tokens`: each site by `source_type` and `origin` with the number
+  of `sources` on the device that use its token in every workspace, never
+  their names. A Source on its own token now also says, under Use it for,
+  that storing a token for the site replaces the one other sources use.
 - Moving a Source to My computer in Configure takes its token with one Save
   changes. The chosen computer's card stands where the server's token field
   was, with the computer's state, and holds the token fields, keeping what

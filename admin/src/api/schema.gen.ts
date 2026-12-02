@@ -149,10 +149,13 @@ export interface paths {
          * Read Local Agent Status
          * @description Each of the caller's devices by its latest report, online while that report is recent.
          *
-         *     It also names the caller's device Sources with the device that
-         *     executes each, and the server's version and acquisition contracts,
-         *     from which a device tells, per Source it executes, whether it is
-         *     ready, waits for a credential or a folder, or waits for an update.
+         *     Each device names the site tokens it keeps, with how many Sources
+         *     on it use each, in every workspace, so Configure tells before a Source
+         *     is saved on the device whether it would use a token kept there. It
+         *     also names the caller's device Sources with the device that executes
+         *     each, and the server's version and acquisition contracts, from which a
+         *     device tells, per Source it executes, whether it is ready, waits for a
+         *     credential or a folder, or waits for an update.
          */
         get: operations["read_local_agent_status_api_cloud_local_agent_status_get"];
         put?: never;
@@ -4047,6 +4050,27 @@ export interface components {
             source_ids: string[];
         };
         /**
+         * LocalAgentDeviceSiteToken
+         * @description A site's token the device keeps, which serves its type's Sources at the origin on that device.
+         */
+        LocalAgentDeviceSiteToken: {
+            /**
+             * Origin
+             * @description The site's origin, as the device report names it: the scheme and host in lower case, a default port left out.
+             */
+            origin: string;
+            /**
+             * Source Type
+             * @description The document type the token is kept for.
+             */
+            source_type: string;
+            /**
+             * Sources
+             * @description How many Sources on the device use the token, in every workspace: each whose check is accepted or pending, not refused. It names none of them.
+             */
+            sources: number;
+        };
+        /**
          * LocalAgentDeviceSource
          * @description A Source whose acquisition runs on one of the caller's devices, with its configuration without secrets.
          */
@@ -4082,6 +4106,11 @@ export interface components {
             last_seen_at: string;
             /** Name */
             name: string;
+            /**
+             * Site Tokens
+             * @description The site tokens the device keeps, from its latest report: each one at least one Source on the device uses. A token typed for one of these sites replaces it for those Sources.
+             */
+            site_tokens: components["schemas"]["LocalAgentDeviceSiteToken"][];
             /**
              * Status
              * @enum {string}

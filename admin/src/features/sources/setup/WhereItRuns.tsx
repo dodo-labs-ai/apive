@@ -23,6 +23,7 @@ import {
   type TokenPlace,
   type TokenScope,
   type TokenScopeOption,
+  type TokenStep,
 } from "./model/deviceToken";
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
@@ -481,10 +482,14 @@ export function DeviceSetupStep({
  * (`tokenFields`), whose `values` are the form's own, so a token typed for the server stays when Where it runs changes.
  * For a configuration with a site (`place`, from the type's `credential_site_field`), they ask Use it for, as a saved
  * Source's do, with `scope` chosen, the Source's own without a site; the line under them says what storing it changes
- * for the Sources there. Save changes saves the Source on the computer, then enters a typed token there through sealed
- * token entry with the chosen scope; empty fields only move the Source. While the computer is offline or needs an
- * update, the page's submit (`submitLabel`, Save changes or Create source) waits, and the card says why and how to fix
- * it above the fields, which keep what was typed. `entering` holds the fields while the entry runs.
+ * for the Sources there. When the computer keeps the site's token (`kept`, from `chosenTokenStep`), the Source uses it
+ * once saved: the card says so with the fields closed, as a saved Source on its site's token shows, and Replace token
+ * opens them (`open`, through `onReplace`), with Cancel closing them again (`onCancelReplace`); fields that hold a typed
+ * token when an edit names that site stay open to replace it, as they do while it is entered. Save changes saves the
+ * Source on the computer, then enters a token typed in open fields there through sealed token entry with the chosen
+ * scope; empty or closed fields only move the Source. While the computer is offline or needs an update, the page's
+ * submit (`submitLabel`, Save changes or Create source) waits, and the card says why and how to fix it above the
+ * fields, which keep what was typed. `entering` holds the fields while the entry runs.
  */
 export function ChosenDeviceStep({
   device,
@@ -493,10 +498,14 @@ export function ChosenDeviceStep({
   values,
   place,
   scope,
+  kept,
+  open,
   submitLabel,
   entering,
   onChange,
   onScopeChange,
+  onReplace,
+  onCancelReplace,
   onChangeComputer,
 }: {
   device: ChooserDevice;
@@ -505,16 +514,44 @@ export function ChosenDeviceStep({
   values: Readonly<Record<string, unknown>>;
   place: TokenPlace;
   scope: TokenScope;
+  kept: TokenStep | null;
+  open: boolean;
   submitLabel: string;
   entering: boolean;
   onChange: (key: string, value: string) => void;
   onScopeChange: (scope: TokenScope) => void;
+  onReplace: () => void;
+  onCancelReplace: () => void;
   onChangeComputer?: () => void;
 }) {
+  const status = useRef<HTMLDivElement>(null);
   const waiting = device.state === "online" ? null : DEVICE_STEPS[device.state === "offline" ? "start" : "update"];
+  const cancelReplace = () => {
+    onCancelReplace();
+    requestAnimationFrame(() => status.current?.focus());
+  };
   const body = (): ReactNode => {
     if (tokenFields.length === 0) {
       return <p className="text-xs text-muted-foreground">After you save, this card shows what {device.name} needs to sync this source.</p>;
+    }
+    if (kept !== null && !open) {
+      return (
+        <>
+          <p className="text-sm leading-none font-medium">{tokenFields[0]!.label}</p>
+          <div ref={status} tabIndex={-1} className="space-y-3 outline-none">
+            <StatusLine title={kept.title} summary={kept.summary} tone={kept.tone} />
+            {!canSealTokens() ? (
+              <HttpsHint />
+            ) : kept.change ? (
+              <div>
+                <Button type="button" size="sm" variant="outline" onClick={onReplace}>
+                  {kept.change.label}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </>
+      );
     }
     if (!canSealTokens()) {
       return (
@@ -534,8 +571,15 @@ export function ChosenDeviceStep({
           scopes={tokenScopes(place.site, typeLabel)}
           scope={scope}
           onScopeChange={onScopeChange}
-          line={tokenEntryLine(place, scope, device.name)}
+          line={tokenEntryLine(place, scope, device.name, typeLabel)}
         />
+        {kept !== null && !entering ? (
+          <div>
+            <Button type="button" size="sm" variant="ghost" onClick={cancelReplace}>
+              Cancel
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -706,7 +750,7 @@ function DeviceTokenForm({
   const [scope, setScope] = useState<TokenScope>(initialScope);
   const place = reportedTokenPlace(device);
   const scopes = tokenScopes(place.site, typeLabel);
-  const line = tokenEntryLine(place, scope, deviceName);
+  const line = tokenEntryLine(place, scope, deviceName, typeLabel);
   const entry = useTokenEntry();
   const [values, setValues] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);

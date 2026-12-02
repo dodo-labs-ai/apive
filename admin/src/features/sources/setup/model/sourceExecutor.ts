@@ -29,18 +29,29 @@ export function deviceFormSchema(schema: ConfigSchema): ConfigSchema {
   };
 }
 
-/** One of the chooser's own devices, with whether it can collect the type being configured. */
+/** A site's token a device keeps for the type being configured: its origin, and how many Sources there use it. */
+export interface ChooserSiteToken {
+  origin: string;
+  sources: number;
+}
+
+/**
+ * One of the chooser's own devices, with whether it can collect the type being configured, and the site tokens it
+ * keeps for that type.
+ */
 export interface ChooserDevice {
   id: string;
   name: string;
   version: string;
   state: "online" | "offline" | "update_required";
+  siteTokens: readonly ChooserSiteToken[];
 }
 
 /**
  * The chooser's own devices from their latest reports. An online device
  * whose acquisition contract for the type differs from the server's needs
- * an update before it can collect it.
+ * an update before it can collect it. Each keeps the site tokens its report
+ * shows in use for the type, counted over every workspace.
  */
 export function chooserDevices(status: DaemonStatus, sourceType: string): ChooserDevice[] {
   const required = status.server.acquisition_contracts[sourceType];
@@ -54,6 +65,9 @@ export function chooserDevices(status: DaemonStatus, sourceType: string): Choose
         : device.acquisition_contracts[sourceType] === required
           ? "online"
           : "update_required",
+    siteTokens: device.site_tokens
+      .filter((token) => token.source_type === sourceType)
+      .map((token) => ({ origin: token.origin, sources: token.sources })),
   }));
 }
 

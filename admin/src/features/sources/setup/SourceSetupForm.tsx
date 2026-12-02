@@ -10,7 +10,6 @@ import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { sourceExecutor, type SourceExecutor } from "../model/localAgentSources";
 import { sourceProjectBinding } from "../model/projectBinding";
-import { useSources } from "../api";
 import { credentialSite } from "../model/credentialSite";
 import { canSealTokens } from "../model/sealedEntry";
 import { ACCESS_CHOICES, type AccessPolicy } from "../model/sourceAccess";
@@ -31,7 +30,7 @@ import {
 import { CheckSetupPanel } from "./CheckSetupPanel";
 import { ConfigGroupFields } from "./ConfigGroupFields";
 import { offersCheckSetup } from "./model/checkSetup";
-import { chosenTokenPlace, type EnteredToken, type TokenPlace, type TokenScope } from "./model/deviceToken";
+import { chosenTokenPlace, chosenTokenStep, type EnteredToken, type TokenPlace, type TokenScope, type TokenStep } from "./model/deviceToken";
 import {
   comparisonString,
   defaultValues,
@@ -137,9 +136,13 @@ function enteredTokenOf(state: unknown): EnteredToken | null {
  *   is not online, and holds the type's token fields, which share their
  *   values with the server's, with Use it for when the type's
  *   `credential_site_field` names a site, and Change computer while the
- *   person has another. Save then saves the Source on that computer and
- *   enters a typed token there through sealed token entry, with the scope
- *   chosen; Where it runs holds while it does. An edit that moved the Source
+ *   person has another. When the server reports that the computer keeps the
+ *   site's token, the card says the Source uses it once saved, with the
+ *   fields closed until Replace token opens them; open fields that hold a
+ *   typed token when an edit names that site stay open to replace it. Save
+ *   then saves the Source on that computer and enters a token typed in open
+ *   fields there through sealed token entry, with the scope chosen; Where it
+ *   runs and the fields hold while it does. An edit that moved the Source
  *   before its other settings were refused still enters the token there.
  * - A save that puts a Source of a type that signs in on a computer, by a
  *   move or a create, ends on the Source's connection step, whose device
@@ -177,6 +180,10 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
   // What a token typed in the chosen computer's card is used for, which Save then enters it with.
   const [chosenScope, setChosenScope] = useState<TokenScope>("site");
+  // Whether the chosen computer's token fields stay open to replace a token it keeps: Replace token opens them, and
+  // typing in them keeps them open whatever computer or site is chosen next. Cancel closes them, and so does the end
+  // of the save that moves the Source there.
+  const [replacing, setReplacing] = useState(false);
   // The device choice shows while a Source moves to My computer or to another device, or has no device;
   // a type that runs only on a device and is not saved on one yet chooses the device its folder picker opens on.
   const choosesDevice = executor === "device" ? !savedOnDevice || moving || storedDeviceId === null : runsOnlyOnDevice && !savedOnDevice;
@@ -187,7 +194,6 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const awaitsDevice = sendsDevice && !deviceChoice.ready;
   // A save that puts the Source on the chosen computer: a create there, a move from the server, or another computer.
   const putsOnComputer = sendsDevice && (!source || executorChanged || deviceChanged);
-  const listedSources = useSources().data;
 
   const [initial, setInitial] = useState<SavedSettings>(() => {
     const values = defaultValues(typeSchema, source?.config ?? {});
@@ -276,13 +282,21 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
 
   /**
    * What the chosen computer's token fields keep a token for: the site the configuration's `credential_site_field`
-   * names, with the Sources there that use its token, and the scope chosen, which is the Source's own without a site.
+   * names, with the Sources on the computer that use its token there, as the server reports them, and the scope chosen,
+   * which is the Source's own without a site, for the configuration's `current` values. When the computer keeps that
+   * site's token, the Source uses it once saved (`kept`), and the fields are `open` only to replace it there, or while
+   * Save enters the token they hold.
    */
-  function chosenTokenFields(device: ChooserDevice): { place: TokenPlace; scope: TokenScope } {
+  function chosenTokenFields(
+    device: ChooserDevice,
+    current: ConfigValues = values,
+  ): { place: TokenPlace; scope: TokenScope; kept: TokenStep | null; open: boolean } {
     const siteField = gene.credential_site_field ?? null;
-    const site = siteField === null ? null : credentialSite(values[siteField]);
-    const place = chosenTokenPlace(listedSources ?? [], gene.name, device.id, sourceId, site);
-    return { place, scope: site === null ? "source" : chosenScope };
+    const site = siteField === null ? null : credentialSite(current[siteField]);
+    const place = chosenTokenPlace(device, site);
+    const kept = chosenTokenStep(place, gene.display_name, device.name);
+    const open = kept === null || replacing || entering !== null;
+    return { place, scope: site === null ? "source" : chosenScope, kept, open };
   }
   const scopeChanged =
     source !== undefined && canEditConfig && schema.fields.some((field) => field.scope && !sameJson(config[field.key], initial.config[field.key]));
@@ -372,10 +386,14 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
 
   const clearEnteredToken = useCallback(() => setEnteredToken(null), []);
 
-  /** Shows how the entry went in the Source's device step, which then replaces the chosen computer's card. */
+  /**
+   * Shows how the entry went in the Source's device step, which then replaces the chosen computer's card, whose fields
+   * were open to replace a kept token until now.
+   */
   function showEnteredToken(result: EnteredToken) {
     entry.current = null;
     setEntering(null);
+    setReplacing(false);
     setEnteredToken(result);
   }
 
@@ -391,6 +409,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       return;
     }
     if (result) showEnteredToken(result);
+    else setReplacing(false);
     setInitial(sent);
     if (connection) openStep(connection);
     toast.success(`${sent.name.trim()} saved`);
@@ -400,11 +419,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     setSaveError(null);
     const sent = sentSettings();
     const endsOnComputer = putsOnComputer && signsIn;
-    // A token typed in the chosen computer's card, entered there once the Source runs on it.
+    // A token typed in the chosen computer's open fields, entered there once the Source runs on it.
     const device = executor === "device" && !savedOnDevice && canSealTokens() ? deviceChoice.chosen : null;
-    const token = device ? typedSecrets(tokenFields.map((field) => field.key)) : {};
+    const fields = device ? chosenTokenFields(device) : null;
+    const token = fields?.open ? typedSecrets(tokenFields.map((field) => field.key)) : {};
     const holdsToken = device !== null && Object.keys(token).length > 0;
-    const scope = device ? chosenTokenFields(device).scope : "source";
+    const scope = fields?.scope ?? "source";
     if (holdsToken) setEntering({ device, saved: false });
     const progress = { savedId: sourceId, moved: false };
     const moved = () => {
@@ -419,6 +439,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       // A Source that moved before its other settings were refused runs on the computer, which takes the token still.
       if (holdsToken && progress.moved) void enterToken(sourceId!, device, token, scope).then(showEnteredToken);
       else if (holdsToken) setEntering(null);
+      else if (progress.moved) setReplacing(false);
       if (runningSyncOfRefusedSave(error) === null) {
         const issues = configIssuesOf(error);
         if (issues) {
@@ -696,10 +717,23 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           values={values}
           place={fields.place}
           scope={fields.scope}
+          kept={fields.kept}
+          open={fields.open}
           submitLabel={source ? "Save changes" : "Create source"}
           entering={entering !== null}
-          onChange={changeField}
+          onChange={(key, value) => {
+            changeField(key, value);
+            if (canSealTokens()) setReplacing(true);
+          }}
           onScopeChange={setChosenScope}
+          onReplace={() => {
+            setChosenScope("site");
+            setReplacing(true);
+          }}
+          onCancelReplace={() => {
+            setReplacing(false);
+            clearTypedSecrets();
+          }}
           onChangeComputer={onChangeComputer}
         />
       );

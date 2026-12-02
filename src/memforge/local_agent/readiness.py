@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, NotRequired, TypedDict
 
 from memforge.local_agent.device_credentials import CredentialSite
-from memforge.local_agent.device_report import NOT_READY_CREDENTIAL, LocalAgentDevice
+from memforge.local_agent.device_report import NOT_READY_CREDENTIAL, DeviceReport, LocalAgentDevice
 
 
 class BrowserSessionStatus(TypedDict, total=False):
@@ -196,15 +196,8 @@ def _token_in_use(
     site = token.site if token.scope == "site" else None
     if site is None and credential_site is not None:
         site = CredentialSite(source_type=source_type, origin=credential_site).key
-    sharing = [
-        other_id
-        for other_id, other in device.report.sources.items()
-        if other_id != source_id
-        and other.token is not None
-        and other.token.scope == "site"
-        and other.token.site == site
-        and other.token.check != "refused"
-    ]
+    users = device.report.site_token_users().get(site, frozenset()) if site is not None else frozenset()
+    sharing = users - {source_id}
     shown = sorted(
         ({"id": other_id, "name": source_names[other_id]} for other_id in sharing if other_id in source_names),
         key=lambda entry: (entry["name"].casefold(), entry["id"]),
@@ -215,3 +208,26 @@ def _token_in_use(
         "shared_with": shown,
         "other_sources": len(sharing) - len(shown),
     }
+
+
+class DeviceSiteToken(TypedDict):
+    """A site's token a device keeps, as its latest report shows it in use (design §10.4).
+
+    ``source_type`` and ``origin`` name the site as the report does, and
+    ``sources`` counts the Sources on the device that use the token, in
+    every workspace: each whose check is not ``refused``.
+    """
+
+    source_type: str
+    origin: str
+    sources: int
+
+
+def device_site_tokens(report: DeviceReport) -> list[DeviceSiteToken]:
+    """The site tokens the device's latest report shows in use, by site, with how many Sources use each."""
+
+    tokens: list[DeviceSiteToken] = []
+    for key, users in sorted(report.site_token_users().items()):
+        site = CredentialSite.from_key(key)
+        tokens.append({"source_type": site.source_type, "origin": site.origin, "sources": len(users)})
+    return tokens

@@ -1,6 +1,7 @@
 import type { Tone } from "@/patterns";
 import { credentialSite } from "../../model/credentialSite";
-import type { Source, SourceExecutionDevice } from "../../model/types";
+import type { SourceExecutionDevice } from "../../model/types";
+import type { ChooserDevice } from "./sourceExecutor";
 
 /** Where a token entered for a device Source is kept: the site's token, or the Source's own. */
 export type TokenScope = "site" | "source";
@@ -58,39 +59,28 @@ export interface TokenPlace {
   othersOnSiteToken: number;
 }
 
-/** The token place of a Source that runs on its device, from the device's report. */
+/**
+ * The token place of a Source that runs on its device, from the device's report, which names the other Sources on the
+ * site's token whichever token the Source uses.
+ */
 export function reportedTokenPlace(device: SourceExecutionDevice): TokenPlace {
   const token = device.token ?? null;
-  const usesSiteToken = token?.scope === "site";
   return {
     site: device.credential_site ?? null,
-    usesSiteToken,
-    othersOnSiteToken: usesSiteToken ? token.shared_with.length + token.other_sources : 0,
+    usesSiteToken: token?.scope === "site",
+    othersOnSiteToken: token ? token.shared_with.length + token.other_sources : 0,
   };
 }
 
 /**
- * The token place of a Source before it runs on computer `deviceId`, at `site` (the `credentialSite` of its
- * configuration): it uses no token there yet. The site's token there is used by another Source of `sourceType` at that
- * site, the site the server reports read in the same form, whose report shows it, with the Sources that report names;
- * `sourceId` is the Source itself, absent while it is created.
+ * The token place of a Source before it runs on the chosen computer, at `site` (the `credentialSite` of its
+ * configuration): it uses no token there yet. The site's token there is the one the computer keeps for the type at
+ * that site, as the server reports it with how many Sources use it in every workspace, its origin read in the same form.
+ * The count is the computer's latest report, so a Source that just moved off the computer counts until it reports again.
  */
-export function chosenTokenPlace(
-  sources: readonly Source[],
-  sourceType: string,
-  deviceId: string,
-  sourceId: string | undefined,
-  site: string | null,
-): TokenPlace {
-  const place = { site, usesSiteToken: false, othersOnSiteToken: 0 };
-  if (site === null) return place;
-  for (const other of sources) {
-    const device = other.execution?.device;
-    const token = device?.token;
-    if (other.id === sourceId || other.type !== sourceType || device?.id !== deviceId || credentialSite(device.credential_site) !== site) continue;
-    if (token?.scope === "site") return { ...place, othersOnSiteToken: 1 + token.shared_with.length + token.other_sources };
-  }
-  return place;
+export function chosenTokenPlace(device: ChooserDevice, site: string | null): TokenPlace {
+  const kept = site === null ? undefined : device.siteTokens.find((token) => credentialSite(token.origin) === site);
+  return { site, usesSiteToken: false, othersOnSiteToken: kept?.sources ?? 0 };
 }
 
 /** A scope the token fields offer, labelled with the Sources it covers. */
@@ -109,6 +99,11 @@ function siteHost(origin: string): string {
 
 function plural(count: number, noun: string): string {
   return count === 1 ? noun : `${noun}s`;
+}
+
+/** "1 source uses" or "3 sources use", after `which`; `other` counts Sources besides this one. */
+function usersClause(count: number, other = false): string {
+  return `${count} ${other ? "other " : ""}${count === 1 ? "source uses" : "sources use"}`;
 }
 
 /** "Bugs uses it too.", "Bugs and 2 other sources use it too.", or "No other source uses it." */
@@ -229,6 +224,25 @@ function reportedTokenStep(device: SourceExecutionDevice, state: DeviceSourceSta
   };
 }
 
+/**
+ * The token step of a Source before it runs on the chosen computer, as `place` (`chosenTokenPlace`) finds the site's
+ * token there: when the computer keeps one, the Source uses it once saved, as a saved Source on its site's token does,
+ * so the step says so with the fields closed and offers Replace token, starting with the site's scope. Null while the
+ * configuration names no site or the computer keeps no token for it, which leaves the fields open.
+ */
+export function chosenTokenStep(place: TokenPlace, typeLabel: string, deviceName: string): TokenStep | null {
+  if (place.site === null || place.othersOnSiteToken === 0) return null;
+  const host = siteHost(place.site);
+  return {
+    title: `Uses ${deviceName}'s token`,
+    tone: "ok",
+    settled: true,
+    summary: `${deviceName} keeps one ${typeLabel} token for ${host}, which ${usersClause(place.othersOnSiteToken)}. This source uses it too once saved, and ${deviceName} checks it then.`,
+    entry: null,
+    change: { label: "Replace token", scope: "site" },
+  };
+}
+
 /** The scopes the token fields offer at `site`: the site's token or the Source's own, or none to choose without a site. */
 export function tokenScopes(site: string | null, typeLabel: string): TokenScopeOption[] {
   if (site === null) return [];
@@ -240,17 +254,23 @@ export function tokenScopes(site: string | null, typeLabel: string): TokenScopeO
 
 /**
  * The line under the token fields: where the token is kept and what storing it for `scope` changes for other Sources
- * (`place`). Beside a scope choice it leaves the scope to the choice's labels.
+ * (`place`): for the site, the token the computer keeps there that it replaces, or else the other Sources of the type
+ * (`typeLabel`) at the site that use it too; for this Source alone, the site's token deleted when no other Source uses
+ * it.
  */
-export function tokenEntryLine(place: TokenPlace, scope: TokenScope, deviceName: string): string {
-  if (place.site === null) return `Kept on ${deviceName} for this source only.`;
+export function tokenEntryLine(place: TokenPlace, scope: TokenScope, deviceName: string, typeLabel: string): string {
+  const alone = `Kept on ${deviceName} for this source only.`;
+  if (place.site === null) return alone;
+  const host = siteHost(place.site);
   const sharing = place.othersOnSiteToken;
-  const kept = `Kept on ${deviceName}.`;
   if (scope === "site") {
-    if (sharing === 0) return kept;
-    return `${kept} ${deviceName} then checks it again with the other ${sharing === 1 ? "source that uses" : "sources that use"} it.`;
+    if (sharing > 0) {
+      return `Replaces the token ${deviceName} keeps for ${host}, which ${usersClause(sharing, true)}. ${deviceName} then checks it again with ${sharing === 1 ? "that source" : "those sources"}.`;
+    }
+    if (place.usesSiteToken) return `Replaces the token ${deviceName} keeps for ${host}, which no other source uses.`;
+    return `Kept on ${deviceName}. Other ${typeLabel} sources at ${host} on ${deviceName} use it too.`;
   }
   return place.usesSiteToken && sharing === 0
-    ? `${kept} ${deviceName} then deletes its token for ${siteHost(place.site)}, which no other source uses.`
-    : kept;
+    ? `${alone} ${deviceName} then deletes its token for ${host}, which no other source uses.`
+    : alone;
 }

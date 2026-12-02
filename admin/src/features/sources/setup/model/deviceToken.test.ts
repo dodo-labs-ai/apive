@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import type { Source, SourceExecutionDevice } from "../../model/types";
-import { chosenTokenPlace, deviceTokenStep, reportedTokenPlace, tokenEntryLine, tokenScopes } from "./deviceToken";
+import type { SourceExecutionDevice } from "../../model/types";
+import { chosenTokenPlace, chosenTokenStep, deviceTokenStep, reportedTokenPlace, tokenEntryLine, tokenScopes } from "./deviceToken";
+import type { ChooserDevice } from "./sourceExecutor";
 
 function device(token: SourceExecutionDevice["token"], site: string | null = "https://jira.example.com:8443"): SourceExecutionDevice {
   return {
@@ -114,56 +115,72 @@ describe("tokenScopes", () => {
 });
 
 describe("tokenEntryLine", () => {
-  test("says where the token is kept and what storing it changes for other sources, leaving the scope to the choice", () => {
+  test("says where the token is kept and what storing it changes for other sources", () => {
     const line = (token: SourceExecutionDevice["token"], scope: "site" | "source", at?: string | null) =>
-      tokenEntryLine(reportedTokenPlace(device(token, at)), scope, "MacBook");
-    expect(line(null, "site")).toBe("Kept on MacBook.");
-    expect(line(site(["Bugs"], 0), "site")).toBe("Kept on MacBook. MacBook then checks it again with the other source that uses it.");
-    expect(line(site(["Bugs"], 0), "source")).toBe("Kept on MacBook.");
+      tokenEntryLine(reportedTokenPlace(device(token, at)), scope, "MacBook", "Jira");
+    expect(line(null, "site")).toBe("Kept on MacBook. Other Jira sources at jira.example.com:8443 on MacBook use it too.");
+    expect(line(site(["Bugs"], 0), "site")).toBe(
+      "Replaces the token MacBook keeps for jira.example.com:8443, which 1 other source uses. MacBook then checks it again with that source.",
+    );
+    expect(line(site([], 0), "site")).toBe("Replaces the token MacBook keeps for jira.example.com:8443, which no other source uses.");
+    expect(line(site(["Bugs"], 0), "source")).toBe("Kept on MacBook for this source only.");
     expect(line(site([], 0, "refused"), "source")).toBe(
-      "Kept on MacBook. MacBook then deletes its token for jira.example.com:8443, which no other source uses.",
+      "Kept on MacBook for this source only. MacBook then deletes its token for jira.example.com:8443, which no other source uses.",
     );
     expect(line(null, "source", null)).toBe("Kept on MacBook for this source only.");
   });
+
+  test("for a source on its own token, storing it for the site replaces the token the other sources there use", () => {
+    const own = { scope: "source" as const, check: null, shared_with: [{ id: "s0", name: "Bugs" }], other_sources: 1 };
+    expect(tokenEntryLine(reportedTokenPlace(device(own)), "site", "MacBook", "Jira")).toBe(
+      "Replaces the token MacBook keeps for jira.example.com:8443, which 2 other sources use. MacBook then checks it again with those sources.",
+    );
+    expect(tokenEntryLine(reportedTokenPlace(device(own)), "source", "MacBook", "Jira")).toBe("Kept on MacBook for this source only.");
+  });
 });
 
-describe("chosenTokenPlace", () => {
+describe("chosenTokenPlace and chosenTokenStep", () => {
   const SITE = "https://jira.example.com:8443";
-  function onDevice(id: string, token: SourceExecutionDevice["token"], at: string | null = SITE, type = "jira", deviceId = "dev-1"): Source {
-    return { id, type, execution: { device: { ...device(token, at), id: deviceId } } } as unknown as Source;
+  function computer(siteTokens: ChooserDevice["siteTokens"]): ChooserDevice {
+    return { id: "dev-1", name: "MacBook", version: "0.2.0", state: "online", siteTokens };
   }
 
-  test("before the source runs on the computer, counts the sources there that use the site's token", () => {
-    const sources = [onDevice("s-bugs", site(["Epics"], 1))];
+  test("a computer that keeps the site's token: the source uses it once saved, with the fields closed", () => {
+    const place = chosenTokenPlace(computer([{ origin: SITE, sources: 3 }]), SITE);
 
-    expect(chosenTokenPlace(sources, "jira", "dev-1", "s-new", SITE)).toEqual({ site: SITE, usesSiteToken: false, othersOnSiteToken: 3 });
-    expect(tokenEntryLine(chosenTokenPlace(sources, "jira", "dev-1", undefined, SITE), "site", "MacBook")).toBe(
-      "Kept on MacBook. MacBook then checks it again with the other sources that use it.",
+    expect(place).toEqual({ site: SITE, usesSiteToken: false, othersOnSiteToken: 3 });
+    expect(chosenTokenStep(place, "Jira", "MacBook")).toEqual({
+      title: "Uses MacBook's token",
+      tone: "ok",
+      settled: true,
+      summary:
+        "MacBook keeps one Jira token for jira.example.com:8443, which 3 sources use. This source uses it too once saved, and MacBook checks it then.",
+      entry: null,
+      change: { label: "Replace token", scope: "site" },
+    });
+    expect(tokenEntryLine(place, "site", "MacBook", "Jira")).toBe(
+      "Replaces the token MacBook keeps for jira.example.com:8443, which 3 other sources use. MacBook then checks it again with those sources.",
     );
-    expect(tokenEntryLine(chosenTokenPlace(sources, "jira", "dev-1", undefined, SITE), "source", "MacBook")).toBe("Kept on MacBook.");
+    expect(tokenEntryLine(place, "source", "MacBook", "Jira")).toBe("Kept on MacBook for this source only.");
   });
 
   test("reads the site the server reports in the browser's form, as an internationalized host", () => {
-    const sources = [onDevice("s-books", site([], 0), "https://bücher.example")];
-
-    expect(chosenTokenPlace(sources, "jira", "dev-1", "s-new", "https://xn--bcher-kva.example").othersOnSiteToken).toBe(1);
+    expect(chosenTokenPlace(computer([{ origin: "https://bücher.example", sources: 1 }]), "https://xn--bcher-kva.example").othersOnSiteToken).toBe(1);
   });
 
   test.each([
-    ["another site", [onDevice("s-other", site([], 0), "https://jira.other.test")]],
-    ["another type", [onDevice("s-wiki", site([], 0), SITE, "confluence")]],
-    ["another computer", [onDevice("s-far", site([], 0), SITE, "jira", "dev-2")]],
-    ["the source's own token", [onDevice("s-own", { scope: "source", check: "accepted", shared_with: [], other_sources: 0 })]],
-    ["the source itself", [onDevice("s-new", site([], 0))]],
-  ])("finds no shared token on %s", (_case, sources) => {
-    expect(chosenTokenPlace(sources, "jira", "dev-1", "s-new", SITE)).toEqual({ site: SITE, usesSiteToken: false, othersOnSiteToken: 0 });
+    ["another site", [{ origin: "https://jira.other.test", sources: 2 }]],
+    ["no site token", []],
+  ])("a computer with %s keeps the fields open", (_case, siteTokens) => {
+    const place = chosenTokenPlace(computer(siteTokens), SITE);
+    expect(place).toEqual({ site: SITE, usesSiteToken: false, othersOnSiteToken: 0 });
+    expect(chosenTokenStep(place, "Jira", "MacBook")).toBeNull();
+    expect(tokenEntryLine(place, "site", "MacBook", "Jira")).toBe("Kept on MacBook. Other Jira sources at jira.example.com:8443 on MacBook use it too.");
   });
 
   test("names no site without one", () => {
-    expect(chosenTokenPlace([onDevice("s-bugs", site([], 0))], "jira", "dev-1", undefined, null)).toEqual({
-      site: null,
-      usesSiteToken: false,
-      othersOnSiteToken: 0,
-    });
+    const place = chosenTokenPlace(computer([{ origin: SITE, sources: 1 }]), null);
+    expect(place).toEqual({ site: null, usesSiteToken: false, othersOnSiteToken: 0 });
+    expect(chosenTokenStep(place, "Jira", "MacBook")).toBeNull();
   });
 });

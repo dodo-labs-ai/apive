@@ -17,6 +17,10 @@ function status(devices: { status: "online" | "offline"; contract: number }[]) {
       status: device.status,
       last_seen_at: "2026-11-27T10:00:00Z",
       acquisition_contracts: { confluence: device.contract },
+      site_tokens: [
+        { source_type: "confluence", origin: "https://wiki.example.com", sources: 2 },
+        { source_type: "jira", origin: "https://wiki.example.com", sources: 1 },
+      ],
     })),
   };
 }
@@ -57,4 +61,9 @@ test("Where it runs starts with the execution device, else the only device, else
 test("a device whose contract differs either way needs an update", () => {
   const devices = chooserDevices(status([{ status: "online", contract: 1 }, { status: "online", contract: 3 }, { status: "offline", contract: 1 }]), "confluence");
   expect(devices.map((device) => device.state)).toEqual(["update_required", "update_required", "offline"]);
+});
+
+test("a device keeps the site tokens of the type being configured only", () => {
+  const [device] = chooserDevices(status([{ status: "online", contract: 2 }]), "confluence");
+  expect(device!.siteTokens).toEqual([{ origin: "https://wiki.example.com", sources: 2 }]);
 });
