@@ -51,7 +51,6 @@ from memforge.genes.document_gene import DocumentGene
 from memforge.genes.toolkit.pdf import PdfMaterial
 from memforge.local_agent.document_acquisition import (
     CONFIG_PAYLOAD_FIELD,
-    REPROCESS_PAYLOAD_FIELD,
     SINCE_PAYLOAD_FIELD,
     AcquiredArtifact,
     AcquiredBodyRequired,
@@ -64,7 +63,7 @@ from memforge.local_agent.document_acquisition import (
     body_sha256,
 )
 from memforge.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, ExcludedScopeListing
-from memforge.local_agent.source_contract import LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD
+from memforge.local_agent.source_contract import LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD, REPROCESS_PAYLOAD_FIELD
 from memforge.models import AbsenceAnswer, ContentItem
 from memforge.pipeline.sync import MAX_RETRIES
 from memforge.source_artifacts import (

@@ -230,7 +230,6 @@ from memforge.pipeline.stored_document import reprocess_preview
 from memforge.pipeline.device_acquisition import (
     AcquisitionNotReady,
     acquisition_requests,
-    document_acquisition_job_payload,
     held_acquired_bodies,
     ready_acquisition,
     retain_acquired_body,
@@ -275,6 +274,15 @@ from memforge.source_activity import (
     SourceActivityKind,
     SourceSyncRunActive,
 )
+from memforge.source_runs import (
+    EXECUTION_DEVICE_REQUIRED,
+    CollectionJobQueued,
+    ServerRunQueued,
+    SourceCollectionUnavailable,
+    SourceRunReceipt,
+    SourceRuns,
+    collection_target,
+)
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.storage.recovery_points import RecoveryPoints, UpgradeError
 from memforge.storage.source_cleanup import SourceArtifactCleanupService
@@ -312,7 +320,6 @@ from memforge.local_agent.setup_results import SETUP_RESULT_MODELS
 from memforge.local_agent.document_acquisition import (
     ACQUIRED_BODY_REQUIRED,
     DOCUMENT_ACQUISITION_OPERATION,
-    REPROCESS_PAYLOAD_FIELD,
     AcquiredInputPackage,
     AcquiredListing,
     AcquisitionAnswers,
@@ -357,12 +364,12 @@ from memforge.local_agent.source_contract import (
     ACQUISITION_CONTRACT_CHANGED,
     LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD,
     LOCAL_AGENT_SYNC_OPERATIONS,
+    REPROCESS_PAYLOAD_FIELD,
     LocalAgentLease,
     execution_owner_user_id,
     is_local_agent_backed_source,
     local_agent_collection_attempt_id,
     local_agent_source_config_revision,
-    local_agent_sync_job_payload,
     local_agent_sync_operation,
     local_agent_sync_snapshot_id,
     source_executor,
@@ -545,15 +552,6 @@ def _require_source_management(request: Request, source: dict[str, Any]) -> None
         viewer_role=resolve_request_workspace_role(request),
     ):
         raise _source_management_forbidden()
-
-
-@dataclass(frozen=True)
-class _LocalCollectionTarget:
-    """Where a Source is collected on its execution owner's device: the operation, its owner, and the device if fixed."""
-
-    operation: str
-    owner: str
-    device_id: str | None
 
 
 @dataclass(frozen=True)
@@ -2712,6 +2710,17 @@ class SourceReprocessQueuedResponse(BaseModel):
     document_ids: list[str]
 
 
+class SourceReprocessJobQueuedResponse(BaseModel):
+    """The job queued to reprocess a device Source's Documents on its device; its run is the reprocess."""
+
+    ok: bool
+    message: str
+    source_id: str
+    job_id: str
+    status: Literal["queued"]
+    document_ids: list[str]
+
+
 class ImageDocumentsResponse(BaseModel):
     """The current Documents with an image a model can read, in the Sources the caller can reprocess."""
 
@@ -2727,12 +2736,13 @@ class UnqueuedSource(BaseModel):
         "source_not_active",
         "source_not_synced",
         "source_missing",
+        "source_device_missing",
         "projection_scope_transition_open",
     ] = Field(
         description=(
-            "Why the Source's reprocess was not queued: another run is pending or running, the "
+            "Why the Source's reprocess was not queued: another run or job is open, the "
             "Source is paused or no longer active, it has not completed a sync, it was deleted "
-            "meanwhile, or its projection scope is changing."
+            "meanwhile, no device is set to run it, or its projection scope is changing."
         ),
     )
 
@@ -2956,6 +2966,15 @@ EXECUTION_DEVICE_REQUIRED_DETAIL = {
     "code": "execution_device_required",
     "message": "Choose the device that runs this source in Where it runs first.",
 }
+
+SOURCE_RUN_REFUSALS = (
+    SourceActivityConflict,
+    SourcePausedError,
+    SourceNotActiveError,
+    SourceSyncBoundaryError,
+    ValueError,
+)
+"""Why a run of a Source cannot start now; a route answers each with :func:`_source_run_http_error`'s 409."""
 
 
 async def _chosen_execution_device(
@@ -4964,6 +4983,15 @@ def get_sync_service(request: Request) -> SyncService:
     return request.app.state.sync_service
 
 
+def get_source_runs(request: Request) -> SourceRuns:
+    """FastAPI dependency: what starts a run of a Source where the Source is collected."""
+    return SourceRuns(
+        get_sync_service(request),
+        jobs=_job_store(request),
+        document_store=request.app.state.document_store,
+    )
+
+
 def get_workspace_id(request: Request) -> str:
     """FastAPI dependency: retrieve the app-scoped durable run namespace."""
     return request.app.state.workspace_id
@@ -5116,7 +5144,11 @@ def create_admin_app(
         # Each Document and each relation discovery work item an earlier
         # release failed is retried once by this one.
         try:
-            await app.state.sync_service.enqueue_release_recovery()
+            await SourceRuns(
+                app.state.sync_service,
+                jobs=app.state.local_agent_jobs,
+                document_store=app.state.document_store,
+            ).retry_failures_of_earlier_releases()
         except Exception:
             logger.exception("Could not queue the retry of the failed Documents an earlier release recorded")
         try:
@@ -7249,7 +7281,7 @@ def create_admin_app(
     async def reprocess_image_documents(
         request: Request,
         db: Database = Depends(get_db),
-        sync_service: SyncService = Depends(get_sync_service),
+        source_runs: SourceRuns = Depends(get_source_runs),
     ):
         """Queue a reprocess of the Documents with an image, one run per Source.
 
@@ -7271,8 +7303,12 @@ def create_admin_app(
             if await db.get_open_projection_scope_transition(source_id) is not None:
                 unqueued.append(UnqueuedSource(source_id=source_id, reason="projection_scope_transition_open"))
                 continue
+            source = await db.get_source(source_id)
+            if source is None:
+                unqueued.append(UnqueuedSource(source_id=source_id, reason="source_missing"))
+                continue
             try:
-                await sync_service.enqueue_reprocess(source_id, document_ids)
+                await source_runs.reprocess(source, document_ids, requested_by=resolve_request_principal(request))
             except SourcePausedError:
                 unqueued.append(UnqueuedSource(source_id=source_id, reason="source_paused"))
                 continue
@@ -7281,6 +7317,9 @@ def create_admin_app(
                 continue
             except SourceActivityConflict:
                 unqueued.append(UnqueuedSource(source_id=source_id, reason="source_busy"))
+                continue
+            except SourceCollectionUnavailable:
+                unqueued.append(UnqueuedSource(source_id=source_id, reason="source_device_missing"))
                 continue
             except SourceSyncBoundaryError:
                 unqueued.append(UnqueuedSource(source_id=source_id, reason="source_not_synced"))
@@ -8876,100 +8915,37 @@ def create_admin_app(
         await SourceArtifactCleanupService(db, document_store).run_pending(limit=1000)
         return {"ok": True, "deleted_source": source_id}
 
-    async def _enqueue_sync_local_agent_job(
-        request: Request,
-        **job: Any,
-    ) -> tuple[str, bool]:
-        """Queue a local-agent job that collects a Source for a run.
+    def _source_run_http_error(exc: Exception) -> HTTPException:
+        """The answer to a request whose run of the Source could not start: one of :data:`SOURCE_RUN_REFUSALS`."""
+        if isinstance(exc, SourcePausedError):
+            return _source_paused_http_error()
+        if isinstance(exc, SourceNotActiveError):
+            return HTTPException(status_code=409, detail="source_not_active")
+        if isinstance(exc, SourceCollectionUnavailable):
+            detail = EXECUTION_DEVICE_REQUIRED_DETAIL if exc.code == EXECUTION_DEVICE_REQUIRED else exc.code
+            return HTTPException(status_code=409, detail=detail)
+        return HTTPException(status_code=409, detail=str(exc))
 
-        A dry run writes nothing; any other job is refused while no generation
-        model can be called, since its run would keep nothing it collects.
-        """
-        if not job["payload"].get("dry_run"):
-            await get_sync_service(request).require_generation_model()
-        try:
-            return await _job_store(request).enqueue_local_agent_job(workspace_id=get_workspace_id(request), **job)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-    def _local_collection_target(source: dict[str, Any]) -> _LocalCollectionTarget | None:
-        """Where the Source is collected on its execution owner's device, or ``None`` for a server Source.
-
-        A device Source's run starts with a ``document_acquisition`` job on its
-        execution device (ADR 0058); a Source on its type's local-agent path,
-        with that type's operation on any device of its owner. Every route that
-        starts a run of such a Source checks it here before building its job.
-        """
-        operation = source_collection_operation(source)
-        if operation is None:
-            return None
-        if source.get("status") != "active":
-            raise HTTPException(status_code=409, detail="source_not_active")
-        owner = execution_owner_user_id(source)
-        if owner is None:
-            raise HTTPException(
-                status_code=409,
-                detail="local_agent_sync_execution_owner_required",
-            )
-        if operation != DOCUMENT_ACQUISITION_OPERATION:
-            return _LocalCollectionTarget(operation, owner, None)
-        if not source.get("execution_device_id"):
-            raise HTTPException(status_code=409, detail=EXECUTION_DEVICE_REQUIRED_DETAIL)
-        return _LocalCollectionTarget(operation, owner, source["execution_device_id"])
-
-    async def _local_collection_payload(
-        request: Request,
-        db: Database,
-        source: dict[str, Any],
-        target: _LocalCollectionTarget,
-        request_payload: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        """The payload of the job that collects the Source at ``target``, as of the moment it is enqueued."""
-        if target.operation == DOCUMENT_ACQUISITION_OPERATION:
-            return await document_acquisition_job_payload(db, request.app.state.document_store, source, request_payload)
-        return await local_agent_sync_job_payload(db, source, request_payload)
-
-    async def _enqueue_local_source_collection_job(
-        request: Request,
-        db: Database,
-        source: dict[str, Any],
-        *,
-        force_full_sync: bool,
-        dry_run: bool = False,
-    ) -> dict[str, Any] | None:
-        """Queue the job that collects the Source on its execution owner's device, or ``None`` for a server Source."""
-        target = _local_collection_target(source)
-        if target is None:
-            return None
-        payload = await _local_collection_payload(
-            request,
-            db,
-            source,
-            target,
-            {
-                "force_full_sync": force_full_sync,
-                "retry_failed_items": True,
-                **({"dry_run": True} if dry_run else {}),
-            },
-        )
-        job_id, created = await _enqueue_sync_local_agent_job(
-            request,
-            job_id=f"laj-{uuid.uuid4().hex}",
-            source_id=source["id"],
-            source_type=source["type"],
-            operation=target.operation,
-            payload=payload,
-            created_by_user_id=resolve_request_principal(request),
-            execution_owner_user_id=target.owner,
-            device_id=target.device_id,
-        )
+    def _source_run_receipt(source_id: str, receipt: SourceRunReceipt) -> dict[str, Any]:
+        """The admission receipt of a sync: the server's run, or the job that collects the Source on a device."""
+        if isinstance(receipt, CollectionJobQueued):
+            return {
+                "ok": True,
+                "message": "Local collection enqueued",
+                "source_id": source_id,
+                "job_id": receipt.job_id,
+                "status": "queued",
+                "coalesced": not receipt.created,
+            }
+        run = receipt.run
         return {
             "ok": True,
-            "message": "Local collection enqueued",
-            "source_id": source["id"],
-            "job_id": job_id,
-            "status": "queued",
-            "coalesced": not created,
+            "message": "Sync enqueued",
+            "source_id": source_id,
+            "run_id": run.run_id,
+            "status": run.status,
+            "created_at": run.created_at.isoformat(),
+            "coalesced": run.coalesced,
         }
 
     @source_router.get("/{source_id}/sync-runs/{run_id}", response_model=SourceSyncRunStateResponse)
@@ -9001,8 +8977,13 @@ def create_admin_app(
         req: SourceSyncRequest | None = Body(default=None),
         db: Database = Depends(get_db),
         sync_service: SyncService = Depends(get_sync_service),
+        source_runs: SourceRuns = Depends(get_source_runs),
     ):
-        """Trigger a manual sync for a source. Returns immediately; sync runs in background."""
+        """Sync the Source where it is collected. Returns at once; the sync runs in the background.
+
+        ``retry_target`` starts a pending run of the Source now, past its
+        retry delay.
+        """
         source = await db.get_source(source_id)
         if not source:
             raise HTTPException(status_code=404, detail="Source not found")
@@ -9012,42 +8993,26 @@ def create_admin_app(
 
         retry_run_id = req.retry_target.execution_id if req and req.retry_target else None
         dry_run = bool(req and req.dry_run)
-        if dry_run and (retry_run_id is not None or not _is_conversation_source(source)):
+        if dry_run and (
+            retry_run_id is not None or not _is_conversation_source(source) or source_collection_operation(source) is None
+        ):
             # A dry run plans one new device collection of a conversation Source.
             raise HTTPException(status_code=400, detail="dry_run_requires_a_new_conversation_collection")
-        if retry_run_id is None:
-            local_job = await _enqueue_local_source_collection_job(
-                request, db, source, force_full_sync=bool(req and req.force_full_sync), dry_run=dry_run
-            )
-            if local_job is not None:
-                return local_job
-            if dry_run:
-                raise HTTPException(status_code=400, detail="dry_run_requires_a_new_conversation_collection")
-
         try:
-            run = await sync_service.enqueue_source(
-                source_id,
-                trigger="manual",
-                force_full_sync=bool(req and req.force_full_sync),
-                retry_run_id=retry_run_id,
-            )
-        except SourcePausedError:
-            raise _source_paused_http_error()
-        except (
-            SourceActivityConflict,
-            SourceSyncUnsupportedError,
-            ValueError,
-        ) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {
-            "ok": True,
-            "message": "Sync enqueued",
-            "source_id": source_id,
-            "run_id": run.run_id,
-            "status": run.status,
-            "created_at": run.created_at.isoformat(),
-            "coalesced": run.coalesced,
-        }
+            if retry_run_id is not None:
+                receipt: SourceRunReceipt = ServerRunQueued(
+                    await sync_service.enqueue_source(source_id, trigger="manual", retry_run_id=retry_run_id)
+                )
+            else:
+                receipt = await source_runs.sync(
+                    source,
+                    requested_by=resolve_request_principal(request),
+                    force_full_sync=bool(req and req.force_full_sync),
+                    dry_run=dry_run,
+                )
+        except SOURCE_RUN_REFUSALS as exc:
+            raise _source_run_http_error(exc) from exc
+        return _source_run_receipt(source_id, receipt)
 
     @source_router.post("/{source_id}/sync/stop", response_model=SourceSyncStopResponse)
     async def stop_source_sync(
@@ -9241,7 +9206,7 @@ def create_admin_app(
         request: Request,
         source_id: str,
         db: Database = Depends(get_db),
-        sync_service: SyncService = Depends(get_sync_service),
+        source_runs: SourceRuns = Depends(get_source_runs),
     ):
         """Enqueue a full source sync without clearing the prior successful cursor."""
         source = await db.get_source(source_id)
@@ -9249,45 +9214,23 @@ def create_admin_app(
             raise HTTPException(status_code=404, detail="Source not found")
         _require_source_sync_execution(request, source)
         _require_source_sync_support(source)
-
-        local_job = await _enqueue_local_source_collection_job(
-            request,
-            db,
-            source,
-            force_full_sync=True,
-        )
-        if local_job is not None:
-            return local_job
-
         try:
-            run = await sync_service.enqueue_source(
-                source_id,
-                trigger="force",
-                force_full_sync=True,
+            receipt = await source_runs.sync(
+                source, requested_by=resolve_request_principal(request), trigger="force", force_full_sync=True
             )
-        except SourcePausedError:
-            raise _source_paused_http_error()
-        except (
-            SourceActivityConflict,
-            SourceSyncUnsupportedError,
-        ) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {
-            "ok": True,
-            "message": "Sync enqueued",
-            "source_id": source_id,
-            "run_id": run.run_id,
-            "status": run.status,
-            "created_at": run.created_at.isoformat(),
-            "coalesced": run.coalesced,
-        }
+        except SOURCE_RUN_REFUSALS as exc:
+            raise _source_run_http_error(exc) from exc
+        return _source_run_receipt(source_id, receipt)
 
     @source_router.post(
         "/{source_id}/reprocess",
         status_code=202,
         responses={
             200: {"model": ReprocessPreviewResponse, "description": "The dry run's preview."},
-            202: {"model": SourceReprocessQueuedResponse, "description": "The queued run."},
+            202: {
+                "model": SourceReprocessQueuedResponse | SourceReprocessJobQueuedResponse,
+                "description": "The queued run, or the job that reprocesses a device Source on its device.",
+            },
         },
     )
     async def reprocess_source_documents(
@@ -9297,17 +9240,19 @@ def create_admin_app(
         response: Response,
         db: Database = Depends(get_db),
         artifact_store: DocumentArtifactStore = Depends(get_document_store),
-        sync_service: SyncService = Depends(get_sync_service),
+        source_runs: SourceRuns = Depends(get_source_runs),
     ):
         """Reprocess the Source Units of these Documents with the current adapter and compiler.
 
         A Source that can ask its provider for one Document by id reads each
         Document's current state from the provider; any other Source reads the
-        stored input, so it needs no local daemon. ``all_documents`` takes every
-        current Document of the Source. ``dry_run`` reports what the run would
-        read and an estimate of its model calls without writing or contacting
-        the provider. A queued Document the run cannot reprocess is recorded as
-        a failed item of the run.
+        stored input. A device Source reaches its provider only from its
+        device, so its reprocess is a job there, and the response names the
+        job. ``all_documents`` takes every current Document of the Source.
+        ``dry_run`` reports what the run would read and an estimate of its
+        model calls without writing or contacting the provider. A queued
+        Document the run cannot reprocess is recorded as a failed item of the
+        run.
         """
         source = await db.get_source(source_id)
         if not source:
@@ -9352,23 +9297,28 @@ def create_admin_app(
                 access_context=source_access_context(source),
             ))
         try:
-            run = await sync_service.enqueue_reprocess(source_id, document_ids)
-        except SourcePausedError:
-            raise _source_paused_http_error()
-        except (
-            SourceActivityConflict,
-            SourceSyncBoundaryError,
-            ValueError,
-        ) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            receipt = await source_runs.reprocess(
+                source, document_ids, requested_by=resolve_request_principal(request)
+            )
+        except SOURCE_RUN_REFUSALS as exc:
+            raise _source_run_http_error(exc) from exc
+        if isinstance(receipt, CollectionJobQueued):
+            return {
+                "ok": True,
+                "message": "Reprocess enqueued on the device",
+                "source_id": source_id,
+                "job_id": receipt.job_id,
+                "status": "queued",
+                "document_ids": list(document_ids),
+            }
         return {
             "ok": True,
             "message": "Reprocess enqueued",
             "source_id": source_id,
-            "run_id": run.run_id,
-            "status": run.status,
-            "created_at": run.created_at.isoformat(),
-            "document_ids": list(run.reprocess_document_ids),
+            "run_id": receipt.run.run_id,
+            "status": receipt.run.status,
+            "created_at": receipt.run.created_at.isoformat(),
+            "document_ids": list(receipt.run.reprocess_document_ids),
         }
 
     @source_router.get("/{source_id}/schedule", response_model=SourceSyncScheduleResponse)
@@ -10705,16 +10655,35 @@ def create_admin_app(
             if source.get("status") != "active":
                 # Checked here, where the Source is read: the job store may keep jobs elsewhere.
                 raise HTTPException(status_code=409, detail="source_not_active")
-            target = _local_collection_target(source)
+            try:
+                target = collection_target(source)
+            except SourceCollectionUnavailable as exc:
+                raise _source_run_http_error(exc) from exc
             if target is None or target.operation != req.operation or source["type"] != req.source_type:
                 raise HTTPException(status_code=400, detail="local_agent_operation_source_mismatch")
             if requester != target.owner:
                 raise HTTPException(status_code=403, detail="local_agent_sync_execution_owner_forbidden")
-            # A manual run retries every failed item, whichever route starts it.
-            payload = await _local_collection_payload(
-                request, db, source, target, {**payload, "retry_failed_items": True}
-            )
-            owner, device_id = target.owner, target.device_id
+            # A sync job is a sync of its Source, whichever route a person asks it from.
+            try:
+                receipt = await get_source_runs(request).sync(
+                    source,
+                    requested_by=requester,
+                    force_full_sync=bool(payload.get("force_full_sync")),
+                    dry_run=bool(payload.get("dry_run")),
+                    retry_job_id=req.retry_job_id,
+                )
+            except SOURCE_RUN_REFUSALS as exc:
+                raise _source_run_http_error(exc) from exc
+            if not isinstance(receipt, CollectionJobQueued):
+                # The Source moved to the server since it was read.
+                raise HTTPException(status_code=409, detail="local_agent_operation_source_mismatch")
+            current_job = await _job_store(request).get_local_agent_job(receipt.job_id)
+            return {
+                "job_id": receipt.job_id,
+                "status": current_job["status"],
+                "created_at": current_job["created_at"],
+                "coalesced": not receipt.created,
+            }
         elif req.operation in {CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION}:
             source = await _token_entry_source(request, db, source_id, req.source_type)
             owner = requester
@@ -10759,27 +10728,6 @@ def create_admin_app(
         payload.pop("created_by_user_id", None)
         payload.pop("execution_owner_user_id", None)
         job_id = f"laj-{uuid.uuid4().hex}"
-        if req.operation in LOCAL_AGENT_SYNC_OPERATIONS:
-            job_id, created = await _enqueue_sync_local_agent_job(
-                request,
-                job_id=job_id,
-                source_id=source_id,
-                source_type=req.source_type,
-                operation=req.operation,
-                payload=payload,
-                created_by_user_id=requester,
-                execution_owner_user_id=owner,
-                device_id=device_id,
-                retry_job_id=req.retry_job_id,
-                trigger="manual",
-            )
-            current_job = await _job_store(request).get_local_agent_job(job_id)
-            return {
-                "job_id": job_id,
-                "status": current_job["status"],
-                "created_at": current_job["created_at"],
-                "coalesced": not created,
-            }
         await _job_store(request).insert_local_agent_job(
             job_id=job_id,
             workspace_id=current_workspace_id,

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- A new release retries the failed Documents of an earlier one where each
+  Source is collected. A device Source re-reads just those Documents on its
+  computer. A Teams Source is collected again, since a failed conversation is
+  reached only by a new collection. Before, both were queued as server runs
+  that could not read them: a device Source's run was refused, and a Teams
+  Source reported its conversations failed again. Re-reading a device
+  Source's documents from the admin UI also runs on its computer now. A
+  re-read on a computer waits for the Source's open sync, and a sync asked for
+  while a re-read is open runs after it.
+- A person's request to sync or re-read a Source, and a release's retry of
+  failed Documents, go through `SourceRuns` (`memforge.source_runs`), which
+  starts a server run, a device's `document_acquisition` job or a type's
+  collection job, as the Source's execution says.
+  `SourceRuns.retry_failures_of_earlier_releases()` replaces
+  `SyncService.enqueue_release_recovery()`, and
+  `SyncService.request_source_sync()` is removed. A collection family declares
+  `reads_failed_documents_alone`, which decides whether a release reprocesses
+  failed Documents or syncs the Source. `SyncService.enqueue_source` and
+  `enqueue_reprocess` refuse a new run of a Source collected on a device
+  unless the run is bound to what its device collected. A
+  `LocalAgentJobStore` keeps a reprocess job, whose payload names its
+  Documents in `reprocess`, apart: it is refused with
+  `SourceCollectionJobActive` while another job of the Source is open, and a
+  collection never coalesces into it. `REPROCESS_PAYLOAD_FIELD` moves to
+  `memforge.local_agent.source_contract`.
+
 - A device Source's token is entered in its Configure page, not in a
   terminal. The page seals the token to a one-time key of the computer that
   runs the Source, so the server relays it without holding it in plain form;

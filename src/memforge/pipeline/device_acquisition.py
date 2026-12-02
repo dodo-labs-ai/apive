@@ -47,7 +47,6 @@ from memforge.local_agent.document_acquisition import (
     ACQUISITION_ATTEMPT_PAYLOAD_FIELD,
     CONFIG_PAYLOAD_FIELD,
     DOCUMENT_ACQUISITION_OPERATION,
-    REPROCESS_PAYLOAD_FIELD,
     SINCE_PAYLOAD_FIELD,
     AcquiredInputPackage,
     AcquisitionManifest,
@@ -62,6 +61,7 @@ from memforge.local_agent.source_contract import (
     LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD,
     LOCAL_AGENT_SYNC_PAYLOAD_CONTROL_FIELDS,
     LOCAL_AGENT_TRANSITION_PAYLOAD_FIELD,
+    REPROCESS_PAYLOAD_FIELD,
     execution_owner_user_id,
     local_agent_source_config_revision,
 )
@@ -213,15 +213,20 @@ async def enqueue_document_acquisition_job(
     *,
     workspace_id: str,
     trigger: str,
+    created_by_user_id: str | None = None,
+    reprocess_document_ids: Collection[str] = (),
     acquisition_attempt: int = 1,
     next_attempt_at: datetime | None = None,
 ) -> tuple[str, bool] | None:
     """Queue a ``document_acquisition`` job for the Source's execution owner, as of now.
 
-    ``acquisition_attempt`` is the job's acquisition attempt, and
-    ``next_attempt_at`` the earliest time a daemon may lease it. The job
-    coalesces with one already queued or leased, as every local-agent job
-    does. Returns its id and whether a new job was created, or ``None`` for a
+    ``created_by_user_id`` is the person who asked for it; a job the server
+    starts on its own is the execution owner's. ``reprocess_document_ids``
+    makes it a reprocess of those Documents. ``acquisition_attempt`` is the
+    job's acquisition attempt, and ``next_attempt_at`` the earliest time a
+    daemon may lease it. The job coalesces as the job store's rule says
+    (:meth:`~memforge.local_agent.job_store.LocalAgentJobStore.enqueue_local_agent_job`).
+    Returns its id and whether a new job was created, or ``None`` for a
     Source without an execution owner or execution device, whose runs no
     device takes.
     """
@@ -230,7 +235,12 @@ async def enqueue_document_acquisition_job(
     if owner is None or not source.get("execution_device_id"):
         return None
     payload = await document_acquisition_job_payload(
-        db, doc_store, source, request_payload, acquisition_attempt=acquisition_attempt
+        db,
+        doc_store,
+        source,
+        request_payload,
+        reprocess_document_ids=reprocess_document_ids,
+        acquisition_attempt=acquisition_attempt,
     )
     return await jobs.enqueue_local_agent_job(
         job_id=f"laj-{uuid.uuid4().hex}",
@@ -240,7 +250,7 @@ async def enqueue_document_acquisition_job(
         source_type=str(source["type"]),
         operation=DOCUMENT_ACQUISITION_OPERATION,
         payload=payload,
-        created_by_user_id=owner,
+        created_by_user_id=created_by_user_id or owner,
         execution_owner_user_id=owner,
         trigger=trigger,
         next_attempt_at=next_attempt_at,

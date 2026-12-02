@@ -20,7 +20,9 @@ from memforge.runtime import (
     SyncService,
 )
 from memforge.scheduler import SyncScheduler
+from memforge.source_runs import SourceRuns
 from memforge.storage.database import Database
+from memforge.storage.document_store import LocalDocumentStore
 from tests.device_report_fixture import DEVICE_ID, connect_device
 from tests.test_source_authority_api import _confluence_payload, _principal, _workspace_role
 
@@ -219,7 +221,7 @@ async def test_the_sync_service_refuses_a_run_without_a_generation_model(tmp_pat
 
     with pytest.raises(GenerationModelUnavailable):
         await service.enqueue_source("src-wiki")
-    assert await service.request_source_sync("src-wiki") is False
+    assert await database.get_latest_source_sync_run(source_id="src-wiki") is None
 
 
 async def test_what_a_local_agent_already_collected_is_queued_for_its_run_to_end(tmp_path, database):
@@ -227,10 +229,15 @@ async def test_what_a_local_agent_already_collected_is_queued_for_its_run_to_end
     await _device_jira(database)
     service = SyncService(database, _config(tmp_path, model=False))
 
-    run = await service.enqueue_source("src-device-jira", trigger=runtime.LOCAL_AGENT_TRIGGER)
+    run = await service.enqueue_source(
+        "src-device-jira", trigger=runtime.LOCAL_AGENT_TRIGGER, input_snapshot_id="laj-collected:1"
+    )
 
     assert run.status == "pending"
+    # A person's sync or reprocess sends the device a job, which waits for a model.
+    source_runs = SourceRuns(service, jobs=database, document_store=LocalDocumentStore(str(tmp_path / "documents")))
+    source = await database.get_source("src-device-jira")
     with pytest.raises(GenerationModelUnavailable):
-        await service.enqueue_source("src-device-jira", trigger="manual")
+        await source_runs.sync(source, requested_by=OWNER)
     with pytest.raises(GenerationModelUnavailable):
-        await service.enqueue_reprocess("src-device-jira", ("jira-PAY-1",))
+        await source_runs.reprocess(source, ("jira-PAY-1",), requested_by=OWNER)

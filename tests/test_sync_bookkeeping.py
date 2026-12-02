@@ -6961,6 +6961,7 @@ async def test_sync_service_captures_local_source_config_revision(db: Database) 
     run = await SyncService(db, AppConfig()).enqueue_source(
         source_id,
         trigger="local_agent",
+        input_snapshot_id="laj-collected:1",
     )
 
     assert run.source_config_revision == local_agent_source_config_revision(source)
@@ -6969,6 +6970,7 @@ async def test_sync_service_captures_local_source_config_revision(db: Database) 
         await SyncService(db, AppConfig()).enqueue_source(
             source_id,
             trigger="local_agent",
+            input_snapshot_id="laj-collected:2",
             source_config_revision="stale-revision",
         )
 
@@ -8680,7 +8682,7 @@ async def test_requested_sync_runs_after_active_source_sync_finishes(db: Databas
     first_task = await service.start_source(source_id)
     await asyncio.sleep(0)
 
-    assert await service.request_source_sync(source_id, delay_seconds=0) is True
+    assert (await service.enqueue_source(source_id, trigger="request")).coalesced is False
     await asyncio.sleep(0)
     assert calls == [source_id]
     pending = await db.enqueue_source_sync_run(source_id=source_id, trigger="request")

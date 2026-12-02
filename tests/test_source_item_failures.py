@@ -17,6 +17,7 @@ from memforge.runtime import SourceSyncWorker, SyncService, failed_item_health, 
 from memforge.source_activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
 from memforge.source_derivation import DERIVATION_RELEASE_SUPERSEDED
 from memforge.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
+from memforge.source_runs import SourceRuns
 from memforge.storage.database import Database
 from tests.test_stored_input_currency import (
     SOURCE_ID,
@@ -109,6 +110,15 @@ async def _cursor(db: Database) -> datetime:
     state = await db.get_sync_state(SOURCE_ID)
     assert state is not None and state.last_sync_at is not None
     return state.last_sync_at
+
+
+def _source_runs(harness) -> SourceRuns:
+    """What starts the runs of the harness's workspace, as the server's startup builds it."""
+    return SourceRuns(
+        SyncService(harness.db, AppConfig(sync=SyncConfig(max_extraction_workers=1))),
+        jobs=harness.db,
+        document_store=harness.store,
+    )
 
 
 @pytest.mark.asyncio
@@ -222,13 +232,13 @@ async def test_a_new_release_retries_each_failure_of_the_earlier_release_once(db
     failed_calls = engine.failed_calls
     assert (await harness.sync(retry=SCHEDULED)).last_sync_status == "success"
     assert engine.failed_calls == failed_calls
-    service = SyncService(db, AppConfig(sync=SyncConfig(max_extraction_workers=1)))
-    assert await service.enqueue_release_recovery() == 0
+    source_runs = _source_runs(harness)
+    assert await source_runs.retry_failures_of_earlier_releases() == 0
 
     # The fix ships in the next release; startup queues one reprocess of the failed Document.
     monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
     engine.failure = None
-    assert await service.enqueue_release_recovery() == 1
+    assert await source_runs.retry_failures_of_earlier_releases() == 1
     run = await db.get_latest_source_sync_run(source_id=SOURCE_ID)
     assert (run.trigger, run.reprocess_document_ids) == ("reprocess", (doc_id("PAY-1"),))
     health = await failed_item_health(db)
@@ -307,9 +317,8 @@ async def test_a_document_that_never_committed_is_reprocessed_from_the_item_its_
     db, monkeypatch, source_type, rediscovered
 ):
     harness = await _first_sync_failing_to_fetch(db, monkeypatch, source_type=source_type)
-    service = SyncService(db, AppConfig(sync=SyncConfig(max_extraction_workers=1)))
 
-    assert await service.enqueue_release_recovery() == 1
+    assert await _source_runs(harness).retry_failures_of_earlier_releases() == 1
     run = await db.get_latest_source_sync_run(source_id=SOURCE_ID)
     assert (run.trigger, run.reprocess_document_ids) == ("reprocess", (doc_id("PAY-1"),))
     state = await harness.reprocess("PAY-1")
@@ -332,7 +341,7 @@ async def test_a_source_that_never_completed_a_sync_syncs_to_retry_its_failed_do
     with pytest.raises(Exception, match="has not completed a sync"):
         await service.enqueue_reprocess(SOURCE_ID, (doc_id("PAY-1"),))
 
-    assert await service.enqueue_release_recovery() == 1
+    assert await _source_runs(harness).retry_failures_of_earlier_releases() == 1
     run = await db.get_latest_source_sync_run(source_id=SOURCE_ID)
     assert (run.trigger, run.reprocess_document_ids) == ("release_recovery", ())
     assert failed_item_retry_for_run(run) is SCHEDULED
@@ -566,8 +575,7 @@ async def test_a_source_that_cannot_ask_for_one_document_retries_the_revision_th
         state = await harness.sync()
     else:
         monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
-        service = SyncService(db, AppConfig(sync=SyncConfig(max_extraction_workers=1)))
-        assert await service.enqueue_release_recovery() == 1
+        assert await _source_runs(harness).retry_failures_of_earlier_releases() == 1
         state = await harness.reprocess("PAY-1")
 
     assert (state.last_sync_status, state.docs_failed) == ("success", 0)

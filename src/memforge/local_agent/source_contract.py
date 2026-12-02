@@ -59,6 +59,12 @@ LOCAL_AGENT_SYNC_PAYLOAD_CONTROL_FIELDS = frozenset(
         "retry_failed_items",
     }
 )
+REPROCESS_PAYLOAD_FIELD = "reprocess"
+"""The job payload field naming the Documents of a reprocess; such a job neither discovers nor lists.
+
+A reprocess job is a kind of its own: it never coalesces with another job of
+its Source (:meth:`~memforge.local_agent.job_store.LocalAgentJobStore.enqueue_local_agent_job`).
+"""
 LOCAL_AGENT_JOB_MAX_ATTEMPTS = 5
 
 TEAMS_ROLLING_RETENTION_PRESETS = (365, 730, 1095)
