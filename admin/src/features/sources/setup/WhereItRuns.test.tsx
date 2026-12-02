@@ -20,6 +20,7 @@ function onComputer(token: SourceExecutionDevice["token"], connection_status: So
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
+      credential_site: WIKI,
       device: {
         id: "dev-1",
         name: "Alex's MacBook",
@@ -28,7 +29,6 @@ function onComputer(token: SourceExecutionDevice["token"], connection_status: So
         installed_version: "0.2.0b7",
         required_version: "0.2.0b7",
         credential: "secret",
-        credential_site: WIKI,
         token,
       },
     },

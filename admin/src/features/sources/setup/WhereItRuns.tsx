@@ -340,6 +340,7 @@ export function DeviceSetupStep({
   }, [entered, onEnteredShown]);
   const device = source.execution?.device;
   if (!device) return null;
+  const site = source.execution?.credential_site ?? null;
   const owner = source.ownership.viewer_is_execution_owner;
   const ready = source.connection_status?.state === "ready";
   const needsCredential = source.connection_status?.reason === "authentication";
@@ -350,7 +351,7 @@ export function DeviceSetupStep({
   const report = readinessReport(source);
   const saved = savedFor?.report === report ? savedFor.scope : null;
   const token = entersToken
-    ? deviceTokenStep(device, ready ? "ready" : needsCredential ? "needs_credential" : "waiting", typeLabel, deviceName, saved)
+    ? deviceTokenStep(device, site, ready ? "ready" : needsCredential ? "needs_credential" : "waiting", typeLabel, deviceName, saved)
     : null;
   const open = changing?.token === reported ? changing.scope : null;
   const refusal = refusalFor?.token === reported ? refusalFor.message : null;
@@ -398,6 +399,7 @@ export function DeviceSetupStep({
             key={fieldsScope}
             source={source}
             device={device}
+            site={site}
             deviceName={deviceName}
             typeLabel={typeLabel}
             fields={tokenFields}
@@ -480,16 +482,17 @@ export function DeviceSetupStep({
  * device and a server Source its token: one card, as a saved device Source's, with the computer's state and Change
  * computer while the person has another computer (`onChangeComputer`). Its body holds the type's token fields
  * (`tokenFields`), whose `values` are the form's own, so a token typed for the server stays when Where it runs changes.
- * For a configuration with a site (`place`, from the type's `credential_site_field`), they ask Use it for, as a saved
- * Source's do, with `scope` chosen, the Source's own without a site; the line under them says what storing it changes
- * for the Sources there. When the computer keeps the site's token (`kept`, from `chosenTokenStep`), the Source uses it
- * once saved: the card says so with the fields closed, as a saved Source on its site's token shows, and Replace token
- * opens them (`open`, through `onReplace`), with Cancel closing them again (`onCancelReplace`); fields that hold a typed
- * token when an edit names that site stay open to replace it, as they do while it is entered. Save changes saves the
- * Source on the computer, then enters a token typed in open fields there through sealed token entry with the chosen
- * scope; empty or closed fields only move the Source. While the computer is offline or needs an update, the page's
- * submit (`submitLabel`, Save changes or Create source) waits, and the card says why and how to fix it above the
- * fields, which keep what was typed. `entering` holds the fields while the entry runs.
+ * For a configuration with a site (`place`, the site the server names for it), they ask Use it for, as a saved Source's
+ * do, with `scope` chosen, the Source's own without a site; the line under them says what storing it changes for the
+ * Sources there, or, while the site is still to be named, that the choice comes with it. When the computer keeps the
+ * site's token (`kept`, from `chosenTokenStep`), the Source uses it once saved: the card says so with the fields
+ * closed, as a saved Source on its site's token shows, and Replace token opens them (`open`, through `onReplace`), with
+ * Cancel closing them again (`onCancelReplace`); fields that hold a typed token when an edit names that site stay open
+ * to replace it, as they do while it is entered. Save changes saves the Source on the computer, then enters a token
+ * typed in open fields there through sealed token entry with the chosen scope; empty or closed fields only move the
+ * Source. While the computer is offline or needs an update, the page's submit (`submitLabel`, Save changes or Create
+ * source) waits, and the card says why and how to fix it above the fields, which keep what was typed. `entering` holds
+ * the fields while the entry runs.
  */
 export function ChosenDeviceStep({
   device,
@@ -729,6 +732,7 @@ function TokenFields({
 function DeviceTokenForm({
   source,
   device,
+  site,
   deviceName,
   typeLabel,
   fields,
@@ -739,6 +743,8 @@ function DeviceTokenForm({
 }: {
   source: Source;
   device: SourceExecutionDevice;
+  /** The Source's site, its `execution.credential_site`. */
+  site: string | null;
   deviceName: string;
   typeLabel: string;
   fields: readonly ConfigField[];
@@ -748,7 +754,7 @@ function DeviceTokenForm({
   onCancel?: () => void;
 }) {
   const [scope, setScope] = useState<TokenScope>(initialScope);
-  const place = reportedTokenPlace(device);
+  const place = reportedTokenPlace(device, site);
   const scopes = tokenScopes(place.site, typeLabel);
   const line = tokenEntryLine(place, scope, deviceName, typeLabel);
   const entry = useTokenEntry();

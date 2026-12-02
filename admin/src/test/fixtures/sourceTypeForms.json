@@ -2,7 +2,6 @@
   "genes": [
     {
       "auth_method": "pat",
-      "credential_site_field": "base_url",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Wiki pages and documentation",
@@ -15,11 +14,11 @@
         "server",
         "device"
       ],
-      "name": "confluence"
+      "name": "confluence",
+      "shares_site_token": true
     },
     {
       "auth_method": "pat",
-      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Rendered documentation pages from GitHub Pages sites",
@@ -32,11 +31,11 @@
         "server",
         "device"
       ],
-      "name": "github_pages"
+      "name": "github_pages",
+      "shares_site_token": true
     },
     {
       "auth_method": "github_repo",
-      "credential_site_field": "repo_url",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Repository files from GitHub or GitHub Enterprise, scoped by folders and file types",
@@ -49,11 +48,11 @@
         "server",
         "device"
       ],
-      "name": "github_repo"
+      "name": "github_repo",
+      "shares_site_token": true
     },
     {
       "auth_method": "pat",
-      "credential_site_field": "base_url",
       "data_shape": "ticket",
       "default_sync_interval_minutes": 360,
       "description": "Tickets, decisions, and work items",
@@ -66,11 +65,11 @@
         "server",
         "device"
       ],
-      "name": "jira"
+      "name": "jira",
+      "shares_site_token": true
     },
     {
       "auth_method": "local_adapter",
-      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 0,
       "description": "Files from a folder on one of your computers, read by its MemForge daemon",
@@ -84,11 +83,11 @@
       "executors": [
         "device"
       ],
-      "name": "local_markdown"
+      "name": "local_markdown",
+      "shares_site_token": false
     },
     {
       "auth_method": "api_key",
-      "credential_site_field": null,
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
       "description": "Pages and database rows shared with an internal connection",
@@ -101,11 +100,11 @@
         "server",
         "device"
       ],
-      "name": "notion"
+      "name": "notion",
+      "shares_site_token": false
     },
     {
       "auth_method": "browser_cookie",
-      "credential_site_field": null,
       "data_shape": "message",
       "default_sync_interval_minutes": 60,
       "description": "Channel messages, group chats, and direct messages",
@@ -115,7 +114,8 @@
         "local_agent"
       ],
       "executors": null,
-      "name": "teams"
+      "name": "teams",
+      "shares_site_token": false
     }
   ],
   "schemas": {

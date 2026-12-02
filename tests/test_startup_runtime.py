@@ -510,7 +510,7 @@ def test_gene_metadata_declares_available_execution_kinds(tmp_path):
     assert genes["confluence"]["device_location_fields"] == []
 
 
-def test_gene_metadata_names_the_field_whose_url_is_a_device_tokens_site(tmp_path):
+def test_gene_metadata_says_which_types_share_a_device_token_per_site(tmp_path):
     from memforge.server.admin_api import create_admin_app
 
     app = create_admin_app(config=_config(tmp_path))
@@ -520,13 +520,13 @@ def test_gene_metadata_names_the_field_whose_url_is_a_device_tokens_site(tmp_pat
 
     assert response.status_code == 200
     genes = {gene["name"]: gene for gene in response.json()}
-    # A site's token is shared by the type's device Sources at that URL's origin.
-    assert genes["confluence"]["credential_site_field"] == "base_url"
-    assert genes["jira"]["credential_site_field"] == "base_url"
-    assert genes["github_repo"]["credential_site_field"] == "repo_url"
+    # A site's token is shared by the type's device Sources at one origin, which the server names per Source.
+    assert "credential_site_field" not in genes["confluence"]
+    for name in ("confluence", "jira", "github_repo", "github_pages"):
+        assert genes[name]["shares_site_token"] is True
     # A type without one keeps each token for its Source.
-    assert genes["notion"]["credential_site_field"] is None
-    assert genes["teams"]["credential_site_field"] is None
+    assert genes["notion"]["shares_site_token"] is False
+    assert genes["teams"]["shares_site_token"] is False
 
 
 def test_gene_execution_kinds_define_ordinary_sync_capability():
@@ -1888,6 +1888,61 @@ async def test_source_provider_namespace_update_is_rejected(db, tmp_path, monkey
     assert released == []
     stored = await db.get_source(source_id)
     assert stored["config"]["base_url"] == "https://old-jira.example.test"
+
+
+@pytest.mark.asyncio
+async def test_a_github_pages_sources_site_root_is_its_provider_namespace(db, tmp_path):
+    """A Pages Source keeps the site it reads, whose token a device shares; one stored without it fills it once."""
+
+    from memforge.server.admin_api import create_admin_app
+
+    site = "https://pages.github.example.test/acme/handbook"
+    scope = {"auth_mode": "none", "sync_mode": "single_page", "page_url": f"{site}/start/"}
+    await db.upsert_source(
+        id="src-pages-without-site",
+        type="github_pages",
+        name="Handbook",
+        config_json=json.dumps(scope),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+
+    app = create_admin_app(db=db, config=_config(tmp_path))
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/sources",
+            json={
+                "name": "Runbook",
+                "type": "github_pages",
+                "access_policy": "workspace",
+                "config": {**scope, "page_url": "https://pages.github.example.test/acme/runbook/"},
+                "project_binding": _project_binding(),
+            },
+        )
+        assert created.status_code == 200, created.text
+        moved = client.put(
+            f"/api/v1/sources/{created.json()['id']}",
+            json={
+                "name": "Runbook",
+                "config": {
+                    **scope,
+                    "base_url": "https://pages.github.example.test/acme/handbook",
+                    "page_url": f"{site}/start/",
+                },
+            },
+        )
+        filled = client.put(
+            "/api/v1/sources/src-pages-without-site",
+            json={"name": "Handbook", "config": {**scope, "page_url": f"{site}/next/"}},
+        )
+        listed = {row["id"]: row for row in client.get("/api/v1/sources").json()["data"]}
+
+    assert moved.status_code == 409
+    assert moved.json()["detail"] == "source_provider_namespace_immutable"
+    # Saving a Source stored before its site root was kept fills it, as its scope URL names it.
+    assert filled.status_code == 200, filled.text
+    assert (await db.get_source("src-pages-without-site"))["config"]["base_url"] == site
+    assert listed["src-pages-without-site"]["execution"]["credential_site"] == "https://pages.github.example.test"
 
 
 @pytest.mark.asyncio

@@ -18,7 +18,7 @@ const SOURCE = {
   created_at: "2026-09-01T00:00:00Z",
   project_binding: { mode: "fixed", project_key: "PAYROLL_V2" },
   capabilities: { can_sync: true, can_subscribe: true, can_configure: true, can_delete: true },
-  execution: { kind: "server", operation: null },
+  execution: { kind: "server", operation: null, credential_site: null },
   enabled_for_me: true,
   pinned_for_me: false,
 };

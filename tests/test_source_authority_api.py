@@ -786,6 +786,7 @@ def test_local_source_creator_becomes_execution_owner_and_client_cannot_override
         assert listed.json()["data"][0]["execution"] == {
             "kind": "local_agent",
             "operation": "teams_sync",
+            "credential_site": None,
         }
     finally:
         asyncio.run(database.close())

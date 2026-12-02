@@ -25,9 +25,24 @@ afterEach(() => {
 
 const PAYROLL = { id: "p-pay", key: "PAY", name: "Payroll", kind: "normal", memory_count: 4, created_at: null };
 const SHARED = { id: "p-shared", key: "SHARED", name: "Shared", kind: "shared", memory_count: 1, created_at: null };
-const NO_ISSUES = { derived: {}, facts: [], issues: [] };
+const NO_ISSUES = { derived: {}, facts: [], issues: [], credential_site: null };
 const CREATED = { id: "src-new", name: "Payroll wiki", type: "confluence", access_policy: "private" };
 const CONFLUENCE_CONFIG = { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY"], pat_configured: true };
+
+/** The origin of a URL, as the server names a site; null for a value that is not one. */
+function originOf(value: unknown): string | null {
+  try {
+    return new URL(String(value)).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Config-check as the server answers a configuration of a type whose URL names its site, without issues. */
+async function siteCheck(request: Request) {
+  const { config } = (await request.clone().json()) as { config: Record<string, unknown> };
+  return { ...NO_ISSUES, credential_site: originOf(config.base_url) };
+}
 
 function CurrentLocation() {
   const location = useLocation();
@@ -51,8 +66,8 @@ function renderSetup(path: string, { sources = [], routes = {} }: { sources?: So
         ...schemas,
         "GET /api/v1/projects": () => ({ data: [SHARED, PAYROLL], can_manage: true }),
         "GET /api/v1/sources": () => ({ data: sources }),
-        "POST /api/v1/genes/confluence/config-check": () => NO_ISSUES,
-        "POST /api/v1/genes/jira/config-check": () => NO_ISSUES,
+        "POST /api/v1/genes/confluence/config-check": siteCheck,
+        "POST /api/v1/genes/jira/config-check": siteCheck,
         ...routes,
       },
     },
@@ -466,6 +481,7 @@ function deviceSource(
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
+      credential_site: site,
       device: {
         id: "dev-1",
         name: "Alex's MacBook",
@@ -474,7 +490,6 @@ function deviceSource(
         installed_version: "0.2.0b7",
         required_version: "0.2.0b7",
         credential,
-        credential_site: site,
         token,
       },
     },
@@ -489,10 +504,11 @@ function deviceSource(
  */
 async function deviceSourceConfigCheck(request: Request) {
   const { config, executor } = (await request.clone().json()) as { config: Record<string, unknown>; executor?: string };
+  const answer = { ...NO_ISSUES, credential_site: originOf(config.base_url) };
   if ((executor ?? "device") === "device") {
-    return config.pat ? { ...NO_ISSUES, issues: [{ key: "pat", message: "The token is stored on the device that runs this source, not on the server." }] } : NO_ISSUES;
+    return config.pat ? { ...answer, issues: [{ key: "pat", message: "The token is stored on the device that runs this source, not on the server." }] } : answer;
   }
-  return config.pat ? NO_ISSUES : { ...NO_ISSUES, issues: [{ key: "pat", message: "Personal Access Token is required." }] };
+  return config.pat ? answer : { ...answer, issues: [{ key: "pat", message: "Personal Access Token is required." }] };
 }
 
 async function chooseMyComputer() {
@@ -922,17 +938,28 @@ test("the chosen computer's card recognises a site's token that only another wor
 
   await chooseMyComputer();
   await userEvent.type(screen.getByLabelText("Wiki URL"), "HTTPS://Wiki.Example.com:443/display/PAY");
+  // Leaving the field asks the server, which names the site.
+  await userEvent.tab();
   const card = await screen.findByRole("region", { name: "Your computer" });
-  expect(within(card).getByText("Uses Alex's MacBook's token")).toBeInTheDocument();
+  expect(await within(card).findByText("Uses Alex's MacBook's token")).toBeInTheDocument();
   expect(within(card).getByText(/which 1 source uses\./)).toBeInTheDocument();
   expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
 });
 
-/** Mistypes the Wiki URL as wiki.example.co, a site the computer keeps no token for, which a typed "m" fixes. */
+/**
+ * Mistypes the Wiki URL as wiki.example.co, a site the computer keeps no token for, which `fixWikiUrl` fixes; leaving
+ * the field asks the server, which names the site.
+ */
 async function mistypeWikiUrl() {
   const url = screen.getByLabelText("Wiki URL");
   await userEvent.clear(url);
   await userEvent.type(url, "https://wiki.example.co");
+  await userEvent.tab();
+}
+
+async function fixWikiUrl() {
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "m");
+  await userEvent.tab();
 }
 
 test("a token typed in the open fields stays open to replace the site's kept token once the Wiki URL names that site", async () => {
@@ -947,10 +974,10 @@ test("a token typed in the open fields stays open to replace the site's kept tok
   const card = await screen.findByRole("region", { name: "Your computer" });
   await userEvent.type(within(card).getByLabelText("Personal Access Token"), "typed-token-123");
   // Fixing the Wiki URL names the site the computer keeps a token for; the typed token now replaces it.
-  await userEvent.type(screen.getByLabelText("Wiki URL"), "m");
+  await fixWikiUrl();
   expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
   expect(within(card).queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
-  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
+  expect(await within(card).findByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
     "Replaces the token Alex's MacBook keeps for wiki.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
   );
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1000,8 +1027,8 @@ test("empty fields close once the Wiki URL names a site the chosen computer keep
   await mistypeWikiUrl();
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(within(card).getByLabelText("Personal Access Token")).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText("Wiki URL"), "m");
-  expect(within(card).getByText("Uses Alex's MacBook's token")).toBeInTheDocument();
+  await fixWikiUrl();
+  expect(await within(card).findByText("Uses Alex's MacBook's token")).toBeInTheDocument();
   expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
 });
 
@@ -1061,6 +1088,126 @@ test("the chosen computer's card of a type that keeps each token per source asks
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(within(card).queryByRole("radiogroup", { name: "Use it for" })).not.toBeInTheDocument();
   expect(within(card).getByLabelText("Internal connection token")).toHaveAccessibleDescription("Kept on Alex's MacBook for this source only.");
+});
+
+test("a server source's card names the site the server reports for it before the page's own check answers", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG, execution: { kind: "server", operation: null, credential_site: WIKI } })],
+    routes: {
+      "POST /api/v1/genes/confluence/config-check": () => new Promise<never>(() => undefined),
+      "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(),
+    },
+  });
+
+  await chooseMyComputer();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
+});
+
+const PAGES_HOST = "https://pages.github.example.com";
+const HANDBOOK_PAGE = `${PAGES_HOST}/acme/handbook/start/`;
+
+/** Config-check as the server answers a GitHub Pages configuration: the site is the host of the page it syncs. */
+async function pagesCheck(request: Request) {
+  const { config } = (await request.clone().json()) as { config: Record<string, unknown> };
+  return { ...NO_ISSUES, credential_site: originOf(config.page_url) };
+}
+
+/** The viewer's computer, which keeps the GitHub Pages token for the Pages host that one other source there uses. */
+function keepsPagesToken() {
+  return makeLocalSyncStatus([makeDevice({ site_tokens: [{ source_type: "github_pages", origin: PAGES_HOST, sources: 1 }] })]);
+}
+
+/** A new GitHub Pages source on My computer, named Handbook, on its connection step. */
+async function startPagesSourceOnMyComputer(routes: Record<string, Route> = {}) {
+  const rendered = renderSetup("/sources/new/github_pages", {
+    routes: {
+      "POST /api/v1/genes/github_pages/config-check": pagesCheck,
+      "GET /api/cloud/local-agent/status": () => keepsPagesToken(),
+      ...routes,
+    },
+  });
+  await userEvent.type(await screen.findByLabelText("Source name"), "Handbook");
+  await next();
+  await chooseMyComputer();
+  return rendered;
+}
+
+test("a new GitHub Pages source's card says Use it for comes once the pages to sync name the site", async () => {
+  await startPagesSourceOnMyComputer();
+
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  // The site is the host of the page URL on the next step, so the card asks nothing about it yet.
+  expect(within(card).queryByRole("radiogroup", { name: "Use it for" })).not.toBeInTheDocument();
+  expect(within(card).queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
+  expect(within(card).getByLabelText("Personal Access Token")).toHaveAccessibleDescription(
+    "Kept on Alex's MacBook. Once this source's settings name its site, you can choose which sources use it.",
+  );
+});
+
+test("a second GitHub Pages source at a host whose token the computer keeps uses it once its page URL names the site", async () => {
+  await startPagesSourceOnMyComputer();
+  await next();
+  await userEvent.type(await screen.findByLabelText("Page URL"), HANDBOOK_PAGE);
+  await userEvent.tab();
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(await within(card).findByText("Uses Alex's MacBook's token")).toBeInTheDocument();
+  expect(
+    within(card).getByText(
+      "Alex's MacBook keeps one GitHub Pages token for pages.github.example.com, which 1 source uses. This source uses it too once saved, and Alex's MacBook checks it then.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
+});
+
+test("Create source with a token typed before the site was known opens the card to choose Use it for, then saves", async () => {
+  let sources: Source[] = [];
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const { calls } = await startPagesSourceOnMyComputer({
+    ...setupJobRoutes(tokenEntryJobs(), created),
+    "GET /api/cloud/local-agent/status": () => keepsPagesToken(),
+    "GET /api/v1/sources": () => ({ data: sources }),
+    "POST /api/v1/sources": () => {
+      sources = [
+        deviceSource(
+          "secret",
+          { id: "src-new", type: "github_pages", name: "Handbook", config: { auth_mode: "github_pat", page_url: HANDBOOK_PAGE } },
+          PAGES_HOST,
+        ),
+      ];
+      return { ...CREATED, type: "github_pages", name: "Handbook" };
+    },
+  });
+  await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
+  await next();
+  await userEvent.type(await screen.findByLabelText("Page URL"), HANDBOOK_PAGE);
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  // The check before save names the site, whose kept token the typed one would replace: the card shows it first.
+  expect(await screen.findByText("Choose which sources use the token")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Documentation site/ })).toHaveAttribute("aria-current", "step");
+  const card = screen.getByRole("region", { name: "Your computer" });
+  expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
+  expect(within(card).getByRole("radio", { name: "Every GitHub Pages source at pages.github.example.com" })).toBeChecked();
+  expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
+    "Replaces the token Alex's MacBook keeps for pages.github.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
+  );
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+
+  // The warning belongs to the card, so the pages step does not show it.
+  await next();
+  expect(screen.queryByText("Choose which sources use the token")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^Documentation site/ }));
+
+  // Kept for this source alone, the token leaves the site's kept token as it is; choosing answers the warning.
+  await userEvent.click(within(screen.getByRole("region", { name: "Your computer" })).getByRole("radio", { name: "This source only" }));
+  expect(screen.queryByText("Choose which sources use the token")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await waitFor(() => expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]));
+  expect(created[1]).toMatchObject({ source_id: "src-new", device_id: "dev-1", payload: { scope: "source" } });
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(1);
 });
 
 test("a chosen computer that is offline keeps its card and the typed token, and says why Save changes waits", async () => {
@@ -1826,6 +1973,7 @@ test("a device source whose folder is missing shows Finish setup with the folder
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
+      credential_site: null,
       device: {
         id: "dev-1",
         name: "Alex's MacBook",
@@ -1834,7 +1982,6 @@ test("a device source whose folder is missing shows Finish setup with the folder
         installed_version: "0.2.0b7",
         required_version: "0.2.0b7",
         credential: "secret",
-        credential_site: null,
         token: null,
       },
     },

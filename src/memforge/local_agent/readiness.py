@@ -81,10 +81,10 @@ class SourceExecutionDevice(TypedDict):
     ``installed_version`` is the MemForge version of the device's latest
     report, and ``required_version`` the server's, which ``memforge upgrade``
     installs. ``credential`` says how the Source's credential reaches the
-    device; ``credential_site`` is the origin whose token a ``secret`` Source
-    shares with the other Sources of its type there, or ``None`` when it
-    keeps its token alone; ``token`` is the token the device runs it with,
-    and ``not_ready`` what the device's latest report says it lacks.
+    device; ``token`` is the token the device runs it with, and ``not_ready``
+    what the device's latest report says it lacks. The site whose token it
+    may share is the Source's own ``execution.credential_site``, whatever
+    runs it.
     """
 
     id: str
@@ -93,7 +93,6 @@ class SourceExecutionDevice(TypedDict):
     installed_version: str
     required_version: str
     credential: DeviceCredential
-    credential_site: str | None
     token: SourceTokenInUse | None
     not_ready: list[SourceNotReadyReason]
 
@@ -125,8 +124,11 @@ def device_source_readiness(
     connection is not observed yet and is ``None``, as it is while the
     device is still checking its site's token with the Source.
 
-    ``source_names`` are the names of the Sources the viewer sees, by id,
-    which name the Sources that share the device's token for this one.
+    ``credential_site`` is the Source's site
+    (:func:`~memforge.local_agent.credential_check.token_site`), whose token on
+    the device its own token would change. ``source_names`` are the names of the
+    Sources the viewer sees, by id, which name the Sources that share the
+    device's token for this one.
     """
 
     device = next((device for device in devices if device.report.device_id == execution_device_id), None)
@@ -172,7 +174,6 @@ def device_source_readiness(
             "installed_version": device.report.version,
             "required_version": server_version,
             "credential": credential,
-            "credential_site": credential_site,
             "token": (
                 _token_in_use(source_id, source_type, credential_site, device, source_names) if reveal_device else None
             ),

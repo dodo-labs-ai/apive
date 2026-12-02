@@ -10,7 +10,6 @@ import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { sourceExecutor, type SourceExecutor } from "../model/localAgentSources";
 import { sourceProjectBinding } from "../model/projectBinding";
-import { credentialSite } from "../model/credentialSite";
 import { canSealTokens } from "../model/sealedEntry";
 import { ACCESS_CHOICES, type AccessPolicy } from "../model/sourceAccess";
 import { scopeChangeErrorMessage } from "../model/sourceScopeTransition";
@@ -30,7 +29,15 @@ import {
 import { CheckSetupPanel } from "./CheckSetupPanel";
 import { ConfigGroupFields } from "./ConfigGroupFields";
 import { offersCheckSetup } from "./model/checkSetup";
-import { chosenTokenPlace, chosenTokenStep, type EnteredToken, type TokenPlace, type TokenScope, type TokenStep } from "./model/deviceToken";
+import {
+  chosenTokenPlace,
+  chosenTokenStep,
+  siteHost,
+  type EnteredToken,
+  type TokenPlace,
+  type TokenScope,
+  type TokenStep,
+} from "./model/deviceToken";
 import {
   comparisonString,
   defaultValues,
@@ -65,6 +72,12 @@ import { ChosenDeviceStep, DeviceChoicePanel, DeviceSetupStep, WhereItRunsChoice
 
 type GeneMetadata = components["schemas"]["GeneMetadataResponse"];
 type SavePayload = CreateSourceBody | UpdateSourceBody;
+
+/** What a save sends, and the site the check before it named for the configuration, which a typed token is kept for. */
+interface SaveRequest {
+  body: SavePayload;
+  site: string | null;
+}
 
 const DERIVED_NOTE = "Filled from the URL";
 const NAME_REQUIRED = "Name this source.";
@@ -134,16 +147,21 @@ function enteredTokenOf(state: unknown): EnteredToken | null {
  *   Source shows its credential, as one card. Before the Source runs on it,
  *   the chosen computer's card shows its state, says why Save waits while it
  *   is not online, and holds the type's token fields, which share their
- *   values with the server's, with Use it for when the type's
- *   `credential_site_field` names a site, and Change computer while the
- *   person has another. When the server reports that the computer keeps the
- *   site's token, the card says the Source uses it once saved, with the
- *   fields closed until Replace token opens them; open fields that hold a
- *   typed token when an edit names that site stay open to replace it. Save
- *   then saves the Source on that computer and enters a token typed in open
- *   fields there through sealed token entry, with the scope chosen; Where it
- *   runs and the fields hold while it does. An edit that moved the Source
- *   before its other settings were refused still enters the token there.
+ *   values with the server's, with Use it for once the server names the
+ *   configuration's site (config-check's `credential_site`, or a saved
+ *   Source's `execution.credential_site` until the form has an answer), and
+ *   Change computer while the person has another. When the server reports
+ *   that the computer keeps the site's token, the card says the Source uses
+ *   it once saved, with the fields closed until Replace token opens them;
+ *   open fields that hold a typed token when an edit names that site stay
+ *   open to replace it. Save then saves the Source on that computer and
+ *   enters a token typed in open fields there through sealed token entry,
+ *   with the scope chosen for the site the check before save names; Where it
+ *   runs and the fields hold while it does. When that check names a site the
+ *   card did not show while a token is typed, Save opens the connection step
+ *   instead, where the card shows the site to choose Use it for with. An edit
+ *   that moved the Source before its other settings were refused still
+ *   enters the token there.
  * - A save that puts a Source of a type that signs in on a computer, by a
  *   move or a create, ends on the Source's connection step, whose device
  *   step shows what the Source needs there: the entered token's result, or
@@ -229,6 +247,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [enteredToken, setEnteredToken] = useState<EnteredToken | null>(() => enteredTokenOf(location.state));
 
   const configCheck = useConfigCheck(gene.name, sourceId, executor);
+  // The site the server names for the configuration: config-check's answer, or the saved Source's until there is one.
+  const site = configCheck.result ? configCheck.result.credential_site : (source?.execution?.credential_site ?? null);
+  // The site the chosen computer's card last showed, which a typed token is saved for without asking again.
+  const shownSite = useRef<string | null>(null);
+  // A site the check before save named that the card did not show while a token was typed: the card asks the person to
+  // choose Use it for with it, until they choose or save again.
+  const [siteToConfirm, setSiteToConfirm] = useState<string | null>(null);
   const createSource = useCreateSource();
   const updateSource = useUpdateSource(sourceId ?? "");
   const changeExecutor = useChangeSourceExecutor(sourceId ?? "");
@@ -242,6 +267,15 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const currentIndex = steps.findIndex((step) => step.key === currentKey);
   const current = steps[currentIndex]!;
   const factsGroup = checkSetupGroup(schema) ?? steps.findLast((step) => step.kind === "group")?.key;
+  // The chosen computer's card is on the open step, showing the site its token fields keep a token for.
+  const showsChosenCard =
+    canEditConfig &&
+    current.group?.purpose === "connection" &&
+    (entering !== null ||
+      (executor === "device" && !savedOnDevice && deviceChoice.chosen !== null && changingFrom !== deviceChoice.chosen.id));
+  useEffect(() => {
+    if (showsChosenCard) shownSite.current = site;
+  }, [showsChosenCard, site]);
 
   const { check } = configCheck;
   useEffect(() => {
@@ -281,19 +315,16 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const tokenFields = visibleFields(typeSchema, state).filter((field) => field.field_type === "secret");
 
   /**
-   * What the chosen computer's token fields keep a token for: the site the configuration's `credential_site_field`
-   * names, with the Sources on the computer that use its token there, as the server reports them, and the scope chosen,
-   * which is the Source's own without a site, for the configuration's `current` values. When the computer keeps that
-   * site's token, the Source uses it once saved (`kept`), and the fields are `open` only to replace it there, or while
-   * Save enters the token they hold.
+   * What the chosen computer's token fields keep a token for at `site`, the site the server names for the
+   * configuration: the Sources on the computer that use its token there, as the server reports them, and the scope
+   * chosen, which is the Source's own without a site. When the computer keeps that site's token, the Source uses it once
+   * saved (`kept`), and the fields are `open` only to replace it there, or while Save enters the token they hold.
    */
   function chosenTokenFields(
     device: ChooserDevice,
-    current: ConfigValues = values,
+    site: string | null,
   ): { place: TokenPlace; scope: TokenScope; kept: TokenStep | null; open: boolean } {
-    const siteField = gene.credential_site_field ?? null;
-    const site = siteField === null ? null : credentialSite(current[siteField]);
-    const place = chosenTokenPlace(device, site);
+    const place = chosenTokenPlace(device, site, gene.shares_site_token);
     const kept = chosenTokenStep(place, gene.display_name, device.name);
     const open = kept === null || replacing || entering !== null;
     return { place, scope: site === null ? "source" : chosenScope, kept, open };
@@ -368,7 +399,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       let scope = chosen;
       try {
         const saved = (await readSources()).find((candidate) => candidate.id === savedId);
-        const site = saved?.execution?.device?.credential_site ?? null;
+        const site = saved?.execution?.credential_site ?? null;
         if (site === null) scope = "source";
         return await new Promise<EnteredToken>((resolve) =>
           tokenEntry.save({ sourceId: savedId, sourceType: gene.name, deviceId: device.id, site, scope }, token, {
@@ -415,13 +446,19 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     toast.success(`${sent.name.trim()} saved`);
   }
 
-  async function persist(payload: SavePayload) {
+  /** The computer whose card's fields a typed token is entered from once the Source runs on it, or null. */
+  function tokenDevice(): ChooserDevice | null {
+    return executor === "device" && !savedOnDevice && canSealTokens() ? deviceChoice.chosen : null;
+  }
+
+  async function persist({ body: payload, site }: SaveRequest) {
     setSaveError(null);
     const sent = sentSettings();
     const endsOnComputer = putsOnComputer && signsIn;
-    // A token typed in the chosen computer's open fields, entered there once the Source runs on it.
-    const device = executor === "device" && !savedOnDevice && canSealTokens() ? deviceChoice.chosen : null;
-    const fields = device ? chosenTokenFields(device) : null;
+    // A token typed in the chosen computer's open fields, entered there once the Source runs on it, for the site the
+    // check before save named.
+    const device = tokenDevice();
+    const fields = device ? chosenTokenFields(device, site) : null;
     const token = fields?.open ? typedSecrets(tokenFields.map((field) => field.key)) : {};
     const holdsToken = device !== null && Object.keys(token).length > 0;
     const scope = fields?.scope ?? "source";
@@ -460,7 +497,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     if (running) setEntering((current) => current && { ...current, saved: true });
     finishOnComputer(progress.savedId!, sent, running ? await running : null);
   }
-  const runningSync = useRunningSyncSave<SavePayload>({ sourceId, activeRunId: activeSyncRunOf(source), save: persist });
+  const runningSync = useRunningSyncSave<SaveRequest>({ sourceId, activeRunId: activeSyncRunOf(source), save: persist });
 
   // Issues as shown: the form's own once a save was tried, and the server's for fields left since its last check.
   const serverIssues = issueView(refusalIssues ?? configCheck.result?.issues ?? []);
@@ -553,6 +590,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   async function submit() {
     setSubmitted(true);
     setSaveError(null);
+    setSiteToConfirm(null);
     const fieldIssues = canEditConfig ? clientFieldIssues(schema, state) : {};
     const fieldCounts = issueCountsByGroup(schema, Object.keys(fieldIssues));
     const blocked = steps.find(
@@ -565,6 +603,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       openStep(blocked.key);
       return;
     }
+    let checkedSite = site;
     if (canEditConfig) {
       setCheckingBeforeSave(true);
       try {
@@ -573,6 +612,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           openFirstStepWithIssue(answer.issues);
           return;
         }
+        checkedSite = answer.credential_site;
       } catch (error) {
         setSaveError(error);
         return;
@@ -580,7 +620,20 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         setCheckingBeforeSave(false);
       }
     }
-    runningSync.save(savePayload());
+    // A token in open fields for a site the card has not shown would be kept for every Source there, replacing any
+    // token the computer keeps for it, unseen: the card shows that site first.
+    const device = tokenDevice();
+    const entersToken =
+      device !== null &&
+      chosenTokenFields(device, checkedSite).open &&
+      Object.keys(typedSecrets(tokenFields.map((field) => field.key))).length > 0;
+    if (entersToken && checkedSite !== null && checkedSite !== shownSite.current) {
+      setSiteToConfirm(checkedSite);
+      const connection = steps.find((step) => step.group?.purpose === "connection")?.key;
+      if (connection) openStep(connection);
+      return;
+    }
+    runningSync.save({ body: savePayload(), site: checkedSite });
   }
 
   const projectNames = new Map((projects.data ?? []).map((project) => [project.key, project.name]));
@@ -708,8 +761,8 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   function deviceStep(): ReactNode {
     const namesDeviceFolder = gene.device_location_fields.length > 0;
     const chosenCard = (device: ChooserDevice, onChangeComputer?: () => void) => {
-      const fields = chosenTokenFields(device);
-      return (
+      const fields = chosenTokenFields(device, site);
+      const card = (
         <ChosenDeviceStep
           device={device}
           typeLabel={gene.display_name}
@@ -725,7 +778,10 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             changeField(key, value);
             if (canSealTokens()) setReplacing(true);
           }}
-          onScopeChange={setChosenScope}
+          onScopeChange={(scope) => {
+            setChosenScope(scope);
+            setSiteToConfirm(null);
+          }}
           onReplace={() => {
             setChosenScope("site");
             setReplacing(true);
@@ -736,6 +792,16 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           }}
           onChangeComputer={onChangeComputer}
         />
+      );
+      // The check before save named this site while the card showed another: the card asks which sources use the token.
+      if (entering !== null || siteToConfirm === null || siteToConfirm !== site) return card;
+      return (
+        <div className="space-y-3">
+          <Notice tone="warn" icon={AlertTriangle} title="Choose which sources use the token">
+            {`The token can be kept for every ${gene.display_name} source at ${siteHost(siteToConfirm)}. Choose in Use it for, then save again.`}
+          </Notice>
+          {card}
+        </div>
       );
     };
     if (entering) return chosenCard(entering.device);

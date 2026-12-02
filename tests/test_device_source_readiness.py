@@ -113,7 +113,7 @@ def test_a_server_source_has_no_device_and_no_device_connection(client):
     )
     row = _row(client, created.json()["id"])
 
-    assert row["execution"] == {"kind": "server", "operation": None}
+    assert row["execution"] == {"kind": "server", "operation": None, "credential_site": "https://wiki.example.com"}
     assert "connection_status" not in row
 
 
@@ -125,6 +125,7 @@ def test_a_device_source_its_online_device_reports_ready_is_ready(client, databa
     assert row["execution"] == {
         "kind": "local_agent",
         "operation": DOCUMENT_ACQUISITION_OPERATION,
+        "credential_site": "https://wiki.example.com",
         "device": {
             "id": DEVICE_ID,
             "name": "Alex's MacBook",
@@ -132,7 +133,6 @@ def test_a_device_source_its_online_device_reports_ready_is_ready(client, databa
             "installed_version": installed_version(),
             "required_version": installed_version(),
             "credential": "secret",
-            "credential_site": "https://wiki.example.com",
             "token": None,
             "not_ready": [],
         },
@@ -285,7 +285,6 @@ def test_a_device_whose_contract_for_the_type_differs_needs_an_update(client, da
         "installed_version": "0.2.0b8",
         "required_version": installed_version(),
         "credential": "secret",
-        "credential_site": "https://wiki.example.com",
         "token": None,
         "not_ready": [],
     }
@@ -356,7 +355,10 @@ def test_a_browser_session_source_signs_in_on_the_device(client, database):
     )
     assert moved.status_code == 200, moved.text
 
-    assert _row(client, source_id)["execution"]["device"]["credential"] == "browser_session"
+    row = _row(client, source_id)
+    assert row["execution"]["device"]["credential"] == "browser_session"
+    # A browser session is not a token, so the Source shares no site's token.
+    assert row["execution"]["credential_site"] is None
 
 
 def test_a_source_created_on_my_computer_needs_no_secret_and_runs_on_the_chosen_device(client, database):

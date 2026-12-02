@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- A GitHub Pages Source on My computer keeps its token for its site, the
+  Pages host its page URL names, so the GitHub Pages sources at one host
+  share one token on a computer, as Jira, Confluence and GitHub repository
+  sources at one site do. Configure now learns a Source's site from the
+  server, which names it when a field is left, when the settings open and
+  before save, so the chosen computer's card offers Use it for, and says
+  when the computer already keeps the site's token, also for a site the form
+  has no field for, such as a GitHub Pages site root. Until the site is
+  known, the line under the token fields says the choice comes once the
+  source's settings name its site. When the check before save names a site
+  the card did not show while a token is typed, Create source or Save
+  changes opens the card instead of saving, so the token never replaces a
+  kept one unseen. Before, the browser read the site from the form's own URL
+  field, so a GitHub Pages Source's card kept a typed token for that source
+  alone, and a site first named at save went unseen. A GitHub Pages Source's
+  `base_url` can no longer change (409
+  `source_provider_namespace_immutable`); one stored without it fills it on
+  its next save. A computer runs GitHub Pages Sources only once it is on
+  this release, which the Source shows as Update local sync until then, and
+  a GitHub Pages Source already on a computer with a token of its own asks
+  for the token once more, because that token was kept for no site.
+  `POST /api/v1/genes/{name}/config-check` answers `credential_site`, and
+  every Source in `GET /api/v1/sources` has `execution.credential_site`.
+  `GET /api/v1/genes` names `shares_site_token`, whether a type keeps device
+  tokens per site.
 - When the computer chosen for a Source in Configure already keeps a token
   for the Source's site, the computer's card says so before the Source is
   saved: "Uses <computer>'s token", with how many sources on that computer
@@ -30,10 +55,7 @@
   computer reports. While the computer is offline or needs an update, the
   card says why Save changes waits and how to fix it. Before, choosing My
   computer hid the token field, and the token could be entered only after
-  saving, with a second button, Save token. `GET /api/v1/genes` names each
-  type's `credential_site_field`, the configuration field whose URL's origin
-  is the site a device token can be kept for, or null for a type that keeps
-  each token for one Source.
+  saving, with a second button, Save token.
 - A Source's menu on the Sources page names its groups: Sync, For me and
   Manage, with Delete source last. **Process again…** replaces Re-read all
   documents and Full sync: one dialog asks whether to process the documents

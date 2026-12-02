@@ -1,5 +1,4 @@
 import type { Tone } from "@/patterns";
-import { credentialSite } from "../../model/credentialSite";
 import type { SourceExecutionDevice } from "../../model/types";
 import type { ChooserDevice } from "./sourceExecutor";
 
@@ -49,38 +48,44 @@ export interface EnteredToken {
 }
 
 /**
- * What the token fields say about the token they keep: the site's origin a token can be kept for (`site`, null for a
- * type or a configuration without one), and the site's token on the computer as the Source finds it there: whether the
- * Source uses it (`usesSiteToken`) and how many other Sources do (`othersOnSiteToken`).
+ * What the token fields say about the token they keep: the origin of the site a token can be kept for, as the server
+ * names it (`site`, null for a type or a configuration without one), whether that site is still to be named
+ * (`siteToCome`: the type keeps tokens per site, but the configuration names none yet), and the site's token on the
+ * computer as the Source finds it there: whether the Source uses it (`usesSiteToken`) and how many other Sources do
+ * (`othersOnSiteToken`).
  */
 export interface TokenPlace {
   site: string | null;
+  siteToCome: boolean;
   usesSiteToken: boolean;
   othersOnSiteToken: number;
 }
 
 /**
- * The token place of a Source that runs on its device, from the device's report, which names the other Sources on the
- * site's token whichever token the Source uses.
+ * The token place of a Source that runs on its device, at `site`, its `execution.credential_site`, from the device's
+ * report, which names the other Sources on the site's token whichever token the Source uses.
  */
-export function reportedTokenPlace(device: SourceExecutionDevice): TokenPlace {
+export function reportedTokenPlace(device: SourceExecutionDevice, site: string | null): TokenPlace {
   const token = device.token ?? null;
   return {
-    site: device.credential_site ?? null,
+    site,
+    siteToCome: false,
     usesSiteToken: token?.scope === "site",
     othersOnSiteToken: token ? token.shared_with.length + token.other_sources : 0,
   };
 }
 
 /**
- * The token place of a Source before it runs on the chosen computer, at `site` (the `credentialSite` of its
- * configuration): it uses no token there yet. The site's token there is the one the computer keeps for the type at
- * that site, as the server reports it with how many Sources use it in every workspace, its origin read in the same form.
- * The count is the computer's latest report, so a Source that just moved off the computer counts until it reports again.
+ * The token place of a Source before it runs on the chosen computer, at `site`, the site the server names for its
+ * configuration (config-check's `credential_site`, or a saved Source's `execution.credential_site` until the form has
+ * an answer), for a type that keeps tokens per site when `sharesSiteToken`: it uses no token there yet. The site's
+ * token there is the one the computer keeps for the type at that origin, as the server reports it with how many Sources
+ * use it in every workspace. The count is the computer's latest report, so a Source that just moved off the computer
+ * counts until it reports again.
  */
-export function chosenTokenPlace(device: ChooserDevice, site: string | null): TokenPlace {
-  const kept = site === null ? undefined : device.siteTokens.find((token) => credentialSite(token.origin) === site);
-  return { site, usesSiteToken: false, othersOnSiteToken: kept?.sources ?? 0 };
+export function chosenTokenPlace(device: ChooserDevice, site: string | null, sharesSiteToken: boolean): TokenPlace {
+  const kept = site === null ? undefined : device.siteTokens.find((token) => token.origin === site);
+  return { site, siteToCome: sharesSiteToken && site === null, usesSiteToken: false, othersOnSiteToken: kept?.sources ?? 0 };
 }
 
 /** A scope the token fields offer, labelled with the Sources it covers. */
@@ -89,7 +94,8 @@ export interface TokenScopeOption {
   label: string;
 }
 
-function siteHost(origin: string): string {
+/** The host of a site's origin, as the token fields name it: `jira.example.com:8443` for `https://jira.example.com:8443`. */
+export function siteHost(origin: string): string {
   try {
     return new URL(origin).host;
   } catch {
@@ -115,7 +121,8 @@ function sharingSentence(names: readonly string[], others: number): string {
 }
 
 /**
- * The step from the device's latest report, or, once this page saved a
+ * The step from the device's latest report, for the Source's site at
+ * `origin` (its `execution.credential_site`), or, once this page saved a
  * token (`saved`, the scope it saved for), the saved token: the page's own
  * result stands until the device reports a change to the token or to the
  * Source's readiness, so the step never says a token is missing beside one
@@ -125,14 +132,15 @@ function sharingSentence(names: readonly string[], others: number): string {
  */
 export function deviceTokenStep(
   device: SourceExecutionDevice,
+  origin: string | null,
   state: DeviceSourceState,
   typeLabel: string,
   deviceName: string,
   saved: TokenScope | null = null,
 ): TokenStep {
-  const reported = reportedTokenStep(device, state, typeLabel, deviceName);
+  const reported = reportedTokenStep(device, origin, state, typeLabel, deviceName);
   if (saved === null) return reported;
-  const site = device.credential_site ? siteHost(device.credential_site) : null;
+  const site = origin ? siteHost(origin) : null;
   const kept = saved === "site" && site ? `for every ${typeLabel} source at ${site}` : "for this source only";
   return {
     title: "Token saved",
@@ -144,8 +152,14 @@ export function deviceTokenStep(
   };
 }
 
-function reportedTokenStep(device: SourceExecutionDevice, state: DeviceSourceState, typeLabel: string, deviceName: string): TokenStep {
-  const site = device.credential_site ? siteHost(device.credential_site) : null;
+function reportedTokenStep(
+  device: SourceExecutionDevice,
+  origin: string | null,
+  state: DeviceSourceState,
+  typeLabel: string,
+  deviceName: string,
+): TokenStep {
+  const site = origin ? siteHost(origin) : null;
   const token = device.token ?? null;
   const accepted = { title: site ? `Token accepted by ${site}` : "Token accepted", tone: "ok" as Tone, settled: true };
   const waiting = {
@@ -256,9 +270,10 @@ export function tokenScopes(site: string | null, typeLabel: string): TokenScopeO
  * The line under the token fields: where the token is kept and what storing it for `scope` changes for other Sources
  * (`place`): for the site, the token the computer keeps there that it replaces, or else the other Sources of the type
  * (`typeLabel`) at the site that use it too; for this Source alone, the site's token deleted when no other Source uses
- * it.
+ * it. While the site is still to be named, it says Use it for comes with it.
  */
 export function tokenEntryLine(place: TokenPlace, scope: TokenScope, deviceName: string, typeLabel: string): string {
+  if (place.siteToCome) return `Kept on ${deviceName}. Once this source's settings name its site, you can choose which sources use it.`;
   const alone = `Kept on ${deviceName} for this source only.`;
   if (place.site === null) return alone;
   const host = siteHost(place.site);

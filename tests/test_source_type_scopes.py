@@ -131,7 +131,7 @@ _EXPECTED = {
             "0058d19fcd003ec009b08d061aac3ce6ea21e7c20f9f9b4eeeef4f1555baa03a",
         ],
         [
-            {},
+            {"base_url": "https://pages.example/x"},
             {"page_url": "https://pages.example/x/a", "sync_mode": "single_page"},
             "dd1dc7bd874266b8add3dd8b113a35b809ae1e99d52c4fd992fc186ebc239e67",
         ],

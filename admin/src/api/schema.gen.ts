@@ -3106,6 +3106,11 @@ export interface components {
         /** ConfigCheckResponse */
         ConfigCheckResponse: {
             /**
+             * Credential Site
+             * @description The origin of the site whose token a device keeps for a Source with this configuration, as the save would complete and normalize it, also while the Gene's own field checks report issues (not when the type's input or TLS checks refuse it first): the scheme and host in lower case, the default port left out. The device Sources of the type at that origin share one token. Null when the type keeps each token per Source, the configuration names no site yet, or it signs in with a browser session.
+             */
+            credential_site: string | null;
+            /**
              * Derived
              * @description Declared non-secret fields whose effective value the save would change, as it would store them.
              */
@@ -3820,11 +3825,6 @@ export interface components {
         GeneMetadataResponse: {
             /** Auth Method */
             auth_method: string;
-            /**
-             * Credential Site Field
-             * @description The configuration field whose URL names the site a device token can be kept for. The site is that URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every Source of the type at that origin shares the site's token on a device; null when the type keeps a token per Source.
-             */
-            credential_site_field: string | null;
             /** Data Shape */
             data_shape: string;
             /** Default Sync Interval Minutes */
@@ -3848,6 +3848,11 @@ export interface components {
             executors: ("server" | "device")[] | null;
             /** Name */
             name: string;
+            /**
+             * Shares Site Token
+             * @description Whether a device keeps the type's tokens per site: the device Sources of the type at one origin share one token there. The server names a Source's site, config-check's credential_site for a configuration and execution.credential_site for a saved Source, and the site is not known until a configuration names it; false when the type keeps each token per Source.
+             */
+            shares_site_token: boolean;
         };
         /** GitHubRepoTreeItemResponse */
         GitHubRepoTreeItemResponse: {
@@ -6207,11 +6212,6 @@ export interface components {
              */
             credential: "secret" | "browser_session";
             /**
-             * Credential Site
-             * @description For a Source that signs in with a token, the origin whose token it shares with its type's other device Sources there, entered once for the site; null when its type keeps each token per Source or it signs in with a browser session.
-             */
-            credential_site: string | null;
-            /**
              * Id
              * @description The device's id, which Where it runs chooses.
              */
@@ -6247,6 +6247,11 @@ export interface components {
         };
         /** SourceExecutionResponse */
         SourceExecutionResponse: {
+            /**
+             * Credential Site
+             * @description The origin of the site whose token a device keeps for the Source, from its saved configuration, on the server or a device: the device Sources of its type at that origin share one token there, entered once for the site. Null when its type keeps each token per Source, its configuration names no site, or it signs in with a browser session.
+             */
+            credential_site: string | null;
             /** @description The execution device of a Source whose acquisition runs on a device; null while it has none, which shows Finish setup until its owner chooses one. */
             device?: components["schemas"]["SourceExecutionDeviceResponse"] | null;
             /**

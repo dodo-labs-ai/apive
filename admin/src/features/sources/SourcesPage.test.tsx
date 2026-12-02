@@ -320,7 +320,7 @@ test("Retry now starts the waiting local sync job on the user's device", async (
     type: "teams",
     name: "Team chats",
     sync: null,
-    execution: { kind: "local_agent", operation: "teams_sync" },
+    execution: { kind: "local_agent", operation: "teams_sync", credential_site: null },
   });
   const job = makeLocalAgentJob({
     job_id: "laj-waiting",
@@ -798,6 +798,7 @@ function onDevice(
     execution: {
       kind: "local_agent",
       operation: "document_acquisition",
+      credential_site: null,
       device: {
         id: `dev-${device}`,
         name: viewerOwns ? device : null,
@@ -806,7 +807,6 @@ function onDevice(
         installed_version: state === "update_required" ? "0.2.0b8" : "0.2.0b7",
         required_version: "0.2.0b7",
         credential,
-        credential_site: null,
         token: null,
       },
     },

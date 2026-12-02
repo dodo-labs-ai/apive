@@ -296,6 +296,18 @@ async def test_a_conversation_change_during_an_open_transition_supersedes_it_fro
 
 
 @pytest.mark.asyncio
+async def test_a_stored_field_the_type_now_refuses_can_be_fixed_by_a_save(db, tmp_path):
+    """Only the provider namespace of the stored configuration is read again, so a save can fix any other field."""
+
+    await _source(db, "teams", {**_teams("a"), "initial_history_days": 100_000}, execution_owner_user_id="dev")
+
+    fixed = _save(tmp_path, db, {**_teams("a"), "initial_history_days": 30})
+
+    assert fixed.status_code == 200, fixed.text
+    assert (await db.get_source(SOURCE_ID))["config"]["initial_history_days"] == 30
+
+
+@pytest.mark.asyncio
 async def test_a_stale_conversation_change_answers_409_and_writes_nothing(db, tmp_path, monkeypatch):
     await _source(db, "teams", _teams("a"), execution_owner_user_id="dev")
     _save(tmp_path, db, _teams("a", "b"))

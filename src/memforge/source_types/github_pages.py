@@ -28,7 +28,7 @@ _SCOPE_URL_FIELDS = {
 
 
 def _complete_config(config: dict[str, Any], source_id: str, existing_config: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Keep the stored site when none is submitted; the Gene derives one for a new Source."""
+    """Keep the stored site when none is submitted; the Gene derives one from the scope URL otherwise."""
 
     stored_base_url = str((existing_config or {}).get("base_url") or "").strip()
     if not str(config.get("base_url") or "").strip() and stored_base_url:
@@ -73,6 +73,10 @@ DESCRIPTOR = SourceTypeDescriptor(
     source_type="github_pages",
     gene="memforge.genes.github_pages_gene:GitHubPagesGene",
     unit_noun="page",
+    # ``base_url`` is the site root the Source reads, which its scope URLs stay
+    # under: the Gene derives it from the first scope URL, and it names the
+    # site whose token a device keeps for every GitHub Pages Source there.
+    namespace_fields=("base_url",),
     # ``branch`` selects the repository tree a subtree lists, and has no
     # default: without it the run reads the repository's default branch.
     # ``sitemap_authoritative``, ``auth_mode`` and ``max_pages`` only choose
@@ -81,6 +85,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     canonical_scope=_canonical_scope,
     project_native=adapter.project_native,
     evidence_profiles={"page_content": MARKDOWN_STRUCTURAL_PROFILE},
-    acquisition_contract=2,
+    acquisition_contract=3,
+    credential_site_field="base_url",
     config=SourceConfigPolicy(complete=_complete_config, validate=_validate_config),
 )

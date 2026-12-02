@@ -1219,6 +1219,18 @@
       },
       "ConfigCheckResponse": {
         "properties": {
+          "credential_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The origin of the site whose token a device keeps for a Source with this configuration, as the save would complete and normalize it, also while the Gene's own field checks report issues (not when the type's input or TLS checks refuse it first): the scheme and host in lower case, the default port left out. The device Sources of the type at that origin share one token. Null when the type keeps each token per Source, the configuration names no site yet, or it signs in with a browser session.",
+            "title": "Credential Site"
+          },
           "derived": {
             "additionalProperties": true,
             "description": "Declared non-secret fields whose effective value the save would change, as it would store them.",
@@ -1243,7 +1255,8 @@
         "required": [
           "derived",
           "facts",
-          "issues"
+          "issues",
+          "credential_site"
         ],
         "title": "ConfigCheckResponse",
         "type": "object"
@@ -2804,18 +2817,6 @@
             "title": "Auth Method",
             "type": "string"
           },
-          "credential_site_field": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The configuration field whose URL names the site a device token can be kept for. The site is that URL's origin: the scheme and host in lower case, the default port left out, http or https only. Every Source of the type at that origin shares the site's token on a device; null when the type keeps a token per Source.",
-            "title": "Credential Site Field"
-          },
           "data_shape": {
             "title": "Data Shape",
             "type": "string"
@@ -2874,6 +2875,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "shares_site_token": {
+            "description": "Whether a device keeps the type's tokens per site: the device Sources of the type at one origin share one token there. The server names a Source's site, config-check's credential_site for a configuration and execution.credential_site for a saved Source, and the site is not known until a configuration names it; false when the type keeps each token per Source.",
+            "title": "Shares Site Token",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2885,7 +2891,7 @@
           "data_shape",
           "execution_kinds",
           "executors",
-          "credential_site_field"
+          "shares_site_token"
         ],
         "title": "GeneMetadataResponse",
         "type": "object"
@@ -9164,18 +9170,6 @@
             "title": "Credential",
             "type": "string"
           },
-          "credential_site": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a Source that signs in with a token, the origin whose token it shares with its type's other device Sources there, entered once for the site; null when its type keeps each token per Source or it signs in with a browser session.",
-            "title": "Credential Site"
-          },
           "id": {
             "description": "The device's id, which Where it runs chooses.",
             "title": "Id",
@@ -9240,7 +9234,6 @@
           "installed_version",
           "required_version",
           "credential",
-          "credential_site",
           "token",
           "not_ready"
         ],
@@ -9249,6 +9242,18 @@
       },
       "SourceExecutionResponse": {
         "properties": {
+          "credential_site": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The origin of the site whose token a device keeps for the Source, from its saved configuration, on the server or a device: the device Sources of its type at that origin share one token there, entered once for the site. Null when its type keeps each token per Source, its configuration names no site, or it signs in with a browser session.",
+            "title": "Credential Site"
+          },
           "device": {
             "anyOf": [
               {
@@ -9282,7 +9287,8 @@
         },
         "required": [
           "kind",
-          "operation"
+          "operation",
+          "credential_site"
         ],
         "title": "SourceExecutionResponse",
         "type": "object"
