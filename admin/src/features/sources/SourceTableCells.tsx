@@ -9,15 +9,14 @@ export function NameCell({ row }: { row: SourceRow }) {
 }
 
 export function ActionsCell({ row }: { row: SourceRow }) {
-  const { actions, onViewDetails, onDelete, onReRead, onFullSync, onChangeAccess } = useSourceTable();
+  const { actions, onViewDetails, onDelete, onProcessAgain, onChangeAccess } = useSourceTable();
   return (
     <SourceRowActions
       row={row}
       actions={actions}
       onViewDetails={onViewDetails}
       onDelete={onDelete}
-      onReRead={onReRead}
-      onFullSync={onFullSync}
+      onProcessAgain={onProcessAgain}
       onChangeAccess={onChangeAccess}
     />
   );
