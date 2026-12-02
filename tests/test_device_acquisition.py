@@ -75,6 +75,7 @@ from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
 from memforge.storage.database import Database
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.sync_progress import source_progress_unit
+from memforge.tool_client import API_UNAVAILABLE_ERROR
 from tests.device_report_fixture import DEVICE_ID, leasing_device
 from tests.gene_fixture import FakeGene
 from tests.source_type_fixture import register_test_source_type
@@ -1488,6 +1489,198 @@ def test_a_daemon_job_refused_for_its_scope_keeps_its_own_error_and_its_token(
 
     assert (result["error"], result["error_type"], result["retryable"]) == ("404 Not Found", "HTTPStatusError", False)
     assert device_credentials(DAEMON_SERVER).holds_credentials(SOURCE_ID, "wiki", payload["config"])
+
+
+def _answering(tool_client, route: str, answers: list[dict], *, delivered: bool = False) -> list[str]:
+    """Answer the daemon API client's first calls to ``route`` with ``answers``, in order; return every call sent to it.
+
+    A ``delivered`` call reaches the server first, and only its answer is lost.
+    """
+
+    from urllib.parse import urlsplit
+
+    reach_server = tool_client._http_json
+    sent: list[str] = []
+
+    def http_json(method: str, url: str, body: dict | None) -> dict:
+        if urlsplit(url).path.endswith(route):
+            sent.append(url)
+            if len(sent) <= len(answers):
+                if delivered:
+                    reach_server(method, url, body)
+                return answers[len(sent) - 1]
+        return reach_server(method, url, body)
+
+    tool_client._http_json = http_json  # type: ignore[method-assign]
+    return sent
+
+
+# What the daemon API client returns for a gateway's 502 page, which is not JSON.
+BAD_GATEWAY = {"error": "MemForge API request failed", "status_code": 502, "code": None, "detail": "502 Bad Gateway"}
+
+
+@pytest.fixture
+def pauses(monkeypatch) -> list[float]:
+    """The pauses the daemon's acquisition transport takes before sending a call again, taken at once."""
+
+    import functools
+
+    import memforge.main as main
+
+    taken: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        taken.append(seconds)
+
+    monkeypatch.setattr(
+        main, "_ClientAcquisitionTransport", functools.partial(main._ClientAcquisitionTransport, sleep=pause)
+    )
+    return taken
+
+
+def _leased_job(device, lease, wiki) -> dict:
+    wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
+    source = asyncio.run(device.db.get_source(SOURCE_ID))
+    payload = asyncio.run(document_acquisition_job_payload(device.db, device.doc_store, source))
+    lease.lease(payload, leased_at=FIRST_RUN)
+    return {"job_id": "job-0", "attempt_count": 1, "operation": DOCUMENT_ACQUISITION_OPERATION, "payload": payload}
+
+
+@pytest.mark.parametrize("delivered", [False, True], ids=["unsent", "answer-lost"])
+@pytest.mark.parametrize("route", ["/acquisition/held-bodies", "/acquisition/inputs", "/acquisition/manifest"])
+def test_a_call_the_server_answers_while_briefly_unavailable_is_sent_again_within_the_attempt(
+    deployments, wiki, held_wiki_token, pauses, route, delivered
+):
+    import memforge.main as main
+
+    server, device, client, lease = deployments
+    job = _leased_job(device, lease, wiki)
+    _server_run(server, FIRST_RUN)
+    tool_client = _routed_client(client)
+    sent = _answering(tool_client, route, [BAD_GATEWAY], delivered=delivered)
+
+    result = main._run_cloud_document_acquisition_job(job, tool_client)
+
+    assert result.get("error") is None, result
+    assert result["counts"] == {"discovered": 1, "uploaded": 1, "failed": 0}
+    assert result["sync_started"] is True
+    assert len(sent) == 2
+    assert pauses == [2]
+    asyncio.run(
+        SourceSyncWorker(device.db, AppConfig(), runtime_provider=_RuntimeProvider(device), worker_id="worker-test").run_once()
+    )
+    assert asyncio.run(_end_state(device)) == asyncio.run(_end_state(server))
+
+
+def test_a_daemon_job_asks_for_processing_once_and_retries_a_failed_request_as_a_new_attempt(
+    deployments, wiki, held_wiki_token, pauses
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    job = _leased_job(device, lease, wiki)
+    tool_client = _routed_client(client)
+    sent = _answering(tool_client, "/process", [BAD_GATEWAY])
+
+    result = main._run_cloud_document_acquisition_job(job, tool_client)
+
+    assert (result["error"], result["sync_started"], result["retryable"]) == ("source sync failed to start", False, True)
+    assert len(sent) == 1
+    assert pauses == []
+
+
+def test_a_daemon_job_the_server_stays_unavailable_for_fails_as_retryable_and_runs_again_as_a_new_attempt(
+    deployments, wiki, held_wiki_token, pauses
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    job = _leased_job(device, lease, wiki)
+    tool_client = _routed_client(client)
+    sent = _answering(tool_client, "/acquisition/held-bodies", [BAD_GATEWAY] * 4)
+
+    failed = main._run_cloud_document_acquisition_job(job, tool_client)
+    retried = main._run_cloud_document_acquisition_job({**job, "attempt_count": 2}, tool_client)
+
+    assert failed["error"] == "asking which bodies the server holds failed: 502 Bad Gateway"
+    assert (failed["error_type"], failed["retryable"]) == ("AcquisitionCallFailed", True)
+    assert len(sent) == 5
+    assert pauses == [2, 4, 8]
+    assert retried.get("error") is None, retried
+    assert retried["counts"] == {"discovered": 1, "uploaded": 1, "failed": 0}
+    assert retried["sync_started"] is True
+
+
+@pytest.mark.parametrize(
+    ("answer", "sends", "retryable"),
+    [
+        ({**BAD_GATEWAY, "status_code": 408, "detail": "Request Timeout"}, 4, True),
+        ({**BAD_GATEWAY, "status_code": 429, "detail": "Too Many Requests"}, 4, True),
+        ({**BAD_GATEWAY, "status_code": 503, "detail": "Service Unavailable"}, 4, True),
+        ({**BAD_GATEWAY, "status_code": 504, "detail": "Gateway Timeout"}, 4, True),
+        ({"error": API_UNAVAILABLE_ERROR, "detail": "timed out"}, 4, True),
+        ({**BAD_GATEWAY, "status_code": 400, "detail": "invalid body_sha256s"}, 1, False),
+        ({**BAD_GATEWAY, "status_code": 500, "detail": "Internal Server Error"}, 1, False),
+    ],
+)
+def test_a_daemon_job_sends_a_failed_call_again_only_while_the_server_is_briefly_unavailable(
+    deployments, wiki, held_wiki_token, pauses, answer, sends, retryable
+):
+    import memforge.main as main
+
+    _server, device, client, lease = deployments
+    job = _leased_job(device, lease, wiki)
+    tool_client = _routed_client(client)
+    sent = _answering(tool_client, "/acquisition/held-bodies", [answer] * 4)
+
+    result = main._run_cloud_document_acquisition_job(job, tool_client)
+
+    assert result["error"] == f"asking which bodies the server holds failed: {answer['detail']}"
+    assert result["retryable"] is retryable
+    assert len(sent) == sends
+    assert pauses == [2, 4, 8][: sends - 1]
+
+
+def test_an_artifact_upload_the_server_answers_while_briefly_unavailable_is_sent_again():
+    import memforge.main as main
+    from memforge.api_target import build_target
+    from memforge.tool_client import ToolClient
+
+    answers = [BAD_GATEWAY, {"input_sha256": "f" * 64}]
+    sent: list[dict] = []
+    paused: list[float] = []
+
+    class Uploading(ToolClient):
+        def push_source_artifact(self, **arguments) -> dict:
+            sent.append(arguments)
+            return answers[len(sent) - 1]
+
+    async def pause(seconds: float) -> None:
+        paused.append(seconds)
+
+    transport = main._ClientAcquisitionTransport(
+        Uploading(target=build_target(origin=DAEMON_SERVER, edition="oss"), api_token=None),
+        source_id=SOURCE_ID,
+        job_id="job-0",
+        attempt_count=1,
+        sleep=pause,
+    )
+    artifact = RawSourceArtifact(
+        provider_key="attachment-a",
+        parent_observation_type="document",
+        parent_provider_key="wiki-a",
+        provider_revision="1",
+        filename="diagram.png",
+        media_type="image/png",
+    )
+    item = ContentItem(item_id="wiki-a", title="Page a", source_url="https://wiki.example.com/a", last_modified=FIRST_RUN)
+
+    input_sha256 = asyncio.run(transport.upload_artifact(item, artifact, b"png"))
+
+    assert input_sha256 == "f" * 64
+    assert [arguments["provider_key"] for arguments in sent] == ["attachment-a", "attachment-a"]
+    assert sent[0] == sent[1]
+    assert paused == [2]
 
 
 def test_the_daemon_job_stops_when_its_lease_is_lost(deployments, wiki, held_wiki_token):
