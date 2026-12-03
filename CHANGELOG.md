@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0b6 - 2026-12-03
+
+- Upgrading: a computer that syncs sources must run this release before it
+  syncs a GitHub repository or documentation website source again, because
+  both types now read differently (a repository Markdown file's images, and
+  the new documentation website type). Until then the Sources page shows that
+  the computer needs an update. Run `memforge upgrade` on it, or upgrade the
+  `memforge-ai` package the way it was installed.
 
 - Adding a source now takes three steps in the order each answer depends on
   the one before: the source type's connection (what the source reads,
