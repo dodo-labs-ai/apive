@@ -11,6 +11,8 @@ export interface RailStep {
   errorCount?: number;
   /** One quiet line under a completed step, such as the site it connects to; a long one is cut short, whole in its tooltip. */
   summary?: string;
+  /** The step is not reached yet, so it cannot be opened from the rail. */
+  disabled?: boolean;
 }
 
 interface StepRailProps {
@@ -32,25 +34,28 @@ function stepName(step: RailStep, errors: number): string {
 }
 
 /**
- * The steps of a multi-step form, any of which can be opened. Each step shows
- * whether it is complete and how many of its inputs need correcting. Only the
- * current step is in the tab order; the arrow keys, Home and End move between
- * steps, and Enter or Space opens the focused one.
+ * The numbered steps of a multi-step form, any reached one of which can be
+ * opened. Each step shows whether it is complete and how many of its inputs
+ * need correcting. Only the current step is in the tab order; the arrow keys,
+ * Home and End move between the steps that can be opened, and Enter or Space
+ * opens the focused one.
  */
 export function StepRail({ steps, current, onSelect, "aria-label": label, className }: StepRailProps) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const last = steps.length - 1;
+    const open = steps.flatMap((step, position) => (step.disabled ? [] : [position]));
+    const after = open.filter((position) => position > index);
+    const before = open.filter((position) => position < index);
     const target =
       event.key === "ArrowDown" || event.key === "ArrowRight"
-        ? Math.min(index + 1, last)
+        ? (after[0] ?? index)
         : event.key === "ArrowUp" || event.key === "ArrowLeft"
-          ? Math.max(index - 1, 0)
+          ? (before.at(-1) ?? index)
           : event.key === "Home"
-            ? 0
+            ? (open[0] ?? index)
             : event.key === "End"
-              ? last
+              ? (open.at(-1) ?? index)
               : null;
     if (target === null) return;
     event.preventDefault();
@@ -70,13 +75,14 @@ export function StepRail({ steps, current, onSelect, "aria-label": label, classN
                   buttons.current[index] = element;
                 }}
                 type="button"
+                disabled={step.disabled}
                 tabIndex={isCurrent ? 0 : -1}
                 aria-current={isCurrent ? "step" : undefined}
                 aria-label={stepName(step, errors)}
                 onClick={() => onSelect(step.key)}
                 onKeyDown={(event) => onKeyDown(event, index)}
                 className={cn(
-                  "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60",
                   isCurrent && "bg-muted",
                 )}
               >

@@ -25,8 +25,12 @@ interface ConfigGroupFieldsProps {
   sourceId?: string;
   /** What has to be corrected, by field key. */
   issues?: Readonly<Record<string, string>>;
-  /** Lines under fields, such as "Filled from the URL", by field key. */
+  /** Lines under fields, such as "Filled from the URL.", by field key. */
   notes?: Readonly<Record<string, string>>;
+  /** Draws only the fields this accepts; all of them when absent. */
+  include?: (field: ConfigField) => boolean;
+  /** Draws the group's visible panels after its fields; on by default. */
+  withPanels?: boolean;
   onChange: (key: string, value: FieldValue) => void;
   onBlur?: (key: string) => void;
 }
@@ -35,17 +39,29 @@ interface ConfigGroupFieldsProps {
  * The fields of one of a type's groups, drawn from its form description: the
  * visible fields in order, then its `advanced` fields in a collapsed
  * "Advanced settings" that opens by itself when one of them has an issue,
- * then the group's visible panels. On an edit page a field fixed after
- * create is read-only.
+ * then the group's visible panels. `include` and `withPanels` draw a part of
+ * the group, such as its namespace fields ahead of Where it runs.
  */
-export function ConfigGroupFields({ schema, group, state, sourceType, sourceId, issues = {}, notes = {}, onChange, onBlur }: ConfigGroupFieldsProps) {
+export function ConfigGroupFields({
+  schema,
+  group,
+  state,
+  sourceType,
+  sourceId,
+  issues = {},
+  notes = {},
+  include,
+  withPanels = true,
+  onChange,
+  onBlur,
+}: ConfigGroupFieldsProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const visible = new Set(visibleFields(schema, state).map((field) => field.key));
-  const fields = groupFields(schema, group.key).filter((field) => visible.has(field.key));
+  const fields = groupFields(schema, group.key).filter((field) => visible.has(field.key) && (include?.(field) ?? true));
   const basic = fields.filter((field) => !field.advanced);
   const advanced = fields.filter((field) => field.advanced);
   const advancedShown = advancedOpen || advanced.some((field) => issues[field.key]);
-  const panels = group.panels.filter((panel) => conditionsHoldFor(schema, panel.visible_when, state));
+  const panels = !withPanels ? [] : group.panels.filter((panel) => conditionsHoldFor(schema, panel.visible_when, state));
   const config = serializeConfig(schema, state.values);
 
   function control(field: ConfigField) {
@@ -69,7 +85,6 @@ export function ConfigGroupFields({ schema, group, state, sourceType, sourceId, 
 
   return (
     <div className="space-y-5">
-      {group.description ? <p className="text-sm text-muted-foreground">{group.description}</p> : null}
       {basic.map(control)}
       {advanced.length > 0 ? (
         <details open={advancedShown} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)} className="group/advanced">

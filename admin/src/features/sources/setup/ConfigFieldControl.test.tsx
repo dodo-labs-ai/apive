@@ -22,7 +22,6 @@ function Controlled({
   initial: FieldValue;
   onChange?: (value: FieldValue) => void;
   error?: string;
-  readOnly?: boolean;
   secretConfigured?: boolean;
 }) {
   const [value, setValue] = useState(initial);
@@ -114,12 +113,6 @@ describe("controls by field type", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Spaces to Sync" }), "OPS{Enter}");
     expect(onChange).toHaveBeenLastCalledWith(["ENG", "OPS"]);
   });
-});
-
-test("a field fixed after create is read-only", () => {
-  render(<Controlled config={field("github_repo", "repo_url")} initial="https://github.com/org/repo" readOnly />);
-
-  expect(screen.getByRole("textbox", { name: "Repository URL" })).toHaveAttribute("readonly");
 });
 
 test("a widget this admin UI does not have falls back to the control for the field type", () => {

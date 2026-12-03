@@ -42,7 +42,6 @@ export default function GitHubRepoPathsPicker({
   onChange,
   onBlur,
   invalid,
-  readOnly,
   config,
   sourceId,
 }: ConfigControlProps) {
@@ -81,11 +80,10 @@ export default function GitHubRepoPathsPicker({
         aria-invalid={invalid}
         value={paths}
         placeholder={field.placeholder}
-        disabled={readOnly}
         onValueChange={change}
         onBlur={onBlur}
       />
-      {readOnly ? null : !browsing ? (
+      {!browsing ? (
         <Button type="button" size="sm" variant="outline" disabled={!repoUrl} onClick={() => setBrowsing(true)}>
           <FolderTree aria-hidden />
           Browse repository

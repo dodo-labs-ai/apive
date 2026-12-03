@@ -1,3 +1,4 @@
+import { SOURCE_SETTINGS_STEPS, type SourceSettingsStep } from "@/lib/paths";
 import { inDeclaredOrder } from "../../model/configGroups";
 import {
   comparisonString,
@@ -12,70 +13,84 @@ import {
 } from "./configForm";
 
 /**
- * The steps of a source setup page: the product's own steps around the
- * type's groups.
+ * The sections of source setup, in the order each answer depends on the one
+ * before (Admin source setup §4): what the Source reads and how it signs in,
+ * what it syncs, then the details that need both. Create shows them as three
+ * steps; the settings page shows them as one page.
  *
- * | Step | Shown | Writes |
+ * | Section | Key | Holds |
  * |---|---|---|
- * | Basics | Always | `name` |
- * | Each group, by `order` | Always | `config` |
- * | Access | Create only, in a shared workspace | `access_policy` |
- * | Project | Always | `project_binding` |
- * | Schedule | Always | `sync_schedule` |
+ * | The type's `connection` groups | `connection` | Its namespace fields first, Where it runs, its sign-in fields and the chosen computer |
+ * | The type's `content` groups, then its `options` groups | `scope` | What it syncs, settings with working defaults as a subsection, Check setup |
+ * | Details | `details` | Name, Project, Access, Schedule |
  *
- * A group step is keyed by the group's key, so `?step=connection` opens the
- * connection group and `?step=project` the Project step.
+ * `?step=` names a section by its key.
  */
 
-export type SetupStepKind = "basics" | "group" | "access" | "project" | "schedule";
+const SECTION_KEYS = SOURCE_SETTINGS_STEPS;
 
-export interface SetupStep {
-  key: string;
+export type SetupSectionKey = SourceSettingsStep;
+
+export interface SetupSection {
+  key: SetupSectionKey;
   label: string;
-  kind: SetupStepKind;
-  /** The type's group a `group` step draws. */
-  group?: ConfigGroup;
+  /** The type's groups the section draws, in order; Details holds none. */
+  groups: ConfigGroup[];
 }
 
-export interface SetupStepOptions {
-  mode: "create" | "edit";
-  /** The workspace is shared, so a new Source chooses who can see it. */
-  sharedWorkspace: boolean;
-}
-
-/** The steps of the setup page, in order. */
-export function setupSteps(schema: ConfigSchema, options: SetupStepOptions): SetupStep[] {
+/** The three sections of a type's setup, each labelled by its first group. */
+export function setupSections(schema: ConfigSchema): SetupSection[] {
+  const groups = inDeclaredOrder(schema.groups);
+  const connection = groups.filter((group) => group.purpose === "connection");
+  const content = [
+    ...groups.filter((group) => group.purpose === "content"),
+    ...groups.filter((group) => group.purpose === "options"),
+  ];
   return [
-    { key: "basics", label: "Basics", kind: "basics" },
-    ...inDeclaredOrder(schema.groups).map((group): SetupStep => ({ key: group.key, label: group.label, kind: "group", group })),
-    ...(options.mode === "create" && options.sharedWorkspace ? [{ key: "access", label: "Access", kind: "access" as const }] : []),
-    { key: "project", label: "Project", kind: "project" },
-    { key: "schedule", label: "Schedule", kind: "schedule" },
+    { key: "connection", label: connection[0]?.label ?? "Connection", groups: connection },
+    { key: "scope", label: content[0]?.label ?? "What to sync", groups: content },
+    { key: "details", label: "Details", groups: [] },
   ];
 }
 
-/** The declared fields of a group, in the order the step draws them. */
+/** The section `?step=` names by its key; null for any other value. */
+export function sectionOfStep(step: string | null): SetupSectionKey | null {
+  return SECTION_KEYS.find((key) => key === step) ?? null;
+}
+
+/** The declared fields of a group, in the order a section draws them. */
 export function groupFields(schema: ConfigSchema, groupKey: string): ConfigField[] {
   return inDeclaredOrder(schema.fields.filter((field) => field.group === groupKey));
 }
 
-/** The key of the last content group, which "Check setup" follows. */
-export function checkSetupGroup(schema: ConfigSchema): string | null {
-  return inDeclaredOrder(schema.groups).findLast((group) => group.purpose === "content")?.key ?? null;
+/** The declared fields a section draws, in order. */
+export function sectionFields(schema: ConfigSchema, section: SetupSection): ConfigField[] {
+  return section.groups.flatMap((group) => groupFields(schema, group.key));
 }
 
-/** Whether every visible required field of the group has a value. */
-export function groupComplete(schema: ConfigSchema, groupKey: string, state: ConfigFormState): boolean {
-  return !missingRequired(schema, state).some((field) => field.group === groupKey);
+/** The section that draws a field, or null for a key the form does not declare. */
+export function sectionOfField(schema: ConfigSchema, sections: readonly SetupSection[], key: string | null): SetupSectionKey | null {
+  const group = key === null ? undefined : schema.fields.find((field) => field.key === key)?.group;
+  if (group === undefined) return null;
+  return sections.find((section) => section.groups.some((candidate) => candidate.key === group))?.key ?? null;
 }
 
-/** How many field issues fall in each group, keyed by group key. An issue for an undeclared key counts nowhere. */
-export function issueCountsByGroup(schema: ConfigSchema, issueKeys: Iterable<string | null>): Record<string, number> {
-  const groupOf = new Map(schema.fields.map((field) => [field.key, field.group]));
-  const counts: Record<string, number> = {};
+/** Whether every visible required field of the section has a value. */
+export function sectionComplete(schema: ConfigSchema, section: SetupSection, state: ConfigFormState): boolean {
+  const keys = new Set(sectionFields(schema, section).map((field) => field.key));
+  return !missingRequired(schema, state).some((field) => keys.has(field.key));
+}
+
+/** How many field issues fall in each section. An issue for an undeclared key counts nowhere. */
+export function issueCountsBySection(
+  schema: ConfigSchema,
+  sections: readonly SetupSection[],
+  issueKeys: Iterable<string | null>,
+): Partial<Record<SetupSectionKey, number>> {
+  const counts: Partial<Record<SetupSectionKey, number>> = {};
   for (const key of issueKeys) {
-    const group = key === null ? undefined : groupOf.get(key);
-    if (group !== undefined) counts[group] = (counts[group] ?? 0) + 1;
+    const section = sectionOfField(schema, sections, key);
+    if (section !== null) counts[section] = (counts[section] ?? 0) + 1;
   }
   return counts;
 }
@@ -98,13 +113,13 @@ function summaryPart(schema: ConfigSchema, field: ConfigField, state: ConfigForm
 }
 
 /**
- * One line naming what a completed group step set: its visible, non-secret,
+ * One line naming what a completed section set: its visible, non-secret,
  * non-advanced values, a URL as its host, a list as its count and a choice
  * as its label. Flags are left out.
  */
-export function groupSummary(schema: ConfigSchema, groupKey: string, state: ConfigFormState): string {
+export function sectionSummary(schema: ConfigSchema, section: SetupSection, state: ConfigFormState): string {
   const visible = new Set(visibleFields(schema, state).map((field) => field.key));
-  return groupFields(schema, groupKey)
+  return sectionFields(schema, section)
     .filter((field) => visible.has(field.key) && field.field_type !== "secret" && !field.advanced)
     .map((field) => summaryPart(schema, field, state))
     .filter((part): part is string => part !== null)

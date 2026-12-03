@@ -14,7 +14,7 @@ import type { ConfigControlProps } from "../widgets";
  * it runs, or on the Source's execution device. Closing the picker without
  * choosing keeps the path as it was.
  */
-export default function LocalFolderPicker({ field, id, describedBy, value, onChange, onBlur, invalid, readOnly }: ConfigControlProps) {
+export default function LocalFolderPicker({ field, id, describedBy, value, onChange, onBlur, invalid }: ConfigControlProps) {
   const path = typeof value === "string" ? value : "";
   const pickRoot = useLocalSetupJob("local_markdown_pick_root");
   const deviceId = useSetupDevice();
@@ -40,16 +40,13 @@ export default function LocalFolderPicker({ field, id, describedBy, value, onCha
           autoComplete="off"
           placeholder={field.placeholder}
           value={path}
-          readOnly={readOnly}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
         />
-        {readOnly ? null : (
-          <Button type="button" variant="outline" disabled={pick.isPending} onClick={() => pick.mutate()}>
-            {pick.isPending ? <Loader2 aria-hidden className="animate-spin" /> : <FolderOpen aria-hidden />}
-            {pick.isPending ? "Waiting for your choice…" : "Choose folder"}
-          </Button>
-        )}
+        <Button type="button" variant="outline" disabled={pick.isPending} onClick={() => pick.mutate()}>
+          {pick.isPending ? <Loader2 aria-hidden className="animate-spin" /> : <FolderOpen aria-hidden />}
+          {pick.isPending ? "Waiting for your choice…" : "Choose folder"}
+        </Button>
       </div>
       {pick.isError ? (
         <p role="alert" className="text-xs text-tone-danger-foreground">

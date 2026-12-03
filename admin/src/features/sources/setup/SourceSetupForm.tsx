@@ -5,13 +5,22 @@ import { toast } from "sonner";
 import { useProjects, useSharedWorkspace, type components } from "@/api";
 import { errorMessage } from "@/lib/errors";
 import { SOURCE_SETTINGS_STEP_PARAM, SOURCES_PATH, sourceSettingsPath } from "@/lib/paths";
-import { Notice, PropertyList, StepRail, useUnsavedChangesGuard, type Property, type RailStep } from "@/patterns";
+import {
+  Notice,
+  PropertyList,
+  ReadOnlyValue,
+  SectionNav,
+  StepRail,
+  useUnsavedChangesGuard,
+  type Property,
+  type RailStep,
+} from "@/patterns";
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { sourceExecutor, type SourceExecutor } from "../model/localAgentSources";
 import { sourceProjectBinding } from "../model/projectBinding";
 import { canSealTokens } from "../model/sealedEntry";
-import { ACCESS_CHOICES, type AccessPolicy } from "../model/sourceAccess";
+import { accessChoiceLabel, canChangeSourceAccess, type AccessPolicy } from "../model/sourceAccess";
 import { scopeChangeErrorMessage } from "../model/sourceScopeTransition";
 import type { Source } from "../model/types";
 import { useTokenEntry } from "../useTokenEntry";
@@ -41,12 +50,15 @@ import {
 import {
   comparisonString,
   defaultValues,
+  displayValue,
   formSchema,
   missingRequired,
   reconcileHiddenChoices,
   serializeConfig,
   visibleFields,
+  type ConfigField,
   type ConfigFormState,
+  type ConfigGroup,
   type ConfigSchema,
   type ConfigValues,
   type FieldValue,
@@ -58,13 +70,23 @@ import {
   PERSONAL_ACCESS_POLICY,
   scheduleSummary,
   type SyncSchedule,
-} from "./model/productSteps";
+} from "./model/details";
 import { activeSyncRunOf, runningSyncOfRefusedSave } from "./model/runningSyncSave";
 import { scopeChangeNotice } from "./model/scopeChangeNotice";
 import { deviceFormSchema, executorChoices, type ChooserDevice } from "./model/sourceExecutor";
 import { configIssuesOf, issueView, type FieldIssue } from "./model/setupIssues";
-import { checkSetupGroup, groupComplete, groupSummary, issueCountsByGroup, setupSteps, type SetupStep } from "./model/setupSteps";
-import { AccessStep, BasicsStep, ProjectStep, ScheduleStep } from "./ProductSteps";
+import {
+  issueCountsBySection,
+  sectionComplete,
+  sectionFields,
+  sectionOfField,
+  sectionOfStep,
+  sectionSummary,
+  setupSections,
+  type SetupSection,
+  type SetupSectionKey,
+} from "./model/setupSteps";
+import { ACCESS_LABEL, AccessField, NameField, ProjectField, ScheduleField } from "./DetailsFields";
 import { useRunningSyncSave } from "./useRunningSyncSave";
 import { SetupDeviceContext } from "./setupDevice";
 import { useDeviceChoice } from "./useDeviceChoice";
@@ -79,9 +101,25 @@ interface SaveRequest {
   site: string | null;
 }
 
-const DERIVED_NOTE = "Filled from the URL";
+const DERIVED_NOTE = "Filled from the URL.";
+const FIXED_NOTE = "Cannot be changed after creation.";
+const FIXED_HINT = "Set when the source was created.";
+const OWNER_SET = "Set by the source owner";
 const NAME_REQUIRED = "Name this source.";
 const ACCESS_REQUIRED = "Choose who can use this source.";
+
+/**
+ * Where a saved Source's access changes, as the settings page states it: the
+ * menu item for whoever can start a change now, the drawer while a change is
+ * under way, and the owner otherwise.
+ */
+function accessHint(source: Source, sharedWorkspace: boolean): string {
+  if (canChangeSourceAccess(source, sharedWorkspace)) {
+    return "Change it with “Change who can use this source” in the source's menu.";
+  }
+  if (source.access_state === "changing") return "An access change is under way. Open the source on the Sources page to follow it.";
+  return `${OWNER_SET}.`;
+}
 
 interface SourceSetupFormProps {
   gene: GeneMetadata;
@@ -106,6 +144,55 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The id of a section's heading, which `?step=` moves focus to. */
+function sectionHeadingId(key: SetupSectionKey): string {
+  return `setup-section-${key}`;
+}
+
+/** The id of the block of the form's own notices, which takes focus when a refusal names no field to correct. */
+const FORM_NOTICES_ID = "setup-form-notices";
+
+// Where focus goes inside a control whose id is on a container, in order: a radio group's chosen radio, its first
+// radio, then the first enabled control.
+const FOCUS_TARGETS = [
+  '[role="radio"][aria-checked="true"]',
+  '[role="radio"]:not([data-disabled])',
+  'button:not([disabled]), input:not([disabled]):not([type="hidden"]):not([aria-hidden="true"]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
+];
+
+/**
+ * The element that takes focus for the one an id names: itself when it can take focus, such as an input or a heading
+ * with `tabIndex`; else the control inside it, such as a radio group's chosen radio; else its form's first heading.
+ */
+function focusTarget(element: HTMLElement): HTMLElement | null {
+  if (element.hasAttribute("tabindex") || element.tabIndex >= 0) return element;
+  for (const selector of FOCUS_TARGETS) {
+    const inner = element.querySelector<HTMLElement>(selector);
+    if (inner) return inner;
+  }
+  return element.closest("form")?.querySelector<HTMLElement>("h2[tabindex]") ?? null;
+}
+
+/** The nearest ancestor of `element` that scrolls its content, such as the app's main column; none when the page itself scrolls. */
+function scrollingAncestor(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return null;
+}
+
+/** The id of a configuration field's control (`ConfigFieldControl`). */
+function fieldControlId(key: string): string {
+  return `config-${key}`;
+}
+
+/** A value that cannot be changed, as the settings page shows it. */
+function fixedValue(field: ConfigField, state: ConfigFormState): string {
+  const value = displayValue(field, state);
+  return Array.isArray(value) ? value.join(", ") : String(value);
+}
+
 /** What the page leaves for once saved, and the token result it hands a new Source's settings. */
 interface SavedPage {
   to: string;
@@ -128,42 +215,55 @@ function enteredTokenOf(state: unknown): EnteredToken | null {
 
 /**
  * Creates a Source of one type, or edits one, drawn from the type's form
- * description: Basics, the type's groups, Access, Project and Schedule, one
- * step at a time, with `?step=` naming the open step.
+ * description in three sections (`model/setupSteps.ts`): the type's
+ * connection groups, its content, and Details.
  *
- * - config-check runs when a field loses focus, when an edit page opens, and
- *   before save. A derived value fills only a field nobody set; issues map
- *   onto fields, shown once a field was left or a save was tried.
+ * - Create shows the sections as steps, with `?step=` naming the open one.
+ *   Next checks the configuration and stays while an issue is keyed to one
+ *   of the step's visible fields; issues of later steps wait for their step.
+ *   Create source is on Details only, so Access is always chosen first.
+ *   Name follows config-check's `suggested_name` until the person edits it.
+ * - Edit shows the sections as one settings page with a section nav, which
+ *   marks the section in view and sections with issues; `?step=` scrolls to
+ *   a section and focuses its heading. Namespace fields and Access are plain
+ *   values there. Save changes, in a bar at the bottom, waits for a change;
+ *   a refused save focuses the first field in error, above a summary of
+ *   every issue.
+ * - config-check runs when a field loses focus, when an edit page opens, on
+ *   Next and before save. A derived value fills only a field nobody set;
+ *   issues map onto fields, shown once a field was left, its step was left
+ *   with Next, or a save was tried.
  * - On an edit page, changing a scope field previews what saving would do
- *   to the scope; a refused change blocks save, and save sends the scope
- *   change the page saw in progress.
+ *   to the scope beside Check setup; a refused change blocks save, and save
+ *   sends the scope change the page saw in progress.
  * - A save while a sync runs asks to stop it first or wait.
  * - Leaving with unsaved changes asks first.
- * - A type that runs on the server or a device shows Where it runs on its
- *   connection step. On My computer the configuration holds no secret, and
- *   the person chooses which of their devices runs the Source (a single
- *   device is chosen already); Save waits while the chosen device is offline
- *   or needs an update. The device follows the step's fields, where a server
- *   Source shows its credential, as one card. Before the Source runs on it,
- *   the chosen computer's card shows its state, says why Save waits while it
- *   is not online, and holds the type's token fields, which share their
- *   values with the server's, with Use it for once the server names the
- *   configuration's site (config-check's `credential_site`, or a saved
- *   Source's `execution.credential_site` until the form has an answer), and
- *   Change computer while the person has another. When the server reports
- *   that the computer keeps the site's token, the card says the Source uses
- *   it once saved, with the fields closed until Replace token opens them;
- *   open fields that hold a typed token when an edit names that site stay
- *   open to replace it. Save then saves the Source on that computer and
- *   enters a token typed in open fields there through sealed token entry,
- *   with the scope chosen for the site the check before save names; Where it
- *   runs and the fields hold while it does. When that check names a site the
- *   card did not show while a token is typed, Save opens the connection step
- *   instead, where the card shows the site to choose Use it for with. An edit
- *   that moved the Source before its other settings were refused still
- *   enters the token there.
+ * - A type that runs on the server or a device shows Where it runs in its
+ *   connection section, after the namespace fields. On My computer the
+ *   configuration holds no secret, and the person chooses which of their
+ *   devices runs the Source (a single device is chosen already); save waits
+ *   while the chosen device is offline or needs an update. The device
+ *   follows the section's fields, where a server Source shows its
+ *   credential, as one card. Before the Source runs on it, the chosen
+ *   computer's card shows its state, says why save waits while it is not
+ *   online, and holds the type's token fields, which share their values with
+ *   the server's, with Use it for once the server names the configuration's
+ *   site (config-check's `credential_site`, or a saved Source's
+ *   `execution.credential_site` until the form has an answer), and Change
+ *   computer while the person has another. When the server reports that the
+ *   computer keeps the site's token, the card says the Source uses it once
+ *   saved, with the fields closed until Replace token opens them; open
+ *   fields that hold a typed token when an edit names that site stay open to
+ *   replace it. A token typed there is kept only in the page until save,
+ *   which saves the Source on that computer and enters the token there
+ *   through sealed token entry, with the scope chosen for the site the check
+ *   before save names; Where it runs and the fields hold while it does. When
+ *   that check names a site the card did not show while a token is typed,
+ *   save opens the connection section instead, where the card shows the site
+ *   to choose Use it for with. An edit that moved the Source before its other
+ *   settings were refused still enters the token there.
  * - A save that puts a Source of a type that signs in on a computer, by a
- *   move or a create, ends on the Source's connection step, whose device
+ *   move or a create, ends on the Source's connection section, whose device
  *   step shows what the Source needs there: the entered token's result, or
  *   the device's report. So does a save while such a token is still entered;
  *   any other save returns to the Sources list.
@@ -179,6 +279,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [searchParams, setSearchParams] = useSearchParams();
   const sharedWorkspace = useSharedWorkspace();
   const projects = useProjects();
+  const creating = source === undefined;
   const sourceId = source?.id;
   const stored = (source?.config ?? {}) as ServerConfig;
   const canEditConfig = !source || Boolean(source.capabilities?.can_configure_connection);
@@ -189,6 +290,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const executorOptions = canEditConfig ? executorChoices(gene.executors) : [];
   const executorChanged = executor !== storedExecutor;
   const schema = useMemo(() => (executor === "device" ? deviceFormSchema(typeSchema) : typeSchema), [executor, typeSchema]);
+  const sections = useMemo(() => setupSections(schema), [schema]);
   const savedOnDevice = source !== undefined && storedExecutor === "device";
   const storedDeviceId = source?.execution?.device?.id ?? null;
   const runsOnlyOnDevice = Boolean(gene.executors && !gene.executors.includes("server"));
@@ -196,7 +298,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   // The computer whose card's Change computer was chosen before the Source runs on one: the choice shows in the card's
   // place until another computer is chosen.
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
-  // What a token typed in the chosen computer's card is used for, which Save then enters it with.
+  // What a token typed in the chosen computer's card is used for, which save then enters it with.
   const [chosenScope, setChosenScope] = useState<TokenScope>("site");
   // Whether the chosen computer's token fields stay open to replace a token it keeps: Replace token opens them, and
   // typing in them keeps them open whatever computer or site is chosen next. Cancel closes them, and so does the end
@@ -223,7 +325,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       schedule: initialSchedule(source, gene),
     };
   });
-  const [name, setName] = useState(initial.name);
+  // The name the person typed; a new Source shows config-check's suggestion until they type one.
+  const [typedName, setTypedName] = useState(initial.name);
+  const [nameEdited, setNameEdited] = useState(!creating);
   const [values, setValues] = useState<ConfigValues>(initial.values);
   const valuesRef = useRef(values);
   const [access, setAccess] = useState<AccessPolicy | null>(null);
@@ -232,13 +336,19 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [editedSinceCheck, setEditedSinceCheck] = useState<ReadonlySet<string>>(() => new Set());
   const [submitted, setSubmitted] = useState(false);
+  // The create steps left with Next, whose field issues then show.
+  const [attempted, setAttempted] = useState<ReadonlySet<SetupSectionKey>>(() => new Set());
+  // The furthest create step reached, which the step rail opens up to.
+  const [furthest, setFurthest] = useState(0);
+  const [checkingStep, setCheckingStep] = useState(false);
+  const [checkError, setCheckError] = useState<unknown>(null);
   const [refusalIssues, setRefusalIssues] = useState<FieldIssue[] | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [checkingBeforeSave, setCheckingBeforeSave] = useState(false);
   const [saved, setSaved] = useState<SavedPage | null>(null);
   const tokenEntry = useTokenEntry();
   const readSources = useReadSources();
-  // A token typed in the chosen computer's card, from Save until its entry ends: the computer it is entered on, and
+  // A token typed in the chosen computer's card, from save until its entry ends: the computer it is entered on, and
   // whether the Source's settings are saved, so leaving then discards nothing.
   const [entering, setEntering] = useState<{ device: ChooserDevice; saved: boolean } | null>(null);
   // That entry, once the Source runs on the computer; a save while it runs waits for its result.
@@ -247,11 +357,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [enteredToken, setEnteredToken] = useState<EnteredToken | null>(() => enteredTokenOf(location.state));
 
   const configCheck = useConfigCheck(gene.name, sourceId, executor);
+  const suggestedName = creating ? (configCheck.result?.suggested_name ?? null) : null;
+  const name = nameEdited ? typedName : (suggestedName ?? "");
   // The site the server names for the configuration: config-check's answer, or the saved Source's until there is one.
   const site = configCheck.result ? configCheck.result.credential_site : (source?.execution?.credential_site ?? null);
   // The site the chosen computer's card last showed, which a typed token is saved for without asking again.
   const shownSite = useRef<string | null>(null);
-  // A site the check before save named that the card did not show while a token was typed: the card asks the person to
+  // A site the check before save named that the card did not show while a token is typed: the card asks the person to
   // choose Use it for with it, until they choose or save again.
   const [siteToConfirm, setSiteToConfirm] = useState<string | null>(null);
   const createSource = useCreateSource();
@@ -262,15 +374,25 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const previewable = executor !== "device" && !runsOnlyOnDevice && offersCheckSetup(gene.name);
   const discovery = useCheckSetup(gene.name, executor, source);
   const config = serializeConfig(schema, values);
-  const steps = setupSteps(schema, { mode: source ? "edit" : "create", sharedWorkspace });
-  const currentKey = steps.find((step) => step.key === searchParams.get(SOURCE_SETTINGS_STEP_PARAM))?.key ?? steps[0]!.key;
-  const currentIndex = steps.findIndex((step) => step.key === currentKey);
-  const current = steps[currentIndex]!;
-  const factsGroup = checkSetupGroup(schema) ?? steps.findLast((step) => step.kind === "group")?.key;
-  // The chosen computer's card is on the open step, showing the site its token fields keep a token for.
+  const requestedSection = sectionOfStep(searchParams.get(SOURCE_SETTINGS_STEP_PARAM));
+  const currentKey: SetupSectionKey = requestedSection ?? "connection";
+  const currentIndex = sections.findIndex((section) => section.key === currentKey);
+  const current = sections[currentIndex]!;
+  // The section the settings page shows in view: the one `?step=` names until the person scrolls.
+  const [inView, setInView] = useState<SetupSectionKey>(currentKey);
+  // A control or heading to move focus to once it is drawn, such as the first field in error after a refused save.
+  const [focusRequest, setFocusRequest] = useState<{ id: string; seq: number } | null>(() =>
+    source && requestedSection ? { id: sectionHeadingId(requestedSection), seq: 0 } : null,
+  );
+  const focusedRequest = useRef(-1);
+  const sectionElements = useRef<Partial<Record<SetupSectionKey, HTMLElement | null>>>({});
+  // The section the person last opened, from the settings page's nav or its `?step=` link, which stays marked while
+  // its heading is on screen.
+  const openedSection = useRef<SetupSectionKey | null>(source ? requestedSection : null);
+  // The chosen computer's card is drawn, showing the site its token fields keep a token for.
   const showsChosenCard =
     canEditConfig &&
-    current.group?.purpose === "connection" &&
+    (!creating || currentKey === "connection") &&
     (entering !== null ||
       (executor === "device" && !savedOnDevice && deviceChoice.chosen !== null && changingFrom !== deviceChoice.chosen.id));
   useEffect(() => {
@@ -282,6 +404,53 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     // An edit page checks the stored configuration once, so a blank mode shows its effective value.
     if (sourceId && canEditConfig) void check(initial.config).catch(() => undefined);
   }, [check, sourceId, canEditConfig, initial.config]);
+
+  // Moves focus once the requested element is drawn, which on create may be after its step opens.
+  useEffect(() => {
+    if (!focusRequest || focusRequest.seq === focusedRequest.current) return;
+    const element = document.getElementById(focusRequest.id);
+    if (!element) return;
+    focusedRequest.current = focusRequest.seq;
+    element.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    focusTarget(element)?.focus({ preventScroll: true });
+  }, [focusRequest, currentKey]);
+
+  // The settings page marks as in view the section the person opened while its heading is on screen; else the
+  // last section whose top has passed 40% of the view, or the last section once the view is scrolled to its end. The
+  // view is the sections' scrolling ancestor, such as the app's main column, whose scroll events reach the document
+  // only in the capture phase.
+  useEffect(() => {
+    if (creating) return;
+    let frame = 0;
+    function update() {
+      frame = 0;
+      const drawn = Object.entries(sectionElements.current).filter((entry): entry is [SetupSectionKey, HTMLElement] => Boolean(entry[1]));
+      if (drawn.length === 0) return;
+      const view = scrollingAncestor(drawn[0]![1]);
+      const viewTop = view ? view.getBoundingClientRect().top : 0;
+      const viewHeight = view ? view.clientHeight : window.innerHeight;
+      const opened = openedSection.current ? sectionElements.current[openedSection.current] : null;
+      if (opened) {
+        const { top } = opened.getBoundingClientRect();
+        if (top >= viewTop && top < viewTop + viewHeight) return;
+        openedSection.current = null;
+      }
+      const scroller = view ?? document.documentElement;
+      const atEnd = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      const passed = drawn.filter(([, element]) => element.getBoundingClientRect().top <= viewTop + viewHeight * 0.4);
+      setInView((atEnd ? drawn[drawn.length - 1] : (passed[passed.length - 1] ?? drawn[0]))![0]);
+    }
+    function schedule() {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    }
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      document.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [creating]);
 
   // What the person changed that a save would send.
   const settingsDirty =
@@ -318,7 +487,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
    * What the chosen computer's token fields keep a token for at `site`, the site the server names for the
    * configuration: the Sources on the computer that use its token there, as the server reports them, and the scope
    * chosen, which is the Source's own without a site. When the computer keeps that site's token, the Source uses it once
-   * saved (`kept`), and the fields are `open` only to replace it there, or while Save enters the token they hold.
+   * saved (`kept`), and the fields are `open` only to replace it there, or while save enters the token they hold.
    */
   function chosenTokenFields(
     device: ChooserDevice,
@@ -429,20 +598,19 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   }
 
   /**
-   * Ends a save on the Source's connection step, whose device step shows what the Source needs on its computer: the
+   * Ends a save on the Source's connection section, whose device step shows what the Source needs on its computer: the
    * entered token's `result`, or, without one, the device's report. An edit stays, `sent` its new starting point, so
    * an edit made while the token was entered stays unsaved; a new Source opens on its own settings.
    */
   function finishOnComputer(savedId: string, sent: SavedSettings, result: EnteredToken | null) {
-    const connection = steps.find((step) => step.group?.purpose === "connection")?.key;
     if (!source) {
-      setSaved({ to: sourceSettingsPath(savedId, connection), state: result ? { enteredToken: result } : undefined });
+      setSaved({ to: sourceSettingsPath(savedId, "connection"), state: result ? { enteredToken: result } : undefined });
       return;
     }
     if (result) showEnteredToken(result);
     else setReplacing(false);
     setInitial(sent);
-    if (connection) openStep(connection);
+    goToSection("connection");
     toast.success(`${sent.name.trim()} saved`);
   }
 
@@ -481,14 +649,15 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         const issues = configIssuesOf(error);
         if (issues) {
           setRefusalIssues(issues);
-          openFirstStepWithIssue(issues);
+          showFirstIssue(issues.map((issue) => issue.key));
         } else {
           setSaveError(error);
+          showNotices();
         }
       }
       throw error;
     }
-    // A save waits for a token being entered, whose result shows on the connection step.
+    // A save waits for a token being entered, whose result shows in the connection section.
     const running = holdsToken ? enterToken(progress.savedId!, device, token, scope) : entry.current;
     if (!running && !endsOnComputer) {
       setSaved({ to: SOURCES_PATH });
@@ -499,40 +668,96 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   }
   const runningSync = useRunningSyncSave<SaveRequest>({ sourceId, activeRunId: activeSyncRunOf(source), save: persist });
 
-  // Issues as shown: the form's own once a save was tried, and the server's for fields left since its last check.
+  const sectionOf = (key: string | null) => sectionOfField(schema, sections, key);
+  // Issues as shown: the form's own for a step left with Next or once a save was tried, and the server's for fields
+  // left since its last check.
   const serverIssues = issueView(refusalIssues ?? configCheck.result?.issues ?? []);
   const shownFieldIssues: Record<string, string> = {};
   for (const [key, message] of Object.entries(serverIssues.byField)) {
-    if ((submitted || touched.has(key)) && !editedSinceCheck.has(key)) shownFieldIssues[key] = message;
+    const section = sectionOf(key);
+    if ((submitted || touched.has(key) || (section !== null && attempted.has(section))) && !editedSinceCheck.has(key)) {
+      shownFieldIssues[key] = message;
+    }
   }
-  if (submitted && canEditConfig) Object.assign(shownFieldIssues, clientFieldIssues(schema, state));
-  const generalIssues = submitted || touched.size > 0 ? serverIssues.general : [];
-  const issueCounts = issueCountsByGroup(schema, Object.keys(shownFieldIssues));
+  if (canEditConfig) {
+    for (const [key, message] of Object.entries(clientFieldIssues(schema, state))) {
+      const section = sectionOf(key);
+      if (submitted || (section !== null && attempted.has(section))) shownFieldIssues[key] = message;
+    }
+  }
+  const generalIssues = submitted || touched.size > 0 || attempted.size > 0 ? serverIssues.general : [];
   const nameError = submitted && name.trim() === "" ? NAME_REQUIRED : undefined;
-  const accessError = submitted && access === null ? ACCESS_REQUIRED : undefined;
+  const accessError = submitted && creating && sharedWorkspace && access === null ? ACCESS_REQUIRED : undefined;
+  const issueCounts = issueCountsBySection(schema, sections, Object.keys(shownFieldIssues));
+  issueCounts.details = (nameError ? 1 : 0) + (accessError ? 1 : 0);
 
-  // A derived value is noted once it answers what the person typed, not the stored configuration an edit page opened with.
+  // Notes under fields: a derived value once it answers what the person typed, not the stored configuration an edit
+  // page opened with, and, on create, that a namespace field is fixed once the Source exists.
   const notes: Record<string, string> = {};
-  for (const field of source && touched.size === 0 ? [] : schema.fields) {
+  for (const field of schema.fields) {
     const derived = configCheck.result?.derived[field.key];
-    if (values[field.key] === undefined && comparisonString(derived, field.field_type) !== "") notes[field.key] = DERIVED_NOTE;
+    const filled =
+      !(source && touched.size === 0) && values[field.key] === undefined && comparisonString(derived, field.field_type) !== "";
+    const note = [filled ? DERIVED_NOTE : "", creating && field.namespace ? FIXED_NOTE : ""].filter(Boolean).join(" ");
+    if (note) notes[field.key] = note;
   }
 
-  function openStep(key: string) {
+  /**
+   * Opens a section: on create, the step, which `?step=` names so the browser's back button returns to the one
+   * before; on the settings page, a scroll to the section, whose heading takes focus.
+   */
+  function goToSection(key: SetupSectionKey) {
     setSearchParams(
       (params) => {
         const next = new URLSearchParams(params);
         next.set(SOURCE_SETTINGS_STEP_PARAM, key);
         return next;
       },
-      { preventScrollReset: true },
+      { preventScrollReset: true, replace: !creating },
     );
+    if (!creating) {
+      openedSection.current = key;
+      setInView(key);
+    }
+    setFocusRequest((request) => ({ id: sectionHeadingId(key), seq: (request?.seq ?? 0) + 1 }));
   }
 
-  function openFirstStepWithIssue(issues: readonly FieldIssue[]) {
-    const counts = issueCountsByGroup(schema, issues.map((issue) => issue.key));
-    const step = steps.find((candidate) => candidate.kind === "group" && (counts[candidate.key] ?? 0) > 0);
-    if (step) openStep(step.key);
+  /**
+   * Moves to the first of `keys` in the order the page draws its fields, with the name and Access after the
+   * configuration's: its step on create, and its control takes focus. Without a field to show, the form's notices,
+   * which list the refusal, take focus instead.
+   */
+  function showFirstIssue(keys: Iterable<string | null>, details: { name?: boolean; access?: boolean } = {}) {
+    const issues = new Set(keys);
+    for (const section of sections) {
+      const field = sectionFields(schema, section).find((candidate) => issues.has(candidate.key));
+      const id = field
+        ? fieldControlId(field.key)
+        : section.key === "details" && details.name
+          ? "source-name"
+          : section.key === "details" && details.access
+            ? "source-access"
+            : null;
+      if (id === null) continue;
+      if (creating && section.key !== currentKey) {
+        setSearchParams(
+          (params) => {
+            const next = new URLSearchParams(params);
+            next.set(SOURCE_SETTINGS_STEP_PARAM, section.key);
+            return next;
+          },
+          { preventScrollReset: true },
+        );
+      }
+      setFocusRequest((request) => ({ id, seq: (request?.seq ?? 0) + 1 }));
+      return;
+    }
+    showNotices();
+  }
+
+  /** Moves focus to the form's notices, such as a save the server refused, which sit after the last section. */
+  function showNotices() {
+    setFocusRequest((request) => ({ id: FORM_NOTICES_ID, seq: (request?.seq ?? 0) + 1 }));
   }
 
   function changeField(key: string, value: FieldValue) {
@@ -540,6 +765,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     valuesRef.current = next;
     setValues(next);
     setEditedSinceCheck((keys) => new Set(keys).add(key));
+  }
+
+  function changeName(next: string) {
+    setNameEdited(true);
+    setTypedName(next);
   }
 
   function checkConfig() {
@@ -562,6 +792,43 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         setTouched((keys) => new Set([...keys, ...issues.flatMap((issue) => (issue.key ? [issue.key] : []))]));
       },
     });
+  }
+
+  /**
+   * Next on a create step: checks the configuration, and opens the next step unless an issue is keyed to one of this
+   * step's visible fields. Issues of later steps wait for their step.
+   */
+  async function nextStep() {
+    const step = current;
+    const following = sections[currentIndex + 1];
+    if (!following) return;
+    setAttempted((keys) => new Set(keys).add(step.key));
+    setCheckError(null);
+    if (canEditConfig) {
+      const own = new Set(sectionFields(schema, step).map((field) => field.key));
+      setCheckingStep(true);
+      let answer;
+      try {
+        answer = await checkConfig();
+      } catch (error) {
+        setCheckError(error);
+        showNotices();
+        return;
+      } finally {
+        setCheckingStep(false);
+      }
+      const checked: ConfigFormState = { ...state, values: valuesRef.current, derived: answer.derived };
+      const shown = new Set(visibleFields(schema, checked).map((field) => field.key).filter((key) => own.has(key)));
+      const keyed = [...answer.issues.map((issue) => issue.key), ...Object.keys(clientFieldIssues(schema, checked))].filter(
+        (key): key is string => key !== null && shown.has(key),
+      );
+      if (keyed.length > 0) {
+        showFirstIssue(keyed);
+        return;
+      }
+    }
+    setFurthest((index) => Math.max(index, currentIndex + 1));
+    goToSection(following.key);
   }
 
   function savePayload(): SavePayload {
@@ -590,17 +857,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   async function submit() {
     setSubmitted(true);
     setSaveError(null);
+    setCheckError(null);
     setSiteToConfirm(null);
     const fieldIssues = canEditConfig ? clientFieldIssues(schema, state) : {};
-    const fieldCounts = issueCountsByGroup(schema, Object.keys(fieldIssues));
-    const blocked = steps.find(
-      (step) =>
-        (step.kind === "basics" && name.trim() === "") ||
-        (step.kind === "group" && (fieldCounts[step.key] ?? 0) > 0) ||
-        (step.kind === "access" && access === null),
-    );
-    if (blocked) {
-      openStep(blocked.key);
+    const nameMissing = name.trim() === "";
+    const accessMissing = creating && sharedWorkspace && access === null;
+    if (Object.keys(fieldIssues).length > 0 || nameMissing || accessMissing) {
+      showFirstIssue(Object.keys(fieldIssues), { name: nameMissing, access: accessMissing });
       return;
     }
     let checkedSite = site;
@@ -609,12 +872,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       try {
         const answer = await checkConfig();
         if (answer.issues.length > 0) {
-          openFirstStepWithIssue(answer.issues);
+          showFirstIssue(answer.issues.map((issue) => issue.key));
           return;
         }
         checkedSite = answer.credential_site;
       } catch (error) {
         setSaveError(error);
+        showNotices();
         return;
       } finally {
         setCheckingBeforeSave(false);
@@ -629,44 +893,37 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       Object.keys(typedSecrets(tokenFields.map((field) => field.key))).length > 0;
     if (entersToken && checkedSite !== null && checkedSite !== shownSite.current) {
       setSiteToConfirm(checkedSite);
-      const connection = steps.find((step) => step.group?.purpose === "connection")?.key;
-      if (connection) openStep(connection);
+      goToSection("connection");
       return;
     }
     runningSync.save({ body: savePayload(), site: checkedSite });
   }
 
   const projectNames = new Map((projects.data ?? []).map((project) => [project.key, project.name]));
-  const railSteps: RailStep[] = steps.map((step) => {
-    switch (step.kind) {
-      case "basics":
-        return { key: step.key, label: step.label, complete: name.trim() !== "", errorCount: nameError ? 1 : 0, summary: name.trim() };
-      case "group":
-        return {
-          key: step.key,
-          label: step.label,
-          complete: !canEditConfig || groupComplete(schema, step.key, state),
-          errorCount: issueCounts[step.key] ?? 0,
-          summary: canEditConfig ? groupSummary(schema, step.key, state) : "Set by the source owner",
-        };
-      case "access":
-        return {
-          key: step.key,
-          label: step.label,
-          complete: access !== null,
-          errorCount: accessError ? 1 : 0,
-          summary: ACCESS_CHOICES.find((choice) => choice.value === access)?.label,
-        };
-      case "project":
-        return {
-          key: step.key,
-          label: step.label,
-          complete: true,
-          summary: routedByField ? "By repository" : projectKey ? (projectNames.get(projectKey) ?? projectKey) : "No project yet",
-        };
-      case "schedule":
-        return { key: step.key, label: step.label, complete: true, summary: scheduleSummary(schedule) };
+  function detailsSummary(): string {
+    const project = routedByField ? "By repository" : projectKey ? (projectNames.get(projectKey) ?? projectKey) : "No project yet";
+    return [name.trim(), project, scheduleSummary(schedule)].filter(Boolean).join("; ");
+  }
+  const railSteps: RailStep[] = sections.map((section, index) => {
+    const reached = index <= Math.max(furthest, currentIndex);
+    if (section.key === "details") {
+      return {
+        key: section.key,
+        label: section.label,
+        complete: reached && name.trim() !== "" && !(sharedWorkspace && access === null),
+        errorCount: issueCounts.details,
+        summary: detailsSummary(),
+        disabled: !reached,
+      };
     }
+    return {
+      key: section.key,
+      label: section.label,
+      complete: reached && (!canEditConfig || sectionComplete(schema, section, state)),
+      errorCount: issueCounts[section.key] ?? 0,
+      summary: canEditConfig ? sectionSummary(schema, section, state) : OWNER_SET,
+      disabled: !reached,
+    };
   });
 
   const saving =
@@ -686,56 +943,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       : source
         ? "Save changes"
         : "Create source";
-  const previous = steps[currentIndex - 1];
-  const next = steps[currentIndex + 1];
-
-  function stepContent(step: SetupStep) {
-    switch (step.kind) {
-      case "basics":
-        return <BasicsStep name={name} onNameChange={setName} error={nameError} />;
-      case "access":
-        return <AccessStep value={access} onChange={setAccess} error={accessError} />;
-      case "project":
-        return <ProjectStep projectKey={projectKey} onChange={setProjectKey} routedByField={routedByField} />;
-      case "schedule":
-        return <ScheduleStep schedule={schedule} onChange={setSchedule} />;
-      case "group":
-        return canEditConfig ? (
-          <GroupStep
-            step={step}
-            schema={schema}
-            state={state}
-            sourceType={gene.name}
-            sourceId={sourceId}
-            issues={shownFieldIssues}
-            notes={notes}
-            facts={groupFacts(step)}
-            executor={step.group?.purpose === "connection" ? executorStep() : null}
-            device={step.group?.purpose === "connection" ? deviceStep() : null}
-            onChange={changeField}
-            onBlur={leaveField}
-            checkSetup={
-              step.key === checkSetupGroup(schema) && previewable ? (
-                <CheckSetupPanel
-                  ready={missing.length === 0}
-                  pending={discovery.isPending}
-                  preview={discovery.data}
-                  error={discovery.error && !configIssuesOf(discovery.error) ? discovery.error : null}
-                  onCheck={checkSetup}
-                />
-              ) : null
-            }
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Only the source owner can change its connection and content. You can still change its name, project and schedule.
-          </p>
-        );
-    }
-  }
 
   /**
-   * Where it runs, on the connection step: Server or My computer for a type
+   * Where it runs, in the connection section: Server or My computer for a type
    * that offers the choice, and, for a type that runs only on a device, the
    * device choice its folder picker opens on.
    */
@@ -753,9 +963,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   }
 
   /**
-   * The computer on My computer, after the connection step's fields. Before the Source runs on one, the chosen
+   * The computer on My computer, after the connection section's fields. Before the Source runs on one, the chosen
    * computer's card with the token fields, whatever its state, or the choice while none is chosen or Change computer
-   * was chosen; the card stays while Save enters a typed token. A saved device Source shows its device with what it
+   * was chosen; the card stays while save enters a typed token. A saved device Source shows its device with what it
    * lacks, or, once Change computer was chosen or while it has none, the choice of another in its place.
    */
   function deviceStep(): ReactNode {
@@ -838,82 +1048,218 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     );
   }
 
-  /**
-   * config-check's facts, which state the whole configuration and so show once: on the
-   * last content group, the Check setup step, or on the last group when the type has no
-   * content group.
-   */
-  function groupFacts(step: SetupStep): Property[] {
-    return step.key === factsGroup ? (configCheck.result?.facts ?? []).map((fact) => ({ label: fact.label, value: fact.value })) : [];
+  /** One of a section's groups: its label and description after the section's first, then its fields. */
+  function groupBlock(group: ConfigGroup, first: boolean, include?: (field: ConfigField) => boolean): ReactNode {
+    return (
+      <div key={group.key} className="space-y-5">
+        {first ? null : (
+          <div className="space-y-1">
+            <h3 className="text-sm font-medium">{group.label}</h3>
+            {group.description ? <p className="text-xs text-muted-foreground">{group.description}</p> : null}
+          </div>
+        )}
+        <ConfigGroupFields
+          schema={schema}
+          group={group}
+          state={state}
+          sourceType={gene.name}
+          sourceId={sourceId}
+          issues={shownFieldIssues}
+          notes={notes}
+          include={include}
+          onChange={changeField}
+          onBlur={leaveField}
+        />
+      </div>
+    );
   }
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <StepRail aria-label="Setup steps" steps={railSteps} current={currentKey} onSelect={openStep} />
-      <form
-        noValidate
-        aria-labelledby="setup-step-heading"
-        className="min-w-0 space-y-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          // A dialog's form, such as New project, submits through the React tree too; only this form saves.
-          if (event.target === event.currentTarget) void submit();
-        }}
-      >
-        <div className="space-y-1">
-          <h2 id="setup-step-heading" className="text-base font-semibold">
-            {current.label}
-          </h2>
-          {current.group?.description ? <p className="text-sm text-muted-foreground">{current.group.description}</p> : null}
-        </div>
+  /**
+   * The connection section: the namespace fields first, which a new Source sets once and the settings page shows as
+   * plain values; Where it runs; the sign-in fields and panels; then the computer that runs the Source.
+   */
+  function connectionSection(section: SetupSection): ReactNode {
+    const visible = new Set(visibleFields(schema, state).map((field) => field.key));
+    const namespaceFields = sectionFields(schema, section).filter((field) => field.namespace && visible.has(field.key));
+    return (
+      <div className="space-y-5">
+        {creating
+          ? section.groups.map((group) => (
+              <ConfigGroupFields
+                key={group.key}
+                schema={schema}
+                group={group}
+                state={state}
+                sourceType={gene.name}
+                issues={shownFieldIssues}
+                notes={notes}
+                include={(field) => field.namespace}
+                withPanels={false}
+                onChange={changeField}
+                onBlur={leaveField}
+              />
+            ))
+          : namespaceFields.map((field) => (
+              <ReadOnlyValue
+                key={field.key}
+                id={fieldControlId(field.key)}
+                label={field.label}
+                value={fixedValue(field, state)}
+                hint={FIXED_HINT}
+                error={shownFieldIssues[field.key]}
+              />
+            ))}
+        {executorStep()}
+        {section.groups.map((group, index) => groupBlock(group, index === 0, (field) => !field.namespace))}
+        {deviceStep()}
+      </div>
+    );
+  }
 
-        <SetupDeviceContext.Provider value={chosenDeviceId}>{stepContent(current)}</SetupDeviceContext.Provider>
-
+  /**
+   * The content section: what the Source syncs, an options group as a subsection, what config-check states about the
+   * whole configuration, and, where the type offers it, Check setup with the scope change a save would make beside it.
+   */
+  function scopeSection(section: SetupSection): ReactNode {
+    const facts: Property[] = (configCheck.result?.facts ?? []).map((fact) => ({ label: fact.label, value: fact.value }));
+    const checksSetup = previewable && section.groups.some((group) => group.purpose === "content");
+    return (
+      <div className="space-y-5">
+        {section.groups.map((group, index) => groupBlock(group, index === 0))}
+        {facts.length > 0 ? (
+          <section aria-label="Detected settings" className="rounded-lg bg-muted/40 p-3">
+            <PropertyList items={facts} />
+          </section>
+        ) : null}
         {scopeNotice ? (
           <Notice tone={scopeNotice.tone === "danger" ? "danger" : "live"} icon={scopeNotice.tone === "danger" ? AlertTriangle : Info} title={scopeNotice.title}>
             {scopeNotice.message}
           </Notice>
         ) : null}
-        {generalIssues.map((message) => (
+        {checksSetup ? (
+          <CheckSetupPanel
+            ready={missing.length === 0}
+            pending={discovery.isPending}
+            preview={discovery.data}
+            error={discovery.error && !configIssuesOf(discovery.error) ? discovery.error : null}
+            onCheck={checkSetup}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  /** Details: the name, the project, who can use the Source, and its schedule. */
+  function detailsSection(): ReactNode {
+    return (
+      <div className="space-y-6">
+        <NameField name={name} suggested={!nameEdited && suggestedName !== null} onNameChange={changeName} error={nameError} />
+        <ProjectField projectKey={projectKey} onChange={setProjectKey} routedByField={routedByField} />
+        {sharedWorkspace ? (
+          source ? (
+            <ReadOnlyValue
+              id="source-access"
+              label={ACCESS_LABEL}
+              value={accessChoiceLabel(source.access_policy)}
+              hint={accessHint(source, sharedWorkspace)}
+              copyable={false}
+            />
+          ) : (
+            <AccessField value={access} onChange={setAccess} error={accessError} />
+          )
+        ) : null}
+        <ScheduleField schedule={schedule} onChange={setSchedule} />
+      </div>
+    );
+  }
+
+  function sectionBody(section: SetupSection): ReactNode {
+    if (section.key === "details") return detailsSection();
+    if (!canEditConfig) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {section.key === "connection"
+            ? "Only the source owner can change its connection and content. You can still change its name, project and schedule."
+            : `${OWNER_SET}.`}
+        </p>
+      );
+    }
+    return section.key === "connection" ? connectionSection(section) : scopeSection(section);
+  }
+
+  function sectionHeading(section: SetupSection): ReactNode {
+    const description = section.groups[0]?.description;
+    return (
+      <div className="space-y-1">
+        <h2 id={sectionHeadingId(section.key)} tabIndex={-1} className="scroll-mt-4 text-base font-semibold outline-none">
+          {section.label}
+        </h2>
+        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+    );
+  }
+
+  const issueList = [
+    ...sections.flatMap((section) =>
+      section.key === "details"
+        ? [
+            ...(nameError ? [{ key: "name", label: "Source name", message: nameError }] : []),
+            ...(accessError ? [{ key: "access", label: ACCESS_LABEL, message: accessError }] : []),
+          ]
+        : sectionFields(schema, section).flatMap((field) =>
+            shownFieldIssues[field.key] ? [{ key: field.key, label: field.label, message: shownFieldIssues[field.key]! }] : [],
+          ),
+    ),
+  ];
+
+  // The form's own save errors, just above its buttons: one notice at a time.
+  const formNotices = (
+    <>
+      {!creating && submitted && (issueList.length > 0 || generalIssues.length > 0) ? (
+        <Notice tone="danger" icon={AlertTriangle} title="Correct these settings to save">
+          <ul className="list-disc space-y-0.5 pl-4">
+            {issueList.map((issue) => (
+              <li key={issue.key}>{`${issue.label}: ${issue.message}`}</li>
+            ))}
+            {generalIssues.map((message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : (
+        generalIssues.map((message) => (
           <Notice key={message} tone="danger" icon={AlertTriangle} title="This configuration cannot be saved">
             {message}
           </Notice>
-        ))}
-        {saveError ? (
-          <Notice tone="danger" icon={AlertTriangle} title={source ? "Could not save the source" : "Could not create the source"}>
-            {scopeChangeErrorMessage(saveError)}
-          </Notice>
-        ) : null}
-        {runningSync.running && !runningSync.confirming ? (
-          <Notice tone="warn" icon={RefreshCw} title="A sync of this source is running">
-            Saving stops the sync first. What it already saved stays.
-          </Notice>
-        ) : null}
+        ))
+      )}
+      {checkError ? (
+        <Notice tone="danger" icon={AlertTriangle} title="Could not check these settings">
+          {errorMessage(checkError)}
+        </Notice>
+      ) : null}
+      {saveError ? (
+        <Notice tone="danger" icon={AlertTriangle} title={source ? "Could not save the source" : "Could not create the source"}>
+          {scopeChangeErrorMessage(saveError)}
+        </Notice>
+      ) : null}
+      {runningSync.running && !runningSync.confirming ? (
+        <Notice tone="warn" icon={RefreshCw} title="A sync of this source is running">
+          Saving stops the sync first. What it already saved stays.
+        </Notice>
+      ) : null}
+    </>
+  );
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-          <div className="flex gap-2">
-            {previous ? (
-              <Button type="button" variant="outline" onClick={() => openStep(previous.key)}>
-                Back
-              </Button>
-            ) : null}
-            {next ? (
-              <Button type="button" variant="outline" onClick={() => openStep(next.key)}>
-                Next
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="ghost" nativeButton={false} render={<Link to={SOURCES_PATH} />}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving || scopeRefused || awaitsDevice || (source !== undefined && !dirty)}>
-              {saveLabel}
-            </Button>
-          </div>
-        </div>
-      </form>
+  // Focusable, so a refusal with no field to correct moves focus here; hidden while it holds no notice.
+  const noticesBlock = (
+    <div id={FORM_NOTICES_ID} tabIndex={-1} className="space-y-3 outline-none empty:hidden">
+      {formNotices}
+    </div>
+  );
 
+  const dialogs = (
+    <>
       <RunningSyncDialog
         open={runningSync.confirming}
         sourceName={source?.name ?? ""}
@@ -923,68 +1269,118 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         onWait={runningSync.wait}
       />
       <LeaveDialog blocker={blocker} />
-    </div>
+    </>
   );
-}
 
-interface GroupStepProps {
-  step: SetupStep;
-  schema: ConfigSchema;
-  state: ConfigFormState;
-  sourceType: string;
-  sourceId?: string;
-  issues: Readonly<Record<string, string>>;
-  notes: Readonly<Record<string, string>>;
-  facts: Property[];
-  /** Where it runs, on the connection step. */
-  executor: ReactNode;
-  /** The computer on My computer, or its choice, on the connection step, after its fields. */
-  device: ReactNode;
-  onChange: (key: string, value: FieldValue) => void;
-  onBlur: (key: string) => void;
-  checkSetup: ReactNode;
-}
+  const cancel = (
+    <Button type="button" variant="ghost" nativeButton={false} render={<Link to={SOURCES_PATH} />}>
+      Cancel
+    </Button>
+  );
 
-/**
- * One of the type's groups: where the Source runs, its fields, the computer that runs it with its credential, what
- * config-check states about the configuration, and "Check setup".
- */
-function GroupStep({
-  step,
-  schema,
-  state,
-  sourceType,
-  sourceId,
-  issues,
-  notes,
-  facts,
-  executor,
-  device,
-  onChange,
-  onBlur,
-  checkSetup,
-}: GroupStepProps) {
+  if (creating) {
+    const previous = sections[currentIndex - 1];
+    const last = currentIndex === sections.length - 1;
+    return (
+      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <StepRail aria-label="Setup steps" steps={railSteps} current={currentKey} onSelect={(key) => goToSection(key as SetupSectionKey)} />
+        <form
+          noValidate
+          aria-labelledby={sectionHeadingId(current.key)}
+          className="min-w-0 space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            // A dialog's form, such as New project, submits through the React tree too; only this form moves on.
+            if (event.target !== event.currentTarget) return;
+            if (last) void submit();
+            else void nextStep();
+          }}
+        >
+          {sectionHeading(current)}
+          <SetupDeviceContext.Provider value={chosenDeviceId}>{sectionBody(current)}</SetupDeviceContext.Provider>
+          {noticesBlock}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+            <div>
+              {previous ? (
+                <Button type="button" variant="outline" onClick={() => goToSection(previous.key)}>
+                  Back
+                </Button>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {last && awaitsDevice ? (
+                <p className="text-xs text-muted-foreground">{`Create source waits for the computer that runs this source. Its status is in the ${sections[0]!.label} step.`}</p>
+              ) : null}
+              {cancel}
+              {last ? (
+                <Button type="submit" disabled={saving || awaitsDevice}>
+                  {saveLabel}
+                </Button>
+              ) : (
+                <Button type="submit" disabled={checkingStep}>
+                  {checkingStep ? "Checking the settings…" : "Next"}
+                </Button>
+              )}
+            </div>
+          </div>
+        </form>
+        {dialogs}
+      </div>
+    );
+  }
+
+  // Why Save changes cannot run while the form has changes, beside it, since the status that says so may be scrolled away.
+  const saveWaits = awaitsDevice
+    ? `Save changes waits for the computer that runs this source. Its status is in the ${sections.find((section) => section.key === "connection")!.label} section.`
+    : scopeRefused
+      ? `Save changes waits until the scope change can be made. The reason is in the ${sections.find((section) => section.key === "scope")!.label} section.`
+      : null;
   return (
-    <div className="space-y-5">
-      {executor}
-      <ConfigGroupFields
-        schema={schema}
-        group={step.group!}
-        state={state}
-        sourceType={sourceType}
-        sourceId={sourceId}
-        issues={issues}
-        notes={notes}
-        onChange={onChange}
-        onBlur={onBlur}
+    <div className="grid gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
+      <SectionNav
+        aria-label="Settings sections"
+        className="lg:sticky lg:top-4 lg:self-start"
+        sections={sections.map((section) => ({ key: section.key, label: section.label, errorCount: issueCounts[section.key] ?? 0 }))}
+        current={inView}
+        onSelect={(key) => goToSection(key as SetupSectionKey)}
       />
-      {device}
-      {facts.length > 0 ? (
-        <section aria-label="Detected settings" className="rounded-lg bg-muted/40 p-3">
-          <PropertyList items={facts} />
-        </section>
-      ) : null}
-      {checkSetup}
+      <form
+        noValidate
+        aria-label="Source settings"
+        // A control that takes focus scrolls into view above the sticky bar, not under it.
+        className="min-w-0 space-y-10 [&_:is(a,button,input,select,summary,textarea,[tabindex])]:scroll-mb-24"
+        onSubmit={(event) => {
+          event.preventDefault();
+          // A dialog's form, such as New project, submits through the React tree too; only this form saves.
+          if (event.target === event.currentTarget) void submit();
+        }}
+      >
+        <SetupDeviceContext.Provider value={chosenDeviceId}>
+          {sections.map((section) => (
+            <section
+              key={section.key}
+              ref={(element) => {
+                sectionElements.current[section.key] = element;
+              }}
+              data-section={section.key}
+              aria-labelledby={sectionHeadingId(section.key)}
+              className="space-y-5"
+            >
+              {sectionHeading(section)}
+              {sectionBody(section)}
+            </section>
+          ))}
+        </SetupDeviceContext.Provider>
+        {noticesBlock}
+        <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-canvas py-3">
+          {saveWaits ? <p className="min-w-0 flex-1 text-xs text-muted-foreground">{saveWaits}</p> : null}
+          {cancel}
+          <Button type="submit" disabled={saving || scopeRefused || awaitsDevice || !dirty}>
+            {saveLabel}
+          </Button>
+        </div>
+      </form>
+      {dialogs}
     </div>
   );
 }

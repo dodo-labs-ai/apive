@@ -28,7 +28,7 @@ function ConversationIcon({ kind, className }: { kind: TeamsConversation["kind"]
  * as "Existing conversation ending …" until the list names it. The field holds the
  * ids.
  */
-export default function TeamsConversationPicker({ id, labelId, describedBy, value, onChange, onBlur, invalid, readOnly, config }: ConfigControlProps) {
+export default function TeamsConversationPicker({ id, labelId, describedBy, value, onChange, onBlur, invalid, config }: ConfigControlProps) {
   const region = teamsRegion(config);
   const selectedIds = Array.isArray(value) ? value : [];
   const session = useTeamsSessionCheck(region);
@@ -54,22 +54,20 @@ export default function TeamsConversationPicker({ id, labelId, describedBy, valu
             <li key={conversation.id} className="flex max-w-full items-center gap-1 rounded-full border bg-muted/40 py-0.5 pr-1 pl-2 text-xs">
               <ConversationIcon kind={conversation.kind} className="size-3 shrink-0 text-muted-foreground" />
               <span className="truncate">{conversationLabel(conversation)}</span>
-              {readOnly ? null : (
-                <button
-                  type="button"
-                  className="rounded-full p-0.5 hover:bg-muted"
-                  aria-label={`Remove ${conversationLabel(conversation)}`}
-                  onClick={() => toggle(conversation.id)}
-                >
-                  <X aria-hidden className="size-3" />
-                </button>
-              )}
+              <button
+                type="button"
+                className="rounded-full p-0.5 hover:bg-muted"
+                aria-label={`Remove ${conversationLabel(conversation)}`}
+                onClick={() => toggle(conversation.id)}
+              >
+                <X aria-hidden className="size-3" />
+              </button>
             </li>
           ))}
         </ul>
       ) : null}
 
-      {readOnly ? null : !authenticated ? (
+      {!authenticated ? (
         <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
           {session.isPending
             ? "Checking the Teams session…"

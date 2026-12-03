@@ -1,67 +1,65 @@
 import { expect, test } from "vitest";
-import { sourceTypeSchema } from "@/test/sourceTypeForms";
-import { firstGroupWithPurpose } from "../../model/configGroups";
+import { SOURCE_TYPE_FORMS, sourceTypeSchema } from "@/test/sourceTypeForms";
 import {
-  checkSetupGroup,
-  groupComplete,
   groupFields,
-  groupSummary,
-  issueCountsByGroup,
-  setupSteps,
+  issueCountsBySection,
+  sectionComplete,
+  sectionFields,
+  sectionOfStep,
+  sectionSummary,
+  setupSections,
 } from "./setupSteps";
 
-const stepKeys = (...args: Parameters<typeof setupSteps>) => setupSteps(...args).map((step) => step.key);
+test("every type has three sections: its connection groups, its content then options groups, and Details", () => {
+  const teams = setupSections(sourceTypeSchema("teams"));
 
-test("the product steps surround the type's groups, and Access appears only when creating in a shared workspace", () => {
-  const teams = sourceTypeSchema("teams");
-
-  expect(stepKeys(teams, { mode: "create", sharedWorkspace: true })).toEqual([
-    "basics",
-    "connection",
-    "scope",
-    "sync",
-    "access",
-    "project",
-    "schedule",
+  expect(teams.map((section) => [section.key, section.label, section.groups.map((group) => group.key)])).toEqual([
+    ["connection", "Teams session", ["connection"]],
+    ["scope", "Conversations to sync", ["scope", "sync"]],
+    ["details", "Details", []],
   ]);
-  expect(stepKeys(teams, { mode: "create", sharedWorkspace: false })).not.toContain("access");
-  expect(stepKeys(teams, { mode: "edit", sharedWorkspace: true })).not.toContain("access");
-  expect(setupSteps(teams, { mode: "edit", sharedWorkspace: false })[1]).toMatchObject({ label: "Teams session", kind: "group" });
+  for (const gene of SOURCE_TYPE_FORMS.genes) {
+    expect(setupSections(sourceTypeSchema(gene.name)).map((section) => section.key), gene.name).toEqual(["connection", "scope", "details"]);
+  }
 });
 
-test("a group's fields are drawn in their declared order", () => {
-  expect(groupFields(sourceTypeSchema("jira"), "connection").map((field) => field.key)).toEqual(["base_url", "auth_mode", "pat"]);
+test("?step= opens a section only by its key", () => {
+  for (const key of ["connection", "scope", "details"]) expect(sectionOfStep(key)).toBe(key);
+  for (const other of ["sync", "basics", "project", "elsewhere"]) expect(sectionOfStep(other)).toBeNull();
+  expect(sectionOfStep(null)).toBeNull();
 });
 
-test("Configure opens the connection group and Check setup follows the last content group", () => {
+test("a section draws its groups' fields in their declared order", () => {
+  const jira = sourceTypeSchema("jira");
+
+  expect(groupFields(jira, "connection").map((field) => field.key)).toEqual(["base_url", "auth_mode", "pat"]);
+  expect(sectionFields(jira, setupSections(jira)[0]!).map((field) => field.key)).toEqual(["base_url", "auth_mode", "pat"]);
+});
+
+test("an options group is complete with its working defaults, and a content section needs its required fields", () => {
   const teams = sourceTypeSchema("teams");
+  const scope = setupSections(teams)[1]!;
 
-  expect(firstGroupWithPurpose(teams, "connection")).toBe("connection");
-  expect(firstGroupWithPurpose(teams, "content")).toBe("scope");
-  expect(checkSetupGroup(teams)).toBe("scope");
+  expect(sectionComplete(teams, scope, { values: {} })).toBe(false);
+  expect(sectionComplete(teams, scope, { values: { conversation_ids: ["19:a"] } })).toBe(true);
 });
 
-test("an options group is complete with its working defaults, and a content group needs its required fields", () => {
-  const teams = sourceTypeSchema("teams");
+test("field issues count against their section", () => {
+  const confluence = sourceTypeSchema("confluence");
 
-  expect(groupComplete(teams, "sync", { values: {} })).toBe(true);
-  expect(groupComplete(teams, "scope", { values: {} })).toBe(false);
-  expect(groupComplete(teams, "scope", { values: { conversation_ids: ["19:a"] } })).toBe(true);
-});
-
-test("field issues count against their group", () => {
-  expect(issueCountsByGroup(sourceTypeSchema("confluence"), ["base_url", "pat", "spaces", null, "vault_id"])).toEqual({
+  expect(issueCountsBySection(confluence, setupSections(confluence), ["base_url", "pat", "spaces", null, "vault_id"])).toEqual({
     connection: 2,
     scope: 1,
   });
 });
 
-test("a completed step's summary names its visible values: a URL's host, a choice's label and a list's count", () => {
+test("a completed section's summary names its visible values: a URL's host, a choice's label and a list's count", () => {
   const confluence = sourceTypeSchema("confluence");
+  const [connection, scope] = setupSections(confluence);
   const state = {
     values: { base_url: "https://wiki.example.com/confluence", pat: "secret", sync_mode: "space", spaces: ["ENG", "OPS"], exclude_labels: ["draft"] },
   };
 
-  expect(groupSummary(confluence, "connection", state)).toBe("wiki.example.com");
-  expect(groupSummary(confluence, "scope", state)).toBe("Whole space; Spaces to Sync: 2");
+  expect(sectionSummary(confluence, connection!, state)).toBe("wiki.example.com");
+  expect(sectionSummary(confluence, scope!, state)).toBe("Whole space; Spaces to Sync: 2");
 });

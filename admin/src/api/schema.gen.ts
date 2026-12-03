@@ -759,7 +759,8 @@ export interface paths {
          *     secret. ``derived`` holds the declared non-secret fields whose
          *     effective value the steps change, such as the page tree a pasted
          *     Confluence page URL names; ``facts`` states what the type can tell
-         *     about the configuration; ``issues`` holds every refusal. With
+         *     about the configuration; ``issues`` holds every refusal;
+         *     ``suggested_name`` names a new Source from what it reads. With
          *     ``source_id``, the stored configuration completes the copy as it does
          *     on update, and the caller needs the access that update needs.
          *     ``executor`` is where the save puts the Source, so a stored Source
@@ -786,7 +787,7 @@ export interface paths {
          * @description The form description of a source type, which the admin UI draws without per-type code.
          *
          *     Besides what the Gene declares, each field says whether it is a scope
-         *     field, from the type's descriptor.
+         *     field and whether it is a namespace field, from the type's descriptor.
          */
         get: operations["get_gene_config_schema_api_v1_genes__name__config_schema_get"];
         put?: never;
@@ -3121,6 +3122,11 @@ export interface components {
             facts: components["schemas"]["ConfigFactResponse"][];
             /** Issues */
             issues: components["schemas"]["FieldIssueResponse"][];
+            /**
+             * Suggested Name
+             * @description A name for a new Source from what the configuration reads, such as a Confluence space key or a repository and its first include path, else the host of its site. Null while the configuration names nothing to read.
+             */
+            suggested_name: string | null;
         };
         /** ConfigConditionResponse */
         ConfigConditionResponse: {
@@ -3169,6 +3175,12 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+            /**
+             * Namespace
+             * @description It names what the Source reads, such as its site, and cannot be changed after the Source is created.
+             * @default false
+             */
+            namespace: boolean;
             /**
              * Options
              * @deprecated

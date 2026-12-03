@@ -1250,13 +1250,26 @@
             },
             "title": "Issues",
             "type": "array"
+          },
+          "suggested_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A name for a new Source from what the configuration reads, such as a Confluence space key or a repository and its first include path, else the host of its site. Null while the configuration names nothing to read.",
+            "title": "Suggested Name"
           }
         },
         "required": [
           "derived",
           "facts",
           "issues",
-          "credential_site"
+          "credential_site",
+          "suggested_name"
         ],
         "title": "ConfigCheckResponse",
         "type": "object"
@@ -1341,6 +1354,12 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "namespace": {
+            "default": false,
+            "description": "It names what the Source reads, such as its site, and cannot be changed after the Source is created.",
+            "title": "Namespace",
+            "type": "boolean"
           },
           "options": {
             "default": [],
@@ -13728,7 +13747,7 @@
     },
     "/api/v1/genes/{name}/config-check": {
       "post": {
-        "description": "What saving this configuration would store and refuse, without saving it.\n\nIt runs save's own steps (``complete`` and every configuration check)\non a copy, and writes nothing: no Source, no inbox, no encrypted\nsecret. ``derived`` holds the declared non-secret fields whose\neffective value the steps change, such as the page tree a pasted\nConfluence page URL names; ``facts`` states what the type can tell\nabout the configuration; ``issues`` holds every refusal. With\n``source_id``, the stored configuration completes the copy as it does\non update, and the caller needs the access that update needs.\n``executor`` is where the save puts the Source, so a stored Source\nmoving between the server and a device is checked against its new\nexecutor: a move to the server must carry the secrets the server\nrequires.",
+        "description": "What saving this configuration would store and refuse, without saving it.\n\nIt runs save's own steps (``complete`` and every configuration check)\non a copy, and writes nothing: no Source, no inbox, no encrypted\nsecret. ``derived`` holds the declared non-secret fields whose\neffective value the steps change, such as the page tree a pasted\nConfluence page URL names; ``facts`` states what the type can tell\nabout the configuration; ``issues`` holds every refusal;\n``suggested_name`` names a new Source from what it reads. With\n``source_id``, the stored configuration completes the copy as it does\non update, and the caller needs the access that update needs.\n``executor`` is where the save puts the Source, so a stored Source\nmoving between the server and a device is checked against its new\nexecutor: a move to the server must carry the secrets the server\nrequires.",
         "operationId": "check_gene_config_api_v1_genes__name__config_check_post",
         "parameters": [
           {
@@ -13781,7 +13800,7 @@
     },
     "/api/v1/genes/{name}/config-schema": {
       "get": {
-        "description": "The form description of a source type, which the admin UI draws without per-type code.\n\nBesides what the Gene declares, each field says whether it is a scope\nfield, from the type's descriptor.",
+        "description": "The form description of a source type, which the admin UI draws without per-type code.\n\nBesides what the Gene declares, each field says whether it is a scope\nfield and whether it is a namespace field, from the type's descriptor.",
         "operationId": "get_gene_config_schema_api_v1_genes__name__config_schema_get",
         "parameters": [
           {

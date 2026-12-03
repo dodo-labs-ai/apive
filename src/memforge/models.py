@@ -587,12 +587,16 @@ class GeneMetadata:
 
 
 ConfigGroupPurpose = Literal["connection", "content", "options"]
-"""Where a group's step sits in the admin setup flow.
+"""Which section of the admin setup form a group belongs to.
 
-``connection`` reaches the provider (site, credentials, execution choice) and
-is the step a "Configure" action opens. ``content`` chooses what to collect;
-"Check setup" follows the last such step. ``options`` holds settings with
-working defaults, so the step is complete without input.
+The form has three sections: the connection, the content, then the details
+every type shares (name, project, access and schedule). ``connection`` groups
+form the first section, which reaches the provider: the target the Source
+reads, where it runs and how it signs in. A "Configure" action opens it.
+``content`` groups form the second, which chooses what to collect and ends
+with "Check setup"; "Configure file scope" opens it. ``options`` groups hold
+settings with working defaults: they are a subsection of the second section
+after its ``content`` groups, complete without input.
 """
 
 CONFIG_GROUP_PURPOSES: frozenset[str] = frozenset({"connection", "content", "options"})
@@ -706,12 +710,13 @@ class ConfigField:
 
 @dataclass
 class ConfigGroup:
-    """A group of config fields the admin UI draws as one setup step.
+    """A group of config fields the admin UI draws in one setup section.
 
-    ``description`` is the step's text. ``purpose`` places the step in the
-    setup flow (:data:`ConfigGroupPurpose`); a group that declares none is a
-    ``content`` step. ``panels`` are interactive panels drawn after the
-    group's fields.
+    ``purpose`` names that section (:data:`ConfigGroupPurpose`); a group that
+    declares none is a ``content`` group, and a section draws its groups by
+    ``order``. ``description`` is the section's text when the group is the
+    section's first, and otherwise the text under the group's own label.
+    ``panels`` are interactive panels drawn after the group's fields.
     """
 
     key: str

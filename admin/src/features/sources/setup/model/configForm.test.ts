@@ -14,7 +14,7 @@ import {
   type ConfigSchema,
   type ConfigValues,
 } from "./configForm";
-import { groupFields, setupSteps } from "./setupSteps";
+import { sectionFields, setupSections } from "./setupSteps";
 
 function field(schema: ConfigSchema, key: string) {
   const found = schema.fields.find((candidate) => candidate.key === key);
@@ -50,8 +50,8 @@ describe("config form", () => {
     for (const gene of SOURCE_TYPE_FORMS.genes) {
       const schema = sourceTypeSchema(gene.name);
       const declared = schema.fields.map((candidate) => candidate.key).sort();
-      const drawn = setupSteps(schema, { mode: "create", sharedWorkspace: true })
-        .flatMap((step) => (step.group ? groupFields(schema, step.group.key) : []))
+      const drawn = setupSections(schema)
+        .flatMap((section) => sectionFields(schema, section))
         .map((candidate) => candidate.key)
         .sort();
       expect(drawn, gene.name).toEqual(declared);

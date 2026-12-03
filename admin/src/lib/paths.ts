@@ -16,7 +16,7 @@ export const MEMORIES_PROJECT_PARAM = "project";
 export const EVALUATION_SOURCE_PARAM = "source_id";
 /** The Entities parameter that narrows the list to names matching a search. */
 export const ENTITIES_SEARCH_PARAM = "search";
-/** The Source settings parameter that opens one step, by its key, such as `connection` or `project`. */
+/** The Source settings parameter that opens one section, by its key: `connection`, `scope` or `details`. */
 export const SOURCE_SETTINGS_STEP_PARAM = "step";
 
 export function memoryPath(memoryId: string): string {
@@ -55,8 +55,13 @@ export function newSourcePath(sourceType?: string): string {
   return sourceType === undefined ? `${SOURCES_PATH}/new` : `${SOURCES_PATH}/new/${encodeURIComponent(sourceType)}`;
 }
 
-/** One Source's settings, opened at a step when one is named. */
-export function sourceSettingsPath(sourceId: string, step?: string): string {
+/** The sections a Source's settings link can name. */
+export const SOURCE_SETTINGS_STEPS = ["connection", "scope", "details"] as const;
+
+export type SourceSettingsStep = (typeof SOURCE_SETTINGS_STEPS)[number];
+
+/** One Source's settings, scrolled to a section when one is named. */
+export function sourceSettingsPath(sourceId: string, step?: SourceSettingsStep): string {
   const path = `${SOURCES_PATH}/${encodeURIComponent(sourceId)}/settings`;
   return step === undefined ? path : `${path}?${new URLSearchParams({ [SOURCE_SETTINGS_STEP_PARAM]: step })}`;
 }

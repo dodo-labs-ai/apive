@@ -40,6 +40,30 @@ def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
     return facts
 
 
+def _page_title(url: object) -> str | None:
+    """The title a Confluence page link carries after its id, such as ``/spaces/PAY/pages/123/Payroll+FAQ``."""
+    from urllib.parse import unquote_plus, urlsplit
+
+    parts = [part for part in urlsplit(str(url or "").strip()).path.split("/") if part]
+    for index, part in enumerate(parts[:-2]):
+        if part == "pages" and parts[index + 1].isdigit():
+            return unquote_plus(parts[index + 2]).strip() or None
+    return None
+
+
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """The page tree's title, or its root page's id, else the spaces it reads."""
+    from memforge.genes.toolkit.config import list_config
+
+    if str(config.get("sync_mode") or "").strip().lower() == "page_tree":
+        root = str(config.get("page_tree_root") or "").strip()
+        if not root:
+            return None
+        return _page_title(submitted.get("page_tree_root")) or _page_title(submitted.get("base_url")) or f"Page {root}"
+    spaces = list_config(config.get("spaces"))
+    return ", ".join(spaces) if spaces else None
+
+
 DESCRIPTOR = SourceTypeDescriptor(
     source_type="confluence",
     gene="memforge.genes.confluence_gene:ConfluenceGene",
@@ -54,5 +78,5 @@ DESCRIPTOR = SourceTypeDescriptor(
     exports_pdf=True,
     acquisition_contract=2,
     credential_site_field="base_url",
-    config=SourceConfigPolicy(facts=_facts),
+    config=SourceConfigPolicy(facts=_facts, suggested_name=_suggested_name),
 )

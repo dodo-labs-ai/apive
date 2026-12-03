@@ -4,7 +4,7 @@ import { useState } from "react";
 import { expect, test } from "vitest";
 import { ConfigGroupFields } from "./ConfigGroupFields";
 import { reconcileHiddenChoices, serializeConfig, type ConfigField, type ConfigFormState, type ConfigSchema } from "./model/configForm";
-import { setupSteps } from "./model/setupSteps";
+import { setupSections } from "./model/setupSteps";
 
 function textField(overrides: Partial<ConfigField> & Pick<ConfigField, "key" | "label" | "field_type" | "group">): ConfigField {
   return {
@@ -12,6 +12,7 @@ function textField(overrides: Partial<ConfigField> & Pick<ConfigField, "key" | "
     choices: [],
     default: "",
     help_text: "",
+    namespace: false,
     options: [],
     order: 0,
     placeholder: "",
@@ -74,15 +75,15 @@ const NOTION_LIKE: ConfigSchema = {
 
 function NotionLikeForm({ issues }: { issues?: Record<string, string> }) {
   const [state, setState] = useState<ConfigFormState>({ values: {} });
-  const steps = setupSteps(NOTION_LIKE, { mode: "create", sharedWorkspace: false });
   return (
     <>
-      {steps.map((step) =>
-        step.group ? (
-          <section key={step.key} aria-label={step.label}>
+      {setupSections(NOTION_LIKE).map((section) => (
+        <section key={section.key} aria-label={section.label}>
+          {section.groups.map((group) => (
             <ConfigGroupFields
+              key={group.key}
               schema={NOTION_LIKE}
-              group={step.group}
+              group={group}
               state={state}
               sourceType="notion"
               issues={issues}
@@ -93,9 +94,9 @@ function NotionLikeForm({ issues }: { issues?: Record<string, string> }) {
                 })
               }
             />
-          </section>
-        ) : null,
-      )}
+          ))}
+        </section>
+      ))}
       <output aria-label="Config">{JSON.stringify(serializeConfig(NOTION_LIKE, state.values))}</output>
     </>
   );
@@ -105,12 +106,11 @@ test("a type with no widgets renders entirely from the schema", async () => {
   render(<NotionLikeForm />);
 
   const access = screen.getByRole("region", { name: "Notion access" });
-  expect(within(access).getByText("Connect an internal integration.")).toBeInTheDocument();
   expect(within(access).getByLabelText("Internal integration token")).toHaveAttribute("type", "password");
 
   const content = screen.getByRole("region", { name: "Pages to sync" });
   expect(within(content).getByRole("radio", { name: "Root pages" })).toBeChecked();
-  expect(within(content).getByRole("textbox", { name: "Root pages" })).toHaveAccessibleDescription("Page URLs or ids");
+  expect(within(content).getByRole("textbox", { name: "Root pages" })).toHaveAccessibleDescription("Page URLs or ids.");
   expect(within(content).queryByRole("textbox", { name: "Databases" })).not.toBeInTheDocument();
   expect(within(content).getByText("Advanced settings")).toBeInTheDocument();
   expect(within(content).getByRole("textbox", { name: "Max pages", hidden: true })).not.toBeVisible();

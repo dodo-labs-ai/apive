@@ -8,7 +8,6 @@ import { errorResponse, type Route } from "@/test/fakeApi";
 import { makeOverview, makeSourceHealth } from "@/test/evaluationFixtures";
 import { renderRoutes } from "@/test/renderRoutes";
 import { makeDevice, makeFailedItem, makeLocalAgentJob, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
-import { sourceTypeSchema } from "@/test/sourceTypeForms";
 import { SourcesPage } from "./SourcesPage";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -122,11 +121,11 @@ const REPO_OVER_LIMIT = makeSource({
 
 test.each([
   ["Configure in the menu", undefined, "/sources/src-wiki/settings"],
-  ["Choose a project", undefined, "/sources/src-jira/settings?step=project"],
+  ["Choose a project", undefined, "/sources/src-jira/settings?step=details"],
   ["Configure", [makeSource({ connection_status: { state: "action_required", reason: "configuration" } })], "/sources/src-wiki/settings?step=connection"],
   ["Configure file scope", [REPO_OVER_LIMIT], "/sources/src-repo/settings?step=scope"],
 ])("%s opens the source's settings in the app", async (entry, sources, target) => {
-  renderPage(sources, { "GET /api/v1/genes/github_repo/config-schema": () => sourceTypeSchema("github_repo") });
+  renderPage(sources);
 
   const table = await screen.findByRole("table", { name: "Sources" });
   if (entry === "Configure in the menu") {
