@@ -5126,6 +5126,15 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
             "DROP TABLE IF EXISTS source_sync_snapshot_manifests",
         ],
     ),
+    (
+        135,
+        "Remove the Sources of the type the documentation website replaced",
+        # The documentation website type replaces the type that read GitHub
+        # Pages sites (ADR 0060), whose configurations, Document ids and token
+        # mode it does not read. The data step deletes each such Source as
+        # Source deletion does; its owner adds the site again.
+        [],
+    ),
 ]
 
 # Migrations that rebuild a table other tables refer to run with foreign key
@@ -5133,6 +5142,27 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
 # migration runner turns enforcement off before the migration's transaction
 # begins and on again once it has ended.
 _MIGRATIONS_WITHOUT_FOREIGN_KEYS = frozenset({44, 90})
+
+
+# The type the documentation website replaced; migration 135 removes its Sources.
+_REPLACED_PAGES_SOURCE_TYPE = "github_pages"
+
+
+def _replaced_pages_site(config_json: object) -> str:
+    """The site a removed GitHub Pages Source read, from whichever URL its stored configuration holds."""
+
+    try:
+        config = json.loads(str(config_json or "{}"))
+    except ValueError:
+        return "an unknown site"
+    if not isinstance(config, dict):
+        return "an unknown site"
+    pages = config.get("pages")
+    first_page = pages[0] if isinstance(pages, list) and pages else None
+    for value in (config.get("base_url"), config.get("root_url"), config.get("page_url"), first_page):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return "an unknown site"
 
 
 def latest_schema_version() -> int:
@@ -5509,6 +5539,61 @@ class Database:
                 len(result.retired_memory_ids),
             )
 
+    async def _remove_replaced_pages_sources_unlocked(self) -> None:
+        """Delete every Source of the type the documentation website replaced, as Source deletion does.
+
+        Each Source goes through the relational core of
+        ``delete_source_cascade``: its Memories without other Support are
+        retired and removed from keyword search, history stays, and every
+        retired Memory gets a ``source_deletion_vector_outbox`` row the
+        lifecycle vector worker delivers once MemForge runs. A sync run or
+        local agent job the Source still had open is ended first, since no
+        release can run it any more. A Source with an access change still
+        queued, running or failed stops the migration with an error naming the
+        Source and how to resolve it; the migration then changes nothing.
+        The log names each removed Source and its site, so its owner can add
+        the site again as a documentation website or a GitHub repository.
+        """
+
+        rows = await self.db.execute_fetchall(
+            "SELECT id, name, config FROM sources WHERE type = ? AND status != 'retired' ORDER BY id",
+            (_REPLACED_PAGES_SOURCE_TYPE,),
+        )
+        now = _now_iso()
+        ended = "The documentation website type replaced this Source's type; the Source was removed."
+        for row in rows:
+            source_id = str(row["id"])
+            await self.db.execute(
+                """UPDATE source_sync_runs
+                      SET status = 'failed', error_message = ?, completed_at = ?, updated_at = ?,
+                          lease_owner = NULL, lease_expires_at = NULL
+                    WHERE source_id = ? AND status IN ('pending', 'running')""",
+                (ended, now, now, source_id),
+            )
+            await self.db.execute(
+                """UPDATE local_agent_jobs
+                      SET status = 'failed', last_error = ?, finished_at = ?, updated_at = ?,
+                          lease_owner_user_id = NULL, leased_until = NULL
+                    WHERE source_id = ? AND status IN ('queued', 'leased')""",
+                (ended, now, now, source_id),
+            )
+            try:
+                result = await self._retire_source_unlocked(source_id)
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"Source {source_id} ({row['name']}) cannot be removed: {exc}. Go back to the data as it was "
+                    "before this upgrade, resolve that work with the previous MemForge release, delete the Source "
+                    "in the admin UI, then upgrade again"
+                ) from exc
+            logger.warning(
+                "Removed the GitHub Pages Source %s (%s) for %s and %d of its Memories; add the site again as a "
+                "documentation website, or as a GitHub repository when it needs a sign-in",
+                source_id,
+                row["name"],
+                _replaced_pages_site(row["config"]),
+                len(result.retired_memory_ids),
+            )
+
     async def _migrate_agent_runtime_event_v3_unlocked(self) -> None:
         """Relax extraction-only lineage and preserve v2 events and assessments."""
 
@@ -5715,6 +5800,8 @@ class Database:
             await self._retire_agent_session_sources_unlocked()
         if version == 133:
             await self._name_jira_auth_modes_unlocked()
+        if version == 135:
+            await self._remove_replaced_pages_sources_unlocked()
         for sql in statements:
             try:
                 await self.db.execute(sql)
@@ -18288,9 +18375,11 @@ class Database:
         queued, running or failed) is refused with a ``ValueError`` naming that
         work, before anything changes.
 
-        Migration 131 also runs this core, for every agent-session Source still
-        active on an older database. A schema change to a table it reads or
-        writes must keep that migration replayable from schema 130.
+        Migrations 131 and 135 also run this core, for the agent-session
+        Sources and for the Sources of the type the documentation website
+        replaced still active on an older database. A schema change to a table
+        it reads or writes must keep both migrations replayable, from schemas
+        130 and 134.
         """
         source_lock = await self.db.execute(
             "UPDATE sources SET status = status WHERE id = ?",
@@ -18345,12 +18434,15 @@ class Database:
         affected_memory_ids = tuple(
             sorted(str(row["memory_id"]) for row in affected_rows)
         )
-        projected_doc_rows = await self.db.execute_fetchall(
-            "SELECT DISTINCT doc_id FROM memory_sources WHERE source_id = ?",
+        # Each Memory and Document the Source's search metadata names, read
+        # before its support rows go, so each entry is rebuilt from the
+        # support that remains.
+        projected_rows = await self.db.execute_fetchall(
+            "SELECT DISTINCT memory_id, doc_id FROM memory_sources WHERE source_id = ?",
             (source_id,),
         )
-        projected_doc_ids = tuple(
-            sorted(str(row["doc_id"]) for row in projected_doc_rows)
+        projected_entries = tuple(
+            sorted((str(row["memory_id"]), str(row["doc_id"])) for row in projected_rows)
         )
         source_document_rows = await self.db.execute_fetchall(
             "SELECT doc_id FROM documents WHERE source = ?",
@@ -18381,8 +18473,8 @@ class Database:
                 "UPDATE documents SET source = ? WHERE doc_id = ? AND source = ?",
                 (surviving_source, doc_id, source_id),
             )
-        for doc_id in projected_doc_ids:
-            await self._refresh_metadata_fts_for_doc_unlocked(doc_id)
+        for memory_id, doc_id in projected_entries:
+            await self._refresh_memory_metadata_fts_unlocked(memory_id, doc_id)
 
         retired_ids: list[str] = []
         for memory_id in affected_memory_ids:

@@ -2483,8 +2483,8 @@ class InvalidSourceConfigurationGene(EmptyGene):
     async def discover(self, since=None):
         del since
         raise SourceConfigurationError(
-            "GitHub Pages discovery found 202 pages, exceeding Max Pages (200). "
-            "Increase Max Pages or narrow the configured scope, then retry."
+            "Documentation website discovery reached Max pages (200) before it read every page. "
+            "Increase Max pages, or narrow the scope to one section or with Exclude URL patterns, then retry."
         )
         yield
 
@@ -3706,12 +3706,12 @@ class RecordingFetchGene(BlockingFetchGene):
         return await super().fetch(item)
 
 
-class GitHubPagesBlockingFetchGene(BlockingFetchGene):
+class DocumentationWebsiteBlockingFetchGene(BlockingFetchGene):
     @classmethod
     def metadata(cls):
         return GeneMetadata(
-            name="github_pages",
-            display_name="GitHub Pages",
+            name="documentation_website",
+            display_name="Documentation website",
             description="",
             default_sync_interval_minutes=60,
             auth_method="none",
@@ -3719,7 +3719,7 @@ class GitHubPagesBlockingFetchGene(BlockingFetchGene):
         )
 
 
-class EmptyGitHubPagesBlockingFetchGene(GitHubPagesBlockingFetchGene):
+class EmptyDocumentationWebsiteBlockingFetchGene(DocumentationWebsiteBlockingFetchGene):
     async def fetch(self, item):
         return RawContent(
             item=item,
@@ -5463,7 +5463,7 @@ async def test_successful_zero_change_sync_advances_last_sync_and_keeps_doc_coun
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "source_type",
-    ["confluence", "jira", "github_repo", "github_pages", "local_markdown", "teams"],
+    ["confluence", "jira", "github_repo", "documentation_website", "local_markdown", "teams"],
 )
 async def test_supported_configured_sources_reach_shared_lifecycle_execution_seam(
     db: Database,
@@ -5519,7 +5519,7 @@ async def test_supported_configured_sources_reach_shared_lifecycle_execution_sea
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source_type", ["confluence", "jira", "github_repo", "github_pages"])
+@pytest.mark.parametrize("source_type", ["confluence", "jira", "github_repo", "documentation_website"])
 async def test_full_discovery_without_completion_evidence_never_deletes_existing_documents(
     db: Database,
     source_type: str,
@@ -6124,7 +6124,7 @@ async def test_source_configuration_failure_is_returned_as_non_retryable(db: Dat
     source_id = "src-invalid-source-config"
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
+        type="documentation_website",
         name="Invalid source configuration",
         config_json="{}",
         access_policy="workspace",
@@ -6148,7 +6148,7 @@ async def test_source_configuration_failure_is_returned_as_non_retryable(db: Dat
     assert state.last_sync_status == "failed"
     assert state.failure_retryable is False
     assert state.error_message is not None
-    assert "Increase Max Pages or narrow the configured scope" in state.error_message
+    assert "Increase Max pages, or narrow the scope" in state.error_message
 
 
 @pytest.mark.asyncio
@@ -7621,7 +7621,7 @@ async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Dat
     source_id = "src-worker-final-state-terminal"
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
+        type="documentation_website",
         name="Worker terminal final state",
         config_json="{}",
         access_policy="workspace",
@@ -7640,8 +7640,8 @@ async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Dat
                 last_sync_at=None,
                 last_sync_status="failed",
                 error_message=(
-                    "GitHub Pages discovery found 202 pages, exceeding Max Pages (200). "
-                    "Increase Max Pages or narrow the configured scope, then retry."
+                    "Documentation website discovery reached Max pages (200) before it read every page. "
+                    "Increase Max pages, or narrow the scope to one section or with Exclude URL patterns, then retry."
                 ),
                 failure_retryable=False,
             )
@@ -7663,7 +7663,7 @@ async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Dat
     assert failed.lease_attempt_count == 1
     assert failed.next_attempt_at is None
     assert failed.error_message is not None
-    assert "Increase Max Pages or narrow the configured scope" in failed.error_message
+    assert "Increase Max pages, or narrow the scope" in failed.error_message
     assert [(row["run_id"], row["status"]) for row in history] == [(enqueued.run_id, "failed")]
 
 
@@ -8763,8 +8763,8 @@ async def test_normal_sync_reconciles_empty_revision_without_llm_extraction(
     source_id = "src-empty-normal-sync"
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
-        name="GitHub Pages Empty Normal",
+        type="documentation_website",
+        name="Documentation Website Empty Normal",
         config_json="{}",
         access_policy="workspace",
         owner_user_id="dev",
@@ -8781,8 +8781,8 @@ async def test_normal_sync_reconciles_empty_revision_without_llm_extraction(
     )
     assert (
         await first.sync_gene(
-            gene=GitHubPagesBlockingFetchGene(item_count=1, release=release),
-            source_name="GitHub Pages Empty Normal",
+            gene=DocumentationWebsiteBlockingFetchGene(item_count=1, release=release),
+            source_name="Documentation Website Empty Normal",
             source_id=source_id,
         )
     ).last_sync_status == "success"
@@ -8803,8 +8803,8 @@ async def test_normal_sync_reconciles_empty_revision_without_llm_extraction(
         memory_store=OrchestratorMemoryStore(db),
     )
     state = await second.sync_gene(
-        gene=EmptyGitHubPagesBlockingFetchGene(item_count=1, release=release),
-        source_name="GitHub Pages Empty Normal",
+        gene=EmptyDocumentationWebsiteBlockingFetchGene(item_count=1, release=release),
+        source_name="Documentation Website Empty Normal",
         source_id=source_id,
     )
 
@@ -9529,7 +9529,7 @@ async def test_source_unit_llm_summary_is_recorded_when_lifecycle_execution_fail
     source_id = "src-source-unit-llm-summary-failure"
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
+        type="documentation_website",
         name="Documents",
         config_json="{}",
         access_policy="workspace",

@@ -176,7 +176,7 @@ class DocumentGene(Gene):
 
         - A provider time with seconds or finer is compared with ``since``
           cut to the same precision: a Confluence page's ``version.when`` at
-          milliseconds, a GitHub Pages ``Last-Modified`` at whole seconds.
+          milliseconds, a documentation website's ``Last-Modified`` at whole seconds.
         - A provider time that names no exact instant, such as a sitemap
           ``lastmod`` of ``2026-03-01`` with no time or offset, is compared
           as the latest instant it can name: the end of that day at UTC-12.
@@ -198,9 +198,9 @@ class DocumentGene(Gene):
         """Whether a Source with this configuration can list its whole scope.
 
         A class method, because a scope change is checked before any Gene
-        exists. For example, GitHub Pages answers ``True`` for a subtree read
-        from the repository's branch tree, and ``False`` for a link crawl,
-        which only reaches the pages currently linked.
+        exists. For example, a documentation website answers ``True`` for a
+        site read from a sitemap declared complete, and ``False`` for a link
+        crawl, which only reaches the pages currently linked.
 
         Answer ``True`` only when :meth:`list_scope` either returns a complete
         listing for this configuration or raises; it must never quietly list

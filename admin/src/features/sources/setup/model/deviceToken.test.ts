@@ -190,9 +190,9 @@ describe("chosenTokenPlace and chosenTokenStep", () => {
   test("a type that keeps tokens per site, before the configuration names its site, says Use it for comes with it", () => {
     const place = chosenTokenPlace(computer([{ origin: SITE, sources: 1 }]), null, true);
     expect(place).toEqual({ site: null, siteToCome: true, usesSiteToken: false, othersOnSiteToken: 0 });
-    expect(chosenTokenStep(place, "GitHub Pages", "MacBook")).toBeNull();
-    expect(tokenScopes(place.site, "GitHub Pages")).toEqual([]);
-    expect(tokenEntryLine(place, "source", "MacBook", "GitHub Pages")).toBe(
+    expect(chosenTokenStep(place, "GitHub Repository", "MacBook")).toBeNull();
+    expect(tokenScopes(place.site, "GitHub Repository")).toEqual([]);
+    expect(tokenEntryLine(place, "source", "MacBook", "GitHub Repository")).toBe(
       "Kept on MacBook. Once this source's settings name its site, you can choose which sources use it.",
     );
   });

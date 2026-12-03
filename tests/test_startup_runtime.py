@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from rich.logging import RichHandler
 
+from tests.documentation_site_fixture import open_every_site
 from tests.leased_job_store import LeasedJobStore
 from memforge.config import AppConfig
 from memforge.genes.conversation_gene import CollectionAttempt
@@ -493,7 +494,7 @@ def test_gene_metadata_declares_available_execution_kinds(tmp_path):
     assert response.status_code == 200
     genes = {gene["name"]: gene for gene in response.json()}
     assert genes["confluence"]["execution_kinds"] == ["server"]
-    assert genes["github_pages"]["execution_kinds"] == ["server"]
+    assert genes["documentation_website"]["execution_kinds"] == ["server"]
     # Where a document type runs is its executors; no document type keeps a local-agent package path.
     assert genes["jira"]["execution_kinds"] == ["server"]
     assert genes["github_repo"]["execution_kinds"] == ["server"]
@@ -522,10 +523,11 @@ def test_gene_metadata_says_which_types_share_a_device_token_per_site(tmp_path):
     genes = {gene["name"]: gene for gene in response.json()}
     # A site's token is shared by the type's device Sources at one origin, which the server names per Source.
     assert "credential_site_field" not in genes["confluence"]
-    for name in ("confluence", "jira", "github_repo", "github_pages"):
+    for name in ("confluence", "jira", "github_repo"):
         assert genes[name]["shares_site_token"] is True
-    # A type without one keeps each token for its Source.
+    # A type without one keeps each token for its Source, and a type without a credential shares none.
     assert genes["notion"]["shares_site_token"] is False
+    assert genes["documentation_website"]["shares_site_token"] is False
     assert genes["teams"]["shares_site_token"] is False
 
 
@@ -1264,7 +1266,7 @@ async def test_admin_sources_exposes_running_stored_counts_separately(db, tmp_pa
     source_id = "src-running-counts"
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
+        type="documentation_website",
         name="Runbook Source",
         config_json=json.dumps({}),
         access_policy="workspace",
@@ -1295,7 +1297,7 @@ async def test_admin_sources_exposes_running_stored_counts_separately(db, tmp_pa
         await _hold_document(
             db,
             source_id=source_id,
-            source_type="github_pages",
+            source_type="documentation_website",
             doc_id=doc_id,
             title=f"Doc {index}",
             markdown=f"# Doc {index}",
@@ -1325,7 +1327,7 @@ async def test_admin_sources_exposes_running_stored_counts_separately(db, tmp_pa
                 memory_id, doc_id, source_type, source_id, excerpt
             ) VALUES (?, ?, ?, ?, ?)
             """,
-            (f"mem-{index}", doc_id, "github_pages", source_id, f"Excerpt {index}"),
+            (f"mem-{index}", doc_id, "documentation_website", source_id, f"Excerpt {index}"),
         )
     await db.db.commit()
 
@@ -1482,7 +1484,7 @@ def test_source_secret_field_policy_is_gene_driven_for_known_sources():
     from memforge.server.admin_api import _source_secret_fields, _validate_source_config
 
     assert _source_secret_fields("confluence") == ("pat",)
-    assert _source_secret_fields("github_pages") == ("pat",)
+    assert _source_secret_fields("documentation_website") == ()
     assert _source_secret_fields("teams") == ()
     assert _source_secret_fields("removed_confluence") == ("pat",)
     _validate_source_config(
@@ -1891,58 +1893,34 @@ async def test_source_provider_namespace_update_is_rejected(db, tmp_path, monkey
 
 
 @pytest.mark.asyncio
-async def test_a_github_pages_sources_site_root_is_its_provider_namespace(db, tmp_path):
-    """A Pages Source keeps the site it reads, whose token a device shares; one stored without it fills it once."""
+async def test_a_documentation_websites_site_root_is_its_provider_namespace(db, tmp_path, monkeypatch):
+    """A documentation website Source keeps the site it reads; a save naming another site is refused."""
 
     from memforge.server.admin_api import create_admin_app
 
-    site = "https://pages.github.example.test/acme/handbook"
-    scope = {"auth_mode": "none", "sync_mode": "single_page", "page_url": f"{site}/start/"}
-    await db.upsert_source(
-        id="src-pages-without-site",
-        type="github_pages",
-        name="Handbook",
-        config_json=json.dumps(scope),
-        access_policy="workspace",
-        owner_user_id="dev",
-    )
-
+    open_every_site(monkeypatch)
+    site = "https://docs.example.test/handbook/"
     app = create_admin_app(db=db, config=_config(tmp_path))
     with TestClient(app) as client:
         created = client.post(
             "/api/v1/sources",
             json={
-                "name": "Runbook",
-                "type": "github_pages",
+                "name": "Handbook",
+                "type": "documentation_website",
                 "access_policy": "workspace",
-                "config": {**scope, "page_url": "https://pages.github.example.test/acme/runbook/"},
+                "config": {"base_url": "https://docs.example.test/handbook"},
                 "project_binding": _project_binding(),
             },
         )
         assert created.status_code == 200, created.text
         moved = client.put(
             f"/api/v1/sources/{created.json()['id']}",
-            json={
-                "name": "Runbook",
-                "config": {
-                    **scope,
-                    "base_url": "https://pages.github.example.test/acme/handbook",
-                    "page_url": f"{site}/start/",
-                },
-            },
+            json={"name": "Handbook", "config": {"base_url": "https://docs.example.test/runbook/"}},
         )
-        filled = client.put(
-            "/api/v1/sources/src-pages-without-site",
-            json={"name": "Handbook", "config": {**scope, "page_url": f"{site}/next/"}},
-        )
-        listed = {row["id"]: row for row in client.get("/api/v1/sources").json()["data"]}
 
+    assert (await db.get_source(created.json()["id"]))["config"]["base_url"] == site
     assert moved.status_code == 409
     assert moved.json()["detail"] == "source_provider_namespace_immutable"
-    # Saving a Source stored before its site root was kept fills it, as its scope URL names it.
-    assert filled.status_code == 200, filled.text
-    assert (await db.get_source("src-pages-without-site"))["config"]["base_url"] == site
-    assert listed["src-pages-without-site"]["execution"]["credential_site"] == "https://pages.github.example.test"
 
 
 @pytest.mark.asyncio
@@ -2447,100 +2425,39 @@ async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path
 
 
 @pytest.mark.asyncio
-async def test_github_pages_source_config_requires_scope_url_for_selected_mode(db, tmp_path):
+async def test_a_documentation_websites_scope_urls_are_required_and_lie_under_its_site(db, tmp_path, monkeypatch):
     from memforge.server.admin_api import create_admin_app
+
+    open_every_site(monkeypatch)
+    site = "https://pages.github.example.test/org/repo/"
+
+    def create(config: dict):
+        return client.post(
+            "/api/v1/sources",
+            json={
+                "name": "Payroll Docs",
+                "type": "documentation_website",
+                "access_policy": "private",
+                "config": {"base_url": site, **config},
+                "project_binding": _project_binding(),
+            },
+        )
 
     app = create_admin_app(db=db, config=_config(tmp_path))
     with TestClient(app) as client:
-        missing_page = client.post(
-            "/api/v1/sources",
-            json={
-                "name": "Payroll Docs",
-                "type": "github_pages",
-                "access_policy": "private",
-                "config": {
-                    "base_url": "https://github-pages.example.test/pages/org/repo",
-                    "auth_mode": "none",
-                    "sync_mode": "single_page",
-                },
-            },
-        )
-        valid = client.post(
-            "/api/v1/sources",
-            json={
-                "name": "Payroll Docs",
-                "type": "github_pages",
-                "access_policy": "private",
-                "config": {
-                    "base_url": "https://github-pages.example.test/pages/org/repo",
-                    "auth_mode": "none",
-                    "sync_mode": "single_page",
-                    "page_url": "https://github-pages.example.test/pages/org/repo/cloud-native-platform/process-tracking/",
-                },
-                "project_binding": _project_binding(),
-            },
-        )
-        valid_subdomain_isolation = client.post(
-            "/api/v1/sources",
-            json={
-                "name": "Enterprise Pages Docs",
-                "type": "github_pages",
-                "access_policy": "private",
-                "config": {
-                    "auth_mode": "none",
-                    "sync_mode": "subtree",
-                    "root_url": (
-                        "https://pages.github.example.test/org/repo/"
-                        "cloud-native-platform/process-tracking/"
-                    ),
-                },
-                "project_binding": _project_binding(),
-            },
-        )
-        sources = client.get("/api/v1/sources")
-        wrong_site_path = client.post(
-            "/api/v1/sources",
-            json={
-                "name": "Other Docs",
-                "type": "github_pages",
-                "access_policy": "private",
-                "config": {
-                    "base_url": "https://github-pages.example.test/pages/org/repo",
-                    "auth_mode": "none",
-                    "sync_mode": "single_page",
-                    "page_url": "https://github-pages.example.test/pages/other/repo/process-tracking/",
-                },
-            },
-        )
-        missing_pat = client.post(
-            "/api/v1/sources",
-            json={
-                "name": "PAT Docs",
-                "type": "github_pages",
-                "access_policy": "private",
-                "config": {
-                    "base_url": "https://github-pages.example.test/pages/org/repo",
-                    "auth_mode": "github_pat",
-                    "sync_mode": "single_page",
-                    "page_url": "https://github-pages.example.test/pages/org/repo/cloud-native-platform/process-tracking/",
-                },
-            },
-        )
+        missing_section = create({"page_scope": "section"})
+        missing_pages = create({"page_scope": "selected_pages"})
+        valid = create({"page_scope": "section", "section_url": f"{site}process-tracking/"})
+        outside = create({"page_scope": "section", "section_url": "https://pages.github.example.test/other/repo/"})
 
-    assert missing_page.status_code == 400
-    assert "Page URL is required" in missing_page.json()["detail"]["message"]
-    assert valid.status_code == 200
-    assert valid_subdomain_isolation.status_code == 200
-    subdomain_source = next(
-        source
-        for source in sources.json()["data"]
-        if source["id"] == valid_subdomain_isolation.json()["id"]
-    )
-    assert subdomain_source["config"]["base_url"] == "https://pages.github.example.test/org/repo"
-    assert wrong_site_path.status_code == 400
-    assert "configured site path" in wrong_site_path.json()["detail"]["message"]
-    assert missing_pat.status_code == 400
-    assert "Personal Access Token is required" in missing_pat.json()["detail"]["message"]
+    assert missing_section.status_code == 400
+    assert [field["key"] for field in missing_section.json()["detail"]["fields"]] == ["section_url"]
+    assert missing_pages.status_code == 400
+    assert [field["key"] for field in missing_pages.json()["detail"]["fields"]] == ["page_urls"]
+    assert valid.status_code == 200, valid.text
+    assert valid.json()["name"] == "Payroll Docs"
+    assert outside.status_code == 400
+    assert [field["key"] for field in outside.json()["detail"]["fields"]] == ["section_url"]
 
 
 @pytest.mark.asyncio

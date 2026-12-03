@@ -286,19 +286,19 @@ assert.deepEqual(
       state: "failed",
       error: {
         message: (
-          "GitHub Pages discovery reached Max Pages (200) before the configured "
-          + "subtree was exhausted. Increase Max Pages or narrow the configured scope "
-          + "with Subtree Root URL or Exclude URL Patterns, then retry."
+          "Documentation website discovery reached Max pages (200) before it read every page. "
+          + "Increase Max pages, or narrow the scope to one section or with Exclude URL patterns, "
+          + "then retry."
         ),
       },
     },
-    "GitHub Pages",
+    "Documentation website",
     "pages",
   ),
   {
     message: "Action needed",
     detail: (
-      "GitHub Pages reached Max Pages. Increase Max Pages or narrow the configured "
+      "The documentation website reached Max pages. Increase Max pages or narrow the "
       + "scope, then retry."
     ),
   },

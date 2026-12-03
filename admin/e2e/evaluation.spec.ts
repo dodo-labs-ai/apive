@@ -7,7 +7,7 @@ const RESPONSES: Record<string, unknown> = {
   "/api/v1/agent-evaluations/online-overview": makeOverview(),
   "/api/v1/genes": [
     { name: "confluence", display_name: "Confluence" },
-    { name: "github_pages", display_name: "GitHub Pages" },
+    { name: "documentation_website", display_name: "Documentation website" },
     { name: "github_repo", display_name: "GitHub Repository" },
     { name: "jira", display_name: "Jira" },
   ],

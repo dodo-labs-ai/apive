@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.6.0">
+<title>Deploy the service - Handbook</title>
+</head>
+<body>
+<header class="md-header"><nav class="md-header__inner"><a href="../" class="md-logo"><img src="../assets/logo.png" alt="logo"></a></nav></header>
+<div class="md-container">
+<main class="md-main">
+<div class="md-content">
+<article class="md-content__inner md-typeset">
+<a class="md-content__button md-icon" href="https://github.example.test/acme/handbook/edit/main/docs/deploy.md" title="Edit this page"><svg viewBox="0 0 24 24"><path d="M10 20H6V4h7"></path></svg></a>
+<h1 id="deploy-the-service">Deploy the service<a class="headerlink" href="#deploy-the-service" title="Permanent link">&para;</a></h1>
+<p>Deploys run from the release branch <span class="twemoji"><svg viewBox="0 0 24 24"><path d="M1 1"></path></svg></span> every Tuesday.</p>
+<div class="admonition warning">
+<p class="admonition-title">Freeze window</p>
+<p>No deploys run during the <strong>quarter-end freeze</strong>.</p>
+</div>
+<details class="note">
+<summary>Note</summary>
+<p>Rollbacks use the previous image tag.</p>
+</details>
+<h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1"><span class="twemoji"><svg viewBox="0 0 16 16"><path d="M8 0"></path></svg></span> Staging</label><label for="__tabbed_1_2">Production</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">replicas</span><span class="p">:</span><span class="w"> </span><span class="l">2</span>
+</span></code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">replicas</span><span class="p">:</span><span class="w"> </span><span class="l">6</span>
+</span></code></pre></div>
+</div>
+</div>
+</div>
+<h2 id="flow">Flow<a class="headerlink" href="#flow" title="Permanent link">&para;</a></h2>
+<pre class="mermaid"><code>graph LR
+  A[Build] --&gt; B[Deploy];</code></pre>
+<p><img alt="Deploy pipeline" src="../img/pipeline.png"><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></p>
+<table>
+<thead><tr><th colspan="2">Environment</th></tr></thead>
+<tbody><tr><td>staging</td><td>eu-1</td></tr></tbody>
+</table>
+<table>
+<thead><tr><th>Step</th><th>Owner</th></tr></thead>
+<tbody><tr><td>Build</td><td>CI</td></tr></tbody>
+</table>
+<aside class="md-source-file"><span class="md-source-file__fact">Last update: 2026-11-30</span></aside>
+</article>
+</div>
+</main>
+<footer class="md-footer"><p>Made with Material for MkDocs</p></footer>
+</div>
+</body>
+</html>

@@ -82,6 +82,7 @@ from memforge.genes.conversation_gene import CollectionAttempt, ConversationGene
 from memforge.genes.family import CollectionFamilyKind
 from memforge.genes.atlassian_auth import release_atlassian_request_limiter
 from memforge.genes.base import SourceConfigurationError
+from memforge.genes.documentation_site import check_site
 from memforge.genes.github_repo_gene import GitHubRepoGene
 from memforge.genes.jira_gene import JIRA_AUTH_MODE_COOKIE, jira_auth_mode
 from memforge.genes.toolkit.config import (
@@ -316,6 +317,7 @@ from memforge.local_agent.readiness import (
     connection_status_from_browser_session,
     device_source_readiness,
 )
+from memforge.local_agent.documentation_site_check import DOCUMENTATION_SITE_CHECK_OPERATION
 from memforge.local_agent.setup_results import SETUP_RESULT_MODELS
 from memforge.local_agent.document_acquisition import (
     ACQUIRED_BODY_REQUIRED,
@@ -413,6 +415,7 @@ SOURCE_ACTIVE_STATUS = "active"
 SOURCE_PAUSED_STATUS = "paused"
 DEVICE_PREVIEW_UNAVAILABLE = "device_preview_unavailable"
 LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES = {
+    DOCUMENTATION_SITE_CHECK_OPERATION: "documentation_website",
     "local_markdown_pick_root": "local_markdown",
     "teams_auth": "teams",
     "teams_auth_check": "teams",
@@ -1940,6 +1943,31 @@ class ConfigCheckResponse(BaseModel):
     )
 
 
+class DocumentationSiteCheckRequest(BaseModel):
+    """A documentation site's URL, as the person pasted it: any page of the site."""
+
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class DocumentationSiteCheckResponse(BaseModel):
+    """Whether a documentation site opens for a reader without credentials, and how setup goes on.
+
+    ``opens``: the site is read as a documentation website from ``site_url``,
+    its root, and ``sitemap_url`` is its sitemap when one answers.
+    ``github_sign_in``: a GitHub Pages site that needs a GitHub sign-in, read
+    as a GitHub repository; ``repo_url`` names it when the URL does.
+    ``sign_in``: another sign-in, which a documentation website cannot use.
+    ``unreachable``: no answer, or another status. ``status`` is the HTTP
+    status that decided the outcome. A member is null where it does not apply.
+    """
+
+    outcome: Literal["opens", "github_sign_in", "sign_in", "unreachable"]
+    site_url: str | None
+    sitemap_url: str | None
+    repo_url: str | None
+    status: int | None
+
+
 class DiscoveryPreviewRequest(BaseModel):
     """A configuration to preview where its save will run it.
 
@@ -1968,9 +1996,12 @@ class DiscoveryPreviewResponse(BaseModel):
 
 
 class GitHubRepoTreeRequest(BaseModel):
+    """The repository to list, and the page of a GitHub Pages site built from it that setup was opened with."""
+
     source_id: str | None = None
     config: dict[str, Any]
     limit: int = Field(default=2_000, ge=1, le=10_000)
+    page_url: str | None = None
 
 
 class GitHubRepoTreeItemResponse(BaseModel):
@@ -1979,12 +2010,27 @@ class GitHubRepoTreeItemResponse(BaseModel):
     size: int | None = None
 
 
+class GitHubRepoPagesSourceResponse(BaseModel):
+    """Where the Pages site keeps its pages: the folder to suggest, and the file that builds the pasted page.
+
+    ``folder`` is MkDocs' ``docs_dir``, else ``docs`` when the repository
+    has one, else null for the whole repository. ``page_file`` is null when
+    the tree holds no Markdown file at the page's path.
+    """
+
+    folder: str | None
+    page_file: str | None
+
+
 class GitHubRepoTreeResponse(BaseModel):
+    """The repository's paths at ``ref``; with a request's ``page_url``, where its Pages site keeps its pages."""
+
     source_type: Literal["github_repo"] = "github_repo"
     ref: str
     count: int
     truncated: bool
     items: list[GitHubRepoTreeItemResponse]
+    pages_source: GitHubRepoPagesSourceResponse | None = None
 
 
 class JiraSessionUploadRequest(BaseModel):
@@ -3303,7 +3349,7 @@ async def _require_listing_while_a_transition_is_open(
     """Refuse a change that keeps the scope but leaves a document Source unable to finish its open transition.
 
     A transition completes only by listing its new scope. A configuration
-    change outside the scope, such as GitHub Pages turning off its token or
+    change outside the scope, such as a documentation website turning off
     its complete sitemap, can make a listing configuration one that cannot
     list; while a transition is open that answers 409
     ``transition_requires_listing``.
@@ -4016,8 +4062,8 @@ def _stored_provider_namespace(source_type: str, config: Mapping[str, Any]) -> d
     """The provider namespace of a stored configuration, as the type's Gene normalizes one on save.
 
     A saved configuration's namespace is compared with it, so both name what
-    the Gene derives alike, such as the GitHub Pages ``base_url`` its scope
-    URL names. Only the namespace is read, and a type without namespace
+    the Gene derives alike, such as the documentation website ``base_url``
+    as a folder. Only the namespace is read, and a type without namespace
     fields is not normalized at all, since it has nothing to compare: a
     stored field outside the namespace is not checked again here.
     """
@@ -7117,6 +7163,21 @@ def create_admin_app(
             suggested_name=_suggested_source_name(name, config, submitted),
         )
 
+    @gene_router.post("/documentation_website/site-check", response_model=DocumentationSiteCheckResponse)
+    async def check_documentation_site(req: DocumentationSiteCheckRequest):
+        """Request a documentation site's URL from the server without credentials, and say how setup goes on.
+
+        A server Source's setup asks it here; a My computer Source's setup
+        runs the ``documentation_site_check`` job on the chosen computer
+        instead, so a site reachable only there is checked from there. A URL
+        that is not HTTPS answers 400 ``config_invalid`` on ``base_url``.
+        """
+        try:
+            result = await check_site(req.url)
+        except ValueError as exc:
+            raise _config_invalid_response(SourceConfigInvalid([FieldIssue("base_url", str(exc))])) from exc
+        return DocumentationSiteCheckResponse(**asdict(result))
+
     @gene_router.post("/{name}/preview-discovery", response_model=DiscoveryPreviewResponse)
     async def preview_gene_discovery(
         name: str,
@@ -7218,7 +7279,9 @@ def create_admin_app(
         ``BROWSE_TREE_REQUEST_BUDGET`` requests; a larger repository answers
         400, and its paths are typed instead. A device Source answers 409
         ``device_preview_unavailable``, because the server never reaches a
-        device Source's provider.
+        device Source's provider. With ``page_url``, a page of a GitHub Pages
+        site that needs a sign-in, the answer also says where the site keeps
+        its pages (``pages_source``), which setup suggests as the include path.
         """
         gene = None
         try:
@@ -7251,6 +7314,7 @@ def create_admin_app(
                 limit=req.limit,
                 include_extensions=github_include_extensions(config),
             )
+            pages_source = await gene.pages_source(req.page_url, entries) if req.page_url else None
         except HTTPException:
             raise
         except SourceConfigInvalid as exc:
@@ -7274,6 +7338,11 @@ def create_admin_app(
             count=len(items),
             truncated=len(items) > req.limit,
             items=items[: req.limit],
+            pages_source=(
+                GitHubRepoPagesSourceResponse(folder=pages_source.folder, page_file=pages_source.page_file)
+                if pages_source is not None
+                else None
+            ),
         )
 
     @source_router.get("", response_model=SourceListResponse, response_model_exclude_unset=True)
@@ -8670,6 +8739,10 @@ def create_admin_app(
             )
             _validate_source_project_binding(req.project_binding)
             source_config = _store_source_config(req.type, source_config)
+            check_on_create = source_type_descriptor(req.type).config.check_on_create
+            # A Source that replays an evaluation snapshot set never reaches its provider.
+            if check_on_create is not None and not on_device and snapshot_reference(incoming_config) is None:
+                await check_on_create(incoming_config)
         except SourceConfigInvalid as exc:
             raise _config_invalid_response(exc) from exc
         except (SecretConfigurationError, ValueError) as exc:

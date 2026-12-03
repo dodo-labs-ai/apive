@@ -113,7 +113,7 @@ export function SourceDetailDrawer({
           description={attention.detail}
           action={
             attention.action === null || attention.action === "view_details" ? null : (
-              <Button size="sm" disabled={!actions.attentionControl(attention.action, source, attention.actionLabel).enabled} onClick={() => actions.runAttention(attention.action, source)}>
+              <Button size="sm" disabled={!actions.attentionControl(attention.action, source, attention.actionLabel).enabled} onClick={() => actions.runAttention(attention, source)}>
                 {actions.attentionControl(attention.action, source, attention.actionLabel).label}
               </Button>
             )

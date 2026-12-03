@@ -63,31 +63,29 @@ _CONFIGS = {
             "include_extensions": [".md"],
         }
     ],
-    "github_pages": [
+    "documentation_website": [
         {
-            "sync_mode": "subtree",
-            "root_url": "https://pages.example/x/",
+            "base_url": "https://docs.example/x/",
+            "page_scope": "section",
+            "section_url": "https://Docs.example/x/guide",
             "max_depth": 3,
             "exclude_url_patterns": ["b", "a"],
         },
-        # How the pages are read is not part of the scope.
+        # How the pages are listed is not part of the scope, and a field the page scope does not read is dropped.
         {
-            "base_url": "https://pages.example/x",
-            "sync_mode": "single_page",
-            "page_url": "https://pages.example/x/a/ ",
-            "auth_mode": "github_pat",
+            "base_url": "https://docs.example/x/",
+            "page_scope": "whole_site",
             "max_pages": 50,
             "sitemap_authoritative": True,
-            # A single page names its page; the branch only chooses where it is read.
-            "branch": "gh-pages",
+            "section_url": "https://docs.example/x/guide/",
         },
+        # A selected page is its canonical URL, once.
         {
-            "sync_mode": "explicit_list",
-            "pages": "https://pages.example/x/b, https://pages.example/x/a",
-            "branch": "",
-            "auth_mode": "none",
+            "base_url": "https://docs.example/x/",
+            "page_scope": "selected_pages",
+            "page_urls": "https://docs.example/x/b/, https://docs.example/x/a/ , https://docs.example/x/a",
+            "max_depth": 2,
         },
-        {"sync_mode": "subtree", "root_url": "https://pages.example/x/", "branch": " gh-pages "},
     ],
     "local_markdown": [{"vault_id": "v", "include": "docs/**, *.md", "exclude": []}],
     "notion": [
@@ -119,31 +117,26 @@ _EXPECTED = {
             "2341c157d6a90c1c4b171c71867e736a0bed24f9f578a8604ff17d453fe5346b",
         ],
     ],
-    "github_pages": [
+    "documentation_website": [
         [
-            {},
+            {"base_url": "https://docs.example/x"},
             {
                 "exclude_url_patterns": ["a", "b"],
                 "max_depth": 3,
-                "root_url": "https://pages.example/x",
-                "sync_mode": "subtree",
+                "page_scope": "section",
+                "section_url": "https://docs.example/x/guide/",
             },
-            "0058d19fcd003ec009b08d061aac3ce6ea21e7c20f9f9b4eeeef4f1555baa03a",
+            "02a04ae325e9d11bc2554c73992083fbc11ed2354132295f1369502ceee1534a",
         ],
         [
-            {"base_url": "https://pages.example/x"},
-            {"page_url": "https://pages.example/x/a", "sync_mode": "single_page"},
-            "dd1dc7bd874266b8add3dd8b113a35b809ae1e99d52c4fd992fc186ebc239e67",
+            {"base_url": "https://docs.example/x"},
+            {"page_scope": "whole_site"},
+            "44d2e45e1d7101170203f02543137aedc5e412110e03f4218fb072429c0a405f",
         ],
         [
-            {},
-            {"pages": ["https://pages.example/x/a", "https://pages.example/x/b"], "sync_mode": "explicit_list"},
-            "138e2e7529e46d0c35f3a5e15f80f5dbda276a802c48f4d0a2bce1b849c404b3",
-        ],
-        [
-            {},
-            {"branch": "gh-pages", "root_url": "https://pages.example/x", "sync_mode": "subtree"},
-            "bb0a4f06115cc580f100efa91bd7dd5a66a0c00f2a53c5203d7e560eefd2d492",
+            {"base_url": "https://docs.example/x"},
+            {"page_scope": "selected_pages", "page_urls": ["https://docs.example/x/a", "https://docs.example/x/b"]},
+            "d8ee1dfaa98d7652042fd276c51ba67c0495aa9d23fd5f7c530f9eb666f70100",
         ],
     ],
     "github_repo": [
@@ -219,7 +212,7 @@ def test_canonical_scope_and_namespace_are_fixed(source_type: str) -> None:
 def test_progress_nouns_and_available_genes() -> None:
     assert {name: source_progress_unit(name) for name in GENE_REGISTRY} == {
         "confluence": "page",
-        "github_pages": "page",
+        "documentation_website": "page",
         "github_repo": "file",
         "jira": "issue",
         "local_markdown": "file",

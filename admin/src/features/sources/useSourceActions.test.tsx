@@ -27,19 +27,20 @@ const ACTIONS: SourceAttentionAction[] = [
   "sign_in",
   "configure",
   "configure_scope",
+  "use_repository",
   "retry",
   "view_details",
   "sync_now",
   "assign_project",
 ];
 
-function Harness({ source, action }: { source: Source; action: SourceAttentionAction }) {
+function Harness({ source, action, repoUrl }: { source: Source; action: SourceAttentionAction; repoUrl?: string }) {
   const actions = useSourceActions({ onViewDetails: () => undefined, onUpdateDevice: () => undefined });
   const location = useLocation();
   const control = actions.attentionControl(action, source, "Act");
   return (
     <>
-      <button type="button" disabled={!control.enabled} onClick={() => actions.runAttention(action, source)}>
+      <button type="button" disabled={!control.enabled} onClick={() => actions.runAttention({ action, actionLabel: "Act", repoUrl }, source)}>
         {control.label}
       </button>
       <output aria-label="Location">{`${location.pathname}${location.search}`}</output>
@@ -47,8 +48,13 @@ function Harness({ source, action }: { source: Source; action: SourceAttentionAc
   );
 }
 
-function renderAction(source: Source, action: SourceAttentionAction, routes: Parameters<typeof renderRoutes>[1]["api"] = {}) {
-  return renderRoutes([{ path: "*", element: <Harness source={source} action={action} /> }], {
+function renderAction(
+  source: Source,
+  action: SourceAttentionAction,
+  routes: Parameters<typeof renderRoutes>[1]["api"] = {},
+  repoUrl?: string,
+) {
+  return renderRoutes([{ path: "*", element: <Harness source={source} action={action} repoUrl={repoUrl} /> }], {
     path: "/sources",
     api: {
       "POST /api/v1/sources/src-wiki/sync": () => ({ status: "queued" }),
@@ -96,6 +102,32 @@ test("a Confluence sign-in opens the connection step, where a token is entered",
   await userEvent.click(screen.getByRole("button", { name: "Act" }));
 
   expect(screen.getByRole("status", { name: "Location" })).toHaveTextContent("/sources/src-wiki/settings?step=connection");
+});
+
+test("Use the repository opens a new GitHub repository source for the site, where the site's source runs", async () => {
+  const site = makeSource({
+    id: "src-docs",
+    type: "documentation_website",
+    config: { base_url: "https://pages.github.example.test/acme/handbook/" },
+    execution: {
+      kind: "local_agent",
+      operation: "document_acquisition",
+      credential_site: null,
+      device: { id: "dev-1", name: "Laptop", state: "online", not_ready: [], installed_version: "0.2.0", required_version: "0.2.0", credential: "secret", token: null },
+    },
+  });
+  renderAction(site, "use_repository", {}, "https://github.example.test/acme/handbook");
+
+  await userEvent.click(screen.getByRole("button", { name: "Act" }));
+
+  const location = new URL(screen.getByRole("status", { name: "Location" }).textContent ?? "", "https://admin.example.test");
+  expect(location.pathname).toBe("/sources/new/github_repo");
+  expect(Object.fromEntries(location.searchParams)).toEqual({
+    repo_url: "https://github.example.test/acme/handbook",
+    page_url: "https://pages.github.example.test/acme/handbook/",
+    executor: "device",
+    device: "dev-1",
+  });
 });
 
 /** Records each time the page tries to leave the app, which jsdom reports as a navigation it cannot carry out. */

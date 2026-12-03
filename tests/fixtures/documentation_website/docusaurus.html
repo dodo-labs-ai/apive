@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Docusaurus v3.6.0">
+<title>Release checklist | Handbook</title>
+</head>
+<body>
+<div id="__docusaurus">
+<nav class="navbar"><a class="navbar__brand" href="/">Handbook</a></nav>
+<main class="docMainContainer_abcd"><div class="container"><div class="row"><div class="col docItemCol_abcd"><div class="docItemContainer_abcd"><article>
+<nav class="theme-doc-breadcrumbs breadcrumbsContainer_abcd" aria-label="Breadcrumbs"><ul class="breadcrumbs"><li class="breadcrumbs__item"><a class="breadcrumbs__link" href="/docs/">Docs</a></li></ul></nav>
+<span class="theme-doc-version-badge badge badge--secondary">Version: 2.4</span>
+<div class="theme-doc-markdown markdown"><header><h1>Release checklist</h1></header>
+<p>Every release follows this checklist.</p>
+<h2 class="anchor anchorWithStickyNavbar_abcd" id="before-the-release">Before the release<a href="#before-the-release" class="hash-link" aria-label="Direct link to Before the release" title="Direct link to Before the release">&#8203;</a></h2>
+<div class="theme-admonition theme-admonition-tip admonition_abcd alert alert--success"><div class="admonitionHeading_abcd"><span class="admonitionIcon_abcd"><svg viewBox="0 0 12 16"><path d="M6.5 0"></path></svg></span>tip</div><div class="admonitionContent_abcd"><p>Tag the release <code>vX.Y.Z</code> before you build.</p></div></div>
+<div class="theme-admonition theme-admonition-danger admonition_abcd alert alert--danger"><div class="admonitionHeading_abcd"><span class="admonitionIcon_abcd"><svg viewBox="0 0 12 16"><path d="M5.05.31"></path></svg></span>Never skip the smoke test</div><div class="admonitionContent_abcd"><p>A release without smoke evidence is rolled back.</p></div></div>
+<div class="theme-tabs-container tabs-container tabList_abcd"><ul role="tablist" aria-orientation="horizontal" class="tabs"><li role="tab" tabindex="0" aria-selected="true" class="tabs__item tabItem_abcd tabs__item--active">npm<li role="tab" tabindex="-1" aria-selected="false" class="tabs__item tabItem_abcd">Yarn</ul><div class="margin-top--md"><div role="tabpanel" class="tabItem_abcd"><div class="language-bash codeBlockContainer_abcd theme-code-block"><div class="codeBlockContent_abcd"><pre tabindex="0" class="prism-code language-bash codeBlock_abcd thin-scrollbar"><code class="codeBlockLines_abcd"><span class="token-line"><span class="token plain">npm run release</span><br></span><span class="token-line"><span class="token plain">npm run smoke</span><br></span></code></pre><div class="buttonGroup_abcd"><button type="button" aria-label="Copy code to clipboard" title="Copy" class="clean-btn"><span class="copyButtonIcons_abcd"><svg viewBox="0 0 24 24"><path d="M19"></path></svg></span></button></div></div></div></div><div role="tabpanel" class="tabItem_abcd" hidden><div class="language-bash codeBlockContainer_abcd theme-code-block"><div class="codeBlockContent_abcd"><pre tabindex="0" class="prism-code language-bash codeBlock_abcd thin-scrollbar"><code class="codeBlockLines_abcd"><span class="token-line"><span class="token plain">yarn release</span><br></span></code></pre></div></div></div></div></div>
+</div>
+<footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><a href="https://github.example.test/acme/handbook/edit/main/docs/release.md" class="theme-edit-this-page">Edit this page</a></div></footer>
+</article>
+<nav class="pagination-nav docusaurus-mt-lg" aria-label="Docs pages"><a class="pagination-nav__link" href="/docs/intro">Previous</a></nav>
+</div></div></div></div></main>
+</div>
+</body>
+</html>

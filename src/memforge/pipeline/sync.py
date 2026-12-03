@@ -23,7 +23,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -1344,10 +1344,17 @@ class GeneSyncOrchestrator:
                     )
                 }
 
+            # Each item as discovery returned it. ``fetch`` may extend an
+            # item's version with what it read, such as a Markdown file's
+            # images, while the failure ledger compares the next discovery
+            # with the revision that failed, so it records this one.
+            discovered_items: dict[str, ContentItem] = {}
+
             async def _process_one(item: ContentItem) -> dict:
                 """Process a single item with retry logic and error isolation."""
                 nonlocal docs_updated_counter, failure_retryable
                 nonlocal memories_extracted_counter, progress_counter
+                discovered_items[item.item_id] = replace(item, extra=dict(item.extra))
                 stats = {
                     "processed": False,
                     "updated": False,
@@ -1483,7 +1490,7 @@ class GeneSyncOrchestrator:
                                 stage=diagnostics.stage,
                                 store=self.db,
                                 source_unit_id=diagnostics.source_unit_id,
-                                item=item,
+                                item=discovered_items[item.item_id],
                             )
                             stats["runtime_bundle"] = getattr(exc, "runtime_bundle", None)
                             explicitly_retryable = bool(
@@ -1773,7 +1780,6 @@ class GeneSyncOrchestrator:
                     effective_results,
                     additional_source_unit_ids=tombstoned_source_unit_ids,
                 )
-            run_items = {item.item_id: item for item in items}
             for result in deferred_results:
                 if result.get("deferred_lifecycle") is not None:
                     result["terminal_error"] = _retained_document_error(result["deferred_lifecycle"])
@@ -1791,7 +1797,7 @@ class GeneSyncOrchestrator:
                             stage="lifecycle_commit",
                             store=self.db,
                             source_unit_id=result.get("source_unit_id"),
-                            item=run_items.get(str(result["doc_id"])),
+                            item=discovered_items.get(str(result["doc_id"])),
                         ),
                         error=str(terminal_error),
                     )

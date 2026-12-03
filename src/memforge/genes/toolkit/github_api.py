@@ -194,21 +194,16 @@ class GitHubCommit:
 class GitHubApi:
     """Reads one repository through a connector's client; see the module docstring.
 
-    ``label`` names the repository in validation errors, such as "GitHub
-    Pages repository". Every request goes through ``client``, so the client's
-    retries, TLS, redirects and rate-limit rule apply to each.
+    Every request goes through ``client``, so the client's retries, TLS,
+    redirects and rate-limit rule apply to each.
     """
 
-    def __init__(
-        self,
-        client: ConnectorHttpClient,
-        repository: GitHubRepository,
-        *,
-        label: str = "GitHub repository",
-    ) -> None:
+    label = "GitHub repository"
+    """How validation errors name the repository."""
+
+    def __init__(self, client: ConnectorHttpClient, repository: GitHubRepository) -> None:
         self.client = client
         self.repository = repository
-        self.label = label
 
     async def default_branch(self) -> str:
         """The repository's default branch, such as ``"main"``; raises when GitHub names none."""

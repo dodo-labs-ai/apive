@@ -258,6 +258,137 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
   await expect(page).toHaveURL(appUrl("sources"));
 });
 
+const NO_ISSUES = { derived: {}, facts: [], issues: [], credential_site: null };
+
+test("a documentation site is created from a pasted page, with the site's root and the page as its scope", async ({ page }) => {
+  const created: unknown[] = [];
+  const checked: unknown[] = [];
+  await stubApi(page, {
+    "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
+    "GET /api/v1/genes/documentation_website/config-schema": (route) => route.fulfill({ json: FORMS.schemas.documentation_website }),
+    "POST /api/v1/genes/documentation_website/config-check": (route) => route.fulfill({ json: NO_ISSUES }),
+    "POST /api/v1/genes/documentation_website/site-check": (route) => {
+      checked.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: { outcome: "opens", site_url: "https://docs.example.com/handbook/", sitemap_url: null, repo_url: null, status: 200 },
+      });
+    },
+    "POST /api/v1/sources": (route) => {
+      created.push(route.request().postDataJSON());
+      return route.fulfill({ json: { id: "src-docs", name: "Handbook", type: "documentation_website", access_policy: "private" } });
+    },
+  });
+
+  await page.goto(appPath("sources/new/documentation_website"));
+  await page.getByLabel("Site URL").fill("https://docs.example.com/handbook/guides/deploy/");
+  await page.getByLabel("Site URL").blur();
+  await expect(page.getByText("The site opens without a sign-in.")).toBeVisible();
+  await expect(page.getByLabel("Site URL")).toHaveValue("https://docs.example.com/handbook/");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Pages to sync" })).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Source name").fill("Handbook");
+  await page.getByRole("button", { name: "Create source" }).click();
+
+  await expect.poll(() => created).toEqual([
+    {
+      name: "Handbook",
+      type: "documentation_website",
+      access_policy: "private",
+      config: {
+        base_url: "https://docs.example.com/handbook/",
+        page_scope: "selected_pages",
+        page_urls: ["https://docs.example.com/handbook/guides/deploy/"],
+      },
+      executor: "server",
+      project_binding: null,
+      sync_schedule: { enabled: false, interval_minutes: 1440 },
+    },
+  ]);
+  expect(checked).toEqual([{ url: "https://docs.example.com/handbook/guides/deploy/" }]);
+  await expect(page).toHaveURL(appUrl("sources"));
+});
+
+test("Check again keeps keyboard focus on the site check's status while it asks and once it answers", async ({ page }) => {
+  let answer: Record<string, unknown> = { outcome: "unreachable", site_url: null, sitemap_url: null, repo_url: null, status: 503 };
+  let release: (() => void) | null = null;
+  await stubApi(page, {
+    "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
+    "GET /api/v1/genes/documentation_website/config-schema": (route) => route.fulfill({ json: FORMS.schemas.documentation_website }),
+    "POST /api/v1/genes/documentation_website/config-check": (route) => route.fulfill({ json: NO_ISSUES }),
+    "POST /api/v1/genes/documentation_website/site-check": async (route) => {
+      const answered = answer;
+      if (answered.outcome === "opens") await new Promise<void>((resolve) => (release = resolve));
+      return route.fulfill({ json: answered });
+    },
+  });
+
+  await page.goto(appPath("sources/new/documentation_website"));
+  await page.getByLabel("Site URL").fill("https://docs.example.com/handbook/");
+  await page.getByLabel("Site URL").blur();
+  await expect(page.getByText("The site answered HTTP 503")).toBeVisible();
+
+  answer = { outcome: "opens", site_url: "https://docs.example.com/handbook/", sitemap_url: null, repo_url: null, status: 200 };
+  await page.getByRole("button", { name: "Check again" }).focus();
+  await page.keyboard.press("Enter");
+  const status = page.locator("#config-base_url-site-check");
+  await expect(page.getByText("Checking the site…")).toBeVisible();
+  await expect(status).toBeFocused();
+  await expect.poll(() => release !== null).toBe(true);
+  release!();
+
+  await expect(page.getByText("The site opens without a sign-in.")).toBeVisible();
+  await expect(status).toBeFocused();
+});
+
+test("a site that needs a GitHub sign-in is read from its repository, with the site's folder suggested", async ({ page }) => {
+  const browsed: unknown[] = [];
+  await stubApi(page, {
+    "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
+    "GET /api/v1/genes/documentation_website/config-schema": (route) => route.fulfill({ json: FORMS.schemas.documentation_website }),
+    "GET /api/v1/genes/github_repo/config-schema": (route) => route.fulfill({ json: FORMS.schemas.github_repo }),
+    "POST /api/v1/genes/documentation_website/config-check": (route) => route.fulfill({ json: NO_ISSUES }),
+    "POST /api/v1/genes/github_repo/config-check": (route) => route.fulfill({ json: NO_ISSUES }),
+    "POST /api/v1/genes/documentation_website/site-check": (route) =>
+      route.fulfill({
+        json: { outcome: "github_sign_in", site_url: null, sitemap_url: null, repo_url: "https://github.example.com/acme/handbook", status: null },
+      }),
+    "POST /api/v1/genes/github_repo/browse-tree": (route) => {
+      browsed.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: {
+          source_type: "github_repo",
+          ref: "main",
+          count: 3,
+          truncated: false,
+          items: [
+            { path: "docs", type: "tree" },
+            { path: "docs/guides/deploy.md", type: "blob", size: 10 },
+            { path: "README.md", type: "blob", size: 10 },
+          ],
+          pages_source: { folder: "docs", page_file: "docs/guides/deploy.md" },
+        },
+      });
+    },
+  });
+  const pageUrl = "https://pages.github.example.com/acme/handbook/latest/guides/deploy/";
+
+  await page.goto(appPath("sources/new/documentation_website"));
+  await page.getByLabel("Site URL").fill(pageUrl);
+  await page.getByLabel("Site URL").blur();
+  await expect(page.getByText("This site needs a GitHub sign-in")).toBeVisible();
+  await page.getByRole("button", { name: "Use the repository" }).click();
+
+  await expect(page.getByRole("heading", { name: "Add GitHub Repository" })).toBeVisible();
+  await expect(page.getByLabel("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
+  await page.getByLabel("Personal Access Token").fill("token-1");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("The page you pasted is built from")).toBeVisible();
+  await page.getByRole("button", { name: "+ docs" }).click();
+  await expect(page.getByRole("button", { name: "+ docs" })).toHaveCount(0);
+  expect(browsed[0]).toMatchObject({ page_url: pageUrl, config: { pat: "token-1" } });
+});
+
 test("a long step summary stays inside the setup page at a narrow window", async ({ page }) => {
   const pageUrl =
     "https://wiki.example.com/pages/viewpage.action?pageId=4815162342&spaceKey=PAYROLL&title=Payroll+processing+runbook+for+quarter+end+close";

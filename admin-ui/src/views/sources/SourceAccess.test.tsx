@@ -37,7 +37,7 @@ beforeEach(() => {
     if (path === "/sources") return { data: [privateSource] };
     if (path === "/source-list/preferences") return { data: { sort_mode: "newest" } };
     if (path === "/agent-evaluations/online-overview") return { data: { sources: [] } };
-    if (path === "/genes/github_pages/config-schema") return { data: { groups: [], fields: [] } };
+    if (path === "/genes/documentation_website/config-schema") return { data: { groups: [], fields: [] } };
     return { data: [] };
   });
   vi.spyOn(resourceClient, "post").mockResolvedValue({ data: { id: "src-new" } });
@@ -82,7 +82,7 @@ it("a shared workspace labels private sources and offers Change access", async (
 
 it("a workspace of one creates its sources private without asking who can use them", async () => {
   useWorkspace(false);
-  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="github_pages" />);
+  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="documentation_website" />);
 
   fireEvent.change(await screen.findByPlaceholderText("Source name"), { target: { value: "Team pages" } });
   expect(screen.queryByText(/Who can use this source\?/)).toBeNull();
@@ -90,13 +90,13 @@ it("a workspace of one creates its sources private without asking who can use th
 
   await waitFor(() => expect(resourceClient.post).toHaveBeenCalledWith(
     "/sources",
-    expect.objectContaining({ type: "github_pages", access_policy: "private", name: "Team pages" }),
+    expect.objectContaining({ type: "documentation_website", access_policy: "private", name: "Team pages" }),
   ));
 });
 
 it("a shared workspace asks who can use a new source", async () => {
   useWorkspace(true);
-  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="github_pages" />);
+  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="documentation_website" />);
 
   expect(await screen.findByText(/Who can use this source\?/)).toBeTruthy();
 });

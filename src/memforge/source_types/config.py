@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,8 +41,14 @@ class SourceConfigPolicy:
     the configuration as submitted, which still holds what normalization
     drops, such as the title in a pasted page link; it returns ``None`` while
     the configuration names nothing to read, and config-check then names the
-    Source by its target's host. ``extra_secret_fields`` are write-only
-    fields the Gene's schema does not declare.
+    Source by its target's host. ``check_on_create`` reaches the provider
+    once more when a server Source is created, on the normalized
+    configuration, and refuses with ``SourceConfigInvalid`` when the target
+    cannot be read as configured, such as a documentation site that stopped
+    opening without a sign-in after its setup checked it; a device Source's
+    setup checks on its computer instead, and a Source that replays an
+    evaluation snapshot set is not checked, since it never reads its provider. ``extra_secret_fields`` are
+    write-only fields the Gene's schema does not declare.
     """
 
     extra_secret_fields: tuple[str, ...] = ()
@@ -54,6 +60,7 @@ class SourceConfigPolicy:
     credentials_changed: Callable[[dict[str, Any], Mapping[str, Any]], bool] | None = None
     facts: Callable[[Mapping[str, Any]], list[tuple[str, str]]] | None = None
     suggested_name: Callable[[Mapping[str, Any], Mapping[str, Any]], str | None] | None = None
+    check_on_create: Callable[[Mapping[str, Any]], Awaitable[None]] | None = None
 
 
 def secret_has_value(field: str, config: Mapping[str, Any], existing_config: Mapping[str, Any]) -> bool:

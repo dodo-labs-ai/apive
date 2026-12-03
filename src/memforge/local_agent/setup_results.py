@@ -3,7 +3,8 @@
 A setup job is the admin UI asking the user's local daemon to do one
 interactive step while a Source is being set up: open the folder picker, list
 a repository tree, check a Source's credential or sign in to its site, store
-make a one-time key for a token entry, store a token sealed to it, sign in to Teams, or list Teams conversations. The
+make a one-time key for a token entry, store a token sealed to it, check that a documentation site opens, sign in
+to Teams, or list Teams conversations. The
 daemon handler for the operation builds its result through the operation's
 model and completes the job with ``model.model_dump()``, so the model is the
 one owner of the shape and every field it declares is present, as null when
@@ -29,6 +30,8 @@ the operation's model once the job has succeeded, and on failure reads
 """
 
 from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -121,6 +124,28 @@ class CredentialKeyResult(LocalSetupJobResult):
     retryable: bool | None = None
 
 
+# -- documentation_site_check --
+
+
+class DocumentationSiteCheckResult(LocalSetupJobResult):
+    """A documentation site's URL requested from the user's computer, without credentials.
+
+    The same answer as the server's site check
+    (``POST /api/v1/genes/documentation_website/site-check``), from the
+    computer a My computer Source runs on, so a site reachable only inside
+    that computer's network is checked from there. ``outcome`` is
+    ``opens``, ``github_sign_in``, ``sign_in`` or ``unreachable``; the other
+    members are null where they do not apply. A URL that is not HTTPS fails
+    the job with ``error``.
+    """
+
+    outcome: Literal["opens", "github_sign_in", "sign_in", "unreachable"] | None = None
+    site_url: str | None = None
+    sitemap_url: str | None = None
+    repo_url: str | None = None
+    status: int | None = None
+
+
 # -- teams_auth_check --
 
 
@@ -206,6 +231,7 @@ SETUP_RESULT_MODELS: dict[str, type[LocalSetupJobResult]] = {
     "credential_check": CredentialCheckResult,
     "credential_key": CredentialKeyResult,
     "credential_store": CredentialCheckResult,
+    "documentation_site_check": DocumentationSiteCheckResult,
     "local_markdown_pick_root": LocalMarkdownPickRootResult,
     "teams_auth": TeamsAuthResult,
     "teams_auth_check": TeamsAuthCheckResult,

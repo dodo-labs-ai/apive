@@ -27,21 +27,15 @@ from memforge.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 
 SOURCE_ID = "src-scope-change"
-PAGES_SITE = "https://pages.example.test/org/site"
+DOCS_SITE = "https://docs.example.test/handbook/"
 
 
 def _confluence(root: str) -> dict[str, object]:
     return {"base_url": "https://wiki.example", "sync_mode": "page_tree", "page_tree_root": root}
 
 
-def _pages(root: str, **fields: object) -> dict[str, object]:
-    return {
-        "base_url": PAGES_SITE,
-        "sync_mode": "subtree",
-        "root_url": f"{PAGES_SITE}/{root}",
-        "auth_mode": "none",
-        **fields,
-    }
+def _docs(section: str, **fields: object) -> dict[str, object]:
+    return {"base_url": DOCS_SITE, "page_scope": "section", "section_url": f"{DOCS_SITE}{section}/", **fields}
 
 
 @pytest.fixture
@@ -196,74 +190,73 @@ async def test_identical_concurrent_changes_open_one_transition(db, tmp_path, op
 @pytest.mark.parametrize("sitemap", [None, False], ids=["link-crawl", "sitemap-not-declared-complete"])
 async def test_a_change_into_a_mode_that_cannot_list_is_refused(db, tmp_path, sitemap):
     fields = {} if sitemap is None else {"sitemap_authoritative": sitemap}
-    await _source(db, "github_pages", _pages("docs", **fields))
+    await _source(db, "documentation_website", _docs("docs", **fields))
 
-    response = _save(tmp_path, db, _pages("guide", **fields))
+    response = _save(tmp_path, db, _docs("guide", **fields))
 
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["code"] == "scope_change_requires_listing"
-    assert detail["mode"] == "subtree read by link crawl or by a sitemap not declared complete"
-    assert "personal access token" in detail["message"]
+    assert detail["mode"] == "pages read by link crawl or by a sitemap not declared complete"
+    assert "Remove pages missing from the sitemap" in detail["message"]
     assert "new Source" in detail["message"]
-    assert (await db.get_source(SOURCE_ID))["config"]["root_url"] == f"{PAGES_SITE}/docs"
+    assert (await db.get_source(SOURCE_ID))["config"]["section_url"] == f"{DOCS_SITE}docs/"
     assert await _open(db) is None
 
 
 @pytest.mark.asyncio
 async def test_a_change_from_a_crawl_into_a_complete_sitemap_is_allowed(db, tmp_path):
-    await _source(db, "github_pages", _pages("docs"))
+    await _source(db, "documentation_website", _docs("docs"))
 
-    response = _save(tmp_path, db, _pages("guide", sitemap_authoritative=True))
+    response = _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
     transition = await _open(db)
 
     assert response.status_code == 200, response.text
-    assert transition.previous_scope["root_url"] == f"{PAGES_SITE}/docs"
-    assert transition.target_scope["root_url"] == f"{PAGES_SITE}/guide"
+    assert transition.previous_scope["section_url"] == f"{DOCS_SITE}docs/"
+    assert transition.target_scope["section_url"] == f"{DOCS_SITE}guide/"
 
 
 @pytest.mark.asyncio
 async def test_a_return_to_a_last_applied_scope_that_cannot_list_supersedes_and_opens_nothing(db, tmp_path):
-    await _source(db, "github_pages", _pages("docs"))
+    await _source(db, "documentation_website", _docs("docs"))
     cursor = datetime(2026, 10, 22, 8, 0, tzinfo=timezone.utc)
     await db.upsert_sync_state(SyncState(source=SOURCE_ID, last_sync_at=cursor, last_sync_status="success"))
-    _save(tmp_path, db, _pages("guide", sitemap_authoritative=True))
+    _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
     stuck = await _open(db)
     assert await _cursor(db) == cursor
 
-    elsewhere = _save(tmp_path, db, _pages("other"))
+    elsewhere = _save(tmp_path, db, _docs("other"))
     assert elsewhere.status_code == 409
     assert elsewhere.json()["detail"]["code"] == "scope_change_requires_listing"
-    response = _save(tmp_path, db, _pages("docs"))
+    response = _save(tmp_path, db, _docs("docs"))
 
     assert response.status_code == 200, response.text
     assert await _open(db) is None
     assert await _statuses(db) == {stuck.id: ProjectionScopeTransitionStatus.SUPERSEDED}
-    assert (await db.get_source(SOURCE_ID))["config"]["root_url"] == f"{PAGES_SITE}/docs"
+    assert (await db.get_source(SOURCE_ID))["config"]["section_url"] == f"{DOCS_SITE}docs/"
     # The superseded transition's runs may have moved the cursor and settled
     # failed Documents of this scope, so the next run reads everything.
     assert await _cursor(db) is None
 
 
 @pytest.mark.asyncio
-async def test_github_pages_branch_is_a_scope_field_and_how_pages_are_listed_is_not(db, tmp_path):
-    listing = _pages("docs", auth_mode="github_pat", sitemap_authoritative=False, max_pages=200)
-    await _source(db, "github_pages", {**listing, "pat": "secret"})
+async def test_how_a_documentation_website_lists_its_pages_is_not_a_scope_field(db, tmp_path):
+    listing = _docs("docs", sitemap_authoritative=True, max_pages=200)
+    await _source(db, "documentation_website", listing)
 
     unchanged = [
-        _save(tmp_path, db, {**listing, "sitemap_authoritative": True}),
         _save(tmp_path, db, {**listing, "max_pages": 500}),
-        _save(tmp_path, db, {**listing, "auth_mode": "none", "sitemap_authoritative": True}),
+        _save(tmp_path, db, {**listing, "sitemap_authoritative": False}),
     ]
-    opened_by_none = await _open(db)
-    branch = _save(tmp_path, db, {**listing, "auth_mode": "none", "sitemap_authoritative": True, "branch": "gh-pages"})
+    opened_by_listing = await _open(db)
+    excluded = _save(tmp_path, db, {**listing, "exclude_url_patterns": ["*/drafts/*"]})
     transition = await _open(db)
 
-    assert [response.status_code for response in unchanged] == [200, 200, 200]
-    assert opened_by_none is None
-    assert branch.status_code == 200, branch.text
-    assert "branch" not in transition.previous_scope
-    assert transition.target_scope["branch"] == "gh-pages"
+    assert [response.status_code for response in unchanged] == [200, 200]
+    assert opened_by_listing is None
+    assert excluded.status_code == 200, excluded.text
+    assert "exclude_url_patterns" not in transition.previous_scope
+    assert transition.target_scope["exclude_url_patterns"] == ["*/drafts/*"]
 
 
 def _teams(*conversation_ids: str) -> dict[str, object]:
@@ -436,63 +429,28 @@ async def test_of_two_different_concurrent_changes_one_is_saved_and_the_other_is
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("listing", "unlisting"),
-    [
-        ({"auth_mode": "github_pat"}, {"auth_mode": "none"}),
-        ({"sitemap_authoritative": True}, {"sitemap_authoritative": False}),
-    ],
-    ids=["token-off", "complete-sitemap-off"],
-)
-async def test_a_change_that_stops_listing_while_a_transition_is_open_is_refused(db, tmp_path, listing, unlisting):
-    await _source(db, "github_pages", {**_pages("docs", **listing), "pat": "secret"})
-    _save(tmp_path, db, _pages("guide", **listing))
+async def test_a_change_that_stops_listing_while_a_transition_is_open_is_refused(db, tmp_path):
+    await _source(db, "documentation_website", _docs("docs", sitemap_authoritative=True))
+    _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
     to_guide = await _open(db)
 
-    response = _save(tmp_path, db, _pages("guide", **unlisting))
+    response = _save(tmp_path, db, _docs("guide", sitemap_authoritative=False))
 
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["code"] == "transition_requires_listing"
-    assert detail["mode"] == "subtree read by link crawl or by a sitemap not declared complete"
-    stored = (await db.get_source(SOURCE_ID))["config"]
-    assert {field: stored.get(field) for field in listing} == listing
+    assert detail["mode"] == "pages read by link crawl or by a sitemap not declared complete"
+    assert (await db.get_source(SOURCE_ID))["config"]["sitemap_authoritative"] is True
     assert await _statuses(db) == {to_guide.id: ProjectionScopeTransitionStatus.PENDING}
 
 
 @pytest.mark.asyncio
 async def test_a_change_that_stops_listing_without_an_open_transition_is_saved(db, tmp_path):
-    await _source(db, "github_pages", {**_pages("docs", auth_mode="github_pat"), "pat": "secret"})
+    await _source(db, "documentation_website", _docs("docs", sitemap_authoritative=True))
 
-    response = _save(tmp_path, db, _pages("docs"))
+    response = _save(tmp_path, db, _docs("docs"))
 
     assert response.status_code == 200, response.text
     assert await _open(db) is None
 
 
-@pytest.mark.asyncio
-async def test_a_branch_pinned_transition_stored_before_branch_was_a_scope_field_reads_the_configured_branch(
-    db, tmp_path
-):
-    pinned = _pages("guide", auth_mode="github_pat", branch="gh-pages")
-    await _source(db, "github_pages", {**pinned, "pat": "secret"})
-    await db.create_projection_scope_transition(
-        ProjectionScopeTransition(
-            id="scope-transition-before-branch",
-            source_id=SOURCE_ID,
-            previous_scope={"sync_mode": "subtree", "root_url": f"{PAGES_SITE}/docs"},
-            target_scope={"sync_mode": "subtree", "root_url": f"{PAGES_SITE}/guide"},
-            created_at="2026-10-20T09:00:00+00:00",
-        )
-    )
-
-    response = _save(tmp_path, db, _pages("other", auth_mode="github_pat", branch="gh-pages"))
-    superseding = await _open(db)
-
-    assert response.status_code == 200, response.text
-    assert superseding.predecessor_transition_id == "scope-transition-before-branch"
-    assert superseding.previous_scope == {
-        "sync_mode": "subtree",
-        "root_url": f"{PAGES_SITE}/docs",
-        "branch": "gh-pages",
-    }

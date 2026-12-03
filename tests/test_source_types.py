@@ -18,7 +18,7 @@ from memforge.source_types import (
 
 BUILTIN_SOURCE_TYPES = {
     "confluence",
-    "github_pages",
+    "documentation_website",
     "github_repo",
     "jira",
     "local_markdown",
@@ -79,7 +79,7 @@ def test_a_reference_that_cannot_load_fails_loudly() -> None:
 
 BUILTIN_FAMILIES = {
     "confluence": CollectionFamilyKind.DOCUMENT,
-    "github_pages": CollectionFamilyKind.DOCUMENT,
+    "documentation_website": CollectionFamilyKind.DOCUMENT,
     "github_repo": CollectionFamilyKind.DOCUMENT,
     "jira": CollectionFamilyKind.DOCUMENT,
     "local_markdown": CollectionFamilyKind.DOCUMENT,
@@ -89,7 +89,7 @@ BUILTIN_FAMILIES = {
 
 BUILTIN_LISTING_KINDS = {
     "confluence": {ScopeListingKind.QUERY},
-    "github_pages": {ScopeListingKind.EXISTENCE},
+    "documentation_website": {ScopeListingKind.EXISTENCE},
     "github_repo": {ScopeListingKind.EXISTENCE},
     "jira": {ScopeListingKind.QUERY},
     "local_markdown": {ScopeListingKind.EXISTENCE},

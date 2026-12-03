@@ -41,7 +41,7 @@ class SourceConfigInvalid(ValueError):
     ``normalize_config``, ``validate``) may raise it to name the field it
     refuses, so the admin UI shows the reason on that field::
 
-        raise SourceConfigInvalid([FieldIssue("page_url", "GitHub Pages Page URL must stay on the site origin")])
+        raise SourceConfigInvalid([FieldIssue("section_url", "The section must lie under the Site URL")])
 
     The admin API answers it as 400 with ``detail`` ``{"code": "config_invalid",
     "message", "fields": [{"key", "message"}]}``, where ``message`` is the first

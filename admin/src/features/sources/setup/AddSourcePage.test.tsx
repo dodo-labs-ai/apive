@@ -41,8 +41,8 @@ test("lists every registered type", async () => {
   expect(names.some((name) => name?.includes("Confluence"))).toBe(true);
   expect(names.some((name) => name?.includes("Microsoft Teams"))).toBe(true);
 
-  await userEvent.click(within(types).getByRole("link", { name: /GitHub Pages/ }));
-  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/new/github_pages");
+  await userEvent.click(within(types).getByRole("link", { name: /Documentation website/ }));
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/new/documentation_website");
 });
 
 test("each type names where its syncs can run", async () => {

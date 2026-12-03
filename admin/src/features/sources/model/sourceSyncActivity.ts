@@ -54,12 +54,19 @@ export interface SourceSyncActivity {
   skippedReadingGroupCount?: number | null;
 }
 
+/**
+ * A documentation website run that met a sign-in (Documentation website source §4): a GitHub sign-in names the
+ * repository the site is read from instead, empty for a privately published site whose address names none.
+ */
+export type SiteSignIn = { kind: "github"; repoUrl: string } | { kind: "other" };
+
 export interface SourceSyncPresentation {
   message: string;
   detail: string;
   /** Something a finished run left undone that does not make it fail. */
   notice?: string;
   configureScope?: boolean;
+  siteSignIn?: SiteSignIn;
   completed?: number;
   total?: number;
 }
@@ -261,6 +268,13 @@ export function presentSourceSyncActivity(
     return withProgress("Recovering sync", activity.progress, fallbackItems);
   }
   if (activity.state === "failed") {
+    const signIn = siteSignIn(activity.error);
+    if (signIn?.kind === "github") {
+      return { message: "This site needs a sign-in", detail: "Read it from its repository.", siteSignIn: signIn };
+    }
+    if (signIn) {
+      return { message: "This site needs a sign-in", detail: "MemForge cannot use a sign-in for a website.", siteSignIn: signIn };
+    }
     const limit = repositoryFileLimit(activity.error);
     if (limit) return {
       message: "Sync scope exceeds file limit",
@@ -441,9 +455,9 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
   )) {
     return "Sign in to Teams in Chrome, then retry sync.";
   }
-  if (normalized.includes("github pages discovery") && normalized.includes("max pages")) {
+  if (normalized.includes("documentation website discovery") && normalized.includes("max pages")) {
     return (
-      "GitHub Pages reached Max Pages. Increase Max Pages or narrow the configured "
+      "The documentation website reached Max pages. Increase Max pages or narrow the "
       + "scope, then retry."
     );
   }
@@ -485,6 +499,17 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
       : "The server could not reach the source. Check its address, or use Local sync if it is on your network.";
   }
   return "Sync failed. Retry when ready.";
+}
+
+// The errors a documentation website run fails with when a request meets a sign-in.
+const GITHUB_SITE_SIGN_IN = /^This site needs a sign-in\. Read it from its repository(?: at (https:\/\/\S+?))?\.$/;
+const OTHER_SITE_SIGN_IN = "This site needs a sign-in, which MemForge cannot use for a website.";
+
+function siteSignIn(error: SourceSyncActivity["error"]): SiteSignIn | null {
+  const message = error?.message?.trim() ?? "";
+  if (message === OTHER_SITE_SIGN_IN) return { kind: "other" };
+  const match = message.match(GITHUB_SITE_SIGN_IN);
+  return match ? { kind: "github", repoUrl: match[1] ?? "" } : null;
 }
 
 function repositoryFileLimit(error: SourceSyncActivity["error"]): { count: string; limit: string } | null {

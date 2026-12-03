@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Archive, CheckCircle2, Clock, Lock, X } from "lucide-react";
+import { Archive, CheckCircle2, Clock, GitBranch, Lock, X } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Notice } from "./Notice";
 
@@ -35,6 +35,21 @@ export const WithAction: Story = {
     action: (
       <Button size="sm" variant="outline">
         Open newer memory
+      </Button>
+    ),
+  },
+};
+
+/** A warning whose one action continues elsewhere, as a documentation site that needs a GitHub sign-in offers its repository. */
+export const WarningWithAction: Story = {
+  args: {
+    tone: "warn",
+    icon: GitBranch,
+    title: "This site needs a GitHub sign-in",
+    children: "MemForge reads it from its repository.",
+    action: (
+      <Button size="sm" variant="outline">
+        Use the repository
       </Button>
     ),
   },

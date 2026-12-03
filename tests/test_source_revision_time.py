@@ -9,15 +9,16 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
 import pytest
 import pytest_asyncio
 
-from memforge.genes.github_pages_gene import _content_item_from_url
 from memforge.genes.github_repo_gene import LAST_COMMIT_AT_KEY, GitHubRepoGene
 from memforge.genes.jira_gene import JiraGene
 from memforge.genes.teams_client import TeamsChatClient
 from memforge.genes.teams_gene import TeamsGene
 from tests.conversation_fixture import teams_unit_payload
+from tests.test_documentation_website_gene import SITE, Site, discovered, html, selected
 from memforge.genes.local_markdown_gene import LocalMarkdownGene, _uncommitted_paths
 from memforge.local_agent.teams_contract import MILLISECONDS_PER_SECOND
 from memforge.memory.memory_relation import load_relation_subjects
@@ -67,7 +68,7 @@ def _revisions_by_type(projection) -> dict[str, object]:
 BODY_SOURCES = [
     ("confluence", "page_body", {"page_id": "123", "space_key": "ENG"}),
     ("github_repo", "file_content", {"relative_path": "docs/a.md", "repo_owner": "org", "repo_name": "repo"}),
-    ("github_pages", "page_content", {"canonical_url": "https://org.github.io/docs/a"}),
+    ("documentation_website", "page_content", {"canonical_url": "https://docs.example.test/handbook/a"}),
     ("local_markdown", "file_content", {"vault_id": "notes", "relative_path": "notes/a.md"}),
     ("extension_docs", "document_content", {}),
 ]
@@ -456,13 +457,18 @@ async def test_teams_window_time_is_its_latest_message_time() -> None:
 
 
 
-def test_pages_http_time_is_the_last_modified_header_and_never_the_fetch_time() -> None:
-    reported = _content_item_from_url(
-        "https://org.github.io/docs/a", {"Last-Modified": "Wed, 06 May 2026 07:08:00 GMT"}
+async def test_a_documentation_pages_http_time_is_its_last_modified_header_and_never_the_fetch_time() -> None:
+    site = Site(
+        {
+            f"{SITE}a": html("<h1>A</h1>"),
+            f"{SITE}b": lambda _request: httpx.Response(200, text="<main>B</main>", headers={"Content-Type": "text/html"}),
+        }
     )
-    unreported = _content_item_from_url("https://org.github.io/docs/b", {})
+    gene = await site.connect(selected(f"{SITE}a", f"{SITE}b"))
 
-    assert reported.extra["content_updated_at"] == "2026-05-06T07:08:00+00:00"
+    reported, unreported = await discovered(gene)
+
+    assert reported.extra["content_updated_at"] == "2026-05-26T14:51:21+00:00"
     assert unreported.extra["content_updated_at"] is None
 
 

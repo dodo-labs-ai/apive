@@ -2868,9 +2868,14 @@ def _run_cloud_local_agent_job(
     report_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     from memforge.local_agent.document_acquisition import DOCUMENT_ACQUISITION_OPERATION
+    from memforge.local_agent.documentation_site_check import (
+        DOCUMENTATION_SITE_CHECK_OPERATION,
+        run_documentation_site_check,
+    )
 
     operation = str(job.get("operation") or "").strip()
     handlers = {
+        DOCUMENTATION_SITE_CHECK_OPERATION: lambda: run_documentation_site_check(job),
         "local_markdown_pick_root": lambda: _run_cloud_pick_root_job(job),
         "credential_check": lambda: _run_cloud_credential_check_job(job, client, browser=browser),
         "credential_key": lambda: _run_cloud_credential_key_job(job),

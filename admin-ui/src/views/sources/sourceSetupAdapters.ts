@@ -11,7 +11,7 @@ export type ConfigValue = string | number | boolean | string[] | null;
 export type ConfigForm = Record<string, ConfigValue>;
 export type SchemaSourceType =
   | "confluence"
-  | "github_pages"
+  | "documentation_website"
   | "github_repo"
   | "jira"
   | "local_markdown";
@@ -34,7 +34,7 @@ export interface SourceSetupAdapter {
 
 const CONNECTION_FIELDS: Record<SchemaSourceType, ReadonlySet<string>> = {
   confluence: new Set(["base_url", "pat"]),
-  github_pages: new Set(["auth_mode", "pat"]),
+  documentation_website: new Set(["base_url"]),
   github_repo: new Set(["repo_url", "pat"]),
   jira: new Set(["base_url", "auth_mode", "pat"]),
   local_markdown: new Set(["root"]),
@@ -61,16 +61,17 @@ const ADAPTERS: Record<SchemaSourceType, SourceSetupAdapter> = {
         ? `Page tree · root ${stringValue(config.page_tree_root)}`
         : "Page tree not selected",
   }),
-  github_pages: createAdapter({
-    sourceType: "github_pages",
-    displayName: "GitHub Pages",
+  documentation_website: createAdapter({
+    sourceType: "documentation_website",
+    displayName: "Documentation website",
     connectionTitle: "Documentation site",
     contentTitle: "Pages to sync",
     connection: { mode: "direct", label: "Cloud sync" },
-    visible: githubPagesFieldVisible,
-    required: githubPagesFieldRequired,
-    connectionSummary: (config) => optionLabelFor("auth_mode", stringValue(config.auth_mode) || "github_pat"),
-    contentSummary: githubPagesContentSummary,
+    advancedFields: new Set(["max_depth", "max_pages", "exclude_url_patterns"]),
+    visible: documentationWebsiteFieldVisible,
+    required: documentationWebsiteFieldRequired,
+    connectionSummary: (config) => hostSummary(config.base_url, "Site not configured"),
+    contentSummary: documentationWebsiteContentSummary,
   }),
   github_repo: createAdapter({
     sourceType: "github_repo",
@@ -240,33 +241,33 @@ function defaultValueForField(field: ConfigField): ConfigValue {
   return field.default;
 }
 
-function githubPagesFieldVisible(field: ConfigField, config: ConfigForm): boolean {
-  const authMode = stringValue(config.auth_mode) || "github_pat";
-  const syncMode = stringValue(config.sync_mode) || "single_page";
-  if (field.field_type === "secret") return authMode !== "none";
-  const modes: Record<string, ReadonlySet<string>> = {
-    single_page: new Set(["page_url"]),
-    subtree: new Set(["root_url", "max_depth", "max_pages", "exclude_url_patterns"]),
-    explicit_list: new Set(["pages", "max_pages", "exclude_url_patterns"]),
-  };
-  const modeFields = new Set(["page_url", "root_url", "max_depth", "max_pages", "exclude_url_patterns", "pages"]);
-  return !modeFields.has(field.key) || Boolean(modes[syncMode]?.has(field.key));
+function documentationWebsitePageScope(config: ConfigForm): string {
+  return stringValue(config.page_scope) || "whole_site";
 }
 
-function githubPagesFieldRequired(field: ConfigField, config: ConfigForm): boolean {
-  const syncMode = stringValue(config.sync_mode) || "single_page";
-  if (field.key === "pat") return (stringValue(config.auth_mode) || "github_pat") === "github_pat";
-  if (field.key === "page_url") return syncMode === "single_page";
-  if (field.key === "root_url") return syncMode === "subtree";
-  if (field.key === "pages") return syncMode === "explicit_list";
+function documentationWebsiteFieldVisible(field: ConfigField, config: ConfigForm): boolean {
+  const scope = documentationWebsitePageScope(config);
+  if (field.key === "section_url") return scope === "section";
+  if (field.key === "page_urls") return scope === "selected_pages";
+  // Selected pages are read one by one, so the crawl and sitemap settings do not apply.
+  if (["max_depth", "max_pages", "exclude_url_patterns", "sitemap_authoritative"].includes(field.key)) {
+    return scope !== "selected_pages";
+  }
+  return true;
+}
+
+function documentationWebsiteFieldRequired(field: ConfigField, config: ConfigForm): boolean {
+  const scope = documentationWebsitePageScope(config);
+  if (field.key === "section_url") return scope === "section";
+  if (field.key === "page_urls") return scope === "selected_pages";
   return field.required;
 }
 
-function githubPagesContentSummary(config: ConfigForm): string {
-  const mode = stringValue(config.sync_mode) || "single_page";
-  if (mode === "subtree") return hostSummary(config.root_url, "Subtree not selected");
-  if (mode === "explicit_list") return listSummary(config.pages, "page", "pages");
-  return hostSummary(config.page_url, "Page not selected");
+function documentationWebsiteContentSummary(config: ConfigForm): string {
+  const scope = documentationWebsitePageScope(config);
+  if (scope === "section") return stringValue(config.section_url).trim() || "Section not selected";
+  if (scope === "selected_pages") return listSummary(config.page_urls, "page", "pages");
+  return "Whole site";
 }
 
 function githubRepoFieldVisible(field: ConfigField): boolean {
@@ -301,8 +302,9 @@ function jiraFieldRequired(field: ConfigField, config: ConfigForm): boolean {
 function optionLabelFor(fieldKey: string, option: string): string {
   const labels: Record<string, Record<string, string>> = {
     query_mode: { simple: "Simple (projects and issue types)", advanced: "Advanced (JQL)" },
-    auth_mode: { browser_cookie: "Browser session", pat: "Personal access token", github_pat: "Personal access token", none: "No authentication" },
-    sync_mode: { page_tree: "This page tree", space: "Whole space", single_page: "Single page", subtree: "Subtree", explicit_list: "Selected pages" },
+    auth_mode: { browser_cookie: "Browser session", pat: "Personal access token" },
+    sync_mode: { page_tree: "This page tree", space: "Whole space" },
+    page_scope: { whole_site: "Whole site", section: "One section", selected_pages: "Selected pages" },
   };
   return labels[fieldKey]?.[option] ?? option;
 }

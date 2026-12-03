@@ -536,8 +536,8 @@ class UnlistedScopeMode:
 
     A scope change into such a configuration is refused, because its
     transition could never complete; the refusal names ``mode`` and offers
-    ``suggestion``. For example, GitHub Pages names a subtree read by link
-    crawl and suggests reading it from the repository with a token.
+    ``suggestion``. For example, a documentation website names a whole site
+    read by link crawl and suggests declaring its sitemap complete.
     """
 
     mode: str
@@ -623,8 +623,8 @@ class ConfigCondition:
         # Shown only while the Jira authentication method is a token.
         ConfigField(key="pat", ..., visible_when=(ConfigCondition("auth_mode", ("pat",)),))
 
-        # Shown for two of the three GitHub Pages sync modes.
-        ConfigCondition("sync_mode", ("subtree", "explicit_list"))
+        # Shown for two of the three documentation website page scopes.
+        ConfigCondition("page_scope", ("whole_site", "section"))
 
     Registration refuses a condition that names a later field, or a value
     the named field does not declare as a choice.

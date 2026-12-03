@@ -73,16 +73,18 @@
       "title": "queue-limits",
       "rubric": {
         "expectations": [
-          "A memory states that a Kestrel job payload may be at most 256 KiB."
+          "A memory states that a Kestrel job payload may be at most 256 KiB.",
+          "A memory states that Kestrel compresses a job payload over 64 KiB with zstd before it is queued."
         ]
       }
     },
     {
-      "snapshot": "github_pages",
+      "snapshot": "documentation_website",
       "title": "on call",
       "rubric": {
         "expectations": [
-          "A memory states that Kestrel pages the on-call engineer through the PagerDuty service kestrel-primary."
+          "A memory states that Kestrel pages the on-call engineer through the PagerDuty service kestrel-primary.",
+          "A memory states that a page nobody acknowledges within 30 minutes escalates to the Kestrel engineering manager."
         ]
       }
     },
@@ -190,7 +192,7 @@
       }
     },
     {
-      "snapshot": "github_pages",
+      "snapshot": "documentation_website",
       "title": "on call",
       "rubric": {
         "expectations": [

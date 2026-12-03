@@ -10,6 +10,7 @@ const SHARED_SETUP_JOB_OPERATIONS: ReadonlySet<SetupJobOperation> = new Set(["cr
 
 /** The Source type each type's own setup operation belongs to, as the server's job route checks it. */
 const SETUP_JOB_SOURCE_TYPES: Readonly<Record<Exclude<SetupJobOperation, SharedSetupJobOperation>, string>> = {
+  documentation_site_check: "documentation_website",
   local_markdown_pick_root: "local_markdown",
   teams_auth: "teams",
   teams_auth_check: "teams",
@@ -28,12 +29,14 @@ const MINUTE_MS = 60_000;
  * may run one first. A token entry's key waits for the computer's previous
  * setup job, and on a daemon released before its setup lane (ADR 0059) for
  * the sync it is running; its sealed token opens only within the key's ten
- * minutes. The rest only read.
+ * minutes. A documentation site's check gives up on the site after 15 seconds
+ * but may wait for the computer's previous setup job. The rest only read.
  */
 const SETUP_JOB_TIMEOUT_MS: Readonly<Record<SetupJobOperation, number>> = {
   credential_check: 60 * MINUTE_MS,
   credential_key: 60 * MINUTE_MS,
   credential_store: 10 * MINUTE_MS,
+  documentation_site_check: 3 * MINUTE_MS,
   local_markdown_pick_root: 60 * MINUTE_MS,
   teams_auth: 10 * MINUTE_MS,
   teams_auth_check: 3 * MINUTE_MS,

@@ -33,7 +33,7 @@ export function makeCase(overrides: Partial<EvaluationCase> = {}): EvaluationCas
     occurred_at: "2026-09-29T10:00:00+00:00",
     occurrence_count: 1,
     source_id: "src-docs",
-    source_type: "github_pages",
+    source_type: "documentation_website",
     doc_id: "doc-scheduling-overview",
     source_unit_id: "su_8f21a0c3d4e5f6a7b89b12e4",
     target_unit_revision_id: "rev-91d0",
@@ -67,7 +67,7 @@ export function makeIssueGroup(overrides: Partial<IssueGroup> = {}): IssueGroup 
     criterion_rate: 14 / 402,
     affected_source_ids: ["src-docs", "src-wiki"],
     affected_source_count: 2,
-    source_types: ["confluence", "github_pages"],
+    source_types: ["confluence", "documentation_website"],
     first_seen_at: "2026-09-29T01:00:00+00:00",
     last_seen_at: "2026-09-29T10:00:00+00:00",
     representative_cases: [makeCase()],
@@ -79,7 +79,7 @@ export function makeSourceHealth(overrides: Partial<SourceHealth> = {}): SourceH
   return {
     source_id: "src-docs",
     name: "Architecture docs",
-    type: "github_pages",
+    type: "documentation_website",
     source_status: "active",
     evaluation_status: "attention",
     action_issue_group_count: 2,
@@ -165,7 +165,7 @@ export function makeOverview(overrides: Partial<Overview> = {}): Overview {
         representative_cases: [makeCase({ assessment_id: "asm-review", event_id: "evt-review", label: "needs_review", source_id: "src-repo", source_type: "github_repo" })],
       }),
     ],
-    available_source_types: ["confluence", "github_pages", "github_repo", "jira"],
+    available_source_types: ["confluence", "documentation_website", "github_repo", "jira"],
     sources: [
       makeSourceHealth(),
       makeSourceHealth({

@@ -12,7 +12,7 @@ import {
 } from "./presentation";
 
 const NOW = new Date("2026-09-29T12:00:00Z");
-const TYPE_LABELS = { confluence: "Confluence", github_pages: "GitHub Pages" };
+const TYPE_LABELS = { confluence: "Confluence", documentation_website: "Documentation website" };
 
 test("check names are in sentence case and unknown reasons read as words", () => {
   expect(checkName("evidence_reference_validity")).toBe("Evidence reference validity");
@@ -56,7 +56,7 @@ test("metrics name the problems and stay calm when there are none", () => {
 
 test("an issue group reads as full sentences", () => {
   expect(issueGroupSummary(makeIssueGroup(), TYPE_LABELS, NOW)).toBe(
-    "14 of 402 evidence reference validity checks (3.5%). Affects 2 sources (Confluence and GitHub Pages). Last seen 2 h ago.",
+    "14 of 402 evidence reference validity checks (3.5%). Affects 2 sources (Confluence and Documentation website). Last seen 2 h ago.",
   );
 });
 

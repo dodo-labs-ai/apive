@@ -7,7 +7,7 @@ import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
 import { TagInput } from "@/ui/tag-input";
-import { useRepoTree } from "../githubRepoTree";
+import { useRepoTree, type PagesSource } from "../githubRepoTree";
 import {
   normalizeRepoPath,
   repoScopeSummary,
@@ -18,6 +18,7 @@ import {
   updateRepoPathSelection,
   type RepoTreeRow,
 } from "../model/githubRepoPaths";
+import { useSetupSitePage } from "../setupSitePage";
 import type { ConfigControlProps } from "../widgets";
 
 type PathMode = "include" | "exclude";
@@ -31,7 +32,12 @@ function listOf(value: unknown): string[] {
  * from the repository's tree. The paths show as chips, which can also be
  * typed; "Browse repository" lists the folders and files to tick. The
  * exclude picker suggests outdated-looking folders, never applying them by
- * itself, and counts the files both lists leave to sync.
+ * itself, and counts the files both lists leave to sync. On a new Source
+ * opened for a GitHub Pages site's page, the include picker reads the tree at
+ * once, suggests the folder the site keeps its pages in and shows the file
+ * that builds the page; the person confirms the folder. Both pickers ask
+ * for the tree with the site's page, so they share one tree, which the
+ * exclude picker counts from once the include picker has read it.
  */
 export default function GitHubRepoPathsPicker({
   field,
@@ -50,7 +56,9 @@ export default function GitHubRepoPathsPicker({
   const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string> | null>(null);
-  const tree = useRepoTree(config, sourceId, browsing);
+  const sitePage = useSetupSitePage();
+  // Both pickers ask with the site's page, so they share one tree; only the include picker reads it unasked.
+  const tree = useRepoTree(config, sourceId, browsing || (mode === "include" && sitePage !== undefined), sitePage);
   const items = useMemo(() => tree.data?.items ?? [], [tree.data]);
   const openFolders = expanded ?? topLevelFolders(items);
   const rows = useMemo(() => repoTreeRows(items, openFolders, query), [items, openFolders, query]);
@@ -83,6 +91,9 @@ export default function GitHubRepoPathsPicker({
         onValueChange={change}
         onBlur={onBlur}
       />
+      {mode === "include" && tree.data?.pagesSource ? (
+        <SiteSuggestion pagesSource={tree.data.pagesSource} paths={paths} onUse={(path) => change(updateRepoPathSelection(paths, path, true))} />
+      ) : null}
       {!browsing ? (
         <Button type="button" size="sm" variant="outline" disabled={!repoUrl} onClick={() => setBrowsing(true)}>
           <FolderTree aria-hidden />
@@ -154,6 +165,30 @@ export default function GitHubRepoPathsPicker({
         </div>
       )}
       {mode === "exclude" && items.length > 0 ? <ScopeSummary {...repoScopeSummary(items, includePaths, excludePaths)} /> : null}
+    </div>
+  );
+}
+
+/** The folder a GitHub Pages site keeps its pages in, offered until it is chosen, and the file that builds the pasted page. */
+function SiteSuggestion({ pagesSource, paths, onUse }: { pagesSource: PagesSource; paths: readonly string[]; onUse: (path: string) => void }) {
+  const { folder, page_file: pageFile } = pagesSource;
+  const offered = folder !== null && !paths.includes(folder);
+  if (!offered && pageFile === null) return null;
+  return (
+    <div className="space-y-1.5">
+      {offered ? (
+        <>
+          <p className="text-xs font-medium text-muted-foreground">Suggested from the site</p>
+          <Button type="button" size="xs" variant="outline" className="font-mono" onClick={() => onUse(folder)}>
+            + {folder}
+          </Button>
+        </>
+      ) : null}
+      {pageFile !== null ? (
+        <p className="text-xs text-muted-foreground">
+          The page you pasted is built from <span className="font-mono">{pageFile}</span>.
+        </p>
+      ) : null}
     </div>
   );
 }

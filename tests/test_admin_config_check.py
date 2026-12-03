@@ -14,16 +14,17 @@ from memforge.genes import GENE_REGISTRY
 from memforge.models import ConfigFieldType, comparison_string
 from memforge.source_types import source_type_descriptor
 from memforge.source_types.form import effective_value
+from tests.documentation_site_fixture import open_every_site
 from tests.test_source_authority_api import _app, _connect_database, _teams_payload
 from tests.test_startup_runtime import TEST_SOURCE_KEY
 
 WIKI_PAGE = "https://wiki.example.test/wiki/spaces/PAY/pages/5695886009/Flexible+Payroll"
-PAGES = "https://pages.example.test/org/site"
+DOCS = "https://docs.example.test/handbook"
 
 # One configuration a person could submit for each configurable type.
 SUBMITTED = {
     "confluence": {"base_url": WIKI_PAGE, "pat": "wiki-pat-secret"},
-    "github_pages": {"auth_mode": "none", "page_url": f"{PAGES}/guide/start/"},
+    "documentation_website": {"base_url": f"{DOCS}/", "page_scope": "section", "section_url": f"{DOCS}/guides/"},
     "github_repo": {"repo_url": "https://github.example.test/platform/cookbook.git"},
     "jira": {"base_url": "https://jira.example.test", "projects": "PAY, OPS", "pat": "jira-pat-secret"},
     "local_markdown": {"root": "/Users/me/notes"},
@@ -44,6 +45,7 @@ SUBMITTED = {
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
     monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    open_every_site(monkeypatch)
 
 
 @pytest.fixture
@@ -127,14 +129,12 @@ def test_teams_retention_is_not_reported_as_derived(client, retention):
 def test_config_check_maps_a_keyed_hook_refusal_to_its_field(client):
     response = _check(
         client,
-        "github_pages",
-        {"auth_mode": "none", "base_url": PAGES, "page_url": "https://other.example.test/org/site/guide/"},
+        "documentation_website",
+        {"base_url": f"{DOCS}/", "page_scope": "section", "section_url": "https://other.example.test/handbook/guide/"},
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["issues"] == [
-        {"key": "page_url", "message": "GitHub Pages Page URL must stay on the configured site origin"}
-    ]
+    assert [issue["key"] for issue in response.json()["issues"]] == ["section_url"]
 
 
 def test_config_check_writes_nothing(client, database):
@@ -268,7 +268,7 @@ def test_jira_config_check_reports_the_auth_mode_save_stores(client, submitted, 
 # The site whose token a device keeps for each submitted configuration, null where the type keeps a token per Source.
 CREDENTIAL_SITES = {
     "confluence": "https://wiki.example.test",
-    "github_pages": "https://pages.example.test",
+    "documentation_website": None,
     "github_repo": "https://github.example.test",
     "jira": "https://jira.example.test",
     "local_markdown": None,
@@ -292,36 +292,6 @@ def test_config_check_names_the_site_the_saved_source_reports(client, source_typ
     assert row["execution"]["credential_site"] == CREDENTIAL_SITES[source_type]
 
 
-@pytest.mark.parametrize(
-    ("config", "site"),
-    [
-        (
-            {
-                "auth_mode": "github_pat",
-                "sync_mode": "single_page",
-                "page_url": "https://Pages.Example.TEST:443/org/site/a/",
-            },
-            "https://pages.example.test",
-        ),
-        (
-            {"auth_mode": "none", "sync_mode": "subtree", "root_url": "https://docs.example.test/handbook/"},
-            "https://docs.example.test",
-        ),
-        (
-            {"auth_mode": "none", "sync_mode": "explicit_list", "pages": ["https://docs.example.test:8443/a/"]},
-            "https://docs.example.test:8443",
-        ),
-        # No scope URL yet: the site is not known.
-        ({"auth_mode": "github_pat", "sync_mode": "single_page"}, None),
-    ],
-)
-def test_config_check_names_a_github_pages_site_from_its_scope_url(client, config, site):
-    response = _check(client, "github_pages", config)
-
-    assert response.status_code == 200, response.text
-    assert response.json()["credential_site"] == site
-
-
 def test_config_check_names_the_site_while_other_fields_have_issues(client):
     response = _check(
         client, "github_repo", {"repo_url": "https://github.example.test/platform/cookbook", "max_files": 0}
@@ -342,7 +312,7 @@ def test_config_check_names_no_site_for_a_browser_session(client):
 
 SUGGESTED_NAMES = {
     "confluence": "Flexible Payroll",
-    "github_pages": "pages.example.test",
+    "documentation_website": "docs.example.test/guides",
     "github_repo": "platform/cookbook",
     "jira": "PAY, OPS",
     "local_markdown": "notes",
@@ -376,7 +346,8 @@ def test_config_check_suggests_a_name_from_what_the_source_reads(client, source_
             {"repo_url": "https://github.example.test/platform/cookbook", "include_paths": ["/docs/", "guides"]},
             "platform/cookbook/docs",
         ),
-        ("github_pages", {"auth_mode": "none", "page_url": "https://docs.example.test/handbook/"}, "docs.example.test"),
+        ("documentation_website", {"base_url": "https://docs.example.test/handbook/"}, "docs.example.test"),
+        ("documentation_website", {"base_url": "https://pages.github.example.test/acme/handbook/"}, "acme/handbook"),
         ("local_markdown", {"root": "C:\\Users\\me\\Team notes\\"}, "Team notes"),
         ("notion", {"token": "t", "databases": ["9c0d1e2f3a4b4c5d8e6f7a8b9c0d1e2f"]}, "Notion"),
         ("teams", {"conversation_ids": ["19:a@example.test", "19:b@example.test"]}, "2 Teams conversations"),
@@ -395,7 +366,7 @@ def test_config_check_suggested_name_follows_the_scope(client, source_type, conf
         ("confluence", {}),
         ("jira", {"projects": ["PAY"]}),
         ("github_repo", {"include_paths": ["docs"]}),
-        ("github_pages", {"auth_mode": "none"}),
+        ("documentation_website", {}),
         ("local_markdown", {}),
         ("notion", {"token": "t"}),
         ("teams", {"region": "emea"}),

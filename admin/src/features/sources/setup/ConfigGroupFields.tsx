@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { Suspense, useState } from "react";
-import { ConfigFieldControl } from "./ConfigFieldControl";
+import { ConfigFieldControl, type FieldStatus } from "./ConfigFieldControl";
 import {
   conditionsHoldFor,
   displayValue,
@@ -27,6 +27,8 @@ interface ConfigGroupFieldsProps {
   issues?: Readonly<Record<string, string>>;
   /** Lines under fields, such as "Filled from the URL.", by field key. */
   notes?: Readonly<Record<string, string>>;
+  /** What an element beside a field says about its value, such as the site check under Site URL, by field key. */
+  statuses?: Readonly<Record<string, FieldStatus>>;
   /** Draws only the fields this accepts; all of them when absent. */
   include?: (field: ConfigField) => boolean;
   /** Draws the group's visible panels after its fields; on by default. */
@@ -50,6 +52,7 @@ export function ConfigGroupFields({
   sourceId,
   issues = {},
   notes = {},
+  statuses = {},
   include,
   withPanels = true,
   onChange,
@@ -75,6 +78,7 @@ export function ConfigGroupFields({
         onBlur={onBlur ? () => onBlur(field.key) : undefined}
         error={issues[field.key]}
         note={notes[field.key]}
+        status={statuses[field.key]}
         secretConfigured={state.stored?.[`${field.key}_configured`] === true}
         sourceType={sourceType}
         sourceId={sourceId}

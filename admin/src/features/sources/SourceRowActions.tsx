@@ -71,7 +71,7 @@ export function SourceRowActions({
     <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
       {attention ? (
         attention.action === null ? null : (
-          <Button size="sm" disabled={!control?.enabled} onClick={() => actions.runAttention(attention.action, source)}>
+          <Button size="sm" disabled={!control?.enabled} onClick={() => actions.runAttention(attention, source)}>
             {control?.label}
           </Button>
         )

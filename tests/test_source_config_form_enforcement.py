@@ -15,12 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from memforge.source_secrets import prepare_source_config_for_storage
+from tests.documentation_site_fixture import open_every_site
 from tests.test_source_authority_api import _app, _connect_database
 from tests.test_startup_runtime import TEST_SOURCE_KEY
 
 WIKI = "https://wiki.example.test"
 JIRA = "https://jira.example.test"
-PAGES = "https://pages.example.test/org/site"
+DOCS = "https://docs.example.test/handbook/"
 
 
 @pytest.fixture(autouse=True)
@@ -122,11 +123,13 @@ def test_configured_secret_satisfies_required(client):
     assert updated.status_code == 200, updated.text
 
 
-def test_condition_reads_declared_default_when_blank(client):
-    # No sync_mode reads the declared default single_page, which shows and requires page_url.
-    response = _create(client, "github_pages", {"auth_mode": "none"})
+def test_condition_reads_declared_default_when_blank(client, database, monkeypatch):
+    # No page_scope reads the declared default whole_site, which shows and requires neither a section nor pages.
+    open_every_site(monkeypatch)
+    response = _create(client, "documentation_website", {"base_url": DOCS})
 
-    assert _keys(response) == ["page_url"]
+    assert response.status_code == 200, response.text
+    assert _stored_config(database, response.json()["id"]) == {"base_url": DOCS}
 
 
 def test_condition_reads_scope_default_when_blank(client):
@@ -238,35 +241,18 @@ def test_refusal_detail_carries_a_message_naming_the_first_field(client):
     }
 
 
-def test_github_pages_missing_scope_url_is_refused_on_its_field(client):
-    response = _create(client, "github_pages", {"auth_mode": "none", "sync_mode": "single_page"})
+def test_documentation_website_missing_scope_url_is_refused_on_its_field(client):
+    response = _create(client, "documentation_website", {"base_url": DOCS, "page_scope": "section"})
 
-    assert _issues(response) == [("page_url", "GitHub Pages Page URL is required")]
+    assert _issues(response) == [("section_url", "Documentation website Section URL is required")]
 
 
-def test_github_pages_base_url_is_derived_from_the_scope_url_and_kept_on_update(client, database):
-    created = _create(client, "github_pages", {"auth_mode": "none", "page_url": f"{PAGES}/guide/start/"})
-    source_id = created.json()["id"]
+def test_documentation_website_site_url_is_stored_as_its_root_folder(client, database, monkeypatch):
+    open_every_site(monkeypatch)
+    created = _create(client, "documentation_website", {"base_url": "https://Docs.example.test/handbook"})
+
     assert created.status_code == 200, created.text
-    assert _stored_config(database, source_id)["base_url"] == PAGES
-
-    updated = client.put(
-        f"/api/v1/sources/{source_id}",
-        json={"config": {"auth_mode": "none", "sync_mode": "explicit_list", "pages": [f"{PAGES}/guide/next/"]}},
-    )
-
-    assert updated.status_code == 200, updated.text
-    assert _stored_config(database, source_id)["base_url"] == PAGES
-
-
-def test_github_pages_single_page_url_is_read_as_one_url(client, database):
-    created = _create(client, "github_pages", {"auth_mode": "none", "page_url": f"{PAGES}/guide/a,b/"})
-    assert created.status_code == 200, created.text
-    assert _stored_config(database, created.json()["id"])["page_url"] == f"{PAGES}/guide/a,b/"
-
-    response = _create(client, "github_pages", {"auth_mode": "none", "page_url": 5})
-
-    assert [key for key, _ in _issues(response)] == ["page_url"]
+    assert _stored_config(database, created.json()["id"])["base_url"] == DOCS
 
 
 def test_github_repo_missing_repo_url_is_refused_on_its_field(client):
@@ -311,11 +297,13 @@ def test_a_plain_value_error_from_a_hook_answers_config_invalid_with_a_null_key(
 def test_a_keyed_refusal_from_a_hook_names_its_field(client):
     response = _create(
         client,
-        "github_pages",
-        {"auth_mode": "none", "base_url": PAGES, "page_url": "https://other.example.test/org/site/guide/"},
+        "documentation_website",
+        {"base_url": DOCS, "page_scope": "section", "section_url": "https://other.example.test/handbook/guide/"},
     )
 
-    assert _issues(response) == [("page_url", "GitHub Pages Page URL must stay on the configured site origin")]
+    assert _issues(response) == [
+        ("section_url", f"https://other.example.test/handbook/guide/ is not under the Site URL, {DOCS}")
+    ]
 
 
 def test_preview_discovery_answers_config_invalid(client):
@@ -347,24 +335,14 @@ def test_browse_tree_answers_config_invalid(client):
             ("spaces", "Confluence Spaces to Sync is required"),
         ),
         (
-            "github_pages",
-            {"auth_mode": "github_pat", "page_url": f"{PAGES}/guide/"},
-            ("pat", "GitHub Pages Personal Access Token is required"),
+            "documentation_website",
+            {"base_url": DOCS, "page_scope": "selected_pages", "page_urls": []},
+            ("page_urls", "Documentation website Page URLs is required"),
         ),
         (
-            "github_pages",
-            {"auth_mode": "none", "sync_mode": "subtree"},
-            ("root_url", "GitHub Pages Subtree Root URL is required"),
-        ),
-        (
-            "github_pages",
-            {"auth_mode": "none", "sync_mode": "explicit_list", "pages": []},
-            ("pages", "GitHub Pages Explicit Page URLs is required"),
-        ),
-        (
-            "github_pages",
-            {"auth_mode": "basic", "page_url": f"{PAGES}/guide/"},
-            ("auth_mode", "GitHub Pages Authentication Method must be one of: Personal access token, No authentication"),
+            "documentation_website",
+            {"base_url": DOCS, "page_scope": "everything"},
+            ("page_scope", "Documentation website Sync scope must be one of: Whole site, One section, Selected pages"),
         ),
         (
             "jira",

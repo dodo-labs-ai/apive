@@ -23,7 +23,7 @@ from memforge.genes.family import CollectionFamilyKind
 from memforge.genes.teams_gene import TeamsGene
 from memforge.genes.teams_provider import TeamsConversationProvider
 from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, LOCAL_AGENT_SYNC_OPERATIONS
-from memforge.genes import github_pages_gene, jira_gene
+from memforge.genes import documentation_website_gene, jira_gene
 from memforge.models import (
     ConfigCondition,
     ConfigField,
@@ -575,8 +575,7 @@ def test_a_panel_condition_on_a_later_group_is_refused() -> None:
 # The runtime reader of each mode field: what the server does with a configuration that leaves it blank.
 MODE_READERS = {
     ("confluence", "sync_mode"): lambda config: canonical_projection_scope("confluence", config)["sync_mode"],
-    ("github_pages", "auth_mode"): github_pages_gene._auth_mode,
-    ("github_pages", "sync_mode"): github_pages_gene.sync_mode_for_config,
+    ("documentation_website", "page_scope"): documentation_website_gene.page_scope_for_config,
     ("jira", "auth_mode"): jira_gene._auth_mode,
     ("jira", "query_mode"): lambda config: canonical_projection_scope("jira", config)["query_mode"],
 }
@@ -584,7 +583,7 @@ MODE_READERS = {
 # The least each built-in type needs before its hooks run.
 MINIMAL_CONFIGS = {
     "confluence": {"base_url": "https://wiki.example.test", "pat": "wiki-pat"},
-    "github_pages": {},
+    "documentation_website": {"base_url": "https://docs.example.test/"},
     "github_repo": {"repo_url": "https://github.example.test/org/repo"},
     "jira": {"base_url": "https://jira.example.test"},
     "local_markdown": {"root": "/notes"},

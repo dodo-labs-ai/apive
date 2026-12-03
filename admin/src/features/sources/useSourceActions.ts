@@ -2,10 +2,11 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { LOCAL_SYNC_START_COMMAND } from "@/features/local-sync";
 import { errorMessage } from "@/lib/errors";
-import { sourceSettingsPath } from "@/lib/paths";
+import { repositorySetupPath, sourceSettingsPath } from "@/lib/paths";
 import { useSetPaused, useSetPinned, useSetUsedInSearches, useStopSync, useSyncSource } from "./api";
 import { viewerUpdatesDevice, waitsForDeviceUpdate } from "./model/deviceUpdates";
-import type { SourceAttentionAction } from "./model/sourceAttention";
+import { sourceExecutor } from "./model/localAgentSources";
+import type { SourceAttentionAction, SourceAttentionFix } from "./model/sourceAttention";
 import {
   sourceSyncCanStop,
   sourceSyncControl,
@@ -148,7 +149,7 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
         paused ? "Could not pause the source" : "Could not resume the source",
       );
     },
-    runAttention(action: SourceAttentionAction, source: Source) {
+    runAttention({ action, repoUrl }: SourceAttentionFix, source: Source) {
       switch (action) {
         case "sync_now":
         case "retry":
@@ -186,6 +187,19 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
         case "configure_scope":
           navigate(sourceSettingsPath(source.id, "scope"));
           return;
+        case "use_repository": {
+          // A new GitHub repository Source for the site, set to run where this one runs.
+          const executor = sourceExecutor(source);
+          navigate(
+            repositorySetupPath({
+              repoUrl: repoUrl ?? "",
+              pageUrl: String(source.config?.base_url ?? ""),
+              executor,
+              device: executor === "device" ? source.execution?.device?.id : undefined,
+            }),
+          );
+          return;
+        }
         case "assign_project":
           navigate(sourceSettingsPath(source.id, "details"));
           return;

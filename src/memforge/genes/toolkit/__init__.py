@@ -20,6 +20,8 @@ you need from its module::
 - :mod:`memforge.genes.toolkit.github_api` reads a GitHub repository: its
   default branch, a commit, its complete tree even when GitHub truncates it,
   and when a file last changed, under GitHub's rate-limit rule.
+- :mod:`memforge.genes.toolkit.markdown_images` names the images a
+  Markdown text shows, by the reference its author wrote.
 
 The toolkit is transport and configuration only. It creates no business or
 lifecycle state.

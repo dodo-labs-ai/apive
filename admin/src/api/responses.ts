@@ -40,6 +40,7 @@ export interface SetupJobResults {
   credential_check: Schemas["CredentialCheckResult"];
   credential_key: Schemas["CredentialKeyResult"];
   credential_store: Schemas["CredentialCheckResult"];
+  documentation_site_check: Schemas["DocumentationSiteCheckResult"];
   local_markdown_pick_root: Schemas["LocalMarkdownPickRootResult"];
   teams_auth: Schemas["TeamsAuthResult"];
   teams_auth_check: Schemas["TeamsAuthCheckResult"];
