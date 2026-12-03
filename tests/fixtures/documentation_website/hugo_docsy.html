@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>On-call rotation | Handbook</title>
+</head>
+<body class="td-page">
+<header><nav class="td-navbar"><a class="navbar-brand" href="/">Handbook</a></nav></header>
+<div class="container-fluid td-outer"><div class="td-main"><div class="row flex-xl-nowrap">
+<aside class="col-12 col-md-3 td-sidebar d-print-none"><nav class="td-sidebar-nav">Sections</nav></aside>
+<aside class="d-none d-xl-block col-xl-2 td-sidebar-toc d-print-none"><div class="td-page-meta ml-2"><a href="https://github.example.test/acme/handbook/edit/main/content/oncall.md">Edit this page</a></div></aside>
+<main class="col-12 col-md-9 col-xl-8 ps-md-5" role="main">
+<div class="td-content"><h1>On-call rotation</h1><div class="lead">Who answers pages, and when.</div><header class="article-meta"><div class="td-page-meta__lastmod">Last modified November 30, 2026</div></header>
+<h2 id="hand-over">Hand-over<a class="td-heading-self-link" href="#hand-over" aria-label="Heading self-link"></a></h2>
+<p>The rotation hands over on Monday at 09:00.</p>
+<div class="td-alert td-alert--md alert alert-warning" role="alert"><div class="td-alert-heading alert-heading" role="heading">Escalation</div><div class="td-alert-body"><p>Page the secondary after 15 minutes.</p></div></div>
+<ul class="nav nav-tabs" id="tabs-1-tablist" role="tablist"><li class="nav-item"><button class="nav-link active" id="tabs-1-00-tab" data-bs-toggle="tab" data-bs-target="#tabs-1-00" role="tab" aria-controls="tabs-1-00" aria-selected="true">Pager</button></li><li class="nav-item"><button class="nav-link" id="tabs-1-01-tab" data-bs-toggle="tab" data-bs-target="#tabs-1-01" role="tab" aria-controls="tabs-1-01" aria-selected="false">Phone</button></li></ul>
+<div class="tab-content" id="tabs-1-content"><div class="tab-pane fade show active" id="tabs-1-00" role="tabpanel" aria-labelledby="tabs-1-00-tab"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-shell" data-lang="shell"><span class="line"><span class="cl">pager ack --incident <span class="nv">$ID</span>
+</span></span></code></pre></div></div><div class="tab-pane fade" id="tabs-1-01" role="tabpanel" aria-labelledby="tabs-1-01-tab"><p>Call the bridge number.</p></div></div>
+<pre class="mermaid">sequenceDiagram
+  Pager-&gt;&gt;Primary: page
+  Primary--&gt;&gt;Pager: ack</pre>
+<div class="d-print-none"><h2 class="feedback--title">Feedback</h2><p class="feedback--question">Was this page helpful?</p></div>
+</div>
+</main>
+</div></div></div>
+<footer class="td-footer">Acme</footer>
+</body>
+</html>

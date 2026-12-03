@@ -17,18 +17,17 @@ from fastapi.testclient import TestClient
 from memforge.genes import GENE_REGISTRY
 from memforge.genes.base import SourceConfigurationError
 from memforge.genes.confluence_gene import ConfluenceGene
+from memforge.genes.documentation_website_gene import DocumentationWebsiteGene
 from memforge.genes.family import CollectionFamilyKind, gene_family
-from memforge.genes.github_pages_gene import GitHubPagesGene
 from memforge.genes.jira_gene import JiraGene, _issue_payload_from_search
 from memforge.models import ConfigFieldType
 from memforge.server.admin_api import create_admin_app
 from memforge.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
-from memforge.source_secrets import prepare_source_config_for_storage
 from memforge.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 from tests.generation_model_fixture import runtime_with_model
 
-PAGES_SITE = "https://pages.example.test/org/site"
+DOCS_SITE = "https://docs.example.test/handbook/"
 
 
 def _document_boolean_fields() -> list[tuple[str, str]]:
@@ -44,7 +43,7 @@ def _document_boolean_fields() -> list[tuple[str, str]]:
 def test_every_document_boolean_field_is_known():
     assert _document_boolean_fields() == [
         ("confluence", "include_children"),
-        ("github_pages", "sitemap_authoritative"),
+        ("documentation_website", "sitemap_authoritative"),
         ("jira", "include_comments"),
     ]
 
@@ -94,10 +93,10 @@ def test_jira_include_comments_defaults_to_true(include_comments, included):
 
 
 @pytest.mark.parametrize(("value", "lists"), [(None, False), ("", False), ("On", True), ("0", False)])
-def test_pages_sitemap_authoritative_reads_through_bool_config(value, lists):
-    config = {"sync_mode": "subtree", "auth_mode": "none", "sitemap_authoritative": value}
+def test_documentation_website_sitemap_authoritative_reads_through_bool_config(value, lists):
+    config = {"page_scope": "section", "sitemap_authoritative": value}
 
-    assert GitHubPagesGene.lists_scope(config) is lists
+    assert DocumentationWebsiteGene.lists_scope(config) is lists
 
 
 def test_jira_refuses_an_odd_include_comments_when_reading():
@@ -189,19 +188,13 @@ async def db(tmp_path, monkeypatch):
     await database.close()
 
 
-async def _pages_source(db: Database, source_id: str, **fields: object) -> dict[str, object]:
-    config = {
-        "base_url": PAGES_SITE,
-        "sync_mode": "subtree",
-        "root_url": f"{PAGES_SITE}/guide",
-        "auth_mode": "none",
-        **fields,
-    }
+async def _docs_source(db: Database, source_id: str, **fields: object) -> dict[str, object]:
+    config = {"base_url": DOCS_SITE, "page_scope": "section", "section_url": f"{DOCS_SITE}guide/", **fields}
     await db.upsert_source(
         id=source_id,
-        type="github_pages",
+        type="documentation_website",
         name="Site",
-        config_json=json.dumps(prepare_source_config_for_storage(config, secret_fields=("pat",))),
+        config_json=json.dumps(config),
         access_policy="workspace",
         owner_user_id="dev",
     )
@@ -210,26 +203,26 @@ async def _pages_source(db: Database, source_id: str, **fields: object) -> dict[
 
 @pytest.mark.asyncio
 async def test_admin_source_update_refuses_an_odd_boolean_naming_the_field(tmp_path, db):
-    config = await _pages_source(db, "src-pages")
+    config = await _docs_source(db, "src-docs")
 
     with TestClient(create_admin_app(db=db, config=_config(tmp_path))) as client:
-        refused = client.put("/api/v1/sources/src-pages", json={"config": {**config, "sitemap_authoritative": "sure"}})
-        saved = client.put("/api/v1/sources/src-pages", json={"config": {**config, "sitemap_authoritative": "YES"}})
+        refused = client.put("/api/v1/sources/src-docs", json={"config": {**config, "sitemap_authoritative": "sure"}})
+        saved = client.put("/api/v1/sources/src-docs", json={"config": {**config, "sitemap_authoritative": "YES"}})
 
     assert refused.status_code == 400
     assert [issue["key"] for issue in refused.json()["detail"]["fields"]] == ["sitemap_authoritative"]
     assert saved.status_code == 200, saved.text
-    assert (await db.get_source("src-pages"))["config"]["sitemap_authoritative"] == "YES"
+    assert (await db.get_source("src-docs"))["config"]["sitemap_authoritative"] == "YES"
 
 
 @pytest.mark.asyncio
 async def test_reprocess_dry_run_refuses_a_stored_odd_boolean(tmp_path, db):
-    await _pages_source(db, "src-odd-pages", sitemap_authoritative="sometimes")
+    await _docs_source(db, "src-odd-docs", sitemap_authoritative="sometimes")
 
     with TestClient(create_admin_app(db=db, config=_config(tmp_path))) as client:
         response = client.post(
-            "/api/v1/sources/src-odd-pages/reprocess",
-            json={"document_ids": ["github-pages-guide"], "dry_run": True},
+            "/api/v1/sources/src-odd-docs/reprocess",
+            json={"document_ids": ["web-page-guide"], "dry_run": True},
         )
 
     assert response.status_code == 409
@@ -245,8 +238,8 @@ async def test_reprocess_dry_run_refuses_a_stored_odd_boolean(tmp_path, db):
 async def test_a_run_meeting_a_stored_odd_boolean_fails_without_a_retry(tmp_path, db):
     from memforge.runtime import SourceSyncWorker
 
-    await _pages_source(db, "src-odd-pages", sitemap_authoritative="sometimes")
-    run = await db.enqueue_source_sync_run(source_id="src-odd-pages", trigger="request")
+    await _docs_source(db, "src-odd-docs", sitemap_authoritative="sometimes")
+    run = await db.enqueue_source_sync_run(source_id="src-odd-docs", trigger="request")
     worker = SourceSyncWorker(db, _config(tmp_path), worker_id="test-worker")
 
     async def build_runtime():

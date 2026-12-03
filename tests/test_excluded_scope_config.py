@@ -52,15 +52,15 @@ from memforge.storage.database import Database
              "include_extensions": ["md", "txt"]},
         ),
         (
-            "github_pages",
-            {"base_url": "https://pages.example/site/", "auth_mode": "github_pat", "pat": "token",
-             "sync_mode": "explicit_list", "pages": ["https://pages.example/site/a/"]},
-            {"sync_mode": "subtree", "root_url": "https://pages.example/site/guides"},
-            {"base_url": "https://pages.example/site/", "auth_mode": "github_pat", "pat": "token",
-             "sync_mode": "subtree", "root_url": "https://pages.example/site/guides"},
+            "documentation_website",
+            {"base_url": "https://docs.example/site/", "page_scope": "selected_pages", "max_pages": 50,
+             "page_urls": ["https://docs.example/site/a/"]},
+            {"page_scope": "section", "section_url": "https://docs.example/site/guides/"},
+            {"base_url": "https://docs.example/site/", "page_scope": "section", "max_pages": 50,
+             "section_url": "https://docs.example/site/guides/"},
         ),
     ],
-    ids=["confluence-tree-to-space", "jira-advanced-to-simple", "jira-simple-to-advanced", "github-ref", "pages-mode"],
+    ids=["confluence-tree-to-space", "jira-advanced-to-simple", "jira-simple-to-advanced", "github-ref", "documentation-website-scope"],
 )
 def test_an_excluded_scope_config_keeps_credentials_and_takes_only_the_excluded_scope_fields(
     source_type, current, excluded, expected,

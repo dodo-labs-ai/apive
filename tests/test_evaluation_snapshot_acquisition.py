@@ -119,7 +119,7 @@ async def test_a_document_snapshot_source_runs_its_recorded_gene_over_the_set(re
     await gene.close()
     # Whether a configuration lists or rediscovers is the type's own answer.
     assert source_rediscovers_documents("confluence", _replaying("confluence"))
-    assert source_lists_scope("github_pages", _replaying("github_pages"))
+    assert source_lists_scope("documentation_website", _replaying("documentation_website"))
 
 
 @pytest.mark.parametrize(

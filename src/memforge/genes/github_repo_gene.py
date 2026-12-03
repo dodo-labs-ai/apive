@@ -1,4 +1,10 @@
-"""GitHub Repository Gene -- syncs repository files as source documents."""
+"""GitHub Repository Gene -- syncs repository files as source documents.
+
+A selected file is one Document. A Markdown file's images that the same
+pinned tree holds become that file's Artifacts (ADR 0014, ADR 0060): an image
+is read with the file that shows it, whether or not the scope also selects it
+as a file of its own.
+"""
 
 from __future__ import annotations
 
@@ -10,12 +16,13 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 from memforge.genes.document_gene import DocumentGene
 from memforge.genes.local_markdown_gene import _to_markdown
+from memforge.genes.toolkit.markdown_images import markdown_image_sources
 from memforge.genes.toolkit.config import (
     FieldIssue,
     SourceConfigInvalid,
@@ -46,7 +53,10 @@ from memforge.github_repo_utils import (
     github_extension_allowed,
     github_include_extensions,
     github_include_paths,
+    github_markdown_file_revision,
+    github_markdown_image_path,
     github_path_in_scope,
+    github_path_is_excluded,
     normalize_github_scope_paths,
     normalize_github_relative_path,
     parse_github_repo_url,
@@ -67,6 +77,9 @@ from memforge.models import (
 from memforge.repo_identity import normalize_repo_identifier
 from memforge.source_time import SOURCE_UPDATED_AT_KEY, latest_source_time
 from memforge.source_artifacts import (
+    MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
+    MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
+    SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS,
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
     RawSourceArtifact,
     SourceArtifactContractError,
@@ -78,13 +91,19 @@ logger = logging.getLogger(__name__)
 # Why a selected binary file, an image or a PDF, has no text body: its content is its Artifact.
 _BINARY_FILE_EMPTY_EVIDENCE = "github_binary_file_has_no_text_body"
 
-__all__ = ["GitHubRepoGene", "github_renamed_from"]
+__all__ = ["RepositoryPagesSource", "GitHubRepoGene", "github_renamed_from"]
 
 GITHUB_REPO_CONTENT_ROLE = "repository_file"
 GITHUB_REPO_SOURCE_TYPE = "github_repo"
 DEFAULT_MAX_FILES = 500
 # ``ContentItem.extra`` key for the file's latest commit time at the collection commit.
 LAST_COMMIT_AT_KEY = "last_commit_at"
+# The media types a Markdown file's image becomes an Artifact in: the images a model reads.
+MARKDOWN_IMAGE_MEDIA_TYPES = frozenset(SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS)
+# MkDocs' configuration files, and the folder it reads pages from when one names none.
+_MKDOCS_CONFIGS = ("mkdocs.yml", "mkdocs.yaml")
+_MKDOCS_DEFAULT_DOCS_DIR = "docs"
+_MKDOCS_DOCS_DIR = re.compile(r"""^docs_dir\s*:\s*['"]?([^'"#\r\n]+?)['"]?\s*(?:#.*)?$""", re.MULTILINE)
 
 
 def github_renamed_from(
@@ -127,6 +146,20 @@ class _RepoRef:
 
 
 @dataclass(frozen=True)
+class RepositoryPagesSource:
+    """Where a GitHub Pages site built from the repository keeps its pages, as setup suggests it.
+
+    ``folder`` is the folder to sync: MkDocs' ``docs_dir``, else ``docs``
+    when the repository has one, else ``None`` for the whole repository.
+    ``page_file`` is the Markdown file that builds the page the person
+    pasted, when the tree holds one.
+    """
+
+    folder: str | None
+    page_file: str | None
+
+
+@dataclass(frozen=True)
 class _ScopeTree:
     """The repository tree at the collected commit and the entries the configured scope selects."""
 
@@ -145,6 +178,8 @@ class GitHubRepoGene(DocumentGene):
     listing_kinds = frozenset({ScopeListingKind.EXISTENCE})
     # Opened by ``authenticate``.
     _client: ConnectorHttpClient | None = None
+    # Each tree read since ``authenticate``, by tree sha: every entry by its path.
+    _trees: dict[str, dict[str, dict]]
 
     @classmethod
     def metadata(cls) -> GeneMetadata:
@@ -268,6 +303,7 @@ class GitHubRepoGene(DocumentGene):
         """
         await self.close()
         self._repo_ref = _parse_repo_url(str(self.config.get("repo_url") or ""))
+        self._trees = {}
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "memforge-github-repo-source",
@@ -292,7 +328,60 @@ class GitHubRepoGene(DocumentGene):
             await gene.authenticate()
             entries = await gene.github_api().tree("main", max_requests=BROWSE_TREE_REQUEST_BUDGET)
         """
-        return GitHubApi(self._connected_client(), self._repo_ref.repository, label="GitHub repository")
+        return GitHubApi(self._connected_client(), self._repo_ref.repository)
+
+    async def pages_source(self, page_url: str, entries: list[dict]) -> RepositoryPagesSource:
+        """Where the Pages site that published ``page_url`` keeps its pages in ``entries``, the tree at the ref.
+
+        The folder is suggested, never applied: the person confirms it in the
+        tree picker. The page file is the folder's Markdown file at the
+        page's path below the site's root (``guide/setup/`` is
+        ``guide/setup.md``, ``guide/setup/index.md`` or
+        ``guide/setup/README.md``); a first segment that names no folder,
+        such as a version mike publishes under (``/latest/``), is skipped.
+        ``authenticate`` first.
+        """
+
+        from memforge.genes.documentation_site import canonical_page_url, pages_layout
+
+        by_path = _entries_by_path(entries)
+        folder = await self._pages_folder(by_path)
+        url = canonical_page_url(page_url)
+        layout = pages_layout(url)
+        root_path = urlsplit(layout.site_url).path if layout is not None else "/"
+        # The canonical URL has no trailing slash, so the site's root page is
+        # its root folder without one.
+        page_path = urlsplit(url).path.rstrip("/") + "/"
+        relative = page_path[len(root_path) :] if page_path.startswith(root_path) else page_path
+        segments = [segment for segment in relative.split("/") if segment]
+        if segments:
+            segments[-1] = re.sub(r"\.html?$", "", segments[-1])
+        page_file = _page_file(by_path, folder, segments) or (
+            _page_file(by_path, folder, segments[1:]) if len(segments) > 1 else None
+        )
+        return RepositoryPagesSource(folder=folder, page_file=page_file)
+
+    async def _pages_folder(self, by_path: Mapping[str, Mapping[str, Any]]) -> str | None:
+        for name in _MKDOCS_CONFIGS:
+            entry = by_path.get(name)
+            if entry is None or entry.get("type") != "blob":
+                continue
+            text = decode_github_text(
+                await self._read_text_blob(
+                    blob_url=self._repo_ref.repository.blob_url(str(entry.get("sha") or "")),
+                    blob_sha=str(entry.get("sha") or ""),
+                    blob_size=entry.get("size"),
+                    label=name,
+                ),
+                label=name,
+            )
+            declared = _MKDOCS_DOCS_DIR.search(text)
+            docs_dir = declared.group(1).strip().strip("/") if declared else _MKDOCS_DEFAULT_DOCS_DIR
+            if by_path.get(docs_dir, {}).get("type") == "tree":
+                return docs_dir
+        if by_path.get(_MKDOCS_DEFAULT_DOCS_DIR, {}).get("type") == "tree":
+            return _MKDOCS_DEFAULT_DOCS_DIR
+        return None
 
     async def health_check(self) -> dict:
         """Whether GitHub answers the repository with this credential, or without one for a public repository.
@@ -359,16 +448,15 @@ class GitHubRepoGene(DocumentGene):
             raise RuntimeError(
                 f"GitHub Repository discovery matched {count} files, exceeding max_files={max_files}"
             ) from exc
+        entries_by_path = _entries_by_path(entries)
+        self._trees[commit.tree_sha] = entries_by_path
         return _ScopeTree(
             repo_ref=repo_ref,
             ref=ref,
             commit_sha=commit.sha,
             root_tree=commit.tree_sha,
             selected=[entry for entry in entries if selects(entry)],
-            entries_by_path={
-                normalize_github_relative_path(str(entry.get("path") or "")).rstrip("/"): entry
-                for entry in entries
-            },
+            entries_by_path=entries_by_path,
             exclude_paths=exclude_paths,
         )
 
@@ -447,6 +535,14 @@ class GitHubRepoGene(DocumentGene):
         self.record_scope_listing(ScopeListingKind.EXISTENCE, self._listed_doc_ids(tree))
 
     async def fetch(self, item: ContentItem) -> RawContent:
+        """Read the file at its pinned blob; a selected image or PDF is its Artifact instead of a text body.
+
+        A Markdown file's images become its Artifacts (:meth:`_markdown_images`),
+        and the file's revision then covers them: ``item.version`` becomes a
+        hash of the file's blob sha and its images' paths and blob shas, so a
+        replaced image is a new revision of every file that shows it. A file
+        with no image keeps its blob sha.
+        """
         try:
             validate_github_file_mode(item.extra.get("file_mode"), label=str(item.extra.get("relative_path")))
         except ValueError as exc:
@@ -503,6 +599,11 @@ class GitHubRepoGene(DocumentGene):
             )
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
+        images = await self._markdown_images(item, raw) if item.content_type == "text/markdown" else ()
+        item.version = github_markdown_file_revision(
+            str(item.extra.get("blob_sha") or ""),
+            {image.provider_key: image.provider_revision for image in images},
+        )
         return RawContent(
             item=item,
             body=raw,
@@ -513,7 +614,83 @@ class GitHubRepoGene(DocumentGene):
                 if not raw.strip()
                 else None
             ),
+            artifacts=images,
         )
+
+    async def _markdown_images(self, item: ContentItem, body: bytes) -> tuple[RawSourceArtifact, ...]:
+        """The images the Markdown file shows that the same pinned tree holds, each pinned by its blob sha.
+
+        A reference counts when it is relative, or a ``raw`` URL of the
+        repository at the configured ref or the collected commit, and its
+        path, after symbolic links as for a selected file, is a PNG, JPEG,
+        GIF or WebP blob that no exclusion covers, within the Artifact size
+        limits. ``include_paths`` and ``include_extensions`` select files,
+        not a file's images. Any other reference stays only as its link in
+        the Markdown and never fails the file.
+        """
+
+        label = str(item.extra.get("relative_path") or item.item_id)
+        try:
+            sources = markdown_image_sources(decode_github_text(body, label=label))
+        except ValueError:
+            # ``normalize`` refuses the file's text with its own error.
+            return ()
+        if not sources:
+            return ()
+        repo_ref = _parse_repo_url(str(item.extra.get("repo_url") or ""))
+        entries = await self._tree_entries(str(item.extra.get("root_tree_sha") or ""))
+        exclude_paths = github_exclude_paths(self.config)
+        markdown_path = str(item.extra.get("resolved_relative_path") or item.extra.get("relative_path") or "")
+        refs = (str(item.extra.get("repo_ref") or ""), str(item.extra.get("commit_sha") or ""))
+        images: dict[str, RawSourceArtifact] = {}
+        remaining = MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT
+        for source in sources:
+            path = github_markdown_image_path(source, markdown_path=markdown_path, repo_url=repo_ref.repo_url, refs=refs)
+            entry = entries.get(path) if path is not None else None
+            if entry is None or github_path_is_excluded(str(path), exclude_paths):
+                continue
+            try:
+                resolved = await self._resolve_repo_entry(
+                    repo_ref, entry, entries_by_path=entries, exclude_paths=exclude_paths
+                )
+            except RuntimeError:
+                continue
+            image_path = resolved.resolved_relative_path or resolved.logical_path
+            blob_sha = str(resolved.content_entry.get("sha") or "")
+            size = resolved.content_entry.get("size")
+            media_type = github_content_type(image_path)
+            if (
+                image_path in images
+                or not blob_sha
+                or media_type not in MARKDOWN_IMAGE_MEDIA_TYPES
+                or not isinstance(size, int)
+                or isinstance(size, bool)
+                or size > min(MAX_SOURCE_ARTIFACT_STORAGE_BYTES, remaining)
+            ):
+                continue
+            remaining -= size
+            images[image_path] = RawSourceArtifact(
+                provider_key=image_path,
+                parent_observation_type="file_content",
+                parent_provider_key="content",
+                provider_revision=blob_sha,
+                filename=Path(image_path).name,
+                media_type=media_type,
+                declared_size_bytes=size,
+                locator={"blob_sha": blob_sha, "blob_url": repo_ref.repository.blob_url(blob_sha)},
+            )
+        return tuple(images.values())
+
+    async def _tree_entries(self, tree_sha: str) -> dict[str, dict]:
+        """Every entry of the tree ``tree_sha`` names, by path: the one discovery read, else read now."""
+
+        if not tree_sha:
+            raise RuntimeError("GitHub file identity is missing its collection tree")
+        entries = self._trees.get(tree_sha)
+        if entries is None:
+            entries = _entries_by_path(await self.github_api().tree(tree_sha))
+            self._trees[tree_sha] = entries
+        return entries
 
     @asynccontextmanager
     async def open_source_artifact(self, artifact: RawSourceArtifact):
@@ -662,6 +839,21 @@ class GitHubRepoGene(DocumentGene):
             async for chunk in response.aiter_bytes():
                 buffer.write(chunk)
             return buffer.finish()
+
+
+def _page_file(by_path: Mapping[str, Mapping[str, Any]], folder: str | None, segments: list[str]) -> str | None:
+    """The Markdown file under ``folder`` that builds the page at ``segments`` below the site's root, if any."""
+
+    base = "/".join([*([folder] if folder else []), *segments])
+    stem = f"{base}/" if base else ""
+    candidates = [f"{stem}index.md", f"{stem}README.md"]
+    if segments:
+        candidates[:0] = [f"{base}.md", f"{base}.markdown"]
+    return next((path for path in candidates if by_path.get(path, {}).get("type") == "blob"), None)
+
+
+def _entries_by_path(entries: list[dict]) -> dict[str, dict]:
+    return {normalize_github_relative_path(str(entry.get("path") or "")).rstrip("/"): entry for entry in entries}
 
 
 def _parse_repo_url(url: str) -> _RepoRef:

@@ -81,16 +81,16 @@ describe("config form", () => {
     expect(visibleKeys(schema, state)).not.toContain("pat");
   });
 
-  test("GitHub Pages shows page_url only for a single page", () => {
-    const schema = sourceTypeSchema("github_pages");
-    const shown = (sync_mode?: string) => visibleKeys(schema, { values: sync_mode ? { sync_mode } : {} });
+  test("a documentation website shows the section or the pages only for the scope that reads them", () => {
+    const schema = sourceTypeSchema("documentation_website");
+    const shown = (page_scope?: string) => visibleKeys(schema, { values: page_scope ? { page_scope } : {} });
 
-    expect(shown()).toContain("page_url");
-    expect(shown("single_page")).toContain("page_url");
-    expect(shown("subtree")).not.toContain("page_url");
-    expect(shown("subtree")).toContain("root_url");
-    expect(shown("explicit_list")).not.toContain("page_url");
-    expect(shown("explicit_list")).toContain("pages");
+    expect(shown()).not.toContain("section_url");
+    expect(shown()).not.toContain("page_urls");
+    expect(shown("section")).toContain("section_url");
+    expect(shown("section")).not.toContain("page_urls");
+    expect(shown("selected_pages")).toContain("page_urls");
+    expect(shown("selected_pages")).not.toContain("section_url");
   });
 
   test("required applies only while visible", () => {
@@ -124,26 +124,26 @@ describe("config form", () => {
   });
 
   test("a blank integer serialises to null", () => {
-    const schema = sourceTypeSchema("github_pages");
+    const schema = sourceTypeSchema("documentation_website");
 
     expect(serializeConfig(schema, { max_pages: "" })).toEqual({ max_pages: null });
     expect(serializeConfig(schema, { max_pages: " 250 " })).toEqual({ max_pages: 250 });
-    expect(formSchema(schema).safeParse({ sync_mode: "subtree", max_pages: "lots" }).error?.issues).toContainEqual(
-      expect.objectContaining({ path: ["max_pages"], message: "Max Pages must be a whole number." }),
+    expect(formSchema(schema).safeParse({ base_url: "https://docs.example.com/", max_pages: "lots" }).error?.issues).toContainEqual(
+      expect.objectContaining({ path: ["max_pages"], message: "Max pages must be a whole number." }),
     );
   });
 
   test("a hidden field keeps its value when the mode switches back", () => {
-    const schema = sourceTypeSchema("github_pages");
-    let state: ConfigFormState = { values: { sync_mode: "single_page", page_url: "https://docs.example.com/guide/" } };
+    const schema = sourceTypeSchema("documentation_website");
+    let state: ConfigFormState = { values: { page_scope: "section", section_url: "https://docs.example.com/guide/" } };
 
-    state = change(schema, state, "sync_mode", "subtree");
-    expect(visibleKeys(schema, state)).not.toContain("page_url");
-    expect(serializeConfig(schema, state.values)).toMatchObject({ sync_mode: "subtree", page_url: "https://docs.example.com/guide/" });
+    state = change(schema, state, "page_scope", "whole_site");
+    expect(visibleKeys(schema, state)).not.toContain("section_url");
+    expect(serializeConfig(schema, state.values)).toMatchObject({ page_scope: "whole_site", section_url: "https://docs.example.com/guide/" });
 
-    state = change(schema, state, "sync_mode", "single_page");
-    expect(visibleKeys(schema, state)).toContain("page_url");
-    expect(displayValue(field(schema, "page_url"), state)).toBe("https://docs.example.com/guide/");
+    state = change(schema, state, "page_scope", "section");
+    expect(visibleKeys(schema, state)).toContain("section_url");
+    expect(displayValue(field(schema, "section_url"), state)).toBe("https://docs.example.com/guide/");
   });
 
   test("an untouched field shows its declared default and is sent absent", () => {

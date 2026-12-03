@@ -17,14 +17,12 @@ from memforge.local_agent.device_credentials import (
     DeviceCredentialsMissing,
     DeviceCredentialStore,
     check_browser_session,
-    credential_site,
 )
 from memforge.local_agent.device_lease import DeviceLeaseAnswers
 from memforge.local_agent.device_identity import DeviceIdentityStore
 from memforge.local_agent.device_report import (
     DeviceReport,
     NotReadyReason,
-    SourceToken,
     declared_acquisition_contracts,
 )
 from memforge.release import installed_version
@@ -159,7 +157,7 @@ def test_the_daemons_report_names_this_device_its_version_contracts_and_its_read
     executed = [
         {"id": "src-token", "type": "jira", "config": JIRA_TOKEN_CONFIG},
         {"id": "src-unsigned", "type": "jira", "config": JIRA_TOKEN_CONFIG},
-        {"id": "src-public", "type": "github_pages", "config": PUBLIC_PAGES_CONFIG},
+        {"id": "src-public", "type": "documentation_website", "config": PUBLIC_DOCS_CONFIG},
         {"id": "src-notes", "type": "local_markdown", "config": {"root": str(notes)}},
         {"id": "src-gone", "type": "local_markdown", "config": {"root": str(tmp_path / "moved")}},
     ]
@@ -188,7 +186,7 @@ JIRA_ORIGIN = "https://jira.example.test"
 JIRA_TOKEN_CONFIG = {"base_url": JIRA_ORIGIN, "auth_mode": "pat", "jql": "project = ACME"}
 JIRA_SITE = CredentialSite(source_type="jira", origin=JIRA_ORIGIN)
 JIRA_COOKIE_CONFIG = {"base_url": JIRA_ORIGIN, "auth_mode": "browser_cookie", "jql": "project = ACME"}
-PUBLIC_PAGES_CONFIG = {"auth_mode": "none", "sync_mode": "page", "page_url": "https://docs.example.com/guide"}
+PUBLIC_DOCS_CONFIG = {"base_url": "https://docs.example.test/handbook/", "page_scope": "whole_site"}
 
 
 @pytest.fixture
@@ -219,7 +217,7 @@ def test_the_device_gene_runs_with_the_sources_secrets_and_its_origins_browser_s
     with pytest.raises(DeviceCredentialsMissing, match="holds no token for Source src-other"):
         store.gene_config("src-other", "jira", JIRA_TOKEN_CONFIG)
     # A configuration that needs no credential runs with nothing stored.
-    assert store.gene_config("src-public", "github_pages", PUBLIC_PAGES_CONFIG) == PUBLIC_PAGES_CONFIG
+    assert store.gene_config("src-public", "documentation_website", PUBLIC_DOCS_CONFIG) == PUBLIC_DOCS_CONFIG
     keyring.values.clear()
     with pytest.raises(DeviceCredentialsMissing, match="sign in to the Source again"):
         store.gene_config("src-cookie", "jira", JIRA_COOKIE_CONFIG)
@@ -483,33 +481,6 @@ def test_a_credential_check_with_a_sites_token_records_an_acceptance_or_a_refusa
     assert store.holds_credentials("src-other", "jira", JIRA_TOKEN_CONFIG)
 
 
-PAGES_HOST = "https://pages.github.example.test"
-HANDBOOK_PAGES = {
-    "auth_mode": "github_pat",
-    "sync_mode": "single_page",
-    "base_url": f"{PAGES_HOST}/acme/handbook",
-    "page_url": f"{PAGES_HOST}/acme/handbook/start/",
-}
-RUNBOOK_PAGES = {**HANDBOOK_PAGES, "base_url": f"{PAGES_HOST}/acme/runbook", "page_url": f"{PAGES_HOST}/acme/runbook/"}
-
-
-def test_github_pages_sources_on_one_pages_host_share_its_sites_token(keyring) -> None:
-    site = credential_site("github_pages", HANDBOOK_PAGES)
-    store = _store()
-    store.set_site(site, {"pat": "pages-pat"}, source_id="src-handbook")
-
-    assert site == CredentialSite(source_type="github_pages", origin=PAGES_HOST)
-    assert credential_site("github_pages", RUNBOOK_PAGES) == site
-    assert store.gene_config("src-handbook", "github_pages", HANDBOOK_PAGES) == {**HANDBOOK_PAGES, "pat": "pages-pat"}
-    # Another site on the same host uses the token once it has signed in with that Source's configuration.
-    assert store.token_of("src-runbook", "github_pages", RUNBOOK_PAGES) == SourceToken(
-        scope="site", site=site.key, check="pending"
-    )
-    # A configuration stored before its site root was kept names no site, so its token is its own.
-    without_site = {key: value for key, value in HANDBOOK_PAGES.items() if key != "base_url"}
-    assert credential_site("github_pages", without_site) is None
-
-
 # -- The device's Sources in `memforge daemon status` --
 
 
@@ -570,7 +541,7 @@ def test_daemon_status_lists_each_source_this_device_runs_as_ready_or_waiting_wi
             {"id": "src-token", "name": "Token", "type": "jira", "config": JIRA_TOKEN_CONFIG},
             {"id": "src-cookie", "name": "Cookie", "type": "jira", "config": JIRA_COOKIE_CONFIG},
             {"id": "src-notion", "name": "Notes", "type": "notion", "config": {}},
-            {"id": "src-public", "name": "Docs", "type": "github_pages", "config": PUBLIC_PAGES_CONFIG},
+            {"id": "src-public", "name": "Docs", "type": "documentation_website", "config": PUBLIC_DOCS_CONFIG},
             {"id": "src-folder", "name": "Folder", "type": "local_markdown", "config": {"root": missing_folder}},
         ],
         contracts={**ours, "notion": ours["notion"] + 1},

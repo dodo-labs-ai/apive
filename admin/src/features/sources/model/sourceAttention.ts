@@ -16,6 +16,7 @@ export type SourceAttentionReason =
   | "account_mismatch"
   | "configuration_required"
   | "file_limit_exceeded"
+  | "site_sign_in"
   | "sync_failed"
   | "partially_synced"
   | "overdue"
@@ -28,6 +29,7 @@ export type SourceAttentionAction =
   | "sign_in"
   | "configure"
   | "configure_scope"
+  | "use_repository"
   | "retry"
   | "view_details"
   | "sync_now"
@@ -37,6 +39,8 @@ export type SourceAttentionAction =
 export interface SourceAttentionFix {
   action: SourceAttentionAction;
   actionLabel: string;
+  /** For Use the repository: the repository the site is read from, empty when its address names none. */
+  repoUrl?: string;
 }
 
 export type SourceAttention = {
@@ -181,6 +185,14 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
 
   if (activity?.state === "failed") {
     const presentation = presentSourceSyncActivity(activity, source.name, "items");
+    const signIn = presentation.siteSignIn;
+    if (signIn) {
+      // A documentation website behind a GitHub sign-in is read as a GitHub repository; no other sign-in can be used.
+      const base = { reason: "site_sign_in" as const, title: presentation.message, detail: presentation.detail };
+      return signIn.kind === "github"
+        ? { ...base, action: "use_repository", actionLabel: "Use the repository", repoUrl: signIn.repoUrl }
+        : { ...base, action: null, actionLabel: null };
+    }
     if (presentation.configureScope) {
       return {
         reason: "file_limit_exceeded",

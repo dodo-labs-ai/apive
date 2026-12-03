@@ -877,23 +877,23 @@ async def test_a_transition_stored_before_a_scope_field_was_added_matches_its_co
     assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
 
 
-class SitePages(JiraProject):
-    """The pages of a GitHub Pages subtree, listed as the repository's branch tree holds them."""
+class RepositoryFiles(JiraProject):
+    """The files of a GitHub repository, listed as the configured ref's tree holds them."""
 
     @classmethod
     def metadata(cls):
-        return replace(JiraProject.metadata(), name="github_pages", display_name="GitHub Pages")
+        return replace(JiraProject.metadata(), name="github_repo", display_name="GitHub Repository")
 
 
 @pytest.mark.asyncio
-async def test_a_branch_pinned_transition_stored_before_branch_was_a_scope_field_runs_and_completes(workspace):
-    """The stored target has no ``branch``; it reads the configured one, in both scopes."""
-    site = "https://pages.example.test/org/site"
-    pinned = {"sync_mode": "subtree", "root_url": f"{site}/guide", "auth_mode": "github_pat", "branch": "gh-pages"}
+async def test_a_ref_pinned_transition_stored_before_ref_was_a_scope_field_runs_and_completes(workspace):
+    """The stored target has no ``ref``; it reads the configured one, in both scopes."""
+    repo_url = "https://github.example.test/org/handbook"
+    pinned = {"repo_url": repo_url, "include_paths": ["guide"], "ref": "release"}
     await workspace.db.upsert_source(
         id=SOURCE_ID,
-        type="github_pages",
-        name="Pages",
+        type="github_repo",
+        name="Handbook",
         config_json=json.dumps(pinned),
         access_policy="workspace",
         owner_user_id="dev",
@@ -902,14 +902,14 @@ async def test_a_branch_pinned_transition_stored_before_branch_was_a_scope_field
         ProjectionScopeTransition(
             id=TRANSITION_ID,
             source_id=SOURCE_ID,
-            previous_scope={"sync_mode": "subtree", "root_url": f"{site}/docs"},
-            target_scope={"sync_mode": "subtree", "root_url": f"{site}/guide"},
+            previous_scope={"include_paths": ["docs"]},
+            target_scope={"include_paths": ["guide"]},
             created_at=OPENED_AT.isoformat(),
         )
     )
-    site_pages = SitePages(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    files = RepositoryFiles(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
 
-    state = await workspace.sync(site_pages)
+    state = await workspace.sync(files)
 
     assert state.last_sync_status == "success"
     assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED

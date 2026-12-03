@@ -205,7 +205,7 @@ def _hold_something(database: Database, source_id: str) -> None:
 def test_a_document_type_runs_on_both_executors_unless_its_items_exist_only_on_the_device() -> None:
     assert source_type_descriptor("confluence").executors == {"server", "device"}
     assert source_type_descriptor("notion").executors == {"server", "device"}
-    assert source_type_descriptor("github_pages").executors == {"server", "device"}
+    assert source_type_descriptor("documentation_website").executors == {"server", "device"}
     assert source_type_descriptor("local_markdown").executors == {"device"}
 
 

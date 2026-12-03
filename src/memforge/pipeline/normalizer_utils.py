@@ -20,7 +20,6 @@ import markdownify
 __all__ = [
     "html_to_markdown",
     "strip_boilerplate",
-    "annotate_code_blocks",
     "count_tokens",
 ]
 
@@ -168,42 +167,6 @@ def strip_boilerplate(md: str) -> str:
         return _RE_POST_STRIP_BLANK_LINES.sub("\n\n", text)
 
     return _clean_prose(md, clean)
-
-
-# ---------------------------------------------------------------------------
-# Code block annotation
-# ---------------------------------------------------------------------------
-
-# Match fenced code blocks: ```optional-lang\n...\n```
-_RE_CODE_BLOCK = re.compile(r"(```[^\n]*\n[\s\S]*?```)", re.MULTILINE)
-
-
-def annotate_code_blocks(md: str) -> str:
-    """Wrap fenced code blocks with markers so the LLM can distinguish code from prose.
-
-    The enricher prompt instructs the LLM to ignore content inside these markers
-    when extracting entities, preventing Java class names and code identifiers
-    from leaking into the entity list.
-
-    Parameters
-    ----------
-    md:
-        Markdown text, typically the output of ``html_to_markdown()`` +
-        ``strip_boilerplate()``.
-
-    Returns
-    -------
-    str
-        Markdown with code blocks wrapped in ``[CODE_BLOCK_START]`` /
-        ``[CODE_BLOCK_END]`` markers.
-    """
-    if not md or "```" not in md:
-        return md
-
-    return _RE_CODE_BLOCK.sub(
-        lambda m: f"[CODE_BLOCK_START]\n{m.group(0)}\n[CODE_BLOCK_END]",
-        md,
-    )
 
 
 # ---------------------------------------------------------------------------

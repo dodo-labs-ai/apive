@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { renderWithApi } from "@/test/renderWithApi";
 import { sourceTypeSchema } from "@/test/sourceTypeForms";
 import type { FieldValue } from "../model/configForm";
+import { SetupSitePageContext } from "../setupSitePage";
 import GitHubRepoPathsPicker from "./GitHubRepoPathsPicker";
 
 afterEach(() => {
@@ -90,3 +91,48 @@ test("the exclude picker suggests outdated folders and counts the files left to 
   expect(screen.queryByRole("button", { name: "+ docs/archive" })).not.toBeInTheDocument();
 });
 
+
+const PAGE = "https://pages.github.example.com/acme/docs/latest/guide/";
+
+test("opened for a Pages site's page, the include picker suggests the site's folder and names the page's file", async () => {
+  const onChange = vi.fn();
+  const { calls } = renderWithApi(
+    <SetupSitePageContext.Provider value={PAGE}>
+      <Picker fieldKey="include_paths" config={{ repo_url: "https://github.example.com/acme/docs", pat: "token-1" }} onChange={onChange} />
+    </SetupSitePageContext.Provider>,
+    { "POST /api/v1/genes/github_repo/browse-tree": () => ({ ...TREE, pages_source: { folder: "docs", page_file: "docs/guide.md" } }) },
+  );
+
+  expect(await screen.findByText("Suggested from the site")).toBeInTheDocument();
+  expect(screen.getByText("docs/guide.md")).toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
+  const browse = calls.find((request) => request.method === "POST")!;
+  expect(await browse.clone().json()).toMatchObject({ page_url: PAGE, config: { pat: "token-1" } });
+
+  await userEvent.click(screen.getByRole("button", { name: "+ docs" }));
+
+  expect(onChange).toHaveBeenLastCalledWith(["docs"]);
+  expect(screen.queryByRole("button", { name: "+ docs" })).not.toBeInTheDocument();
+  expect(screen.getByText("docs/guide.md")).toBeInTheDocument();
+});
+
+test("both pickers share the tree read for the site's page, and a site without a folder suggests nothing", async () => {
+  const { calls } = renderWithApi(
+    <SetupSitePageContext.Provider value={PAGE}>
+      <Picker fieldKey="exclude_paths" config={{ repo_url: "https://github.example.com/acme/docs" }} onChange={vi.fn()} />
+      <Picker fieldKey="include_paths" config={{ repo_url: "https://github.example.com/acme/docs" }} onChange={vi.fn()} />
+    </SetupSitePageContext.Provider>,
+    { "POST /api/v1/genes/github_repo/browse-tree": () => ({ ...TREE, pages_source: { folder: null, page_file: null } }) },
+  );
+
+  // The include picker reads the tree for the site's page at once; the exclude picker counts from that same tree.
+  expect(await screen.findByText("3 files ready to sync")).toBeInTheDocument();
+  expect(await calls.find((request) => request.method === "POST")!.clone().json()).toMatchObject({ page_url: PAGE });
+  expect(screen.queryByText("Suggested from the site")).not.toBeInTheDocument();
+  expect(screen.queryByText(/The page you pasted/)).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getAllByRole("button", { name: "Browse repository" })[0]!);
+
+  expect(await screen.findByRole("tree", { name: "Repository paths" })).toBeInTheDocument();
+  expect(calls.filter((request) => request.method === "POST")).toHaveLength(1);
+});

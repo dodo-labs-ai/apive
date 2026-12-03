@@ -2456,6 +2456,210 @@
         "title": "DismissedRelationDetail",
         "type": "object"
       },
+      "DocumentationSiteCheckRequest": {
+        "description": "A documentation site's URL, as the person pasted it: any page of the site.",
+        "properties": {
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "DocumentationSiteCheckRequest",
+        "type": "object"
+      },
+      "DocumentationSiteCheckResponse": {
+        "description": "Whether a documentation site opens for a reader without credentials, and how setup goes on.\n\n``opens``: the site is read as a documentation website from ``site_url``,\nits root, and ``sitemap_url`` is its sitemap when one answers.\n``github_sign_in``: a GitHub Pages site that needs a GitHub sign-in, read\nas a GitHub repository; ``repo_url`` names it when the URL does.\n``sign_in``: another sign-in, which a documentation website cannot use.\n``unreachable``: no answer, or another status. ``status`` is the HTTP\nstatus that decided the outcome. A member is null where it does not apply.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "opens",
+              "github_sign_in",
+              "sign_in",
+              "unreachable"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "repo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Url"
+          },
+          "site_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Url"
+          },
+          "sitemap_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sitemap Url"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "outcome",
+          "site_url",
+          "sitemap_url",
+          "repo_url",
+          "status"
+        ],
+        "title": "DocumentationSiteCheckResponse",
+        "type": "object"
+      },
+      "DocumentationSiteCheckResult": {
+        "additionalProperties": false,
+        "description": "A documentation site's URL requested from the user's computer, without credentials.\n\nThe same answer as the server's site check\n(``POST /api/v1/genes/documentation_website/site-check``), from the\ncomputer a My computer Source runs on, so a site reachable only inside\nthat computer's network is checked from there. ``outcome`` is\n``opens``, ``github_sign_in``, ``sign_in`` or ``unreachable``; the other\nmembers are null where they do not apply. A URL that is not HTTPS fails\nthe job with ``error``.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error Type"
+          },
+          "heartbeat_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Heartbeat Errors"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "opens",
+                  "github_sign_in",
+                  "sign_in",
+                  "unreachable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Outcome"
+          },
+          "repo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Repo Url"
+          },
+          "site_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Site Url"
+          },
+          "sitemap_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sitemap Url"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "DocumentationSiteCheckResult",
+        "type": "object"
+      },
       "EmbeddingModelHealthResponse": {
         "properties": {
           "configured": {
@@ -2915,6 +3119,39 @@
         "title": "GeneMetadataResponse",
         "type": "object"
       },
+      "GitHubRepoPagesSourceResponse": {
+        "description": "Where the Pages site keeps its pages: the folder to suggest, and the file that builds the pasted page.\n\n``folder`` is MkDocs' ``docs_dir``, else ``docs`` when the repository\nhas one, else null for the whole repository. ``page_file`` is null when\nthe tree holds no Markdown file at the page's path.",
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "page_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page File"
+          }
+        },
+        "required": [
+          "folder",
+          "page_file"
+        ],
+        "title": "GitHubRepoPagesSourceResponse",
+        "type": "object"
+      },
       "GitHubRepoTreeItemResponse": {
         "properties": {
           "path": {
@@ -2949,6 +3186,7 @@
         "type": "object"
       },
       "GitHubRepoTreeRequest": {
+        "description": "The repository to list, and the page of a GitHub Pages site built from it that setup was opened with.",
         "properties": {
           "config": {
             "additionalProperties": true,
@@ -2961,6 +3199,17 @@
             "minimum": 1.0,
             "title": "Limit",
             "type": "integer"
+          },
+          "page_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Url"
           },
           "source_id": {
             "anyOf": [
@@ -2981,6 +3230,7 @@
         "type": "object"
       },
       "GitHubRepoTreeResponse": {
+        "description": "The repository's paths at ``ref``; with a request's ``page_url``, where its Pages site keeps its pages.",
         "properties": {
           "count": {
             "title": "Count",
@@ -2992,6 +3242,16 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "pages_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GitHubRepoPagesSourceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ref": {
             "title": "Ref",
@@ -13703,9 +13963,51 @@
         ]
       }
     },
+    "/api/v1/genes/documentation_website/site-check": {
+      "post": {
+        "description": "Request a documentation site's URL from the server without credentials, and say how setup goes on.\n\nA server Source's setup asks it here; a My computer Source's setup\nruns the ``documentation_site_check`` job on the chosen computer\ninstead, so a site reachable only there is checked from there. A URL\nthat is not HTTPS answers 400 ``config_invalid`` on ``base_url``.",
+        "operationId": "check_documentation_site_api_v1_genes_documentation_website_site_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentationSiteCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentationSiteCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Documentation Site",
+        "tags": [
+          "genes"
+        ]
+      }
+    },
     "/api/v1/genes/github_repo/browse-tree": {
       "post": {
-        "description": "List selectable repository paths for the GitHub Repository source UI.\n\nThe tree is read with the Source's own client and TLS. A tree GitHub\ntruncates is walked folder by folder within\n``BROWSE_TREE_REQUEST_BUDGET`` requests; a larger repository answers\n400, and its paths are typed instead. A device Source answers 409\n``device_preview_unavailable``, because the server never reaches a\ndevice Source's provider.",
+        "description": "List selectable repository paths for the GitHub Repository source UI.\n\nThe tree is read with the Source's own client and TLS. A tree GitHub\ntruncates is walked folder by folder within\n``BROWSE_TREE_REQUEST_BUDGET`` requests; a larger repository answers\n400, and its paths are typed instead. A device Source answers 409\n``device_preview_unavailable``, because the server never reaches a\ndevice Source's provider. With ``page_url``, a page of a GitHub Pages\nsite that needs a sign-in, the answer also says where the site keeps\nits pages (``pages_source``), which setup suggests as the include path.",
         "operationId": "browse_github_repo_tree_api_v1_genes_github_repo_browse_tree_post",
         "requestBody": {
           "content": {

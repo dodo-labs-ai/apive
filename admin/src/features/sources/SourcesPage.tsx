@@ -198,7 +198,7 @@ export function SourcesPage() {
                 description={item.title}
                 action={
                   item.action === null ? undefined : (
-                    <Button size="sm" variant="outline" disabled={!actions.attentionControl(item.action, source, item.actionLabel).enabled} onClick={() => actions.runAttention(item.action, source)}>
+                    <Button size="sm" variant="outline" disabled={!actions.attentionControl(item.action, source, item.actionLabel).enabled} onClick={() => actions.runAttention(item, source)}>
                       {actions.attentionControl(item.action, source, item.actionLabel).label}
                     </Button>
                   )

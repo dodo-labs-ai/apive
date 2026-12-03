@@ -28,7 +28,7 @@ TEXTUAL_BUILTIN_SOURCE_TYPES = (
     "confluence",
     "jira",
     "github_repo",
-    "github_pages",
+    "documentation_website",
     "local_markdown",
     "notion",
     "teams",
@@ -170,9 +170,9 @@ def _projection_inputs(
             "file_lineage_id": "file-77",
         }
         target_observation_type = "file_content"
-    elif source_type == "github_pages":
-        item_id = "github-page-guide"
-        source_url = "https://docs.example.test/guide/"
+    elif source_type == "documentation_website":
+        item_id = "web-page-guide"
+        source_url = "https://docs.example.test/guide"
         extra = {"canonical_url": source_url}
         target_observation_type = "page_content"
     elif source_type == "local_markdown":

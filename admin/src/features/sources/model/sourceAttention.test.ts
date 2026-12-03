@@ -102,6 +102,30 @@ describe("sourceAttention", () => {
     });
   });
 
+  test.each([
+    [
+      "This site needs a sign-in. Read it from its repository at https://github.example.test/acme/handbook.",
+      { title: "This site needs a sign-in", detail: "Read it from its repository.", action: "use_repository", actionLabel: "Use the repository", repoUrl: "https://github.example.test/acme/handbook" },
+    ],
+    [
+      // A privately published site's address names no repository.
+      "This site needs a sign-in. Read it from its repository.",
+      { title: "This site needs a sign-in", action: "use_repository", actionLabel: "Use the repository", repoUrl: "" },
+    ],
+    [
+      "This site needs a sign-in, which MemForge cannot use for a website.",
+      { title: "This site needs a sign-in", detail: "MemForge cannot use a sign-in for a website.", action: null, actionLabel: null },
+    ],
+  ])("a documentation website run that met a sign-in says so: %s", (message, expected) => {
+    const attention = sourceAttention({
+      source: makeSource({ type: "documentation_website" }),
+      readiness: null,
+      activity: { state: "failed", error: { message } },
+      now: NOW,
+    });
+    expect(attention).toMatchObject({ reason: "site_sign_in", ...expected });
+  });
+
   test("other failures offer a retry", () => {
     const attention = sourceAttention({ source: makeSource(), readiness: null, activity: { state: "failed", error: { message: "boom" } }, now: NOW });
     expect(attention).toMatchObject({ reason: "sync_failed", action: "retry" });

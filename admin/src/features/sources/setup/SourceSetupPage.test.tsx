@@ -1490,26 +1490,26 @@ test("a server source's card names the site the server reports for it before the
   expect(within(card).getByRole("radio", { name: "Every Confluence source at wiki.example.com" })).toBeChecked();
 });
 
-const PAGES_HOST = "https://pages.github.example.com";
-const HANDBOOK_PAGE = `${PAGES_HOST}/acme/handbook/start/`;
+const REPO_HOST = "https://github.example.com";
+const HANDBOOK_REPO = `${REPO_HOST}/acme/handbook`;
 
-/** Config-check as the server answers a GitHub Pages configuration: the site is the host of the page it syncs. */
-async function pagesCheck(request: Request) {
+/** Config-check as the server answers a GitHub repository configuration: the site is the host of the repository. */
+async function repoCheck(request: Request) {
   const { config } = (await request.clone().json()) as { config: Record<string, unknown> };
-  return { ...NO_ISSUES, credential_site: originOf(config.page_url) };
+  return { ...NO_ISSUES, credential_site: originOf(config.repo_url) };
 }
 
-/** The viewer's computer, which keeps the GitHub Pages token for the Pages host that one other source there uses. */
-function keepsPagesToken() {
-  return makeLocalSyncStatus([makeDevice({ site_tokens: [{ source_type: "github_pages", origin: PAGES_HOST, sources: 1 }] })]);
+/** The viewer's computer, which keeps the GitHub repository token for the host that one other source there uses. */
+function keepsRepoToken() {
+  return makeLocalSyncStatus([makeDevice({ site_tokens: [{ source_type: "github_repo", origin: REPO_HOST, sources: 1 }] })]);
 }
 
-/** A new GitHub Pages source on My computer, on its connection step. */
-async function startPagesSourceOnMyComputer(routes: Record<string, Route> = {}) {
-  const rendered = renderSetup("/sources/new/github_pages", {
+/** A new GitHub repository source on My computer, on its connection step. */
+async function startRepoSourceOnMyComputer(routes: Record<string, Route> = {}) {
+  const rendered = renderSetup("/sources/new/github_repo", {
     routes: {
-      "POST /api/v1/genes/github_pages/config-check": pagesCheck,
-      "GET /api/cloud/local-agent/status": () => keepsPagesToken(),
+      "POST /api/v1/genes/github_repo/config-check": repoCheck,
+      "GET /api/cloud/local-agent/status": () => keepsRepoToken(),
       ...routes,
     },
   });
@@ -1517,11 +1517,11 @@ async function startPagesSourceOnMyComputer(routes: Record<string, Route> = {}) 
   return rendered;
 }
 
-test("a new GitHub Pages source's card says Use it for comes once the pages to sync name the site", async () => {
-  await startPagesSourceOnMyComputer();
+test("a new GitHub repository source's card says Use it for comes once the repository URL names the site", async () => {
+  await startRepoSourceOnMyComputer();
 
   const card = await screen.findByRole("region", { name: "Your computer" });
-  // The site is the host of the page URL on the next step, so the card asks nothing about it yet.
+  // No repository URL names the site yet, so the card asks nothing about it.
   expect(within(card).queryByRole("radiogroup", { name: "Use it for" })).not.toBeInTheDocument();
   expect(within(card).queryByText("Uses Alex's MacBook's token")).not.toBeInTheDocument();
   expect(within(card).getByLabelText("Personal Access Token")).toHaveAccessibleDescription(
@@ -1529,18 +1529,16 @@ test("a new GitHub Pages source's card says Use it for comes once the pages to s
   );
 });
 
-test("a second GitHub Pages source at a host whose token the computer keeps uses it once its page URL names the site", async () => {
-  await startPagesSourceOnMyComputer();
-  await next();
-  await userEvent.type(await screen.findByLabelText("Page URL"), HANDBOOK_PAGE);
+test("a second GitHub repository source at a host whose token the computer keeps uses it once its URL names the site", async () => {
+  await startRepoSourceOnMyComputer();
+  await userEvent.type(await screen.findByLabelText("Repository URL"), HANDBOOK_REPO);
   await userEvent.tab();
-  await userEvent.click(screen.getByRole("button", { name: "Back" }));
 
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(await within(card).findByText("Uses Alex's MacBook's token")).toBeInTheDocument();
   expect(
     within(card).getByText(
-      "Alex's MacBook keeps one GitHub Pages token for pages.github.example.com, which 1 source uses. This source uses it too once saved, and Alex's MacBook checks it then.",
+      "Alex's MacBook keeps one GitHub Repository token for github.example.com, which 1 source uses. This source uses it too once saved, and Alex's MacBook checks it then.",
     ),
   ).toBeInTheDocument();
   expect(within(card).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
@@ -1549,42 +1547,47 @@ test("a second GitHub Pages source at a host whose token the computer keeps uses
 test("Create source with a token typed before the site was known opens the card to choose Use it for, then saves", async () => {
   let sources: Source[] = [];
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  const { calls } = await startPagesSourceOnMyComputer({
+  // The server names the site only in the check before save, as for a site the form has no field for.
+  let siteNamed = false;
+  const { calls } = await startRepoSourceOnMyComputer({
     ...setupJobRoutes(tokenEntryJobs(), created),
-    "GET /api/cloud/local-agent/status": () => keepsPagesToken(),
+    "POST /api/v1/genes/github_repo/config-check": (request: Request) =>
+      siteNamed ? repoCheck(request) : { ...NO_ISSUES, credential_site: null },
+    "GET /api/cloud/local-agent/status": () => keepsRepoToken(),
     "GET /api/v1/sources": () => ({ data: sources }),
     "POST /api/v1/sources": () => {
       sources = [
         deviceSource(
           "secret",
-          { id: "src-new", type: "github_pages", name: "Handbook", config: { auth_mode: "github_pat", page_url: HANDBOOK_PAGE } },
-          PAGES_HOST,
+          { id: "src-new", type: "github_repo", name: "Handbook", config: { repo_url: HANDBOOK_REPO } },
+          REPO_HOST,
         ),
       ];
-      return { ...CREATED, type: "github_pages", name: "Handbook" };
+      return { ...CREATED, type: "github_repo", name: "Handbook" };
     },
   });
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
+  await userEvent.type(screen.getByLabelText("Repository URL"), HANDBOOK_REPO);
   await next();
-  await userEvent.type(await screen.findByLabelText("Page URL"), HANDBOOK_PAGE);
+  siteNamed = true;
   await createNamed("Handbook");
 
   // The check before save names the site, whose kept token the typed one would replace: the card shows it first.
   expect(await screen.findByText("Choose which sources use the token")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Documentation site/ })).toHaveAttribute("aria-current", "step");
+  expect(screen.getByRole("button", { name: /^Repository access/ })).toHaveAttribute("aria-current", "step");
   const card = screen.getByRole("region", { name: "Your computer" });
   expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
-  expect(within(card).getByRole("radio", { name: "Every GitHub Pages source at pages.github.example.com" })).toBeChecked();
+  expect(within(card).getByRole("radio", { name: "Every GitHub Repository source at github.example.com" })).toBeChecked();
   expect(within(card).getByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
-    "Replaces the token Alex's MacBook keeps for pages.github.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
+    "Replaces the token Alex's MacBook keeps for github.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
   );
   expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
 
-  // The warning belongs to the card, so the pages step does not show it.
+  // The warning belongs to the card, so the files step does not show it.
   await next();
-  expect(await screen.findByLabelText("Page URL")).toBeInTheDocument();
+  expect(await screen.findByLabelText("Folders or Files")).toBeInTheDocument();
   expect(screen.queryByText("Choose which sources use the token")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /^Documentation site/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Repository access/ }));
 
   // Kept for this source alone, the token leaves the site's kept token as it is; choosing answers the warning.
   await userEvent.click(within(await screen.findByRole("region", { name: "Your computer" })).getByRole("radio", { name: "This source only" }));
@@ -2400,4 +2403,420 @@ test("an offline computer the person no longer uses is removed after they confir
   await userEvent.click(screen.getByRole("button", { name: "Remove" }));
 
   await waitFor(() => expect(requestsTo(calls, "DELETE", "/api/cloud/local-agent/devices/dev-old")).toHaveLength(1));
+});
+
+const DOCS_ROOT = "https://docs.example.com/handbook/";
+const DOCS_PAGE = "https://docs.example.com/handbook/guides/deploy/";
+const PAGES_PAGE = "https://pages.github.example.com/acme/handbook/latest/guides/deploy/";
+const SITE_OPENS = { outcome: "opens", site_url: DOCS_ROOT, sitemap_url: `${DOCS_ROOT}sitemap.xml`, repo_url: null, status: 200 };
+const GITHUB_SIGN_IN = {
+  outcome: "github_sign_in",
+  site_url: null,
+  sitemap_url: null,
+  repo_url: "https://github.example.com/acme/handbook",
+  status: null,
+};
+
+/** The routes of a new documentation website whose site check answers `answer`, from the server. */
+function documentationSiteRoutes(answer: Record<string, unknown>): Record<string, Route> {
+  return {
+    "POST /api/v1/genes/documentation_website/config-check": () => NO_ISSUES,
+    "POST /api/v1/genes/documentation_website/site-check": () => answer,
+  };
+}
+
+async function pasteSiteUrl(url: string) {
+  await userEvent.type(await screen.findByLabelText("Site URL"), url);
+  await userEvent.tab();
+}
+
+test("a pasted page is checked as Site URL is left: the site's root replaces it, and the page becomes the scope", async () => {
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: { ...documentationSiteRoutes(SITE_OPENS), "POST /api/v1/sources": () => ({ ...CREATED, type: "documentation_website" }) },
+  });
+
+  await pasteSiteUrl(DOCS_PAGE);
+
+  expect(await screen.findByText("The site opens without a sign-in.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT);
+  // The form says what it filled in for the person.
+  expect(screen.getByLabelText("Site URL")).toHaveAccessibleDescription(
+    expect.stringContaining("Set to the site's root. The page you pasted is in Pages to sync."),
+  );
+  expect(await bodyOf(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toEqual({ url: DOCS_PAGE });
+  await next();
+  expect(await screen.findByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
+  // Site URL's own check answered already, so Next asked nothing more.
+  expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(1);
+  expect(screen.getByLabelText("Page URLs")).toBeInTheDocument();
+  expect(screen.getByText(DOCS_PAGE)).toBeInTheDocument();
+  await createNamed("Handbook");
+
+  expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({
+    type: "documentation_website",
+    executor: "server",
+    config: { base_url: DOCS_ROOT, page_scope: "selected_pages", page_urls: [DOCS_PAGE], sitemap_authoritative: true },
+  });
+});
+
+test("Site URL edited after the check fills it keeps the edit and the scope, and the check only says it opens", async () => {
+  const { calls } = renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(SITE_OPENS) });
+  await pasteSiteUrl(DOCS_PAGE);
+  await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT));
+
+  await userEvent.clear(screen.getByLabelText("Site URL"));
+  await pasteSiteUrl("https://docs.example.com/");
+
+  await waitFor(() => expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(2));
+  expect(screen.getByLabelText("Site URL")).toHaveValue("https://docs.example.com/");
+  await next();
+  expect(await screen.findByText(DOCS_PAGE)).toBeInTheDocument();
+});
+
+test("a site that needs a GitHub sign-in stops step 1, and Use the repository opens a GitHub repository for it", async () => {
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(GITHUB_SIGN_IN),
+      "POST /api/v1/genes/github_repo/config-check": () => NO_ISSUES,
+    },
+  });
+  await pasteSiteUrl(PAGES_PAGE);
+
+  expect(await screen.findByText("This site needs a GitHub sign-in")).toBeInTheDocument();
+  expect(screen.getByText("MemForge reads it from its repository.")).toBeInTheDocument();
+  await next();
+  expect(screen.getByRole("heading", { name: "Documentation site" })).toBeInTheDocument();
+  const siteUrl = screen.getByLabelText("Site URL");
+  await waitFor(() => expect(siteUrl).toHaveFocus());
+  // Focus lands on a field that says why the step stopped, and the step counts it as the step's issue.
+  expect(siteUrl).toHaveAttribute("aria-invalid", "true");
+  expect(siteUrl).toHaveAccessibleDescription(expect.stringContaining("This site needs a GitHub sign-in"));
+  expect(screen.getByRole("button", { name: "Documentation site, 1 issue" })).toHaveAttribute("aria-current", "step");
+
+  await userEvent.click(screen.getByRole("button", { name: "Use the repository" }));
+
+  expect(await screen.findByRole("heading", { name: "Add GitHub Repository" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
+  expect(screen.getByRole("radio", { name: /Server/ })).toBeChecked();
+  expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+});
+
+test.each([
+  [
+    "a sign-in MemForge cannot use",
+    { outcome: "sign_in", site_url: null, sitemap_url: null, repo_url: null, status: 401 },
+    "This site needs a sign-in",
+    "MemForge cannot use a sign-in for a website. Enter the URL of a site that opens without one.",
+  ],
+  [
+    "no answer",
+    { outcome: "unreachable", site_url: null, sitemap_url: null, repo_url: null, status: 404 },
+    "The site answered HTTP 404",
+    "Check the URL, or run this source on a computer that can reach the site.",
+  ],
+])("a site with %s shows why, with no action, and Next waits", async (_, answer, title, message) => {
+  renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(answer) });
+  await pasteSiteUrl(DOCS_PAGE);
+
+  expect(await screen.findByText(title)).toBeInTheDocument();
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use the repository" })).not.toBeInTheDocument();
+  await next();
+  expect(screen.getByRole("heading", { name: "Documentation site" })).toBeInTheDocument();
+});
+
+test("Next checks a site nobody left Site URL for before step 2 opens", async () => {
+  const { calls } = renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(SITE_OPENS) });
+  await userEvent.type(await screen.findByLabelText("Site URL"), DOCS_ROOT);
+
+  await next();
+
+  expect(await screen.findByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
+  expect(await bodyOf(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toEqual({ url: DOCS_ROOT });
+});
+
+const SITE_SIGN_IN = { outcome: "sign_in", site_url: null, sitemap_url: null, repo_url: null, status: 401 };
+
+test("Create returns to step 1 when Site URL was changed since to a site that does not open", async () => {
+  let answer: Record<string, unknown> = SITE_OPENS;
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: { ...documentationSiteRoutes(SITE_OPENS), "POST /api/v1/genes/documentation_website/site-check": () => answer },
+  });
+  await pasteSiteUrl(DOCS_PAGE);
+  await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT));
+  await next();
+  await next();
+  expect(await screen.findByLabelText("Source name")).toBeInTheDocument();
+
+  answer = SITE_SIGN_IN;
+  const rail = within(screen.getByRole("navigation", { name: "Setup steps" }));
+  await userEvent.click(rail.getByRole("button", { name: /Documentation site/ }));
+  await userEvent.clear(await screen.findByLabelText("Site URL"));
+  await pasteSiteUrl("https://docs.example.com/private/");
+  expect(await screen.findByText("This site needs a sign-in")).toBeInTheDocument();
+  await userEvent.click(rail.getByRole("button", { name: /Details/ }));
+  await userEvent.type(await screen.findByLabelText("Source name"), "Handbook");
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  expect(await screen.findByRole("heading", { name: "Documentation site" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveFocus());
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+});
+
+test("a create the server refuses because the site no longer opens shows the site check's answer once, at Site URL", async () => {
+  let answer: Record<string, unknown> = SITE_OPENS;
+  const refusal = "This site needs a sign-in, which MemForge cannot use for a website.";
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      "POST /api/v1/genes/documentation_website/site-check": () => answer,
+      "POST /api/v1/sources": () => {
+        answer = SITE_SIGN_IN;
+        return errorResponse(400, { code: "config_invalid", message: refusal, fields: [{ key: "base_url", message: refusal }] });
+      },
+    },
+  });
+  await pasteSiteUrl(DOCS_PAGE);
+  await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT));
+  await next();
+  await createNamed("Handbook");
+
+  expect(await screen.findByText("This site needs a sign-in")).toBeInTheDocument();
+  const siteUrl = screen.getByLabelText("Site URL");
+  await waitFor(() => expect(siteUrl).toHaveFocus());
+  expect(siteUrl).toHaveAttribute("aria-invalid", "true");
+  // The site was asked again, and its status is the one message at Site URL.
+  expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(2);
+  expect(screen.queryByText(refusal)).not.toBeInTheDocument();
+});
+
+test("on My computer the site is checked by the chosen computer, and a GitHub sign-in opens the repository there", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      "POST /api/v1/genes/github_repo/config-check": () => NO_ISSUES,
+      ...setupJobRoutes(
+        { documentation_site_check: { status: "succeeded", result: { operation: "documentation_site_check", ...GITHUB_SIGN_IN } } },
+        created,
+      ),
+    },
+  });
+  await chooseMyComputer();
+  await pasteSiteUrl(PAGES_PAGE);
+
+  expect(await screen.findByText("This site needs a GitHub sign-in")).toBeInTheDocument();
+  expect(created).toEqual([
+    {
+      source_id: "",
+      source_type: "documentation_website",
+      operation: "documentation_site_check",
+      payload: { url: PAGES_PAGE },
+      device_id: "dev-1",
+    },
+  ]);
+  expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Use the repository" }));
+
+  expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
+  expect(screen.getByRole("radio", { name: /My computer/ })).toBeChecked();
+  expect(await screen.findByRole("region", { name: "Your computer" })).toBeInTheDocument();
+});
+
+test("a computer that is not ready checks nothing: its card says what it needs, and Next waits for it", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      ...setupJobRoutes({}, created),
+      "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice({ status: "offline" })]),
+    },
+  });
+  await chooseMyComputer();
+  await pasteSiteUrl(DOCS_PAGE);
+
+  expect(await screen.findByText("The site is checked from Alex's MacBook once it is ready. Its status is below.")).toBeInTheDocument();
+  expect(screen.queryByText("Could not check the site")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Site URL")).not.toHaveAttribute("aria-invalid");
+  await next();
+  expect(screen.getByRole("heading", { name: "Documentation site" })).toBeInTheDocument();
+  expect(await screen.findByText("Next waits for the computer that checks the site. Its status is above.")).toBeInTheDocument();
+  await waitFor(() => expect(document.getElementById("source-computer")).toContainElement(document.activeElement as HTMLElement));
+  expect(created).toEqual([]);
+});
+
+test("with no computer chosen, Next moves to the computer choice instead of Site URL", async () => {
+  renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      "GET /api/cloud/local-agent/status": () =>
+        makeLocalSyncStatus([makeDevice(), makeDevice({ device_id: "dev-2", name: "Office desktop" })]),
+    },
+  });
+  await chooseMyComputer();
+  await pasteSiteUrl(DOCS_PAGE);
+  expect(await screen.findByText("The site is checked from the computer that runs this source. Choose it below.")).toBeInTheDocument();
+
+  await next();
+
+  await waitFor(() => expect(screen.getByRole("radio", { name: /Alex's MacBook/ })).toHaveFocus());
+});
+
+test("a site that did not answer is asked again by Check again", async () => {
+  let answer: Record<string, unknown> = { outcome: "unreachable", site_url: null, sitemap_url: null, repo_url: null, status: 503 };
+  const { calls } = renderSetup("/sources/new/documentation_website", {
+    routes: { ...documentationSiteRoutes(SITE_OPENS), "POST /api/v1/genes/documentation_website/site-check": () => answer },
+  });
+  await pasteSiteUrl(DOCS_ROOT);
+  expect(await screen.findByText("The site answered HTTP 503")).toBeInTheDocument();
+
+  answer = SITE_OPENS;
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+  const opens = await screen.findByText("The site opens without a sign-in.");
+  expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(2);
+  // Check again left with its notice, so focus moved to the status that answers it.
+  expect(opens.closest("#config-base_url-site-check")).toHaveFocus();
+});
+
+test("a check the server could not run says so in plain words, never the server's error text", async () => {
+  renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      "POST /api/v1/genes/documentation_website/site-check": () => new Response("Internal Server Error", { status: 500 }),
+    },
+  });
+
+  await pasteSiteUrl(DOCS_ROOT);
+
+  expect(await screen.findByText("Could not check the site")).toBeInTheDocument();
+  expect(screen.getByText("MemForge could not run the check. Check again.")).toBeInTheDocument();
+  expect(screen.queryByText(/Internal Server Error/)).not.toBeInTheDocument();
+  // A check that could not run says nothing about the URL, so Site URL stays valid and is described by the status.
+  const siteUrl = screen.getByLabelText("Site URL");
+  expect(siteUrl).not.toHaveAttribute("aria-invalid");
+  expect(siteUrl).toHaveAccessibleDescription(expect.stringContaining("Could not check the site"));
+});
+
+test("Where it runs on a documentation website says which network reads the site, since it has no credential", async () => {
+  renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(SITE_OPENS) });
+
+  expect(await screen.findByRole("radio", { name: /Server/ })).toHaveAccessibleDescription("The server reads the site.");
+  expect(screen.getByRole("radio", { name: /My computer/ })).toHaveAccessibleDescription(
+    "Your computer reads the site, for a site only its network reaches.",
+  );
+  expect(screen.queryByText(/credential/)).not.toBeInTheDocument();
+});
+
+test("on My computer an address that is not HTTPS is refused once, at Site URL, and never checked", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  renderSetup("/sources/new/documentation_website", {
+    routes: {
+      ...documentationSiteRoutes(SITE_OPENS),
+      "POST /api/v1/genes/documentation_website/config-check": () => ({
+        ...NO_ISSUES,
+        issues: [{ key: "base_url", message: "Enter the site's address as an https:// URL" }],
+      }),
+      ...setupJobRoutes({ documentation_site_check: { status: "failed", result: { error: "Enter the site's address as an https:// URL" }, last_error: "Enter the site's address as an https:// URL" } }, created),
+    },
+  });
+  await chooseMyComputer();
+  await pasteSiteUrl("http://docs.example.com/handbook/");
+  await next();
+
+  expect(await screen.findAllByText("Enter the site's address as an https:// URL")).toHaveLength(1);
+  expect(screen.queryByText("Could not check the site")).not.toBeInTheDocument();
+  expect(created).toEqual([]);
+});
+
+test("a documentation website's settings never check its site", async () => {
+  const { calls } = renderSetup("/sources/src-docs/settings", {
+    sources: [
+      makeSource({
+        id: "src-docs",
+        type: "documentation_website",
+        name: "Handbook",
+        config: { base_url: DOCS_ROOT, page_scope: "whole_site" },
+      }),
+    ],
+    routes: documentationSiteRoutes(SITE_OPENS),
+  });
+
+  expect(await screen.findByLabelText("Source name")).toBeInTheDocument();
+  expect(screen.getByText(DOCS_ROOT)).toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toHaveLength(0);
+});
+
+test("a GitHub repository opened for a sign-in site suggests the site's folder once the server reads the repository", async () => {
+  const path = `/sources/new/github_repo?${new URLSearchParams({
+    repo_url: "https://github.example.com/acme/handbook",
+    page_url: PAGES_PAGE,
+    executor: "server",
+  })}`;
+  const { calls } = renderSetup(path, {
+    routes: {
+      "POST /api/v1/genes/github_repo/config-check": () => NO_ISSUES,
+      "POST /api/v1/genes/github_repo/browse-tree": () => ({
+        source_type: "github_repo",
+        ref: "main",
+        count: 2,
+        truncated: false,
+        items: [
+          { path: "docs", type: "tree" },
+          { path: "docs/guides/deploy.md", type: "blob", size: 10 },
+        ],
+        pages_source: { folder: "docs", page_file: "docs/guides/deploy.md" },
+      }),
+    },
+  });
+
+  expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
+  expect(screen.getByLabelText("Repository URL")).toHaveAccessibleDescription(expect.stringContaining("Filled from the site's check."));
+  await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-1");
+  await next();
+
+  expect(await screen.findByText("Suggested from the site")).toBeInTheDocument();
+  expect(screen.getByText("docs/guides/deploy.md")).toBeInTheDocument();
+  expect(await bodyOf(calls, "POST", "/api/v1/genes/github_repo/browse-tree")).toMatchObject({
+    page_url: PAGES_PAGE,
+    config: { repo_url: "https://github.example.com/acme/handbook", pat: "token-1" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "+ docs" }));
+  expect(screen.getByText("docs")).toBeInTheDocument();
+});
+
+test("a GitHub repository opened for a privately published site asks for the repository the site is published from", async () => {
+  const path = `/sources/new/github_repo?${new URLSearchParams({ repo_url: "", page_url: "https://abc123.pages.github.io/guide/", executor: "server" })}`;
+  renderSetup(path, { routes: { "POST /api/v1/genes/github_repo/config-check": () => NO_ISSUES } });
+
+  const repoUrl = await screen.findByLabelText("Repository URL");
+  expect(repoUrl).toHaveValue("");
+  expect(repoUrl).toHaveAccessibleDescription(expect.stringContaining("Enter the repository the site is published from."));
+});
+
+test("a GitHub repository opened for a sign-in site on My computer prefills only its repository", async () => {
+  const path = `/sources/new/github_repo?${new URLSearchParams({
+    repo_url: "https://github.example.com/acme/handbook",
+    page_url: PAGES_PAGE,
+    executor: "device",
+    device: "dev-desktop",
+  })}`;
+  const { calls } = renderSetup(path, {
+    routes: {
+      "POST /api/v1/genes/github_repo/config-check": () => NO_ISSUES,
+      "GET /api/cloud/local-agent/status": () =>
+        makeLocalSyncStatus([makeDevice(), makeDevice({ device_id: "dev-desktop", name: "Alex's desktop" })]),
+    },
+  });
+
+  expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
+  expect(screen.getByRole("radio", { name: /My computer/ })).toBeChecked();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).getByText("Alex's desktop")).toBeInTheDocument();
+  await next();
+
+  expect(await screen.findByLabelText("Folders or Files")).toBeInTheDocument();
+  expect(screen.queryByText("Suggested from the site")).not.toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/genes/github_repo/browse-tree")).toHaveLength(0);
 });

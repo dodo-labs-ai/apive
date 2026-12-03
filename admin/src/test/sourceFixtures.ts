@@ -132,7 +132,7 @@ export function makeDevice(overrides: Partial<LocalSyncDevice> = {}): LocalSyncD
     version: "0.2.0b7",
     status: "online",
     last_seen_at: "2026-11-27T10:00:00Z",
-    acquisition_contracts: { confluence: 2, jira: 2, notion: 2, github_pages: 2, github_repo: 2 },
+    acquisition_contracts: { confluence: 2, jira: 2, notion: 2, documentation_website: 1, github_repo: 2 },
     site_tokens: [],
     ...overrides,
   };
@@ -147,6 +147,6 @@ export function makeLocalSyncStatus(devices: LocalSyncDevice[] = [makeDevice()])
     stale_after_seconds: 90,
     devices,
     sources: [],
-    server: { version: "0.2.0b7", acquisition_contracts: { confluence: 2, jira: 2, notion: 2, github_pages: 2, github_repo: 2 } },
+    server: { version: "0.2.0b7", acquisition_contracts: { confluence: 2, jira: 2, notion: 2, documentation_website: 1, github_repo: 2 } },
   };
 }

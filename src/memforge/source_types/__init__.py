@@ -40,7 +40,7 @@ __all__ = [
 
 _BUILTIN_SOURCE_TYPES = (
     "confluence",
-    "github_pages",
+    "documentation_website",
     "github_repo",
     "jira",
     "local_markdown",

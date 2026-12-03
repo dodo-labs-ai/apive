@@ -1,0 +1,10 @@
+{
+  "name": "Quality snapshot: documentation_website",
+  "config": {
+    "base_url": "https://acme.github.io/kestrel/",
+    "page_scope": "selected_pages",
+    "page_urls": [
+      "https://acme.github.io/kestrel/handbook/on-call/"
+    ]
+  }
+}

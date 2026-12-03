@@ -30,34 +30,72 @@
   Details. `GET /api/v1/genes/{name}/config-schema` marks the fields that
   name what a source reads with `fields[].namespace`.
 
-- A computer now checks a GitHub Pages Source's token by reading the
-  repository the site is published from, the way its runs read every page,
-  and no longer asks the site itself. A private Enterprise Pages site signs
-  readers in with a browser session and sends a token to GitHub's login
-  page, so Save token and Save changes on My computer failed with an
-  unexpected error for every private GitHub Pages site, whatever the token.
+- A documentation website is a new source type that replaces GitHub Pages.
+  Paste a page's address: MemForge requests it the way a reader's browser
+  does, without any credential, and finds the site's root and sitemap, also
+  for a GitHub Pages site and a versioned site such as one `mike` publishes
+  under `/latest/`. Sync the whole site, one section or selected pages. Each
+  page is read as its readers see it, under its generator's rules (MkDocs
+  Material, Docusaurus, Sphinx, Hugo Docsy and Just the Docs, or a generic
+  reading for any other site), or from the Markdown the site publishes for
+  it through `<link rel="alternate" type="text/markdown">` or `llms.txt`.
+  A page's own images become its artifacts. A site that sends its reader to
+  a sign-in is refused at setup, and a run that meets one fails at once
+  without a retry; a GitHub Pages site behind a sign-in is read from its
+  repository as a GitHub repository source instead, which the failed
+  source offers as Use the repository. The setup check is
+  `POST /api/v1/genes/documentation_website/site-check` for a server source
+  and the `documentation_site_check` job on the chosen computer for a My
+  computer source. Every install now includes the page converter,
+  `html-to-markdown`, held to its 3.20 series, the newest with builds for
+  macOS 11 to 14, so `pipx`, `uv tool` and `memforge upgrade` install it
+  without a Rust toolchain on any supported macOS.
 
-- A GitHub Pages Source on My computer keeps its token for its site, the
-  Pages host its page URL names, so the GitHub Pages sources at one host
-  share one token on a computer, as Jira, Confluence and GitHub repository
-  sources at one site do. Configure now learns a Source's site from the
-  server, which names it when a field is left, when the settings open and
-  before save, so the chosen computer's card offers Use it for, and says
-  when the computer already keeps the site's token, also for a site the form
-  has no field for, such as a GitHub Pages site root. Until the site is
-  known, the line under the token fields says the choice comes once the
-  source's settings name its site. When the check before save names a site
-  the card did not show while a token is typed, Create source or Save
-  changes opens the card instead of saving, so the token never replaces a
-  kept one unseen. Before, the browser read the site from the form's own URL
-  field, so a GitHub Pages Source's card kept a typed token for that source
-  alone, and a site first named at save went unseen. A GitHub Pages Source's
-  `base_url` can no longer change (409
-  `source_provider_namespace_immutable`); one stored without it fills it on
-  its next save. A computer runs GitHub Pages Sources only once it is on
-  this release, which the Source shows as Update local sync until then, and
-  a GitHub Pages Source already on a computer with a token of its own asks
-  for the token once more, because that token was kept for no site.
+  The `github_pages` source type is removed. The upgrade, after its
+  recovery point, deletes every GitHub Pages source
+  as deleting a source does, retiring the memories only it supported, and
+  logs each source's name and site. Each owner must add every such site
+  again, as a documentation website, or as a GitHub repository when the
+  site needs a sign-in. Its Documents are new ones, so their memories are
+  extracted again.
+
+- Adding a documentation website starts from Site URL. The site is checked
+  when Site URL is left and again on Next, from where the source runs: the
+  server, or the chosen computer on My computer. The first check that finds
+  the site replaces the pasted address with the site's root, keeps a pasted
+  page as the page to sync, and turns on removing pages missing from the
+  sitemap when the site has one; step 1 moves on only once the site opens.
+  A site that needs a GitHub sign-in offers Use the repository, which opens
+  a new GitHub repository source with the repository, the pasted page and
+  where it runs filled in. On the server, once the repository can be read,
+  its folder picker suggests the folder the site is built from (MkDocs'
+  `docs_dir`, else `docs`) and names the file that builds the pasted page;
+  nothing is chosen until it is confirmed. `POST
+  /api/v1/genes/github_repo/browse-tree` takes an optional `page_url` and
+  then answers `pages_source`.
+
+- A GitHub repository source now reads the images a Markdown file shows,
+  when the repository holds them at the same commit: a relative path, or a
+  `raw` URL of the same repository at the synced branch or commit. Each
+  PNG, JPEG, GIF or WebP image becomes the file's artifact, even outside
+  the selected folders and file types, unless an excluded path covers it.
+  An image that is missing, too large or of another type stays a link and
+  never fails the file. A file with images changes revision when one of
+  its images changes, and a file without images keeps its revision, so the
+  first sync after the upgrade extracts again only the files that show
+  images. The repository type's acquisition
+  contract is now 4, so a computer runs GitHub repository sources once it
+  is on this release.
+
+- Configure now learns a Source's site from the server, which names it when
+  a field is left, when the settings open and before save, so the chosen
+  computer's card offers Use it for, and says when the computer already
+  keeps the site's token. Before, the browser read the site from the form's
+  own URL field. Until the site is known, the line under
+  the token fields says the choice comes once the source's settings name its
+  site. When the check before save names a site the card did not show while
+  a token is typed, Create source or Save changes opens the card instead of
+  saving, so the token never replaces a kept one unseen.
   `POST /api/v1/genes/{name}/config-check` answers `credential_site`, and
   every Source in `GET /api/v1/sources` has `execution.credential_site`.
   `GET /api/v1/genes` names `shares_site_token`, whether a type keeps device
@@ -200,7 +238,7 @@
   provider refused the site's token; a browser sign-in, shown as Sign-in
   required; or a folder, shown as Finish setup with the path. `memforge
   daemon status` lists the same reasons. A Source whose type needs neither,
-  such as a public GitHub Pages site, is ready without entering anything. In the Sources list, Sign in on a Source
+  such as a documentation website, is ready without entering anything. In the Sources list, Sign in on a Source
   your computer runs signs in there at once for a browser session; for a
   token, the action reads Enter token and opens Configure.
 - Device protocol: the lease answer names the Sources the device runs

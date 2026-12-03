@@ -223,5 +223,5 @@ def test_file_sources_declare_rst_titles_beside_markdown(source_type: str) -> No
 def test_a_source_cannot_choose_a_profile_its_contract_does_not_declare() -> None:
     with pytest.raises(ValueError, match="declares no alternative profile"):
         representation_profile_for_observation_contract(
-            source_type="github_pages", observation_type="page_content", chosen=MARKDOWN_RST_TITLES_PROFILE,
+            source_type="documentation_website", observation_type="page_content", chosen=MARKDOWN_RST_TITLES_PROFILE,
         )

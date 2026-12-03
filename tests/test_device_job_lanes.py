@@ -54,6 +54,7 @@ def test_every_operation_a_job_can_be_created_with_runs_in_exactly_one_lane() ->
         "credential_key",
         "credential_store",
         "credential_check",
+        "documentation_site_check",
         "local_markdown_pick_root",
         "teams_auth",
         "teams_auth_check",

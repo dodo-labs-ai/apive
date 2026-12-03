@@ -1369,7 +1369,19 @@ def _routed_client(client):
             return {"error": "MemForge API request failed", "status_code": response.status_code, "detail": detail}
         return response.json() if response.content else {}
 
+    def push_source_artifact(*, source_id: str, content: bytes, **params) -> dict:
+        response = client.post(
+            f"/api/v1/sources/{source_id}/adapter/artifacts",
+            params=params,
+            content=content,
+            headers={"Content-Type": params["media_type"]},
+        )
+        if response.status_code >= 400:
+            return {"error": "MemForge API request failed", "status_code": response.status_code}
+        return response.json()
+
     tool_client._http_json = http_json  # type: ignore[method-assign]
+    tool_client.push_source_artifact = push_source_artifact  # type: ignore[method-assign]
     return tool_client
 
 

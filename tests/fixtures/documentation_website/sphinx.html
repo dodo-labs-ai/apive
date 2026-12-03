@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>config — Service configuration &#8212; Handbook 3.2 documentation</title>
+</head>
+<body>
+<div class="related" role="navigation" aria-label="Related"><ul><li><a href="genindex.html">index</a></li></ul></div>
+<div class="document">
+<div class="documentwrapper"><div class="bodywrapper">
+<div class="body" role="main">
+<section id="module-config">
+<h1><code class="xref py py-mod docutils literal notranslate"><span class="pre">config</span></code> — Service configuration<a class="headerlink" href="#module-config" title="Link to this heading">&para;</a></h1>
+<p>The <code class="docutils literal notranslate"><span class="pre">config</span></code> module reads the service's settings.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Settings are read once, at start.</p>
+</div>
+<div class="admonition seealso">
+<p class="admonition-title">See also</p>
+<p><a class="reference internal" href="deploy.html">Deploying the service</a></p>
+</div>
+<div class="highlight-python3 notranslate"><div class="highlight"><pre><span></span><span class="linenos">1</span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span> <span class="nn">config</span>
+<span class="linenos">2</span><span class="gp">&gt;&gt;&gt; </span><span class="n">config</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"service.toml"</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 3.2: </span>Paths may be relative.</p>
+</div>
+</section>
+</div>
+</div></div>
+<div class="sphinxsidebar" role="navigation" aria-label="Main"><h3>Navigation</h3></div>
+</div>
+<div class="footer">&#169; Copyright 2026, Acme.</div>
+</body>
+</html>

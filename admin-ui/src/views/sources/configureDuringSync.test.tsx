@@ -18,7 +18,7 @@ vi.mock("@/api/localAgentJobs", () => ({
 vi.mock("./LocalAgentDaemonStatus", () => ({ LocalAgentDaemonStatus: () => null }));
 
 const idleSource: Source = {
-  id: "src-pages", name: "Team pages", type: "github_pages", status: "active",
+  id: "src-pages", name: "Team pages", type: "documentation_website", status: "active",
   config: {}, access_policy: "private", memory_count: 1, doc_count: 1,
   access_state: "active", last_sync: null, created_at: "2026-09-01T00:00:00Z",
   capabilities: { can_sync: true, can_configure: true, can_delete: true, can_configure_connection: true,
@@ -47,7 +47,7 @@ beforeEach(() => {
     if (path === "/sources") return { data: [syncingSource] };
     if (path === "/source-list/preferences") return { data: { sort_mode: "newest" } };
     if (path === "/agent-evaluations/online-overview") return { data: { sources: [] } };
-    if (path === "/genes/github_pages/config-schema") return { data: { groups: [], fields: [] } };
+    if (path === "/genes/documentation_website/config-schema") return { data: { groups: [], fields: [] } };
     if (path.startsWith("/sources/src-pages/sync-runs/")) return { data: { status: "failed" } };
     return { data: [] };
   });
@@ -125,7 +125,7 @@ it("waits for the sync to finish with the edits kept and the sync left running",
 it("asks the same way when the server refuses a save because a sync started meanwhile", async () => {
   vi.mocked(resourceClient.put).mockRejectedValueOnce(refusal).mockResolvedValueOnce({ data: {} });
   vi.mocked(resourceClient.post).mockResolvedValue({ data: { outcome: "stopping", run_id: "run-2" } });
-  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="github_pages" source={idleSource} />);
+  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="documentation_website" source={idleSource} />);
   await screen.findByPlaceholderText("Source name");
   expect(screen.queryByText("A sync is running. Saving will stop it first.")).toBeNull();
 
@@ -225,7 +225,7 @@ it.each([
     "The scope change in progress changed while you were editing. Close this dialog, open the source again, and save."],
 ])("a save refused for its scope shows why, not the running-sync question (%o)", async (detail, message) => {
   vi.mocked(resourceClient.put).mockRejectedValueOnce({ response: { status: 409, data: { detail } } });
-  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="github_pages" source={idleSource} />);
+  mount(<SchemaSourceSetup open onOpenChange={() => {}} sourceType="documentation_website" source={idleSource} />);
   await screen.findByPlaceholderText("Source name");
 
   fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));

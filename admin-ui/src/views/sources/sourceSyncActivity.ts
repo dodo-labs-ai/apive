@@ -378,9 +378,9 @@ function safeFailureDetail(error: SourceSyncActivity["error"]): string {
   )) {
     return "Sign in to Teams in Chrome, then retry sync.";
   }
-  if (normalized.includes("github pages discovery") && normalized.includes("max pages")) {
+  if (normalized.includes("documentation website discovery") && normalized.includes("max pages")) {
     return (
-      "GitHub Pages reached Max Pages. Increase Max Pages or narrow the configured "
+      "The documentation website reached Max pages. Increase Max pages or narrow the "
       + "scope, then retry."
     );
   }

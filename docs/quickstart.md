@@ -496,7 +496,7 @@ choose your computer in **Where it runs** and pick the folder. See
 | Confluence | Pages, including exported PDFs; accepts a root, space or page URL |
 | Jira | Tickets, decisions and work items |
 | GitHub Repository | Repository files from GitHub or GitHub Enterprise, scoped by folders and file types |
-| GitHub Pages | Rendered documentation pages |
+| Documentation website | The pages of a documentation site that opens without a sign-in, GitHub Pages included, as its readers see them |
 | Notion | Every page under the root pages and databases you share, database rows included, with their images and PDFs |
 | Microsoft Teams | Channel messages, group chats and direct messages |
 | Local Repository | Markdown, text, JSON and HTML files from a folder on one of your computers, read by its local daemon |
@@ -570,6 +570,28 @@ kept apart from its body. It never uses Notion's search. A full sync reads
 every page, so a Notion source syncs once a day unless you choose another
 interval. A page moved to the trash is removed at the next sync; an archived
 page, or one moved out of the roots, is kept as it was.
+
+### Documentation website
+
+A documentation website source reads the pages of a site that opens without a
+sign-in, GitHub Pages included. Paste any page's address into **Site URL**:
+MemForge requests it without a credential, the way a reader's browser does,
+and finds the site's root and sitemap. Then choose **Whole site**, **One
+section** or **Selected pages** under **Pages to sync**.
+
+Each page is read as its readers see it, or from the Markdown the site
+publishes for it, and its own images become part of its evidence. A site that
+sends its readers to a sign-in cannot be read this way: setup then offers
+**Use the repository**, which adds the site as a **GitHub Repository** source
+for the repository it is published from, with the repository filled in and, on
+the server, the folder the site is built from suggested. A Markdown file's
+images that the repository holds become part of that file's evidence.
+
+```json
+{"type": "documentation_website", "name": "Handbook", "access_policy": "workspace",
+ "config": {"base_url": "https://docs.example.com/handbook/", "page_scope": "section",
+            "section_url": "https://docs.example.com/handbook/guides/"}}
+```
 
 ## 5. Query Memory From An Agent
 

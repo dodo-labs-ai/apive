@@ -6,7 +6,7 @@
     "last_modified": "2026-10-22T09:00:00+00:00",
     "content_type": "text/markdown",
     "space_or_project": "acme/kestrel",
-    "version": "7ba221fb38679696c45e6d4f2cb79de794916050",
+    "version": "sha256:e7630286f438f393baf114eec53cc7722d96158b247678d996b91c183fe462b9",
     "author": null,
     "labels": [
       "github_repo"
@@ -19,20 +19,31 @@
       "repo_name": "kestrel",
       "repo_ref": "main",
       "relative_path": "docs/queue-limits.md",
-      "blob_sha": "7ba221fb38679696c45e6d4f2cb79de794916050",
-      "blob_size": 229,
+      "blob_sha": "2c98feca67151aa0c5b231c9ba226a06823f7b46",
+      "blob_size": 286,
       "file_mode": "100644",
       "logical_file_mode": "100644",
       "symlink_chain": [],
       "resolved_relative_path": "docs/queue-limits.md",
       "commit_sha": "2c4c6cb67abab6e6cb46d0e94b6b646c8523ebf6",
       "root_tree_sha": "457300360bb30eee3960181ef976c2ef6b30714f",
-      "repo_blob_url": "https://api.github.com/repos/acme/kestrel/git/blobs/7ba221fb38679696c45e6d4f2cb79de794916050",
+      "repo_blob_url": "https://api.github.com/repos/acme/kestrel/git/blobs/2c98feca67151aa0c5b231c9ba226a06823f7b46",
       "last_commit_at": "2026-10-22T09:00:00+00:00"
     }
   },
   "raw": {
     "file": "raw.md",
     "content_type": "text/markdown"
-  }
+  },
+  "artifacts": [
+    {
+      "file": "artifacts/queue-latency.png",
+      "provider_key": "docs/img/queue-latency.png",
+      "parent_observation_type": "file_content",
+      "parent_provider_key": "content",
+      "provider_revision": "9d02086d5ca6068cd0c30822a3cf1ce92435e224",
+      "filename": "queue-latency.png",
+      "media_type": "image/png"
+    }
+  ]
 }

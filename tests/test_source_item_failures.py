@@ -220,6 +220,30 @@ async def test_a_scheduled_run_retries_a_retryable_failure_up_to_the_budget_and_
     assert await _ledger(db) == {}
 
 
+class RevisingProvider(BreakableProvider):
+    """A provider whose ``fetch`` extends an item's version with what it read, as a Markdown file's images do."""
+
+    async def fetch(self, item):
+        item.version = f"{item.version}+images"
+        return await super().fetch(item)
+
+
+@pytest.mark.asyncio
+async def test_a_deterministic_failure_is_left_alone_although_fetch_extended_the_items_version(db):
+    harness = await synced(db)
+    harness.provider = provider = RevisingProvider()
+    _change(harness, "PAY-1")
+    provider.broken["PAY-1"] = ("normalize", ValueError)
+    assert (await harness.sync(retry=SCHEDULED)).last_sync_status == "partial"
+    recorded = (await _ledger(db))["PAY-1"]
+    # The ledger keeps the revision discovery listed, which the next discovery lists again.
+    assert recorded.retryable is False and not recorded.item.version.endswith("+images")
+
+    fetches = provider.fetches.count("PAY-1")
+    assert (await harness.sync(retry=SCHEDULED)).last_sync_status == "success"
+    assert provider.fetches.count("PAY-1") == fetches
+
+
 @pytest.mark.asyncio
 async def test_a_new_release_retries_each_failure_of_the_earlier_release_once(db, monkeypatch):
     monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
@@ -310,7 +334,7 @@ async def _first_sync_failing_to_fetch(db: Database, monkeypatch, *, source_type
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("source_type", "rediscovered"),
-    [("jira", ["PAY-1"]), ("github_pages", [])],
+    [("jira", ["PAY-1"]), ("documentation_website", [])],
     ids=["rediscovers", "keeps_recorded_item"],
 )
 async def test_a_document_that_never_committed_is_reprocessed_from_the_item_its_failure_recorded(

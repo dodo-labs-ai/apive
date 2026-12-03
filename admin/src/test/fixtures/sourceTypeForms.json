@@ -18,12 +18,12 @@
       "shares_site_token": true
     },
     {
-      "auth_method": "pat",
+      "auth_method": "none",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
-      "description": "Rendered documentation pages from GitHub Pages sites",
+      "description": "Any documentation site that opens without a sign-in, GitHub Pages included",
       "device_location_fields": [],
-      "display_name": "GitHub Pages",
+      "display_name": "Documentation website",
       "execution_kinds": [
         "server"
       ],
@@ -31,8 +31,8 @@
         "server",
         "device"
       ],
-      "name": "github_pages",
-      "shares_site_token": true
+      "name": "documentation_website",
+      "shares_site_token": false
     },
     {
       "auth_method": "github_repo",
@@ -305,37 +305,21 @@
       ],
       "project_field": null
     },
-    "github_pages": {
+    "documentation_website": {
       "fields": [
         {
           "advanced": false,
-          "choices": [
-            {
-              "help_text": "",
-              "label": "Personal access token",
-              "value": "github_pat",
-              "visible_when": []
-            },
-            {
-              "help_text": "",
-              "label": "No authentication",
-              "value": "none",
-              "visible_when": []
-            }
-          ],
-          "default": "github_pat",
-          "field_type": "select",
+          "choices": [],
+          "default": "",
+          "field_type": "url",
           "group": "connection",
-          "help_text": "Use a GitHub personal access token for Enterprise GitHub Pages, or no auth for public pages.",
-          "key": "auth_mode",
-          "label": "Authentication Method",
-          "namespace": false,
-          "options": [
-            "github_pat",
-            "none"
-          ],
+          "help_text": "Paste any page of the site. MemForge checks that it opens and finds the site's root.",
+          "key": "base_url",
+          "label": "Site URL",
+          "namespace": true,
+          "options": [],
           "order": 0,
-          "placeholder": "",
+          "placeholder": "https://docs.example.com/",
           "required": true,
           "scope": false,
           "visible_when": [],
@@ -343,66 +327,41 @@
         },
         {
           "advanced": false,
-          "choices": [],
-          "default": "",
-          "field_type": "secret",
-          "group": "connection",
-          "help_text": "Stored encrypted and sent as a bearer token when PAT mode is selected.",
-          "key": "pat",
-          "label": "Personal Access Token",
-          "namespace": false,
-          "options": [],
-          "order": 1,
-          "placeholder": "",
-          "required": true,
-          "scope": false,
-          "visible_when": [
-            {
-              "field": "auth_mode",
-              "values": [
-                "github_pat"
-              ]
-            }
-          ],
-          "widget": null
-        },
-        {
-          "advanced": false,
           "choices": [
             {
               "help_text": "",
-              "label": "Single page",
-              "value": "single_page",
+              "label": "Whole site",
+              "value": "whole_site",
               "visible_when": []
             },
             {
               "help_text": "",
-              "label": "Subtree",
-              "value": "subtree",
+              "label": "One section",
+              "value": "section",
               "visible_when": []
             },
             {
               "help_text": "",
               "label": "Selected pages",
-              "value": "explicit_list",
+              "value": "selected_pages",
               "visible_when": []
             }
           ],
-          "default": "single_page",
+          "default": "whole_site",
           "field_type": "select",
           "group": "scope",
-          "help_text": "Choose one page, all pages under a path, or an explicit URL list.",
-          "key": "sync_mode",
-          "label": "Sync Mode",
+          "help_text": "",
+          "key": "page_scope",
+          "label": "Sync scope",
           "namespace": false,
           "options": [
-            "single_page",
-            "subtree",
-            "explicit_list"
+            "whole_site",
+            "section",
+            "selected_pages"
           ],
           "order": 0,
           "placeholder": "",
-          "required": true,
+          "required": false,
           "scope": true,
           "visible_when": [],
           "widget": null
@@ -413,45 +372,20 @@
           "default": "",
           "field_type": "url",
           "group": "scope",
-          "help_text": "Published GitHub Pages URL for one documentation page.",
-          "key": "page_url",
-          "label": "Page URL",
+          "help_text": "Every page under this URL is synced.",
+          "key": "section_url",
+          "label": "Section URL",
           "namespace": false,
           "options": [],
           "order": 1,
-          "placeholder": "https://pages.github.example.com/org/repo/path/to/page/",
+          "placeholder": "https://docs.example.com/guides/",
           "required": true,
           "scope": true,
           "visible_when": [
             {
-              "field": "sync_mode",
+              "field": "page_scope",
               "values": [
-                "single_page"
-              ]
-            }
-          ],
-          "widget": null
-        },
-        {
-          "advanced": false,
-          "choices": [],
-          "default": "",
-          "field_type": "url",
-          "group": "scope",
-          "help_text": "Only published pages under this URL path are discovered.",
-          "key": "root_url",
-          "label": "Subtree Root URL",
-          "namespace": false,
-          "options": [],
-          "order": 2,
-          "placeholder": "https://pages.github.example.com/org/repo/cloud-native-platform/",
-          "required": true,
-          "scope": true,
-          "visible_when": [
-            {
-              "field": "sync_mode",
-              "values": [
-                "subtree"
+                "section"
               ]
             }
           ],
@@ -463,20 +397,20 @@
           "default": "",
           "field_type": "tag_list",
           "group": "scope",
-          "help_text": "Comma-separated documentation page URLs.",
-          "key": "pages",
-          "label": "Explicit Page URLs",
+          "help_text": "Exactly these pages are synced.",
+          "key": "page_urls",
+          "label": "Page URLs",
           "namespace": false,
           "options": [],
-          "order": 3,
-          "placeholder": "https://.../page-a/, https://.../page-b/",
+          "order": 2,
+          "placeholder": "https://docs.example.com/guides/setup/",
           "required": true,
           "scope": true,
           "visible_when": [
             {
-              "field": "sync_mode",
+              "field": "page_scope",
               "values": [
-                "explicit_list"
+                "selected_pages"
               ]
             }
           ],
@@ -488,20 +422,21 @@
           "default": "5",
           "field_type": "integer",
           "group": "scope",
-          "help_text": "Maximum same-site link depth when sitemap discovery is unavailable.",
+          "help_text": "How many links deep a crawl follows when the site has no sitemap.",
           "key": "max_depth",
-          "label": "Max Crawl Depth",
+          "label": "Max crawl depth",
           "namespace": false,
           "options": [],
-          "order": 4,
+          "order": 3,
           "placeholder": "",
           "required": false,
           "scope": true,
           "visible_when": [
             {
-              "field": "sync_mode",
+              "field": "page_scope",
               "values": [
-                "subtree"
+                "whole_site",
+                "section"
               ]
             }
           ],
@@ -513,21 +448,21 @@
           "default": "200",
           "field_type": "integer",
           "group": "scope",
-          "help_text": "Stop with an error if discovery reaches this many pages.",
+          "help_text": "A sync that finds more pages stops with an error instead of syncing part of the site.",
           "key": "max_pages",
-          "label": "Max Pages",
+          "label": "Max pages",
           "namespace": false,
           "options": [],
-          "order": 5,
+          "order": 4,
           "placeholder": "",
           "required": false,
           "scope": false,
           "visible_when": [
             {
-              "field": "sync_mode",
+              "field": "page_scope",
               "values": [
-                "subtree",
-                "explicit_list"
+                "whole_site",
+                "section"
               ]
             }
           ],
@@ -539,21 +474,21 @@
           "default": "",
           "field_type": "tag_list",
           "group": "scope",
-          "help_text": "Regex patterns for page URLs to exclude.",
+          "help_text": "Regular expressions; a page whose URL matches one is not synced.",
           "key": "exclude_url_patterns",
-          "label": "Exclude URL Patterns",
+          "label": "Exclude URL patterns",
           "namespace": false,
           "options": [],
-          "order": 6,
+          "order": 5,
           "placeholder": "/blog/, /archive/",
           "required": false,
           "scope": true,
           "visible_when": [
             {
-              "field": "sync_mode",
+              "field": "page_scope",
               "values": [
-                "subtree",
-                "explicit_list"
+                "whole_site",
+                "section"
               ]
             }
           ],
@@ -565,16 +500,24 @@
           "default": "false",
           "field_type": "boolean",
           "group": "scope",
-          "help_text": "Allow a validated sitemap urlset to retire pages that are no longer listed. Leave disabled unless the site guarantees that its sitemap is exhaustive.",
+          "help_text": "Pages missing from the sitemap are removed. Turn this off if the sitemap lists only some pages.",
           "key": "sitemap_authoritative",
-          "label": "Treat Sitemap as Complete Inventory",
+          "label": "Remove pages missing from the sitemap",
           "namespace": false,
           "options": [],
-          "order": 7,
+          "order": 6,
           "placeholder": "",
           "required": false,
           "scope": false,
-          "visible_when": [],
+          "visible_when": [
+            {
+              "field": "page_scope",
+              "values": [
+                "whole_site",
+                "section"
+              ]
+            }
+          ],
           "widget": null
         }
       ],

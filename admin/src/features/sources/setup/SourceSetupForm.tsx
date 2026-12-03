@@ -4,7 +4,13 @@ import { Link, useLocation, useNavigate, useSearchParams, type Blocker } from "r
 import { toast } from "sonner";
 import { useProjects, useSharedWorkspace, type components } from "@/api";
 import { errorMessage } from "@/lib/errors";
-import { SOURCE_SETTINGS_STEP_PARAM, SOURCES_PATH, sourceSettingsPath } from "@/lib/paths";
+import {
+  repositorySetupOf,
+  repositorySetupPath,
+  SOURCE_SETTINGS_STEP_PARAM,
+  SOURCES_PATH,
+  sourceSettingsPath,
+} from "@/lib/paths";
 import {
   Notice,
   PropertyList,
@@ -89,6 +95,10 @@ import {
 import { ACCESS_LABEL, AccessField, NameField, ProjectField, ScheduleField } from "./DetailsFields";
 import { useRunningSyncSave } from "./useRunningSyncSave";
 import { SetupDeviceContext } from "./setupDevice";
+import { SetupSitePageContext } from "./setupSitePage";
+import { canonicalPageUrl, DOCUMENTATION_WEBSITE, valuesFromSite } from "./model/documentationSite";
+import { SiteCheckStatus } from "./SiteCheckStatus";
+import { siteCheckRefuses, useSiteCheck } from "./useSiteCheck";
 import { useDeviceChoice } from "./useDeviceChoice";
 import { ChosenDeviceStep, DeviceChoicePanel, DeviceSetupStep, WhereItRunsChoice } from "./WhereItRuns";
 
@@ -102,10 +112,19 @@ interface SaveRequest {
 }
 
 const DERIVED_NOTE = "Filled from the URL.";
+const SITE_ROOT_NOTE = "Set to the site's root. The page you pasted is in Pages to sync.";
+// Repository URL of a GitHub repository Source opened by a documentation site's Use the repository.
+const HANDED_REPO_NOTE = "Filled from the site's check.";
+const HANDED_NO_REPO_NOTE = "Enter the repository the site is published from.";
+// The site check's status under Site URL, which the field names as its description.
+const SITE_CHECK_STATUS_ID = `${fieldControlId("base_url")}-site-check`;
+// The computer that runs the Source on My computer, which Next on a documentation website's first step waits for.
+const SOURCE_COMPUTER_ID = "source-computer";
 const FIXED_NOTE = "Cannot be changed after creation.";
 const FIXED_HINT = "Set when the source was created.";
 const OWNER_SET = "Set by the source owner";
 const NAME_REQUIRED = "Name this source.";
+const GITHUB_REPOSITORY = "github_repo";
 const ACCESS_REQUIRED = "Choose who can use this source.";
 
 /**
@@ -286,8 +305,14 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const binding = source ? sourceProjectBinding(source) : null;
   const routedByField = binding?.mode === "by_field";
   const storedExecutor: SourceExecutor = source ? sourceExecutor(source) : "server";
-  const [executor, setExecutor] = useState<SourceExecutor>(storedExecutor);
   const executorOptions = canEditConfig ? executorChoices(gene.executors) : [];
+  // What a documentation site's check opened a new GitHub repository Source with: the site's repository, the page
+  // the person pasted, and where the documentation site was to run.
+  const [handedOver] = useState(() => (creating && gene.name === GITHUB_REPOSITORY ? repositorySetupOf(searchParams) : null));
+  const [executor, setExecutor] = useState<SourceExecutor>(() => {
+    const handedExecutor = executorOptions.find((option) => option === handedOver?.executor);
+    return handedExecutor ?? storedExecutor;
+  });
   const executorChanged = executor !== storedExecutor;
   const schema = useMemo(() => (executor === "device" ? deviceFormSchema(typeSchema) : typeSchema), [executor, typeSchema]);
   const sections = useMemo(() => setupSections(schema), [schema]);
@@ -307,7 +332,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   // The device choice shows while a Source moves to My computer or to another device, or has no device;
   // a type that runs only on a device and is not saved on one yet chooses the device its folder picker opens on.
   const choosesDevice = executor === "device" ? !savedOnDevice || moving || storedDeviceId === null : runsOnlyOnDevice && !savedOnDevice;
-  const deviceChoice = useDeviceChoice(gene.name, choosesDevice, storedDeviceId);
+  const deviceChoice = useDeviceChoice(gene.name, choosesDevice, storedDeviceId ?? handedOver?.device ?? null);
   const chosenDeviceId = choosesDevice ? deviceChoice.chosen?.id : undefined;
   const sendsDevice = executor === "device" && choosesDevice;
   const deviceChanged = sendsDevice && savedOnDevice && (chosenDeviceId ?? null) !== storedDeviceId;
@@ -317,6 +342,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
 
   const [initial, setInitial] = useState<SavedSettings>(() => {
     const values = defaultValues(typeSchema, source?.config ?? {});
+    if (handedOver?.repoUrl) values.repo_url = handedOver.repoUrl;
     return {
       name: source?.name ?? "",
       values,
@@ -340,7 +366,8 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [attempted, setAttempted] = useState<ReadonlySet<SetupSectionKey>>(() => new Set());
   // The furthest create step reached, which the step rail opens up to.
   const [furthest, setFurthest] = useState(0);
-  const [checkingStep, setCheckingStep] = useState(false);
+  // What Next waits for while it checks the step: the settings, or the site a documentation website reads.
+  const [checkingStep, setCheckingStep] = useState<"settings" | "site" | null>(null);
   const [checkError, setCheckError] = useState<unknown>(null);
   const [refusalIssues, setRefusalIssues] = useState<FieldIssue[] | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -357,6 +384,26 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const [enteredToken, setEnteredToken] = useState<EnteredToken | null>(() => enteredTokenOf(location.state));
 
   const configCheck = useConfigCheck(gene.name, sourceId, executor);
+  // A new documentation website checks its site where it will run before step 1 moves on; an edit never does, since
+  // Site URL cannot change.
+  const checksSite = creating && canEditConfig && gene.name === DOCUMENTATION_WEBSITE;
+  const siteCheck = useSiteCheck({ executor, deviceId: chosenDeviceId });
+  // On My computer the site is checked once the chosen computer is ready; until then its card says what it needs.
+  const siteAwaitsComputer = checksSite && executor === "device" && !(chosenDeviceId && deviceChoice.ready);
+  // The site check replaces the pasted Site URL with the site's root once; later checks only say whether it opens.
+  // Holds the root it filled in and the URL the person pasted.
+  const [filledRoot, setFilledRoot] = useState<{ siteUrl: string; pasted: string } | null>(null);
+  // The new GitHub repository Source the person chose to read a sign-in site from, which the page opens next.
+  const [handOver, setHandOver] = useState<string | null>(null);
+  // The page of the site a new GitHub repository Source was opened for, whose files the tree picker suggests while
+  // the server reads the repository; a My computer Source types its paths.
+  const sitePage = handedOver && executor === "server" ? handedOver.pageUrl || undefined : undefined;
+  const typedSiteUrl = typeof values.base_url === "string" ? values.base_url.trim() : "";
+  const typedSiteCheck = checksSite ? siteCheck.stateOf(typedSiteUrl) : null;
+  // Step 1 of a new documentation website is complete only once its site opens from where the Source runs.
+  const siteOpens = !checksSite || (typedSiteCheck?.status === "answered" && typedSiteCheck.answer.outcome === "opens");
+  // The site check's answer refuses Site URL, which then is invalid and described by that answer.
+  const siteRefused = checksSite && !siteAwaitsComputer && siteCheckRefuses(typedSiteCheck);
   const suggestedName = creating ? (configCheck.result?.suggested_name ?? null) : null;
   const name = nameEdited ? typedName : (suggestedName ?? "");
   // The site the server names for the configuration: config-check's answer, or the saved Source's until there is one.
@@ -460,7 +507,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     !sameJson(schedule, initial.schedule) ||
     access !== null;
   const dirty = settingsDirty || executorChanged || deviceChanged;
-  const blocker = useUnsavedChangesGuard(dirty && !saved && !entering?.saved);
+  const blocker = useUnsavedChangesGuard(dirty && !saved && handOver === null && !entering?.saved);
 
   // Declared after the guard, so the guard has let go of the saved page before it leaves.
   useEffect(() => {
@@ -468,6 +515,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     toast.success(source ? `${name.trim()} saved` : `${name.trim()} created`);
     navigate(saved.to, { state: saved.state });
   }, [saved, source, name, navigate]);
+
+  // Declared after the guard too: the page the person chose to continue on carries over what they entered.
+  useEffect(() => {
+    if (handOver !== null) navigate(handOver);
+  }, [handOver, navigate]);
 
   // A token result handed over by a create shows once; a reload shows what the device reports.
   useEffect(() => {
@@ -647,7 +699,13 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       else if (progress.moved) setReplacing(false);
       if (runningSyncOfRefusedSave(error) === null) {
         const issues = configIssuesOf(error);
-        if (issues) {
+        if (issues && checksSite && issues.some((issue) => issue.key === "base_url")) {
+          // Create checked the site again and it no longer opens: the site check's status, asked again, says why at
+          // Site URL with its action, rather than a second message there.
+          setRefusalIssues(issues.filter((issue) => issue.key !== "base_url"));
+          siteCheck.forget(siteUrl());
+          void showSiteCheck();
+        } else if (issues) {
           setRefusalIssues(issues);
           showFirstIssue(issues.map((issue) => issue.key));
         } else {
@@ -690,6 +748,10 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const accessError = submitted && creating && sharedWorkspace && access === null ? ACCESS_REQUIRED : undefined;
   const issueCounts = issueCountsBySection(schema, sections, Object.keys(shownFieldIssues));
   issueCounts.details = (nameError ? 1 : 0) + (accessError ? 1 : 0);
+  // A site check that refuses Site URL is that field's issue once its step was attempted, as a refused field is.
+  if (siteRefused && !shownFieldIssues.base_url && (submitted || attempted.has("connection"))) {
+    issueCounts.connection = (issueCounts.connection ?? 0) + 1;
+  }
 
   // Notes under fields: a derived value once it answers what the person typed, not the stored configuration an edit
   // page opened with, and, on create, that a namespace field is fixed once the Source exists.
@@ -701,6 +763,26 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     const note = [filled ? DERIVED_NOTE : "", creating && field.namespace ? FIXED_NOTE : ""].filter(Boolean).join(" ");
     if (note) notes[field.key] = note;
   }
+  // The site check filled Site URL with the site's root and Pages to sync with the pasted page, while both still hold.
+  if (filledRoot && canonicalPageUrl(filledRoot.pasted) !== canonicalPageUrl(filledRoot.siteUrl)) {
+    if (values.base_url === filledRoot.siteUrl) {
+      notes.base_url = [SITE_ROOT_NOTE, notes.base_url].filter(Boolean).join(" ");
+    }
+    const pages = values.page_urls;
+    if (Array.isArray(pages) && pages.length === 1 && pages[0] === filledRoot.pasted.trim()) {
+      notes.page_urls = [DERIVED_NOTE, notes.page_urls].filter(Boolean).join(" ");
+    }
+  }
+  // Use the repository filled Repository URL from the site's check, or found no repository the site names.
+  if (handedOver) {
+    const repoUrl = typeof values.repo_url === "string" ? values.repo_url.trim() : "";
+    const handed = handedOver.repoUrl ? (repoUrl === handedOver.repoUrl ? HANDED_REPO_NOTE : "") : repoUrl === "" ? HANDED_NO_REPO_NOTE : "";
+    if (handed) notes.repo_url = [handed, notes.repo_url].filter(Boolean).join(" ");
+  }
+  // Site URL is described by the site check's status, and invalid while it refuses the site.
+  const siteStatus = checksSite
+    ? { base_url: { id: SITE_CHECK_STATUS_ID, invalid: siteRefused } }
+    : undefined;
 
   /**
    * Opens a section: on create, the step, which `?step=` names so the browser's back button returns to the one
@@ -781,6 +863,74 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   function leaveField(key: string) {
     setTouched((keys) => new Set(keys).add(key));
     if (canEditConfig) void checkConfig().catch(() => undefined);
+    if (key === "base_url") void checkSite();
+  }
+
+  /** Site URL as the person last entered it. */
+  function siteUrl(): string {
+    const value = valuesRef.current.base_url;
+    return typeof value === "string" ? value.trim() : "";
+  }
+
+  /**
+   * Checks Site URL where the Source will run, and answers whether it opens. The first site that opens fills Site
+   * URL with its root and the scope from the pasted URL, then checks the configuration again for the name it suggests.
+   * A URL that is not HTTPS is not checked: config-check refuses it at Site URL. A `fresh` check asks again for a
+   * site that did not open before.
+   */
+  async function checkSite({ fresh = false }: { fresh?: boolean } = {}): Promise<boolean> {
+    const url = siteUrl();
+    if (!checksSite || !/^https:\/\//i.test(url) || siteAwaitsComputer) return false;
+    const answer = await siteCheck.check(url, { fresh });
+    if (answer?.outcome !== "opens") return false;
+    if (!filledRoot && answer.site_url) {
+      setFilledRoot({ siteUrl: answer.site_url, pasted: url });
+      const next = reconcileHiddenChoices(schema, { ...state, values: { ...valuesRef.current, ...valuesFromSite(answer, url) } });
+      valuesRef.current = next;
+      setValues(next);
+      void checkConfig().catch(() => undefined);
+    }
+    return true;
+  }
+
+  // Where it runs decides where the site is checked from, so a site already checked is checked again from there,
+  // also once the chosen computer becomes ready.
+  const siteCheckPlace = `${executor}:${chosenDeviceId ?? ""}:${siteAwaitsComputer}`;
+  const checkedPlace = useRef(siteCheckPlace);
+  useEffect(() => {
+    if (checkedPlace.current === siteCheckPlace) return;
+    checkedPlace.current = siteCheckPlace;
+    if (touched.has("base_url")) void checkSite();
+    // checkSite reads the latest values through refs; the place is what triggers it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteCheckPlace]);
+
+  /**
+   * Asks again whether the site opens, as step 1's Next and Create need, and answers whether it does. A site that does
+   * not open shows step 1 with focus at Site URL, which the check's status describes; while the site waits for the
+   * chosen computer, it is not asked, and focus moves to the computer's choice, whose card says what it needs.
+   */
+  async function showSiteCheck(): Promise<boolean> {
+    const opens = !siteAwaitsComputer && (await checkSite({ fresh: true }));
+    if (!opens) {
+      if (currentKey !== "connection") goToSection("connection");
+      const id = siteAwaitsComputer ? SOURCE_COMPUTER_ID : fieldControlId("base_url");
+      setFocusRequest((request) => ({ id, seq: (request?.seq ?? 0) + 1 }));
+    }
+    return opens;
+  }
+
+  /** Opens a new GitHub repository Source for the site that needs a GitHub sign-in, where this one was to run. */
+  function readFromRepository() {
+    const state = siteCheck.stateOf(siteUrl());
+    setHandOver(
+      repositorySetupPath({
+        repoUrl: state?.status === "answered" ? (state.answer.repo_url ?? "") : "",
+        pageUrl: siteUrl(),
+        executor,
+        device: executor === "device" ? chosenDeviceId : undefined,
+      }),
+    );
   }
 
   function checkSetup() {
@@ -806,7 +956,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     setCheckError(null);
     if (canEditConfig) {
       const own = new Set(sectionFields(schema, step).map((field) => field.key));
-      setCheckingStep(true);
+      setCheckingStep("settings");
       let answer;
       try {
         answer = await checkConfig();
@@ -815,7 +965,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         showNotices();
         return;
       } finally {
-        setCheckingStep(false);
+        setCheckingStep(null);
       }
       const checked: ConfigFormState = { ...state, values: valuesRef.current, derived: answer.derived };
       const shown = new Set(visibleFields(schema, checked).map((field) => field.key).filter((key) => own.has(key)));
@@ -825,6 +975,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       if (keyed.length > 0) {
         showFirstIssue(keyed);
         return;
+      }
+      if (checksSite && step.key === "connection") {
+        // Without a ready computer the site is not checked: the computer's choice or card says what it needs.
+        if (!siteAwaitsComputer) setCheckingStep("site");
+        const opens = await showSiteCheck().finally(() => setCheckingStep(null));
+        if (!opens) return;
       }
     }
     setFurthest((index) => Math.max(index, currentIndex + 1));
@@ -865,6 +1021,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     if (Object.keys(fieldIssues).length > 0 || nameMissing || accessMissing) {
       showFirstIssue(Object.keys(fieldIssues), { name: nameMissing, access: accessMissing });
       return;
+    }
+    // Create needs the site to open from where the Source runs, as step 1's Next does, even after a later edit there.
+    if (checksSite && !siteOpens) {
+      setCheckingBeforeSave(true);
+      const opens = await showSiteCheck().finally(() => setCheckingBeforeSave(false));
+      if (!opens) return;
     }
     let checkedSite = site;
     if (canEditConfig) {
@@ -919,7 +1081,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     return {
       key: section.key,
       label: section.label,
-      complete: reached && (!canEditConfig || sectionComplete(schema, section, state)),
+      complete: reached && (!canEditConfig || sectionComplete(schema, section, state)) && (section.key !== "connection" || siteOpens),
       errorCount: issueCounts[section.key] ?? 0,
       summary: canEditConfig ? sectionSummary(schema, section, state) : OWNER_SET,
       disabled: !reached,
@@ -955,9 +1117,22 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     return (
       <div className="space-y-3">
         {executorOptions.length > 0 ? (
-          <WhereItRunsChoice executors={executorOptions} value={executor} disabled={entering !== null} onChange={setExecutor} />
+          <WhereItRunsChoice
+            executors={executorOptions}
+            value={executor}
+            signsIn={signsIn}
+            disabled={entering !== null}
+            onChange={setExecutor}
+          />
         ) : null}
-        {choosing ? <DeviceChoicePanel choice={deviceChoice} moving={false} namesDeviceFolder={gene.device_location_fields.length > 0} /> : null}
+        {choosing ? (
+          <DeviceChoicePanel
+            choice={deviceChoice}
+            moving={false}
+            namesDeviceFolder={gene.device_location_fields.length > 0}
+            signsIn={signsIn}
+          />
+        ) : null}
       </div>
     );
   }
@@ -1025,6 +1200,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             choice={deviceChoice}
             moving={false}
             namesDeviceFolder={namesDeviceFolder}
+            signsIn={signsIn}
             onCancel={changing ? () => setChangingFrom(null) : undefined}
           />
         );
@@ -1033,7 +1209,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     }
     if (choosesDevice) {
       return (
-        <DeviceChoicePanel choice={deviceChoice} moving={storedDeviceId !== null} namesDeviceFolder={namesDeviceFolder} />
+        <DeviceChoicePanel
+          choice={deviceChoice}
+          moving={storedDeviceId !== null}
+          namesDeviceFolder={namesDeviceFolder}
+          signsIn={signsIn}
+        />
       );
     }
     return (
@@ -1093,6 +1274,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
                 sourceType={gene.name}
                 issues={shownFieldIssues}
                 notes={notes}
+                statuses={siteStatus}
                 include={(field) => field.namespace}
                 withPanels={false}
                 onChange={changeField}
@@ -1109,9 +1291,27 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
                 error={shownFieldIssues[field.key]}
               />
             ))}
+        {checksSite ? (
+          <SiteCheckStatus
+            id={SITE_CHECK_STATUS_ID}
+            state={typedSiteCheck}
+            onComputer={executor === "device"}
+            awaitsComputer={
+              siteAwaitsComputer && typedSiteUrl !== "" ? { computer: chosenDeviceId ? (deviceChoice.chosen?.name ?? null) : null } : null
+            }
+            onUseRepository={readFromRepository}
+            onCheckAgain={() => {
+              // Check again leaves with the notice it sits in, so focus moves to the status that answers it.
+              setFocusRequest((request) => ({ id: SITE_CHECK_STATUS_ID, seq: (request?.seq ?? 0) + 1 }));
+              void checkSite({ fresh: true });
+            }}
+          />
+        ) : null}
         {executorStep()}
         {section.groups.map((group, index) => groupBlock(group, index === 0, (field) => !field.namespace))}
-        {deviceStep()}
+        <div id={SOURCE_COMPUTER_ID} className="empty:hidden">
+          {deviceStep()}
+        </div>
       </div>
     );
   }
@@ -1297,7 +1497,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           }}
         >
           {sectionHeading(current)}
-          <SetupDeviceContext.Provider value={chosenDeviceId}>{sectionBody(current)}</SetupDeviceContext.Provider>
+          <SetupDeviceContext.Provider value={chosenDeviceId}>
+            <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
+          </SetupDeviceContext.Provider>
           {noticesBlock}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
             <div>
@@ -1311,14 +1513,17 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
               {last && awaitsDevice ? (
                 <p className="text-xs text-muted-foreground">{`Create source waits for the computer that runs this source. Its status is in the ${sections[0]!.label} step.`}</p>
               ) : null}
+              {!last && current.key === "connection" && siteAwaitsComputer && attempted.has("connection") ? (
+                <p className="text-xs text-muted-foreground">Next waits for the computer that checks the site. Its status is above.</p>
+              ) : null}
               {cancel}
               {last ? (
                 <Button type="submit" disabled={saving || awaitsDevice}>
                   {saveLabel}
                 </Button>
               ) : (
-                <Button type="submit" disabled={checkingStep}>
-                  {checkingStep ? "Checking the settings…" : "Next"}
+                <Button type="submit" disabled={checkingStep !== null}>
+                  {checkingStep === "site" ? "Checking the site…" : checkingStep === "settings" ? "Checking the settings…" : "Next"}
                 </Button>
               )}
             </div>

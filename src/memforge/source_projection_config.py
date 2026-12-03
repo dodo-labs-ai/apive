@@ -21,7 +21,6 @@ _SET_LIKE_FIELDS = frozenset(
         "include_paths",
         "exclude_paths",
         "include_extensions",
-        "pages",
         "exclude_url_patterns",
         "include",
         "exclude",
@@ -33,7 +32,7 @@ _SET_LIKE_FIELDS = frozenset(
         "databases",
     }
 )
-_URL_FIELDS = frozenset({"base_url", "repo_url", "page_url", "root_url"})
+_URL_FIELDS = frozenset({"base_url", "repo_url"})
 
 
 def canonical_provider_namespace(source_type: str, config: Mapping[str, Any]) -> dict[str, object]:
@@ -74,9 +73,9 @@ def canonical_stored_scope(
     later change supersedes the transition, so only a target stored before
     the field existed can lack it, and the field has not changed since. The
     transition's previous scope and every target it superseded are older
-    still, so they read it too. For example, a GitHub Pages subtree pinned to
-    ``branch: gh-pages`` whose transition was stored before ``branch`` was a
-    scope field reads ``gh-pages`` in both scopes.
+    still, so they read it too. For example, a GitHub repository Source pinned
+    to ``ref: release`` whose transition was stored before ``ref`` was a scope
+    field reads ``release`` in both scopes.
     """
 
     stored = canonical_projection_scope(source_type, stored_target)

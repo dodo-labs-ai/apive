@@ -28,9 +28,16 @@ import {
 import type { ChooserDevice, DeviceChoiceStep } from "./model/sourceExecutor";
 import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 
-const EXECUTOR_CHOICES: Readonly<Record<SourceExecutor, { label: string; description: string }>> = {
-  server: { label: "Server", description: "The server connects with the credential you enter here." },
-  device: { label: "My computer", description: "Your computer connects with the credential stored on it." },
+// Each choice names what it affects: where the credential lives for a type that signs in, else whose network reads.
+const EXECUTOR_CHOICES: Readonly<Record<"signsIn" | "reads", Readonly<Record<SourceExecutor, { label: string; description: string }>>>> = {
+  signsIn: {
+    server: { label: "Server", description: "The server connects with the credential you enter here." },
+    device: { label: "My computer", description: "Your computer connects with the credential stored on it." },
+  },
+  reads: {
+    server: { label: "Server", description: "The server reads the site." },
+    device: { label: "My computer", description: "Your computer reads the site, for a site only its network reaches." },
+  },
 };
 
 const DEVICE_STATES: Readonly<Record<ChooserDevice["state"], { label: string; tone: Tone }>> = {
@@ -64,19 +71,23 @@ const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: stri
 
 /**
  * Configure's Where it runs: Server or My computer, from the executors the type declares; `disabled` while a save
- * enters a token on the chosen computer.
+ * enters a token on the chosen computer. `signsIn` says the type has a credential, which each choice says where it
+ * lives; a type without one, as a documentation website, says which network reads the site.
  */
 export function WhereItRunsChoice({
   executors,
   value,
+  signsIn,
   disabled = false,
   onChange,
 }: {
   executors: readonly SourceExecutor[];
   value: SourceExecutor;
+  signsIn: boolean;
   disabled?: boolean;
   onChange: (executor: SourceExecutor) => void;
 }) {
+  const descriptions = EXECUTOR_CHOICES[signsIn ? "signsIn" : "reads"];
   return (
     <div className="space-y-1.5">
       <p id="source-executor-label" className="text-sm font-medium">
@@ -85,7 +96,7 @@ export function WhereItRunsChoice({
       <ChoiceGroup
         id="source-executor"
         aria-labelledby="source-executor-label"
-        choices={executors.map((executor) => ({ value: executor, ...EXECUTOR_CHOICES[executor] }))}
+        choices={executors.map((executor) => ({ value: executor, ...descriptions[executor] }))}
         value={value}
         disabled={disabled}
         onValueChange={(next) => onChange(next as SourceExecutor)}
@@ -100,7 +111,7 @@ export function WhereItRunsChoice({
  * single device is chosen already), and the step that makes the chosen one
  * ready while it is not. Save then makes the chooser the execution owner
  * and the chosen device the execution device, which keeps the Source's
- * credential. `moving` says the Source runs on another device now; for a
+ * credential when its type has one (`signsIn`). `moving` says the Source runs on another device now; for a
  * type whose configuration names a folder on the device, that computer's
  * folder becomes the Source. `onCancel` keeps the computer chosen before the
  * choice opened.
@@ -109,11 +120,13 @@ export function DeviceChoicePanel({
   choice,
   moving,
   namesDeviceFolder,
+  signsIn,
   onCancel,
 }: {
   choice: DeviceChoice;
   moving: boolean;
   namesDeviceFolder: boolean;
+  signsIn: boolean;
   onCancel?: () => void;
 }) {
   const step = choice.step ? DEVICE_STEPS[choice.step] : null;
@@ -122,7 +135,9 @@ export function DeviceChoicePanel({
       <p className="text-sm text-muted-foreground">
         {namesDeviceFolder
           ? "The chosen computer runs this source, and its folder picker opens there."
-          : "The chosen computer runs this source and keeps its credential."}
+          : signsIn
+            ? "The chosen computer runs this source and keeps its credential."
+            : "The chosen computer runs this source."}
       </p>
       {moving && namesDeviceFolder ? (
         <Notice tone="warn" icon={AlertTriangle} title="The new computer's folder becomes the source">

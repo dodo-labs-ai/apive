@@ -12,12 +12,12 @@ from fastapi.testclient import TestClient
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.storage.database import Database
-from memforge.genes import confluence_gene, github_pages_gene, github_repo_gene, jira_gene
+from memforge.genes import confluence_gene, documentation_website_gene, github_repo_gene, jira_gene
 from memforge.genes.base import SourceConfigurationError
 from memforge.models import ContentItem, SyncState
 from tests.contracts.document_fakes import ProviderListing
 from tests.contracts.document_fakes import confluence as confluence_fakes
-from tests.contracts.document_fakes import github_pages as github_pages_fakes
+from tests.contracts.document_fakes import documentation_website as documentation_website_fakes
 from tests.contracts.document_fakes import github_repo as github_repo_fakes
 from tests.contracts.document_fakes import jira as jira_fakes
 from tests.gene_fixture import FakeGene
@@ -115,9 +115,9 @@ def _serving_connector_http(gene_module):
         (confluence_fakes, _serving_connector_http(confluence_gene)),
         (jira_fakes, _serving_connector_http(jira_gene)),
         (github_repo_fakes, _serving_connector_http(github_repo_gene)),
-        (github_pages_fakes, _serving_connector_http(github_pages_gene)),
+        (documentation_website_fakes, _serving_connector_http(documentation_website_gene)),
     ],
-    ids=["confluence", "jira", "github_repo", "github_pages"],
+    ids=["confluence", "jira", "github_repo", "documentation_website"],
 )
 async def test_authenticating_again_closes_the_previous_client(fakes, serve) -> None:
     provider = fakes._Provider(ProviderListing.COMPLETE)

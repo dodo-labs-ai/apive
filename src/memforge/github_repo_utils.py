@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import base64
-import binascii
 import mimetypes
 import posixpath
 import re
@@ -12,7 +10,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
 from memforge.models import slugify
 from memforge.source_time import source_time_iso
@@ -293,6 +291,20 @@ def validate_github_symlink_audit_locator(
     return canonical_chain, resolved_path
 
 
+def github_markdown_file_revision(blob_sha: str, images: Mapping[str, str]) -> str:
+    """A repository file's revision: its blob sha, or, with images, a hash of it and each image's path and blob sha.
+
+    ``images`` maps each of the file's image Artifacts' repository path to
+    its blob sha, so replacing or moving an image changes the revision of
+    every file that shows it, while a file with no image keeps its blob sha.
+    """
+
+    if not images:
+        return blob_sha
+    lines = [blob_sha, *(f"{path}\0{sha}" for path, sha in sorted(images.items()))]
+    return "sha256:" + hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
 def build_github_repo_doc_id(*, source_id: str, repo_url: str, repo_ref: str, relative_path: str) -> str:
     """Stable document id for one file in a configured GitHub repository source."""
     identity = "|".join([source_id.strip(), repo_url.strip(), repo_ref.strip(), relative_path.strip()])
@@ -350,6 +362,82 @@ def parse_github_repo_url(repo_url: str) -> dict[str, str]:
     origin = urlunsplit(("https", host, "", "", ""))
     normalized_url = urlunsplit(("https", host, f"/{owner}/{repo}", "", ""))
     return {"repo_url": normalized_url, "origin": origin, "host": host, "owner": owner, "repo": repo}
+
+
+def github_markdown_image_path(source: str, *, markdown_path: str, repo_url: str, refs: tuple[str, ...]) -> str | None:
+    """The repository path an image reference of the Markdown file at ``markdown_path`` names, else ``None``.
+
+    A relative reference resolves against the file's folder, and one that
+    starts with ``/`` against the repository root, as GitHub renders them.
+    An absolute URL names a path only when it is a ``raw`` URL of the same
+    repository at one of ``refs``, the configured ref or the commit it
+    resolved to. A reference that leaves the repository, or names another
+    host, repository or ref, names no path::
+
+        github_markdown_image_path(
+            "../img/flow.png", markdown_path="docs/guide/setup.md",
+            repo_url="https://github.com/acme/handbook", refs=("main", "4f1c…"),
+        )  # "docs/img/flow.png"
+    """
+
+    reference = source.strip()
+    if reference.startswith("//"):
+        reference = f"https:{reference}"
+    parts = urlsplit(reference)
+    if parts.scheme or parts.netloc:
+        path = _raw_url_path(parts, repo_url=repo_url, refs=refs)
+        if path is None:
+            return None
+    else:
+        relative = unquote(parts.path)
+        if not relative:
+            return None
+        base = "" if relative.startswith("/") else posixpath.dirname(markdown_path)
+        path = posixpath.normpath(posixpath.join(base, relative.lstrip("/")))
+    if path in {"", ".", ".."} or path.startswith("../"):
+        return None
+    try:
+        return normalize_github_relative_path(path).rstrip("/")
+    except ValueError:
+        return None
+
+
+def _raw_url_path(parts: Any, *, repo_url: str, refs: tuple[str, ...]) -> str | None:
+    """The path a ``raw`` URL of the repository names below one of ``refs``, else ``None``.
+
+    GitHub serves a file's bytes at ``https://<host>/<owner>/<repo>/raw/<ref>/<path>``;
+    github.com also at ``https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>``,
+    and GitHub Enterprise Server at ``https://<host>/raw/<owner>/<repo>/<ref>/<path>``,
+    or at ``https://raw.<host>/<owner>/<repo>/<ref>/<path>`` with subdomain isolation.
+    """
+
+    if parts.scheme.lower() != "https" or not parts.hostname:
+        return None
+    repo = parse_github_repo_url(repo_url)
+    host = parts.hostname.lower() + (f":{parts.port}" if parts.port else "")
+    segments = [unquote(segment) for segment in parts.path.split("/") if segment]
+    owner_repo = [repo["owner"].lower(), repo["repo"].lower()]
+
+    def below(prefix_length: int) -> list[str] | None:
+        if [segment.lower() for segment in segments[prefix_length - 2 : prefix_length]] != owner_repo:
+            return None
+        return segments[prefix_length:]
+
+    rest: list[str] | None = None
+    if host == repo["host"] and len(segments) > 3 and segments[2] == "raw":
+        rest = below(2)
+        rest = rest[1:] if rest is not None else None
+    elif host == repo["host"] and segments[:1] == ["raw"]:
+        rest = below(3)
+    elif host == f"raw.{repo['host']}" or (repo["host"] == "github.com" and host == "raw.githubusercontent.com"):
+        rest = below(2)
+    if not rest:
+        return None
+    joined = "/".join(rest)
+    for ref in refs:
+        if ref and joined.startswith(f"{ref}/"):
+            return joined[len(ref) + 1 :]
+    return None
 
 
 def normalize_github_relative_path(value: str) -> str:
@@ -462,21 +550,6 @@ def github_content_type_is_binary(content_type: str) -> bool:
     return normalized == "application/pdf" or normalized.startswith("image/")
 
 
-def decode_github_base64_content(*, content: object, encoding: object, size: object, label: str) -> bytes:
-    if not isinstance(content, str) or encoding != "base64":
-        raise ValueError(f"GitHub contents API did not return base64 content for {label}")
-    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
-        raise ValueError(f"GitHub contents API did not return a valid size for {label}")
-    text = content
-    try:
-        decoded = base64.b64decode(text.replace("\n", ""), validate=True)
-    except binascii.Error as exc:
-        raise ValueError(f"GitHub contents API returned invalid base64 content for {label}") from exc
-    if len(decoded) != size:
-        raise ValueError(f"GitHub contents API content size mismatch for {label}")
-    return decoded
-
-
 def validate_github_tree_payload(payload: object, *, label: str) -> list[dict[str, Any]]:
     """Return one complete, stable Git tree or fail closed."""
 
@@ -510,24 +583,3 @@ def validate_github_tree_payload(payload: object, *, label: str) -> list[dict[st
         seen_paths.add(canonical_path)
         result.append(dict(entry))
     return result
-
-
-def decode_github_contents_payload(
-    payload: object,
-    *,
-    expected_sha: str,
-    label: str,
-) -> bytes:
-    """Decode a Contents response bound to the blob discovered in the tree."""
-
-    if not isinstance(payload, Mapping):
-        raise ValueError(f"GitHub contents API returned an invalid object for {label}")
-    actual_sha = str(payload.get("sha") or "").strip()
-    if not expected_sha or actual_sha != expected_sha:
-        raise ValueError(f"GitHub contents API blob identity mismatch for {label}")
-    return decode_github_base64_content(
-        content=payload.get("content"),
-        encoding=payload.get("encoding"),
-        size=payload.get("size"),
-        label=label,
-    )

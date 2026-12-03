@@ -55,15 +55,17 @@ assert.equal(
   "github.example.com",
 );
 
-const pages = sourceSetupAdapterFor("github_pages");
+const website = sourceSetupAdapterFor("documentation_website");
 assert.equal(
-  pages.sectionForField(field({ key: "page_url" }), { sync_mode: "subtree" }),
+  website.sectionForField(field({ key: "page_urls" }), { page_scope: "section" }),
   "hidden",
 );
 assert.equal(
-  pages.sectionForField(field({ key: "root_url" }), { sync_mode: "subtree" }),
+  website.sectionForField(field({ key: "section_url" }), { page_scope: "section" }),
   "content",
 );
+assert.equal(website.isRequired(field({ key: "section_url" }), { page_scope: "section" }), true);
+assert.equal(website.contentSummary({ page_scope: "selected_pages", page_urls: ["https://docs.example.com/a/"] }), "1 page");
 
 const jira = sourceSetupAdapterFor("jira");
 

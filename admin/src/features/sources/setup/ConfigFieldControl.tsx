@@ -8,6 +8,15 @@ import { TagInput } from "@/ui/tag-input";
 import type { ConfigField, ConfigOption, FieldValue, ServerConfig } from "./model/configForm";
 import { configWidget, type ConfigControlProps } from "./widgets";
 
+/**
+ * What an element beside a field says about its value, such as the site check under Site URL: the field names the
+ * element in its description, and `invalid` marks the field invalid while the element refuses the value.
+ */
+export interface FieldStatus {
+  id: string;
+  invalid: boolean;
+}
+
 interface ConfigFieldControlProps {
   field: ConfigField;
   /** The field's choices whose conditions hold. */
@@ -17,8 +26,9 @@ interface ConfigFieldControlProps {
   onBlur?: () => void;
   /** What has to be corrected, from the form or from the server. */
   error?: string;
-  /** A quiet line under the control, such as where a derived value came from. */
+  /** A quiet line under the help text, on its own line, such as where a derived value came from. */
   note?: string;
+  status?: FieldStatus;
   secretConfigured?: boolean;
   sourceType: string;
   sourceId?: string;
@@ -38,7 +48,7 @@ function asSentence(text: string): string {
 /**
  * One configuration field: its label, help text and issue around the control
  * its `field_type` calls for, or the widget its `widget` names. The control's
- * `aria-describedby` names the help text and the issue.
+ * `aria-describedby` names the issue, the field's status and the help text.
  */
 export function ConfigFieldControl({
   field,
@@ -48,6 +58,7 @@ export function ConfigFieldControl({
   onBlur,
   error,
   note,
+  status,
   secretConfigured,
   sourceType,
   sourceId,
@@ -57,20 +68,29 @@ export function ConfigFieldControl({
   const id = `${idPrefix}-${field.key}`;
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
-  const hint = [field.help_text, field.field_type === "secret" && secretConfigured ? STORED_SECRET_HINT : "", note ?? ""]
+  const help = [field.help_text, field.field_type === "secret" && secretConfigured ? STORED_SECRET_HINT : ""]
     .filter(Boolean)
     .map(asSentence)
     .join(" ");
+  // The note is a line of its own under the help text, read after it as one description.
+  const hint =
+    help && note ? (
+      <>
+        {help} <span className="block">{asSentence(note)}</span>
+      </>
+    ) : (
+      help || (note ? asSentence(note) : "")
+    );
   const props: ConfigControlProps = {
     field,
     id,
     labelId: `${id}-label`,
-    describedBy: describedBy(error && errorId, hint && hintId),
+    describedBy: describedBy(error && errorId, status?.id, hint && hintId),
     choices,
     value,
     onChange,
     onBlur,
-    invalid: Boolean(error),
+    invalid: Boolean(error) || Boolean(status?.invalid),
     secretConfigured,
     sourceType,
     sourceId,

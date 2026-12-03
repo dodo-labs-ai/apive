@@ -714,6 +714,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/genes/documentation_website/site-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Documentation Site
+         * @description Request a documentation site's URL from the server without credentials, and say how setup goes on.
+         *
+         *     A server Source's setup asks it here; a My computer Source's setup
+         *     runs the ``documentation_site_check`` job on the chosen computer
+         *     instead, so a site reachable only there is checked from there. A URL
+         *     that is not HTTPS answers 400 ``config_invalid`` on ``base_url``.
+         */
+        post: operations["check_documentation_site_api_v1_genes_documentation_website_site_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/genes/github_repo/browse-tree": {
         parameters: {
             query?: never;
@@ -732,7 +757,9 @@ export interface paths {
          *     ``BROWSE_TREE_REQUEST_BUDGET`` requests; a larger repository answers
          *     400, and its paths are typed instead. A device Source answers 409
          *     ``device_preview_unavailable``, because the server never reaches a
-         *     device Source's provider.
+         *     device Source's provider. With ``page_url``, a page of a GitHub Pages
+         *     site that needs a sign-in, the answer also says where the site keeps
+         *     its pages (``pages_source``), which setup suggests as the include path.
          */
         post: operations["browse_github_repo_tree_api_v1_genes_github_repo_browse_tree_post"];
         delete?: never;
@@ -3675,6 +3702,97 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * DocumentationSiteCheckRequest
+         * @description A documentation site's URL, as the person pasted it: any page of the site.
+         */
+        DocumentationSiteCheckRequest: {
+            /** Url */
+            url: string;
+        };
+        /**
+         * DocumentationSiteCheckResponse
+         * @description Whether a documentation site opens for a reader without credentials, and how setup goes on.
+         *
+         *     ``opens``: the site is read as a documentation website from ``site_url``,
+         *     its root, and ``sitemap_url`` is its sitemap when one answers.
+         *     ``github_sign_in``: a GitHub Pages site that needs a GitHub sign-in, read
+         *     as a GitHub repository; ``repo_url`` names it when the URL does.
+         *     ``sign_in``: another sign-in, which a documentation website cannot use.
+         *     ``unreachable``: no answer, or another status. ``status`` is the HTTP
+         *     status that decided the outcome. A member is null where it does not apply.
+         */
+        DocumentationSiteCheckResponse: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "opens" | "github_sign_in" | "sign_in" | "unreachable";
+            /** Repo Url */
+            repo_url: string | null;
+            /** Site Url */
+            site_url: string | null;
+            /** Sitemap Url */
+            sitemap_url: string | null;
+            /** Status */
+            status: number | null;
+        };
+        /**
+         * DocumentationSiteCheckResult
+         * @description A documentation site's URL requested from the user's computer, without credentials.
+         *
+         *     The same answer as the server's site check
+         *     (``POST /api/v1/genes/documentation_website/site-check``), from the
+         *     computer a My computer Source runs on, so a site reachable only inside
+         *     that computer's network is checked from there. ``outcome`` is
+         *     ``opens``, ``github_sign_in``, ``sign_in`` or ``unreachable``; the other
+         *     members are null where they do not apply. A URL that is not HTTPS fails
+         *     the job with ``error``.
+         */
+        DocumentationSiteCheckResult: {
+            /**
+             * Error
+             * @default null
+             */
+            error: string | null;
+            /**
+             * Error Type
+             * @default null
+             */
+            error_type: string | null;
+            /**
+             * Heartbeat Errors
+             * @default null
+             */
+            heartbeat_errors: string[] | null;
+            /** Operation */
+            operation: string;
+            /**
+             * Outcome
+             * @default null
+             */
+            outcome: ("opens" | "github_sign_in" | "sign_in" | "unreachable") | null;
+            /**
+             * Repo Url
+             * @default null
+             */
+            repo_url: string | null;
+            /**
+             * Site Url
+             * @default null
+             */
+            site_url: string | null;
+            /**
+             * Sitemap Url
+             * @default null
+             */
+            sitemap_url: string | null;
+            /**
+             * Status
+             * @default null
+             */
+            status: number | null;
+        };
         /** EmbeddingModelHealthResponse */
         EmbeddingModelHealthResponse: {
             /**
@@ -3866,6 +3984,20 @@ export interface components {
              */
             shares_site_token: boolean;
         };
+        /**
+         * GitHubRepoPagesSourceResponse
+         * @description Where the Pages site keeps its pages: the folder to suggest, and the file that builds the pasted page.
+         *
+         *     ``folder`` is MkDocs' ``docs_dir``, else ``docs`` when the repository
+         *     has one, else null for the whole repository. ``page_file`` is null when
+         *     the tree holds no Markdown file at the page's path.
+         */
+        GitHubRepoPagesSourceResponse: {
+            /** Folder */
+            folder: string | null;
+            /** Page File */
+            page_file: string | null;
+        };
         /** GitHubRepoTreeItemResponse */
         GitHubRepoTreeItemResponse: {
             /** Path */
@@ -3878,7 +4010,10 @@ export interface components {
              */
             type: "tree" | "blob";
         };
-        /** GitHubRepoTreeRequest */
+        /**
+         * GitHubRepoTreeRequest
+         * @description The repository to list, and the page of a GitHub Pages site built from it that setup was opened with.
+         */
         GitHubRepoTreeRequest: {
             /** Config */
             config: {
@@ -3889,15 +4024,21 @@ export interface components {
              * @default 2000
              */
             limit: number;
+            /** Page Url */
+            page_url?: string | null;
             /** Source Id */
             source_id?: string | null;
         };
-        /** GitHubRepoTreeResponse */
+        /**
+         * GitHubRepoTreeResponse
+         * @description The repository's paths at ``ref``; with a request's ``page_url``, where its Pages site keeps its pages.
+         */
         GitHubRepoTreeResponse: {
             /** Count */
             count: number;
             /** Items */
             items: components["schemas"]["GitHubRepoTreeItemResponse"][];
+            pages_source?: components["schemas"]["GitHubRepoPagesSourceResponse"] | null;
             /** Ref */
             ref: string;
             /**
@@ -8580,6 +8721,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GeneMetadataResponse"][];
+                };
+            };
+        };
+    };
+    check_documentation_site_api_v1_genes_documentation_website_site_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentationSiteCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentationSiteCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

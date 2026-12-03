@@ -28,7 +28,7 @@ from memforge.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 
 SOURCE_ID = "src-scope-view"
-PAGES_SITE = "https://pages.example.test/org/site"
+DOCS_SITE = "https://docs.example.test/handbook/"
 FAILED_AT = datetime(2026, 10, 23, 8, 0, tzinfo=timezone.utc)
 
 
@@ -36,14 +36,8 @@ def _confluence(root: str) -> dict[str, object]:
     return {"base_url": "https://wiki.example", "sync_mode": "page_tree", "page_tree_root": root}
 
 
-def _pages(root: str, **fields: object) -> dict[str, object]:
-    return {
-        "base_url": PAGES_SITE,
-        "sync_mode": "subtree",
-        "root_url": f"{PAGES_SITE}/{root}",
-        "auth_mode": "none",
-        **fields,
-    }
+def _docs(section: str, **fields: object) -> dict[str, object]:
+    return {"base_url": DOCS_SITE, "page_scope": "section", "section_url": f"{DOCS_SITE}{section}/", **fields}
 
 
 @pytest.fixture
@@ -218,28 +212,28 @@ async def test_saving_the_restore_configuration_returns_a_listing_source_to_its_
 
 @pytest.mark.asyncio
 async def test_the_restore_configuration_keeps_how_the_source_lists(db, tmp_path):
-    await _source(db, "github_pages", _pages("docs"))
-    _save(tmp_path, db, _pages("guide", sitemap_authoritative=True))
+    await _source(db, "documentation_website", _docs("docs"))
+    _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
     restore = _row(tmp_path, db)["scope_transition"]["restore_config"]
 
     response = _save(tmp_path, db, restore)
     back = await db.get_open_projection_scope_transition(SOURCE_ID)
 
-    assert restore["root_url"] == f"{PAGES_SITE}/docs"
+    assert restore["section_url"] == f"{DOCS_SITE}docs/"
     assert restore["sitemap_authoritative"] is True
     assert response.status_code == 200, response.text
-    assert back.previous_scope == back.target_scope == canonical_projection_scope("github_pages", _pages("docs"))
+    assert back.previous_scope == back.target_scope == canonical_projection_scope("documentation_website", _docs("docs"))
 
 
 @pytest.mark.asyncio
 async def test_saving_the_restore_configuration_of_a_source_that_cannot_list_closes_the_change(db, tmp_path):
-    await _source(db, "github_pages", _pages("guide"))
+    await _source(db, "documentation_website", _docs("guide"))
     await db.create_projection_scope_transition(
         ProjectionScopeTransition(
             id="scope-transition-into-a-crawl",
             source_id=SOURCE_ID,
-            previous_scope=canonical_projection_scope("github_pages", _pages("docs")),
-            target_scope=canonical_projection_scope("github_pages", _pages("guide")),
+            previous_scope=canonical_projection_scope("documentation_website", _docs("docs")),
+            target_scope=canonical_projection_scope("documentation_website", _docs("guide")),
             created_at="2026-10-20T09:00:00+00:00",
         )
     )
@@ -309,16 +303,16 @@ async def test_the_preview_decides_as_saving_would_and_writes_nothing(db, tmp_pa
 
 @pytest.mark.asyncio
 async def test_the_preview_names_a_mode_that_cannot_list_and_what_to_choose_instead(db, tmp_path):
-    await _source(db, "github_pages", {**_pages("docs", auth_mode="github_pat"), "pat": "secret"})
+    await _source(db, "documentation_website", _docs("docs", sitemap_authoritative=True))
 
-    into_crawl = _preview(tmp_path, db, _pages("guide"))
-    _save(tmp_path, db, _pages("guide", auth_mode="github_pat"))
-    stop_listing = _preview(tmp_path, db, _pages("guide"))
+    into_crawl = _preview(tmp_path, db, _docs("guide"))
+    _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
+    stop_listing = _preview(tmp_path, db, _docs("guide"))
 
     assert into_crawl["outcome"] == "refused"
     assert into_crawl["open_transition"] is False
     assert into_crawl["refusal"]["code"] == "scope_change_requires_listing"
-    assert into_crawl["refusal"]["mode"] == "subtree read by link crawl or by a sitemap not declared complete"
+    assert into_crawl["refusal"]["mode"] == "pages read by link crawl or by a sitemap not declared complete"
     assert "new Source" in into_crawl["refusal"]["message"]
     assert stop_listing["outcome"] == "refused"
     assert stop_listing["open_transition"] is True

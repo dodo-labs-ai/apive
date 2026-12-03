@@ -159,16 +159,16 @@ def test_scope_transition_ids_are_fixed() -> None:
 def test_a_stored_scope_reads_a_field_its_transition_target_predates_from_the_configuration() -> None:
     from memforge.source_projection_config import canonical_stored_scope
 
-    configured = {"sync_mode": "subtree", "root_url": "https://pages.example/guide", "branch": "gh-pages"}
-    before_branch = {"sync_mode": "subtree", "root_url": "https://pages.example/guide"}
-    with_branch = {**before_branch, "branch": "main"}
-    superseded = {"sync_mode": "subtree", "root_url": "https://pages.example/docs"}
+    configured = {"include_paths": ["guide"], "ref": "release"}
+    before_ref = {"include_paths": ["guide"]}
+    with_ref = {**before_ref, "ref": "main"}
+    superseded = {"include_paths": ["docs"]}
 
-    # The open transition's target predates ``branch``, so every older scope does too.
+    # The open transition's target predates ``ref``, so every older scope does too.
     assert canonical_stored_scope(
-        "github_pages", superseded, stored_target=before_branch, configured_scope=configured
-    ) == {**superseded, "branch": "gh-pages"}
-    # A target that sets the field was stored after it existed: an older scope without it read the default branch.
+        "github_repo", superseded, stored_target=before_ref, configured_scope=configured
+    ) == {**superseded, "ref": "release"}
+    # A target that sets the field was stored after it existed: an older scope without it read the default ref.
     assert canonical_stored_scope(
-        "github_pages", superseded, stored_target=with_branch, configured_scope=configured
+        "github_repo", superseded, stored_target=with_ref, configured_scope=configured
     ) == superseded

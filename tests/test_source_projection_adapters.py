@@ -1053,10 +1053,10 @@ async def test_claim_evidence_scope_upgrade_creates_a_new_immutable_revision(
             "file_content",
         ),
         (
-            "github_pages",
-            {"canonical_url": "https://docs.example.test/design/"},
+            "documentation_website",
+            {"canonical_url": "https://docs.example.test/design"},
             b"<article>Keep A7.</article>",
-            "rendered_page",
+            "web_page",
             "page_content",
         ),
         (
@@ -1249,7 +1249,7 @@ def test_unit_tombstone_removes_all_prior_observations_with_explicit_coverage() 
         ("jira", "comment", "canonical-record", "jira-comment", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("jira", "changelog", "canonical-record", "jira-changelog", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("github_repo", "file_content", "markdown-structural", None, EvidenceCoordinateSpace.UNICODE_SCALAR),
-        ("github_pages", "page_content", "markdown-structural", None, EvidenceCoordinateSpace.UNICODE_SCALAR),
+        ("documentation_website", "page_content", "markdown-structural", None, EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("local_markdown", "file_content", "markdown-structural", None, EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("teams", "message", "canonical-record", "teams-message", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("future_extension", "document_content", "markdown-structural", None, EvidenceCoordinateSpace.UNICODE_SCALAR),

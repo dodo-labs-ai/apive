@@ -6,8 +6,8 @@ interface FormFieldProps {
   htmlFor: string;
   /** Lets a control that is not a native input name itself with `aria-labelledby`. */
   labelId?: string;
-  /** A line of help under the control; give the control `aria-describedby={hintId}`. */
-  hint?: string | null;
+  /** Help under the control, a line or a few; give the control `aria-describedby={hintId}`. */
+  hint?: ReactNode;
   hintId?: string;
   /** What has to be corrected; give the control `aria-describedby={errorId}`. */
   error?: string;

@@ -55,6 +55,45 @@ export function newSourcePath(sourceType?: string): string {
   return sourceType === undefined ? `${SOURCES_PATH}/new` : `${SOURCES_PATH}/new/${encodeURIComponent(sourceType)}`;
 }
 
+/**
+ * The parameters a new GitHub repository Source opens with when a documentation site's check found that the site
+ * needs a GitHub sign-in: the repository the site's URL names, the page the person pasted, and where the Source runs.
+ */
+export const REPOSITORY_SETUP_PARAMS = { repoUrl: "repo_url", pageUrl: "page_url", executor: "executor", device: "device" } as const;
+
+export interface RepositorySetup {
+  /** The repository's URL, empty when the site's host names none, such as a privately published site. */
+  repoUrl: string;
+  pageUrl: string;
+  executor: string;
+  /** The computer chosen to run the Source, on My computer. */
+  device?: string;
+}
+
+/** The page that creates a GitHub repository Source for a documentation site that needs a GitHub sign-in. */
+export function repositorySetupPath({ repoUrl, pageUrl, executor, device }: RepositorySetup): string {
+  const params = new URLSearchParams({
+    [REPOSITORY_SETUP_PARAMS.repoUrl]: repoUrl,
+    [REPOSITORY_SETUP_PARAMS.pageUrl]: pageUrl,
+    [REPOSITORY_SETUP_PARAMS.executor]: executor,
+    ...(device ? { [REPOSITORY_SETUP_PARAMS.device]: device } : {}),
+  });
+  return `${newSourcePath("github_repo")}?${params}`;
+}
+
+/** What a new GitHub repository Source's page was opened with by a documentation site's check, or null. */
+export function repositorySetupOf(params: URLSearchParams): RepositorySetup | null {
+  const pageUrl = params.get(REPOSITORY_SETUP_PARAMS.pageUrl);
+  const repoUrl = params.get(REPOSITORY_SETUP_PARAMS.repoUrl);
+  if (pageUrl === null && repoUrl === null) return null;
+  return {
+    repoUrl: repoUrl ?? "",
+    pageUrl: pageUrl ?? "",
+    executor: params.get(REPOSITORY_SETUP_PARAMS.executor) ?? "server",
+    device: params.get(REPOSITORY_SETUP_PARAMS.device) ?? undefined,
+  };
+}
+
 /** The sections a Source's settings link can name. */
 export const SOURCE_SETTINGS_STEPS = ["connection", "scope", "details"] as const;
 

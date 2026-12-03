@@ -38,6 +38,11 @@ dependencies = [
     "markdown-it-py>=4.0,<5",
     "markdownify>=0.13",
     "beautifulsoup4>=4.12",
+    # A documentation website page's rendered HTML becomes Markdown with code
+    # fences, tables and lists intact (ADR 0060). 3.20 is the newest series
+    # with wheels for macOS 11 to 14; later ones ship macOS 15 wheels only, so
+    # pip and uv would build them from source, with Rust, on an earlier macOS.
+    "html-to-markdown>=3.20,<3.21",
     "cryptography>=42",
     "pip-system-certs>=5.3",
     "PyYAML>=6.0",

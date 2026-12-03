@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Jekyll v4.3.4">
+<title>Backups | Handbook</title>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="d-none"><symbol id="svg-link" viewBox="0 0 24 24"><path d="M1 1"></path></symbol></svg>
+<div class="side-bar"><nav aria-label="Main" class="site-nav">Navigation</nav></div>
+<div class="main" id="top">
+<div id="main-header" class="main-header"><div class="search">Search</div></div>
+<div class="main-content-wrap">
+<div id="main-content" class="main-content">
+<main>
+<h1 class="no_toc" id="backups"><a href="#backups" class="anchor-heading" aria-labelledby="backups"><svg viewBox="0 0 16 16" aria-hidden="true"><use xlink:href="#svg-link"></use></svg></a> Backups</h1>
+<h2 class="no_toc text-delta" id="table-of-contents"><a href="#table-of-contents" class="anchor-heading" aria-labelledby="table-of-contents"><svg viewBox="0 0 16 16" aria-hidden="true"><use xlink:href="#svg-link"></use></svg></a> Table of contents</h2>
+<ol id="markdown-toc"><li><a href="#schedule" id="markdown-toc-schedule">Schedule</a></li></ol>
+<h2 id="schedule"><a href="#schedule" class="anchor-heading" aria-labelledby="schedule"><svg viewBox="0 0 16 16" aria-hidden="true"><use xlink:href="#svg-link"></use></svg></a> Schedule</h2>
+<p>Backups run nightly at 02:00 UTC.</p>
+<p class="note">Restores are tested every quarter.</p>
+<blockquote class="warning-title">
+<p>Retention</p>
+<p>Backups older than 35 days are deleted.</p>
+</blockquote>
+<div class="language-bash highlighter-rouge"><div class="highlight"><pre class="highlight"><code><table class="rouge-table"><tbody><tr><td class="gutter gl"><pre class="lineno">1
+2
+</pre></td><td class="code"><pre><span class="nb">backup</span> run <span class="nt">--all</span>
+<span class="nb">backup</span> verify
+</pre></td></tr></tbody></table></code></pre></div></div>
+<pre><code class="language-mermaid">graph TD;
+    Snapshot--&gt;Verify;</code></pre>
+</main>
+<hr>
+<footer><p class="text-small text-grey-dk-100 mb-0">Copyright 2026 Acme.</p></footer>
+</div>
+</div>
+</div>
+</body>
+</html>

@@ -64,7 +64,7 @@ import {
 const SOURCE_LABELS: Record<string, { name: string; subtitle: string; description: string }> = {
   agent_session: { name: "Agent Session", subtitle: "Managed source", description: "Private memories kept from earlier Codex or Claude Code sessions" },
   confluence: { name: "Confluence", subtitle: "Knowledge source", description: "Wiki pages and documentation" },
-  github_pages: { name: "GitHub Pages", subtitle: "Documentation source", description: "Published documentation pages" },
+  documentation_website: { name: "Documentation website", subtitle: "Documentation source", description: "Pages of a documentation site that opens without a sign-in" },
   jira: { name: "Jira", subtitle: "Work tracking source", description: "Tickets, decisions, and work items" },
   local_markdown: { name: "Local Repository", subtitle: "Local folder source", description: "Sync files through your local daemon." },
   teams: { name: "Microsoft Teams", subtitle: "Conversation source", description: "Channel messages, group chats, and direct messages" },
@@ -73,7 +73,7 @@ const SOURCE_LABELS: Record<string, { name: string; subtitle: string; descriptio
 const SOURCE_ITEM_LABELS: Record<string, string> = {
   agent_session: "summaries",
   confluence: "pages",
-  github_pages: "documents",
+  documentation_website: "pages",
   jira: "issues",
   local_markdown: "files",
   teams: "conversations",

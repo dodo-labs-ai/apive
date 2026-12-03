@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 import memforge.server.admin_api as admin_api
 from memforge.config import AppConfig
-from memforge.genes import confluence_gene, github_pages_gene, github_repo_gene, notion_gene
+from memforge.genes import confluence_gene, documentation_website_gene, github_repo_gene, notion_gene
 from memforge.local_agent.device_report import declared_acquisition_contracts
 from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from memforge.pipeline.sync import GeneSyncOrchestrator
@@ -33,10 +33,11 @@ from memforge.runtime import DefaultRuntimeProvider, SourceSyncWorker
 from memforge.storage.database import Database
 from tests.contracts.document_fakes import ProviderListing
 from tests.contracts.document_fakes import confluence as confluence_fakes
-from tests.contracts.document_fakes import github_pages as github_pages_fakes
+from tests.contracts.document_fakes import documentation_website as documentation_website_fakes
 from tests.contracts.document_fakes import github_repo as github_repo_fakes
 from tests.contracts.document_fakes import notion as notion_fakes
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
+from tests.documentation_site_fixture import open_every_site
 from tests.test_device_acquisition import DAEMON_SERVER, _routed_client
 from tests.test_local_adapter_api import _config
 from tests.test_sync_bookkeeping import (
@@ -59,13 +60,16 @@ def _generation_model(monkeypatch):
 
 @dataclass(frozen=True)
 class DeviceType:
-    """A type that runs on both executors, its fake provider and the configuration it is created with."""
+    """A type that runs on both executors, its fake provider, the configuration it is created with and its secret field.
+
+    A type that reads without a credential has no ``secret``.
+    """
 
     source_type: str
     fakes: ModuleType
     gene_module: ModuleType
     config: dict
-    secret: str
+    secret: str | None
 
     @property
     def token(self) -> str:
@@ -96,11 +100,11 @@ TYPES = [
         "token",
     ),
     DeviceType(
-        "github_pages",
-        github_pages_fakes,
-        github_pages_gene,
-        dict(github_pages_fakes.FAKES.listing_configs["branch-tree"].config),
-        "pat",
+        "documentation_website",
+        documentation_website_fakes,
+        documentation_website_gene,
+        dict(documentation_website_fakes.FAKES.listing_configs["authoritative-sitemap"].config),
+        None,
     ),
     DeviceType(
         "github_repo",
@@ -124,6 +128,7 @@ def _isolated(monkeypatch):
 
     monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
+    open_every_site(monkeypatch)
     monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
     monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
@@ -307,6 +312,8 @@ def _move_to_the_device(deployment: Deployment, source_id: str) -> None:
     )
     assert moved.status_code == 200, moved.text
     # The owner enters the token for the saved Source's site, as the entry stores it: checked with this Source.
+    if deployment.kind.secret is None:
+        return
     saved = asyncio.run(deployment.db.get_source(source_id))
     site = credential_site(deployment.kind.source_type, saved["config"])
     secrets = {deployment.kind.secret: deployment.kind.token}
@@ -322,7 +329,8 @@ def _sync_now_on_the_device(deployment: Deployment, source_id: str) -> None:
     assert queued.json()["status"] == "queued" and "job_id" in queued.json()
     job = deployment.run_device_job(source_id)
     # The job carried the configuration without the secret.
-    assert deployment.kind.secret not in job["payload"]["config"]
+    if deployment.kind.secret is not None:
+        assert deployment.kind.secret not in job["payload"]["config"]
     deployment.sync()
 
 

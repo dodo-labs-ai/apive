@@ -3,7 +3,7 @@
 The configuration selects Markdown under ``docs/``: ``docs/guide.md``,
 ``docs/runbooks/restart.md`` and ``docs/release-notes.md``, last committed in
 the cursor's minute. ``src/app.py`` and ``docs/diagram.png`` are in the tree
-but outside the scope. A truncated listing is a tree GitHub truncates whose
+but outside the scope; the guide shows the diagram, which is its Artifact. A truncated listing is a tree GitHub truncates whose
 root holds more folders than a walk may read; a failed one answers the tree
 with a server error.
 
@@ -34,7 +34,7 @@ from tests.github_api_fixture import FakeGitHub
 REPO_URL = "https://github.example.test/payroll/architecture"
 API = "https://github.example.test/api/v3/repos/payroll/architecture"
 FILES = {
-    "docs/guide.md": b"# Guide\n",
+    "docs/guide.md": b"# Guide\n\n![Request flow](diagram.png)\n",
     "docs/runbooks/restart.md": b"# Restart\n",
     "docs/release-notes.md": b"# Release notes\n",
     "docs/diagram.png": b"\x89PNG\r\n",

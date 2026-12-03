@@ -205,7 +205,7 @@ def token_site(source_type: str, config: Mapping[str, Any]) -> str | None:
     is ``None`` when the type keeps each token per Source, the configuration
     names no site yet, or it signs in with a browser session rather than a
     token. ``config`` is the configuration as saved, completed and normalized,
-    so a site a type derives, such as a GitHub Pages site root, is named.
+    so a site a type derives from what was submitted is named.
     """
 
     if signs_in_with_browser_session(source_type, config):

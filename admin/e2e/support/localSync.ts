@@ -1,4 +1,4 @@
-const ACQUISITION_CONTRACTS = { confluence: 2, jira: 2, notion: 2, github_pages: 2, github_repo: 2, local_markdown: 3 };
+const ACQUISITION_CONTRACTS = { confluence: 2, jira: 2, notion: 2, documentation_website: 1, github_repo: 2, local_markdown: 3 };
 
 /** The viewer's local sync status: one device on the server's contracts when online, none when offline. */
 export function localSyncStatus(online: boolean) {

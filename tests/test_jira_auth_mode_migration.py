@@ -70,7 +70,7 @@ async def test_upgrade_writes_the_method_each_jira_source_used(tmp_path) -> None
     token = {"base_url": JIRA, "projects": ["OPS"], "pat_encrypted": "ciphertext"}
     named = {"base_url": JIRA, "projects": ["ARCH"], "auth_mode": "browser_cookie"}
     local = {"base_url": JIRA, "projects": ["CORE"], "sync_mode": "local_agent", "pat_encrypted": "ciphertext"}
-    pages = {"auth_mode": "none", "page_url": "https://pages.example.test/org/site/"}
+    wiki = {"base_url": "https://wiki.example.test", "spaces": ["PAY"]}
     await _store_and_rewind(
         path,
         {
@@ -79,7 +79,7 @@ async def test_upgrade_writes_the_method_each_jira_source_used(tmp_path) -> None
             "src-named": ("jira", named),
             "src-local": ("jira", local),
             "src-listed": ("jira", ["not", "a", "mapping"]),
-            "src-pages": ("github_pages", pages),
+            "src-wiki": ("confluence", wiki),
         },
     )
 
@@ -93,7 +93,7 @@ async def test_upgrade_writes_the_method_each_jira_source_used(tmp_path) -> None
     assert configs["src-named"] == named
     assert configs["src-local"] == {**local, "auth_mode": "browser_cookie"}
     assert configs["src-listed"] == ["not", "a", "mapping"]
-    assert configs["src-pages"] == pages
+    assert configs["src-wiki"] == wiki
     with closing(sqlite3.connect(path)) as connection:
         assert connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == latest_schema_version()
 

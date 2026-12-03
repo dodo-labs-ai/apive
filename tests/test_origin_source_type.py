@@ -28,8 +28,8 @@ def test_first_source_used_without_extracted():
 
 
 def test_missing_support_kind_falls_back_to_first():
-    source_type, client = _pick_origin_source_type([("github_pages", None, None)])
-    assert source_type == "github_pages"
+    source_type, client = _pick_origin_source_type([("documentation_website", None, None)])
+    assert source_type == "documentation_website"
     assert client is None
 
 

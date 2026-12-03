@@ -23,7 +23,7 @@ function renderPage(initialEntry = "/evaluation") {
     [`GET ${OVERVIEW_PATH}`]: () => makeOverview(),
     "GET /api/v1/genes": () => [
       { name: "confluence", display_name: "Confluence" },
-      { name: "github_pages", display_name: "GitHub Pages" },
+      { name: "documentation_website", display_name: "Documentation website" },
       { name: "github_repo", display_name: "GitHub Repository" },
       { name: "jira", display_name: "Jira" },
     ],
@@ -60,13 +60,13 @@ test("shows the metrics and failing patterns, and copies a content-free prompt f
   expect(overviewQueries(calls)[0]).toEqual({ days: "1", workspace_id: "local" });
 
   const group = screen.getByRole("button", { name: /Evidence reference validity/ });
-  expect(group).toHaveTextContent("Affects 2 sources (Confluence and GitHub Pages).");
+  expect(group).toHaveTextContent("Affects 2 sources (Confluence and Documentation website).");
   await user.click(group);
   await user.click(screen.getByRole("button", { name: "Investigate with agent: case from Architecture docs" }));
 
   const preview = await screen.findByRole("region", { name: "Copied prompt" });
   expect(preview).toHaveTextContent("It carries IDs and versions only, no source text.");
-  expect(preview).toHaveTextContent("Source: Architecture docs (src-docs, github_pages)");
+  expect(preview).toHaveTextContent("Source: Architecture docs (src-docs, documentation_website)");
   expect(await navigator.clipboard.readText()).toContain("Runtime event: evt_4c19d2e7a8b1c2d3e4a01f55");
 });
 

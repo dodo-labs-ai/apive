@@ -1,0 +1,34 @@
+{
+  "item": {
+    "item_id": "web-page-6aef5bdc75a8017245e5244dc38486fbe2e6847b9e44281707e7f7d9f255256b",
+    "title": "on call",
+    "source_url": "https://acme.github.io/kestrel/handbook/on-call/",
+    "last_modified": "2026-10-21T10:00:00+00:00",
+    "content_type": "text/html; charset=utf-8",
+    "space_or_project": "acme/kestrel",
+    "version": "sha256:eee9ae5d714ac624661c85be055b25a807f4a26c08d3ae3e4a407536c9daf603",
+    "author": null,
+    "labels": [],
+    "extra": {
+      "canonical_url": "https://acme.github.io/kestrel/handbook/on-call",
+      "body_url": "https://acme.github.io/kestrel/handbook/on-call/",
+      "http_content_sha256": "eee9ae5d714ac624661c85be055b25a807f4a26c08d3ae3e4a407536c9daf603",
+      "content_updated_at": "2026-10-21T10:00:00+00:00"
+    }
+  },
+  "raw": {
+    "file": "raw.html",
+    "content_type": "text/html; charset=utf-8"
+  },
+  "artifacts": [
+    {
+      "file": "artifacts/escalation.png",
+      "provider_key": "https://acme.github.io/kestrel/handbook/img/escalation.png",
+      "parent_observation_type": "page_content",
+      "parent_provider_key": "content",
+      "provider_revision": "daa41a73de09393846de39169219fd862e0e41bc9638d91d146fd5ab8e7ac67a",
+      "filename": "escalation.png",
+      "media_type": "image/png"
+    }
+  ]
+}

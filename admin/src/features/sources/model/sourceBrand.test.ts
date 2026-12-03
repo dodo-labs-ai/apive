@@ -16,7 +16,7 @@ test("maps source types and clients to brand marks", () => {
   }
 
   // Source-type-keyed marks. user_memory resolves per-client; see below.
-  const SOURCE_TYPES = ["confluence", "jira", "github_pages", "github_repo", "teams", "local_markdown", "notion"];
+  const SOURCE_TYPES = ["confluence", "jira", "documentation_website", "github_repo", "teams", "local_markdown", "notion"];
   for (const type of SOURCE_TYPES) {
     const keys = SOURCE_TYPE_MARKS[type];
     assert.ok(keys && keys.length > 0, `${type} should have at least one brand mark`);
@@ -38,7 +38,7 @@ test("maps source types and clients to brand marks", () => {
   assert.deepEqual(sourceBrandKeysFor("user_memory", "claude-code"), ["claude"]);
   assert.equal(sourceBrandKeysFor("user_memory", null), undefined);
   assert.deepEqual(SOURCE_TYPE_MARKS.local_markdown, ["obsidian"], "local markdown should show the Obsidian mark");
-  assert.deepEqual(SOURCE_TYPE_MARKS.github_pages, ["github"], "GitHub Pages should show the GitHub mark");
+  assert.deepEqual(SOURCE_TYPE_MARKS.documentation_website, ["web"], "a documentation website should show the globe");
   assert.deepEqual(SOURCE_TYPE_MARKS.github_repo, ["github"], "GitHub repositories should show the GitHub mark");
   assert.deepEqual(SOURCE_TYPE_MARKS.notion, ["notion"], "Notion sources should show the Notion mark");
 
@@ -55,5 +55,6 @@ test("maps source types and clients to brand marks", () => {
   assert.equal(BRAND_MARKS.github.color, null, "GitHub mark should inherit the theme foreground");
   assert.equal(BRAND_MARKS.codex.color, null, "Codex mark should inherit the theme foreground");
   assert.equal(BRAND_MARKS.notion.color, null, "Notion mark should inherit the theme foreground");
+  assert.equal(BRAND_MARKS.web.color, null, "The globe should inherit the theme foreground");
 
 });
