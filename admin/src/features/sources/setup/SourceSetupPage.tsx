@@ -33,11 +33,11 @@ function SetupBody({ gene, source, loadingError, onRetry }: { gene: GeneMetadata
   return <SourceSetupForm key={source?.id ?? gene.name} gene={gene} schema={schema.data} source={source} />;
 }
 
-function Heading({ title, type }: { title: string; type?: string }) {
+function Heading({ title, type, description }: { title: string; type?: string; description?: string }) {
   return (
     <div className="flex items-center gap-3">
       {type ? <SourceIcon type={type} className="size-6" /> : null}
-      <PageHeader title={title} />
+      <PageHeader title={title} description={description} />
     </div>
   );
 }
@@ -65,7 +65,7 @@ export function NewSourcePage() {
   );
 }
 
-/** `/sources/:sourceId/settings`: edits one Source, opened at the step `?step=` names. */
+/** `/sources/:sourceId/settings`: edits one Source, headed by its name and type, scrolled to the section `?step=` names. */
 export function SourceSettingsPage() {
   const { sourceId = "" } = useParams<{ sourceId: string }>();
   const sources = useSources();
@@ -99,7 +99,7 @@ export function SourceSettingsPage() {
   return (
     <div className="space-y-6">
       <BackLink label="Sources" render={<Link to={SOURCES_PATH} />} />
-      <Heading title={source ? `${source.name} settings` : "Source settings"} type={source?.type} />
+      <Heading title={source ? source.name : "Source settings"} type={source?.type} description={gene?.display_name} />
       {body}
     </div>
   );

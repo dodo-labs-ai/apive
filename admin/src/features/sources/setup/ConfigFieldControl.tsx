@@ -19,7 +19,6 @@ interface ConfigFieldControlProps {
   error?: string;
   /** A quiet line under the control, such as where a derived value came from. */
   note?: string;
-  readOnly?: boolean;
   secretConfigured?: boolean;
   sourceType: string;
   sourceId?: string;
@@ -30,6 +29,11 @@ interface ConfigFieldControlProps {
 }
 
 const STORED_SECRET_HINT = "A value is stored. Leave this blank to keep it.";
+
+/** A hint is made of sentences, so a type's help text without a final stop gets one before the next part. */
+function asSentence(text: string): string {
+  return /[.!?…]["'”’)]?$/.test(text) ? text : `${text}.`;
+}
 
 /**
  * One configuration field: its label, help text and issue around the control
@@ -44,7 +48,6 @@ export function ConfigFieldControl({
   onBlur,
   error,
   note,
-  readOnly,
   secretConfigured,
   sourceType,
   sourceId,
@@ -56,6 +59,7 @@ export function ConfigFieldControl({
   const errorId = `${id}-error`;
   const hint = [field.help_text, field.field_type === "secret" && secretConfigured ? STORED_SECRET_HINT : "", note ?? ""]
     .filter(Boolean)
+    .map(asSentence)
     .join(" ");
   const props: ConfigControlProps = {
     field,
@@ -67,7 +71,6 @@ export function ConfigFieldControl({
     onChange,
     onBlur,
     invalid: Boolean(error),
-    readOnly,
     secretConfigured,
     sourceType,
     sourceId,
@@ -87,7 +90,7 @@ export function ConfigFieldControl({
 }
 
 /** The control for a field's type. */
-function PlainControl({ field, id, labelId, describedBy, choices, value, onChange, onBlur, invalid, readOnly, secretConfigured }: ConfigControlProps) {
+function PlainControl({ field, id, labelId, describedBy, choices, value, onChange, onBlur, invalid, secretConfigured }: ConfigControlProps) {
   const aria = { "aria-describedby": describedBy, "aria-invalid": invalid || undefined };
   switch (field.field_type) {
     case "boolean":
@@ -98,7 +101,6 @@ function PlainControl({ field, id, labelId, describedBy, choices, value, onChang
             aria-labelledby={labelId}
             {...aria}
             checked={value === true}
-            disabled={readOnly}
             onCheckedChange={(checked) => {
               onChange(checked);
               onBlur?.();
@@ -114,7 +116,6 @@ function PlainControl({ field, id, labelId, describedBy, choices, value, onChang
           {...aria}
           choices={choices.map((choice) => ({ value: choice.value, label: choice.label, description: choice.help_text || undefined }))}
           value={typeof value === "string" ? value : ""}
-          disabled={readOnly}
           onValueChange={(next) => {
             onChange(next);
             onBlur?.();
@@ -132,7 +133,6 @@ function PlainControl({ field, id, labelId, describedBy, choices, value, onChang
                 <Checkbox
                   aria-labelledby={`${optionId}-label`}
                   checked={selected.includes(choice.value)}
-                  disabled={readOnly}
                   onCheckedChange={(checked) => {
                     onChange(checked ? [...selected, choice.value] : selected.filter((item) => item !== choice.value));
                     onBlur?.();
@@ -153,7 +153,6 @@ function PlainControl({ field, id, labelId, describedBy, choices, value, onChang
           {...aria}
           value={Array.isArray(value) ? value : []}
           placeholder={field.placeholder}
-          disabled={readOnly}
           onValueChange={onChange}
           onBlur={onBlur}
         />
@@ -168,7 +167,6 @@ function PlainControl({ field, id, labelId, describedBy, choices, value, onChang
           autoComplete={field.field_type === "secret" ? "new-password" : "off"}
           placeholder={field.field_type === "secret" && secretConfigured ? "Stored" : field.placeholder}
           value={typeof value === "string" ? value : ""}
-          readOnly={readOnly}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
         />

@@ -22,8 +22,6 @@ export interface ConfigControlProps {
    */
   onBlur?: () => void;
   invalid?: boolean;
-  /** The field is fixed after create and the Source exists. */
-  readOnly?: boolean;
   /** A secret is stored, so a blank input keeps it. */
   secretConfigured?: boolean;
   /** The Source's type and, on an edit page, its id, for a widget that asks the server. */

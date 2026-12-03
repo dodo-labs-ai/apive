@@ -27,11 +27,11 @@ test("opens the Evaluation page scoped to a source", () => {
   expect(sourceEvaluationPath("src-wiki")).toBe("/evaluation?source_id=src-wiki");
 });
 
-test("opens the type picker, a new Source of one type, and a Source's settings at a step", () => {
+test("opens the type picker, a new Source of one type, and a Source's settings at a section", () => {
   expect(newSourcePath()).toBe("/sources/new");
   expect(newSourcePath("github_pages")).toBe("/sources/new/github_pages");
   expect(sourceSettingsPath("src-wiki")).toBe("/sources/src-wiki/settings");
-  expect(sourceSettingsPath("src wiki", "project")).toBe("/sources/src%20wiki/settings?step=project");
+  expect(sourceSettingsPath("src wiki", "details")).toBe("/sources/src%20wiki/settings?step=details");
 });
 
 test("opens one entity by its id, and the Entities list searched for a name", () => {

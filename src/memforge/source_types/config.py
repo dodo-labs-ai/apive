@@ -36,8 +36,13 @@ class SourceConfigPolicy:
     configuration without it being stored, as ``(label, value)`` pairs that
     config-check returns, for example ``[("Repository", "acme/handbook")]``;
     it reads a configuration that may still be incomplete, and states only
-    what it can. ``extra_secret_fields`` are write-only fields the Gene's
-    schema does not declare.
+    what it can. ``suggested_name`` names a new Source from what it reads,
+    such as ``"acme/handbook/docs"``, given the normalized configuration and
+    the configuration as submitted, which still holds what normalization
+    drops, such as the title in a pasted page link; it returns ``None`` while
+    the configuration names nothing to read, and config-check then names the
+    Source by its target's host. ``extra_secret_fields`` are write-only
+    fields the Gene's schema does not declare.
     """
 
     extra_secret_fields: tuple[str, ...] = ()
@@ -48,6 +53,7 @@ class SourceConfigPolicy:
     public: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     credentials_changed: Callable[[dict[str, Any], Mapping[str, Any]], bool] | None = None
     facts: Callable[[Mapping[str, Any]], list[tuple[str, str]]] | None = None
+    suggested_name: Callable[[Mapping[str, Any], Mapping[str, Any]], str | None] | None = None
 
 
 def secret_has_value(field: str, config: Mapping[str, Any], existing_config: Mapping[str, Any]) -> bool:

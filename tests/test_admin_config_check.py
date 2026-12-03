@@ -338,3 +338,87 @@ def test_config_check_names_no_site_for_a_browser_session(client):
 
     assert response.status_code == 200, response.text
     assert response.json()["credential_site"] is None
+
+
+SUGGESTED_NAMES = {
+    "confluence": "Flexible Payroll",
+    "github_pages": "pages.example.test",
+    "github_repo": "platform/cookbook",
+    "jira": "PAY, OPS",
+    "local_markdown": "notes",
+    "notion": "Payroll Runbook",
+    "teams": "Teams conversation",
+}
+
+
+@pytest.mark.parametrize("source_type", sorted(SUBMITTED))
+def test_config_check_suggests_a_name_from_what_the_source_reads(client, source_type):
+    response = _check(client, source_type, SUBMITTED[source_type])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["suggested_name"] == SUGGESTED_NAMES[source_type]
+
+
+@pytest.mark.parametrize(
+    ("source_type", "config", "name"),
+    [
+        ("confluence", {"base_url": "https://wiki.example.test", "spaces": "PAY, OPS"}, "PAY, OPS"),
+        ("confluence", {"base_url": "https://wiki.example.test/pages/viewpage.action?pageId=42"}, "Page 42"),
+        # A site with nothing chosen to read yet is named by its host.
+        ("confluence", {"base_url": "https://wiki.example.test"}, "wiki.example.test"),
+        (
+            "jira",
+            {"base_url": "https://jira.example.test", "query_mode": "advanced", "jql": "project = PAY"},
+            "jira.example.test",
+        ),
+        (
+            "github_repo",
+            {"repo_url": "https://github.example.test/platform/cookbook", "include_paths": ["/docs/", "guides"]},
+            "platform/cookbook/docs",
+        ),
+        ("github_pages", {"auth_mode": "none", "page_url": "https://docs.example.test/handbook/"}, "docs.example.test"),
+        ("local_markdown", {"root": "C:\\Users\\me\\Team notes\\"}, "Team notes"),
+        ("notion", {"token": "t", "databases": ["9c0d1e2f3a4b4c5d8e6f7a8b9c0d1e2f"]}, "Notion"),
+        ("teams", {"conversation_ids": ["19:a@example.test", "19:b@example.test"]}, "2 Teams conversations"),
+    ],
+)
+def test_config_check_suggested_name_follows_the_scope(client, source_type, config, name):
+    response = _check(client, source_type, config)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["suggested_name"] == name
+
+
+@pytest.mark.parametrize(
+    ("source_type", "config"),
+    [
+        ("confluence", {}),
+        ("jira", {"projects": ["PAY"]}),
+        ("github_repo", {"include_paths": ["docs"]}),
+        ("github_pages", {"auth_mode": "none"}),
+        ("local_markdown", {}),
+        ("notion", {"token": "t"}),
+        ("teams", {"region": "emea"}),
+    ],
+)
+def test_config_check_suggests_no_name_while_the_target_is_missing(client, source_type, config):
+    response = _check(client, source_type, config)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["suggested_name"] is None
+
+
+@pytest.mark.parametrize(
+    ("source_type", "config"),
+    [
+        ("jira", {"base_url": "https://[jira.example.test"}),
+        ("confluence", {"base_url": "https://[wiki.example.test"}),
+        ("notion", {"token": "t", "root_pages": ["https://[notion.so/Roadmap"]}),
+        ("github_repo", {"repo_url": "https://[github.example.test/a/b"}),
+    ],
+)
+def test_config_check_suggests_no_name_from_a_url_that_does_not_parse(client, source_type, config):
+    response = _check(client, source_type, config)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["suggested_name"] is None

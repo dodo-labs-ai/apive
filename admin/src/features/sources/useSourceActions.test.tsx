@@ -8,7 +8,6 @@ import type { Source } from "@/api";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes } from "@/test/setupJobs";
 import { makeSource } from "@/test/sourceFixtures";
-import { SOURCE_TYPE_FORMS, sourceTypeSchema } from "@/test/sourceTypeForms";
 import type { SourceAttentionAction } from "./model/sourceAttention";
 import type { SourceRow } from "./model/sourceRows";
 import type { ProcessAgainWay } from "./model/types";
@@ -52,9 +51,6 @@ function renderAction(source: Source, action: SourceAttentionAction, routes: Par
   return renderRoutes([{ path: "*", element: <Harness source={source} action={action} /> }], {
     path: "/sources",
     api: {
-      ...Object.fromEntries(
-        Object.keys(SOURCE_TYPE_FORMS.schemas).map((type) => [`GET /api/v1/genes/${type}/config-schema`, () => sourceTypeSchema(type)]),
-      ),
       "POST /api/v1/sources/src-wiki/sync": () => ({ status: "queued" }),
       ...routes,
     },

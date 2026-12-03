@@ -3,11 +3,9 @@ import { useState } from "react";
 import { StepRail, type RailStep } from "./StepRail";
 
 const STEPS: RailStep[] = [
-  { key: "basics", label: "Basics", complete: true, summary: "Payroll wiki" },
   { key: "connection", label: "Confluence site", complete: true, summary: "wiki.example.com" },
   { key: "scope", label: "Pages to sync", errorCount: 1 },
-  { key: "project", label: "Project" },
-  { key: "schedule", label: "Schedule", complete: true, summary: "Every 60 minutes" },
+  { key: "details", label: "Details", disabled: true },
 ];
 
 const meta = {

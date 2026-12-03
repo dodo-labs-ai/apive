@@ -71,13 +71,13 @@ test("a Confluence source is created from the type picker", async ({ page }) => 
   await page.getByRole("list", { name: "Source types" }).getByRole("link", { name: /Confluence/ }).click();
   await expect(page).toHaveURL(appUrl("sources/new/confluence"));
 
-  await page.getByLabel("Source name").fill("Payroll wiki");
-  await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Wiki URL").fill("https://wiki.example.com");
   await page.getByLabel("Personal Access Token").fill("token-1");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Spaces to Sync").fill("PAY");
   await page.getByLabel("Spaces to Sync").press("Enter");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Source name").fill("Payroll wiki");
   await page.getByRole("button", { name: "Create source" }).click();
 
   await expect.poll(() => created).toEqual([
@@ -179,12 +179,12 @@ test("a Teams source is created with the conversations its session lists", async
   });
 
   await page.goto(appPath("sources/new/teams"));
-  await page.getByLabel("Source name").fill("Team chats");
-  await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Teams session active")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("list", { name: "Teams conversations" }).getByRole("button", { name: /Planning chat/ }).click();
   await expect(page.getByRole("list", { name: "Selected conversations" })).toContainText("Planning chat");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Source name").fill("Team chats");
   await page.getByRole("button", { name: "Create source" }).click();
 
   await expect.poll(() => created).toEqual([
@@ -236,12 +236,12 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
   });
 
   await page.goto(appPath("sources/new/github_repo"));
-  await page.getByLabel("Source name").fill("Docs repo");
-  await page.getByRole("button", { name: "Next" }).click();
   await page.getByLabel("Repository URL").fill("https://github.com/acme/docs");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Browse repository" }).first().click();
   await page.getByRole("tree", { name: "Repository paths" }).getByRole("checkbox", { name: "docs", exact: true }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Source name").fill("Docs repo");
   await page.getByRole("button", { name: "Create source" }).click();
 
   await expect.poll(() => created).toEqual([
@@ -261,11 +261,13 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
 test("a long step summary stays inside the setup page at a narrow window", async ({ page }) => {
   const pageUrl =
     "https://wiki.example.com/pages/viewpage.action?pageId=4815162342&spaceKey=PAYROLL&title=Payroll+processing+runbook+for+quarter+end+close";
-  const pageTree = { ...SOURCE, config: { ...CONFLUENCE_CONFIG, sync_mode: "page_tree", spaces: [], page_tree_root: pageUrl } };
-  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [pageTree] } }) });
+  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }) });
   await page.setViewportSize({ width: 800, height: 900 });
 
-  await page.goto(appPath("sources/src-wiki/settings?step=scope"));
+  await page.goto(appPath("sources/new/confluence?step=scope"));
+  await page.getByRole("radio", { name: "This page tree" }).click();
+  await page.getByLabel("Page Tree Root").fill(pageUrl);
+  await page.getByRole("button", { name: "Next" }).click();
   const summary = page.getByRole("navigation", { name: "Setup steps" }).getByText(`This page tree; ${pageUrl}`);
   await expect(summary).toBeVisible();
 
@@ -273,4 +275,74 @@ test("a long step summary stays inside the setup page at a narrow window", async
   const overflow = await page.locator("main").evaluate((main: { scrollWidth: number; clientWidth: number }) => main.scrollWidth - main.clientWidth);
   expect(overflow).toBe(0);
   await expect(summary).toHaveAttribute("title", `This page tree; ${pageUrl}`);
+});
+
+test("the settings page keeps its sections and Save changes inside a narrow window", async ({ page }) => {
+  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [SOURCE] } }) });
+  await page.setViewportSize({ width: 800, height: 900 });
+
+  await page.goto(appPath("sources/src-wiki/settings?step=details"));
+  await expect(page.getByRole("heading", { name: "Details", level: 2 })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeInViewport();
+
+  const overflow = await page.locator("main").evaluate((main: { scrollWidth: number; clientWidth: number }) => main.scrollWidth - main.clientWidth);
+  expect(overflow).toBe(0);
+});
+
+test("the settings page's section nav marks the section scrolled into view", async ({ page }) => {
+  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [SOURCE] } }) });
+  await page.setViewportSize({ width: 1280, height: 700 });
+
+  await page.goto(appPath("sources/src-wiki/settings"));
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(nav.getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "location");
+
+  // The main column scrolls, not the window.
+  await page.locator("main").evaluate((main) => main.scrollTo({ top: main.scrollHeight }));
+  await expect(nav.getByRole("button", { name: /^Details/ })).toHaveAttribute("aria-current", "location");
+  await page.locator("main").evaluate((main) => main.scrollTo({ top: 0 }));
+  await expect(nav.getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "location");
+});
+
+test("a settings link to a section keeps that section marked in the nav once it scrolls there", async ({ page }) => {
+  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [SOURCE] } }) });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await page.goto(appPath("sources/src-wiki/settings?step=details"));
+  await expect(page.getByRole("heading", { name: "Details", level: 2 })).toBeFocused();
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  // Wait out the smooth scroll, whose scroll events pass the earlier sections.
+  await page.waitForTimeout(1000);
+  await expect(nav.getByRole("button", { name: /^Details/ })).toHaveAttribute("aria-current", "location");
+});
+
+test("a control focused with Tab on the settings page shows above the sticky Save changes bar", async ({ page }) => {
+  await stubApi(page, { "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [SOURCE] } }) });
+  await page.setViewportSize({ width: 1280, height: 600 });
+
+  await page.goto(appPath("sources/src-wiki/settings"));
+  await page.getByRole("heading", { name: "Confluence site", level: 2 }).focus();
+  const barTop = await page.getByRole("button", { name: "Save changes" }).evaluate((save) => save.parentElement!.getBoundingClientRect().top);
+  let checked = 0;
+  for (let press = 0; press < 60; press += 1) {
+    await page.keyboard.press("Tab");
+    const focused = await page.locator(":focus").evaluate(
+      (element: {
+        closest(selector: string): unknown;
+        getBoundingClientRect(): { bottom: number; height: number };
+        id: string;
+        tagName: string;
+      }) => {
+        // Past the last section's controls, focus reaches the bar itself.
+        if (!element.closest("form") || element.closest(".sticky")) return null;
+        const { bottom, height } = element.getBoundingClientRect();
+        return { bottom, height, name: element.id || element.tagName };
+      },
+    );
+    if (focused === null) break;
+    if (focused.height === 0) continue;
+    checked += 1;
+    expect(focused.bottom, `${focused.name} is under the Save changes bar`).toBeLessThanOrEqual(barTop);
+  }
+  expect(checked).toBeGreaterThan(5);
 });

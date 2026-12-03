@@ -17,6 +17,12 @@ def _complete_config(config: dict[str, Any], source_id: str, existing_config: Ma
     return config
 
 
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """The name of the folder it reads, from a macOS, Linux or Windows path."""
+    parts = [part for part in str(config.get("root") or "").strip().replace("\\", "/").split("/") if part]
+    return parts[-1] if parts else None
+
+
 DESCRIPTOR = SourceTypeDescriptor(
     source_type="local_markdown",
     gene="memforge.genes.local_markdown_gene:LocalMarkdownGene",
@@ -32,5 +38,5 @@ DESCRIPTOR = SourceTypeDescriptor(
     # Its files exist only on the owner's machine.
     executors=frozenset({SOURCE_EXECUTOR_DEVICE}),
     device_location_fields=("root",),
-    config=SourceConfigPolicy(complete=_complete_config),
+    config=SourceConfigPolicy(complete=_complete_config, suggested_name=_suggested_name),
 )

@@ -38,6 +38,19 @@ def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
     return [("Host", repo["host"]), ("Repository", f"{repo['owner']}/{repo['repo']}")]
 
 
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """The repository as ``owner/repo``, followed by its first include path."""
+    from memforge.genes.toolkit.config import list_config
+    from memforge.github_repo_utils import parse_github_repo_url
+
+    try:
+        repo = parse_github_repo_url(str(config.get("repo_url") or ""))
+    except ValueError:
+        return None
+    paths = [path.strip("/") for path in list_config(config.get("include_paths")) if path.strip("/")]
+    return "/".join([repo["owner"], repo["repo"], *paths[:1]])
+
+
 DESCRIPTOR = SourceTypeDescriptor(
     source_type="github_repo",
     gene="memforge.genes.github_repo_gene:GitHubRepoGene",
@@ -53,5 +66,6 @@ DESCRIPTOR = SourceTypeDescriptor(
         validate_input=_validate_input,
         validate=_validate_config,
         facts=_facts,
+        suggested_name=_suggested_name,
     ),
 )

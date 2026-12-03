@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from memforge.source_adapters import teams as adapter
@@ -32,6 +33,16 @@ def _public_config(config: dict[str, Any]) -> dict[str, Any]:
     return config
 
 
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """How many conversations it reads; their names are known only to the browser session that lists them."""
+    from memforge.genes.toolkit.config import list_config
+
+    count = len(list_config(config.get("conversation_ids")))
+    if count == 0:
+        return None
+    return "Teams conversation" if count == 1 else f"{count} Teams conversations"
+
+
 DESCRIPTOR = SourceTypeDescriptor(
     source_type="teams",
     gene="memforge.genes.teams_gene:TeamsGene",
@@ -57,7 +68,7 @@ DESCRIPTOR = SourceTypeDescriptor(
         ),
         job_config_defaults=_job_config_defaults,
     ),
-    config=SourceConfigPolicy(public=_public_config),
+    config=SourceConfigPolicy(public=_public_config, suggested_name=_suggested_name),
     conversation_provider=ConversationProviderReference(
         provider="memforge.genes.teams_provider:TeamsConversationProvider",
         factory="memforge.genes.teams_provider:open_teams_provider",

@@ -6,9 +6,9 @@ type GeneMetadata = components["schemas"]["GeneMetadataResponse"];
 export type SyncSchedule = components["schemas"]["SourceSyncScheduleRequest"];
 
 /**
- * The values of the steps the setup page owns around the type's groups:
- * Basics (`name`), Access (`access_policy`), Project (`project_binding`) and
- * Schedule (`sync_schedule`).
+ * The values of the Details section, which the setup page owns beside the
+ * type's groups: the name (`name`), Project (`project_binding`), Access
+ * (`access_policy`) and Schedule (`sync_schedule`).
  */
 
 /** In a workspace of one, every Source is the owner's own. */

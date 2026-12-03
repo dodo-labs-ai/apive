@@ -1,12 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { useApi } from "@/api";
 import { LOCAL_SYNC_START_COMMAND } from "@/features/local-sync";
 import { errorMessage } from "@/lib/errors";
 import { sourceSettingsPath } from "@/lib/paths";
-import { configSchemaQuery, useSetPaused, useSetPinned, useSetUsedInSearches, useStopSync, useSyncSource } from "./api";
-import { firstGroupWithPurpose } from "./model/configGroups";
+import { useSetPaused, useSetPinned, useSetUsedInSearches, useStopSync, useSyncSource } from "./api";
 import { viewerUpdatesDevice, waitsForDeviceUpdate } from "./model/deviceUpdates";
 import type { SourceAttentionAction } from "./model/sourceAttention";
 import {
@@ -39,16 +36,6 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
   const credentialCheck = useCredentialCheck();
   const teamsSignIn = useTeamsSignIn();
   const navigate = useNavigate();
-  const api = useApi();
-  const queryClient = useQueryClient();
-
-  /** Opens the settings step of the type's first content group, or the settings when its form cannot be read. */
-  function openContentStep(source: Source) {
-    queryClient.fetchQuery(configSchemaQuery(api, source.type)).then(
-      (schema) => navigate(sourceSettingsPath(source.id, firstGroupWithPurpose(schema, "content") ?? undefined)),
-      () => navigate(sourceSettingsPath(source.id)),
-    );
-  }
 
   /** Reports the outcome in a toast; `onFailure` then shows the user where the failure is resolved. */
   function report(promise: Promise<unknown>, success: string, failure: string, onFailure?: () => void) {
@@ -197,10 +184,10 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
           navigate(sourceSettingsPath(source.id, "connection"));
           return;
         case "configure_scope":
-          openContentStep(source);
+          navigate(sourceSettingsPath(source.id, "scope"));
           return;
         case "assign_project":
-          navigate(sourceSettingsPath(source.id, "project"));
+          navigate(sourceSettingsPath(source.id, "details"));
           return;
       }
     },

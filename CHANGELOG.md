@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Adding a source now takes three steps in the order each answer depends on
+  the one before: the source type's connection (what the source reads,
+  where it runs and how it signs in), what it syncs, then Details (name,
+  project, who can use it, schedule). The fields that name what a source
+  reads come first and say they cannot be changed after creation. Next
+  checks the settings and stays only while an issue concerns a field of the
+  current step, and Create source appears on Details only, so Access is
+  always chosen first. The name is suggested from what the source reads,
+  such as a Confluence space key or a repository and its folder, until it
+  is edited; `POST /api/v1/genes/{name}/config-check` answers
+  `suggested_name`, from a new optional `SourceConfigPolicy.suggested_name`
+  hook, else the host of the source's site, and `null` while the
+  configuration names nothing to read. A token typed on the chosen
+  computer's card stays in the page until Create source enters it, as
+  before.
+
+- A source's settings are now one page with the same three sections, a
+  section nav that marks the section in view and any section with issues,
+  and Save changes in a bar at the bottom, enabled once something changed.
+  The fields that name what a source reads show as plain values with a
+  Copy button, and Access in a shared workspace as a plain value whose hint
+  names the menu item that changes it, or says why the viewer cannot. A
+  refused save moves focus to the first field in error, above a list of
+  every issue. Settings links name a section: `?step=connection`,
+  `?step=scope` or `?step=details`, so Choose a project now opens
+  Details. `GET /api/v1/genes/{name}/config-schema` marks the fields that
+  name what a source reads with `fields[].namespace`.
+
 - A computer now checks a GitHub Pages Source's token by reading the
   repository the site is published from, the way its runs read every page,
   and no longer asks the site itself. A private Enterprise Pages site signs

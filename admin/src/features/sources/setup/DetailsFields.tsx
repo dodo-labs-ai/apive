@@ -7,19 +7,36 @@ import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { ACCESS_CHOICES, type AccessPolicy } from "../model/sourceAccess";
-import { scheduleIntervalChoices, scheduleIntervalLabel, type SyncSchedule } from "./model/productSteps";
+import { scheduleIntervalChoices, scheduleIntervalLabel, type SyncSchedule } from "./model/details";
 
 // Loaded when it opens, so the Sources pages and the Projects feature do not import each other.
 const CreateProjectDialog = lazy(() =>
   import("@/features/projects").then((module) => ({ default: module.CreateProjectDialog })),
 );
 
-export function BasicsStep({ name, onNameChange, error }: { name: string; onNameChange: (name: string) => void; error?: string }) {
+/** The label of who can use the Source, on create and where the settings page shows it. */
+export const ACCESS_LABEL = "Who can use this source?";
+
+const NAME_HINT = "Use a name your workspace members will recognize.";
+const SUGGESTED_NAME_HINT = "Suggested from what this source reads. Change it to any name your workspace members will recognize.";
+
+/** The Source's name; `suggested` says it still shows the name config-check suggested, which follows the settings until edited. */
+export function NameField({
+  name,
+  suggested,
+  onNameChange,
+  error,
+}: {
+  name: string;
+  suggested: boolean;
+  onNameChange: (name: string) => void;
+  error?: string;
+}) {
   return (
     <FormField
       label="Source name"
       htmlFor="source-name"
-      hint="Use a name your workspace members will recognize."
+      hint={suggested ? SUGGESTED_NAME_HINT : NAME_HINT}
       hintId="source-name-hint"
       error={error}
       errorId="source-name-error"
@@ -36,7 +53,7 @@ export function BasicsStep({ name, onNameChange, error }: { name: string; onName
   );
 }
 
-export function AccessStep({
+export function AccessField({
   value,
   onChange,
   error,
@@ -48,7 +65,7 @@ export function AccessStep({
   return (
     <div className="space-y-1.5">
       <p id="source-access-label" className="text-sm font-medium">
-        Who can use this source?
+        {ACCESS_LABEL}
       </p>
       <ChoiceGroup
         id="source-access"
@@ -64,7 +81,7 @@ export function AccessStep({
           {error}
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground">You can change this later from the source's details.</p>
+      <p className="text-xs text-muted-foreground">You can change this later with “Change who can use this source” in the source's menu.</p>
     </div>
   );
 }
@@ -76,14 +93,14 @@ const NO_PROJECT = "";
  * projects or created here. No project leaves the Source to be mapped later,
  * and it asks for a project until then.
  */
-export function ProjectStep({
+export function ProjectField({
   projectKey,
   onChange,
   routedByField,
 }: {
   projectKey: string | null;
   onChange: (projectKey: string | null) => void;
-  /** The Source routes memories by a configuration field, which this step does not change. */
+  /** The Source routes memories by a configuration field, which this field does not change. */
   routedByField: boolean;
 }) {
   const projectList = useProjectListQuery();
@@ -134,7 +151,7 @@ export function ProjectStep({
   );
 }
 
-export function ScheduleStep({ schedule, onChange }: { schedule: SyncSchedule; onChange: (schedule: SyncSchedule) => void }) {
+export function ScheduleField({ schedule, onChange }: { schedule: SyncSchedule; onChange: (schedule: SyncSchedule) => void }) {
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3">

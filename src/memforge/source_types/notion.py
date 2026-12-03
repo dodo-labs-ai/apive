@@ -56,6 +56,21 @@ def _validate_config(config: dict[str, Any], existing_config: Mapping[str, Any])
         )
 
 
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """The title a pasted link of its first root carries, such as ``Roadmap`` in ``/team/Roadmap-1f3c…``, else Notion."""
+    from urllib.parse import unquote, urlsplit
+
+    from memforge.genes.toolkit.config import list_config
+
+    roots = [value for field, _label, _open_page in _ROOT_FIELDS for value in list_config(submitted.get(field))]
+    if not roots:
+        return None
+    segment = urlsplit(roots[0] if "://" in roots[0] else f"https://{roots[0]}").path.rstrip("/").rpartition("/")[2]
+    slug, _dash, last = unquote(segment).rpartition("-")
+    title = (slug if len(last) == 32 else "").replace("-", " ").strip()
+    return title or "Notion"
+
+
 def _credentials_changed(config: dict[str, Any], existing_config: Mapping[str, Any]) -> bool:
     return secret_replaced("token", config, existing_config)
 
@@ -70,5 +85,9 @@ DESCRIPTOR = SourceTypeDescriptor(
     evidence_profiles=adapter.CURRENT_OBSERVATION_PROFILES,
     record_schemas=adapter.CANONICAL_RECORD_SCHEMAS,
     acquisition_contract=2,
-    config=SourceConfigPolicy(validate=_validate_config, credentials_changed=_credentials_changed),
+    config=SourceConfigPolicy(
+        validate=_validate_config,
+        credentials_changed=_credentials_changed,
+        suggested_name=_suggested_name,
+    ),
 )

@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, Awaitable, Callable, Literal, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.routing import APIRoute
@@ -1871,6 +1871,10 @@ class ConfigFieldResponse(BaseModel):
     widget: str | None = None
     advanced: bool = False
     scope: bool = Field(default=False, description="Changing it changes which items the Source holds.")
+    namespace: bool = Field(
+        default=False,
+        description="It names what the Source reads, such as its site, and cannot be changed after the Source is created.",
+    )
     # Deprecated (admin-ui-v1): V1 setup reads bare option values; removed with V1.
     options: list[str] = Field(default=[], deprecated=True, description="The values of `choices`.")
 
@@ -1925,6 +1929,13 @@ class ConfigCheckResponse(BaseModel):
             "type's input or TLS checks refuse it first): the scheme and host in lower case, the default port left "
             "out. The device Sources of the type at that origin share one token. Null when the type keeps each "
             "token per Source, the configuration names no site yet, or it signs in with a browser session."
+        ),
+    )
+    suggested_name: str | None = Field(
+        description=(
+            "A name for a new Source from what the configuration reads, such as a Confluence space key or a "
+            "repository and its first include path, else the host of its site. Null while the configuration "
+            "names nothing to read."
         ),
     )
 
@@ -3936,6 +3947,36 @@ def _complete_source_config(
         raise
     except ValueError as exc:
         raise _unkeyed_refusal(exc) from exc
+
+
+def _suggested_source_name(source_type: str, config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """A name for a new Source: the type's own suggestion, else the host its namespace names.
+
+    ``config`` is completed and normalized as far as its checks got, and
+    ``submitted`` is the configuration as the form sent it. ``None`` while a
+    namespace field, the target the Source reads, is still blank. Either may
+    still hold a value its checks refused, such as a URL that does not parse;
+    such a value names nothing, and the field's issue stays the answer.
+    """
+
+    descriptor = source_type_descriptor(source_type)
+    if descriptor is None or any(not str(config.get(key) or "").strip() for key in descriptor.namespace_fields):
+        return None
+    if descriptor.config.suggested_name is not None:
+        try:
+            suggested = descriptor.config.suggested_name(config, submitted)
+        except ValueError:
+            suggested = None
+        if suggested:
+            return suggested
+    for key in descriptor.namespace_fields:
+        try:
+            host = urlsplit(str(config.get(key) or "").strip()).hostname
+        except ValueError:
+            continue
+        if host:
+            return host
+    return None
 
 
 def _store_source_config(source_type: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -6951,7 +6992,7 @@ def create_admin_app(
         """The form description of a source type, which the admin UI draws without per-type code.
 
         Besides what the Gene declares, each field says whether it is a scope
-        field, from the type's descriptor.
+        field and whether it is a namespace field, from the type's descriptor.
         """
         if name not in GENE_REGISTRY:
             raise HTTPException(status_code=404, detail=f"Gene '{name}' not found")
@@ -6959,6 +7000,7 @@ def create_admin_app(
         schema = GENE_REGISTRY[name].config_schema()
         descriptor = source_type_descriptor(name)
         scope_fields = set(descriptor.scope_fields)
+        namespace_fields = set(descriptor.namespace_fields)
 
         def conditions(items: Iterable[ConfigCondition]) -> list[ConfigConditionResponse]:
             return [ConfigConditionResponse(field=c.field, values=list(c.values)) for c in items]
@@ -6999,6 +7041,7 @@ def create_admin_app(
                     widget=f.widget,
                     advanced=f.advanced,
                     scope=f.key in scope_fields,
+                    namespace=f.key in namespace_fields,
                     options=[o.value for o in f.choices],
                 )
                 for f in schema.fields
@@ -7020,7 +7063,8 @@ def create_admin_app(
         secret. ``derived`` holds the declared non-secret fields whose
         effective value the steps change, such as the page tree a pasted
         Confluence page URL names; ``facts`` states what the type can tell
-        about the configuration; ``issues`` holds every refusal. With
+        about the configuration; ``issues`` holds every refusal;
+        ``suggested_name`` names a new Source from what it reads. With
         ``source_id``, the stored configuration completes the copy as it does
         on update, and the caller needs the access that update needs.
         ``executor`` is where the save puts the Source, so a stored Source
@@ -7070,6 +7114,7 @@ def create_admin_app(
             facts=[ConfigFactResponse(label=label, value=value) for label, value in facts],
             issues=[FieldIssueResponse(key=issue.key, message=issue.message) for issue in issues],
             credential_site=token_site(name, config),
+            suggested_name=_suggested_source_name(name, config, submitted),
         )
 
     @gene_router.post("/{name}/preview-discovery", response_model=DiscoveryPreviewResponse)

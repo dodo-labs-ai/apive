@@ -16,8 +16,8 @@ Default base URL: `http://127.0.0.1:8765`.
 | Sources | `GET /api/sources` | List configured sources |
 | Sources | `POST /api/sources` | Add a source configuration |
 | Sources | `POST /api/sources/{source_id}/sync` | Queue or run a source sync |
-| Source types | `GET /api/v1/genes/{type}/config-schema` | A source type's form: fields, labelled choices, the conditions that show them, widgets and step purposes |
-| Source types | `POST /api/v1/genes/{type}/config-check` | What saving a configuration would store and refuse, without saving it: derived values, facts and field issues |
+| Source types | `GET /api/v1/genes/{type}/config-schema` | A source type's form: fields, labelled choices, the conditions that show them, widgets, step purposes, and the fields that cannot change after create |
+| Source types | `POST /api/v1/genes/{type}/config-check` | What saving a configuration would store and refuse, without saving it: derived values, facts, field issues and a suggested name |
 | Memories | `GET /api/memories` | Search and filter memories |
 | Memories | `POST /api/memories/search` | Service-owned ranked memory search for agent MCP proxies |
 | Memories | `GET /api/memories/{memory_id}` | Inspect memory detail and provenance |

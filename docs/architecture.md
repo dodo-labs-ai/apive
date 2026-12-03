@@ -97,9 +97,11 @@ descriptor and never branches on a source type name, so a new type adds no
 
 **Describe the form.** The Gene's `config_schema()` is the whole setup form;
 the admin UI draws it without per-type code, and the server checks every saved
-configuration against it (`source_types/form.py`). Group fields into steps,
-each with a `purpose`: `connection` to reach the provider, `content` to choose
-what to collect, `options` for settings with working defaults. Give a `select`
+configuration against it (`source_types/form.py`). Group fields, each group
+with a `purpose`: `connection` to reach the provider, `content` to choose what
+to collect, `options` for settings with working defaults. The setup has three
+steps: the `connection` groups, with the descriptor's `namespace_fields` first;
+the `content` groups, then the `options` groups; and the Source's details. Give a `select`
 field labelled `choices`. Show a field or a choice only for some modes with
 `visible_when`, a list of `ConfigCondition(field, values)` on an earlier
 `select` field; `required` then means required while visible. Name an
@@ -111,7 +113,8 @@ in `normalize_config`, so the stored configuration names it and config-check
 can show it. Keep in `validate` only what a form cannot state, and raise
 `SourceConfigInvalid` naming the field you refuse (`genes/toolkit/config.py`).
 State what a person should see about a configuration, such as the repository a
-URL names, with the descriptor's `facts`.
+URL names, with the descriptor's `facts`, and the name a new Source is offered
+with its `suggested_name`.
 
 **Choose the listing kind** (document connectors). A scope listing names every
 item in the configured scope by Document id, completely and without content.

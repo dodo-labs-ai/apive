@@ -29,7 +29,7 @@ These rules decide how an admin surface looks and reads. `admin/README.md` owns 
 
 ## Actions
 
-- One primary (filled) button per page. On a form page it is the page's submit, such as **Save changes** or **Create source**.
+- One primary (filled) button per page. On a form page it is the page's submit, such as **Save changes** or **Create source**. On a step of a multi-step create before the last, it is **Next**, and the submit appears only on the last step; **Back** is `outline` and **Cancel** `ghost`.
 - An action inside a panel, whether it takes effect at once, such as **Save token** or **Sign in**, or opens something, such as **Replace token**, is an `outline` button of `size="sm"`. A panel shows one such button at a time; a secondary one beside it, such as **Cancel**, is `ghost`.
 - Link styling, underlined text, is only for going to another page or document. An action that stays on the page never looks like a link, at rest or on hover.
 - Do not disable a button only because input is missing. Keep it enabled, and on use show the field error that says what to enter. Disable a button only while its action runs, or when it cannot run at all; then say why on the same row or in the status the page already shows. A form's submit may also stay disabled while the form has no changes.

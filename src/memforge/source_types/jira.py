@@ -69,6 +69,16 @@ def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
     return [("Effective query at sync", _build_jql(scoped, "updated >= '<last sync>'"))]
 
 
+def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
+    """The projects a simple query reads; an advanced query is named by its site."""
+    from memforge.genes.toolkit.config import list_config
+
+    if str(config.get("query_mode") or "simple").strip().lower() == "advanced":
+        return None
+    projects = list_config(config.get("projects"))
+    return ", ".join(projects) if projects else None
+
+
 def _store_config(config: dict[str, Any]) -> dict[str, Any]:
     from memforge.genes.jira_gene import JIRA_AUTH_MODE_COOKIE, jira_auth_mode
 
@@ -113,5 +123,6 @@ DESCRIPTOR = SourceTypeDescriptor(
         store=_store_config,
         credentials_changed=_credentials_changed,
         facts=_facts,
+        suggested_name=_suggested_name,
     ),
 )

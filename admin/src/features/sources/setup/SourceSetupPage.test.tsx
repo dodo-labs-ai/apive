@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import type { Source } from "@/api";
+import { STANDALONE_TARGET, type Source, type WorkspaceTarget } from "@/api";
 import type { SourceExecutionDevice } from "../model/types";
 import { errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
@@ -27,6 +27,7 @@ const PAYROLL = { id: "p-pay", key: "PAY", name: "Payroll", kind: "normal", memo
 const SHARED = { id: "p-shared", key: "SHARED", name: "Shared", kind: "shared", memory_count: 1, created_at: null };
 const NO_ISSUES = { derived: {}, facts: [], issues: [], credential_site: null };
 const CREATED = { id: "src-new", name: "Payroll wiki", type: "confluence", access_policy: "private" };
+const SHARED_WORKSPACE: WorkspaceTarget = { ...STANDALONE_TARGET, shared: true };
 const CONFLUENCE_CONFIG = { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY"], pat_configured: true };
 
 /** The origin of a URL, as the server names a site; null for a value that is not one. */
@@ -49,7 +50,10 @@ function CurrentLocation() {
   return <output aria-label="Location">{`${location.pathname}${location.search}`}</output>;
 }
 
-function renderSetup(path: string, { sources = [], routes = {} }: { sources?: Source[]; routes?: Record<string, Route> } = {}) {
+function renderSetup(
+  path: string,
+  { sources = [], routes = {}, workspace }: { sources?: Source[]; routes?: Record<string, Route>; workspace?: WorkspaceTarget } = {},
+) {
   const schemas = Object.fromEntries(
     Object.keys(SOURCE_TYPE_FORMS.schemas).map((type) => [`GET /api/v1/genes/${type}/config-schema`, () => sourceTypeSchema(type)]),
   );
@@ -61,6 +65,7 @@ function renderSetup(path: string, { sources = [], routes = {} }: { sources?: So
     ],
     {
       path,
+      workspace,
       api: {
         "GET /api/v1/genes": () => SOURCE_TYPE_FORMS.genes,
         ...schemas,
@@ -92,14 +97,20 @@ async function choose(trigger: HTMLElement, option: string) {
   await userEvent.click(await screen.findByRole("option", { name: option }));
 }
 
-/** Fills a new Confluence source up to its project step: name, site, token and one space. */
-async function fillConfluence() {
-  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll wiki");
-  await next();
+/** Fills a new Confluence source's first step, its site and token, and moves on to the pages to sync. */
+async function fillConfluenceSite() {
   await userEvent.type(await screen.findByLabelText("Wiki URL"), "https://wiki.example.com");
   await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-1");
   await next();
+  await screen.findByLabelText("Spaces to Sync");
+}
+
+/** Fills a new Confluence source up to its Details: site, token and one space. */
+async function fillConfluence() {
+  await fillConfluenceSite();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
+  await next();
+  await screen.findByLabelText("Source name");
 }
 
 function running(source: Source): Source {
@@ -109,16 +120,23 @@ function running(source: Source): Source {
   };
 }
 
-test("creates a Confluence source with project and schedule", async () => {
+test("creates a Confluence source in three steps: its site, its pages, then its details", async () => {
   const { calls } = renderSetup("/sources/new/confluence", { routes: { "POST /api/v1/sources": () => CREATED } });
 
   expect(await screen.findByRole("heading", { name: "Add Confluence" })).toBeInTheDocument();
+  const rail = await screen.findByRole("navigation", { name: "Setup steps" });
+  expect(within(rail).getAllByRole("button").map((step) => step.textContent)).toEqual(["1Confluence site", "2Pages to sync", "3Details"]);
+  expect(within(rail).getByRole("button", { name: "Details" })).toBeDisabled();
+  expect(screen.getByRole("heading", { name: "Confluence site" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create source" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
   await fillConfluence();
-  await next();
+  expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Source name"), "Payroll wiki");
   await choose(await screen.findByRole("combobox", { name: "Save memories to" }), "Payroll");
-  await next();
   await userEvent.click(await screen.findByRole("switch", { name: "Sync automatically" }));
   await choose(screen.getByRole("combobox", { name: "Frequency" }), "Hourly");
+  expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Create source" }));
 
   expect(await bodyOf(calls, "POST", "/api/v1/sources")).toEqual({
@@ -133,10 +151,139 @@ test("creates a Confluence source with project and schedule", async () => {
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
 });
 
+test("Next is the primary button until Details, Back is an outline button, and Cancel a ghost one", async () => {
+  renderSetup("/sources/new/confluence");
+
+  await fillConfluenceSite();
+
+  expect(screen.getByRole("button", { name: "Next" })).toHaveClass("bg-primary");
+  expect(screen.getByRole("button", { name: "Back" })).toHaveClass("border-border");
+  expect(screen.getByRole("button", { name: "Back" })).not.toHaveClass("bg-primary");
+  expect(screen.getByText("Cancel", { selector: "a" })).not.toHaveClass("bg-primary", "border-border");
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByLabelText("Wiki URL")).toHaveValue("https://wiki.example.com");
+  expect(screen.getByRole("navigation", { name: "Setup steps" })).toBeInTheDocument();
+  expect(within(screen.getByRole("navigation", { name: "Setup steps" })).getByRole("button", { name: /Pages to sync/ })).toBeEnabled();
+});
+
+test("the namespace field comes first and says it cannot be changed after creation", async () => {
+  renderSetup("/sources/new/jira", {
+    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus() },
+  });
+
+  const url = await screen.findByLabelText("Jira Base URL");
+  expect(url).toHaveAccessibleDescription(expect.stringContaining("Cannot be changed after creation."));
+  expect(screen.getByLabelText("Personal Access Token")).not.toHaveAccessibleDescription(expect.stringContaining("Cannot be changed"));
+  const whereItRuns = screen.getByRole("radio", { name: /Server/ });
+  const authentication = screen.getByRole("radio", { name: "Personal access token" });
+  expect(url.compareDocumentPosition(whereItRuns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(whereItRuns.compareDocumentPosition(authentication) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Next stays on the step while one of its visible fields has an issue, and its focus moves to that field", async () => {
+  renderSetup("/sources/new/confluence", {
+    routes: {
+      "POST /api/v1/genes/confluence/config-check": () => ({
+        ...NO_ISSUES,
+        issues: [{ key: "base_url", message: "Wiki URL must use HTTPS." }],
+      }),
+    },
+  });
+
+  await userEvent.type(await screen.findByLabelText("Wiki URL"), "http://wiki.example.com");
+  await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-1");
+  await next();
+
+  expect(await screen.findByText("Wiki URL must use HTTPS.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Confluence site" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Wiki URL")).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Confluence site, 1 issue" })).toHaveAttribute("aria-current", "step");
+});
+
+test("Next leaves issues of later steps for their step", async () => {
+  renderSetup("/sources/new/confluence", {
+    routes: {
+      "POST /api/v1/genes/confluence/config-check": () => ({
+        ...NO_ISSUES,
+        issues: [{ key: "spaces", message: "Spaces to Sync is required." }],
+      }),
+    },
+  });
+
+  await fillConfluenceSite();
+
+  expect(await screen.findByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
+  expect(screen.queryByText("Spaces to Sync is required.")).not.toBeInTheDocument();
+  await next();
+  expect(await screen.findByText("Spaces to Sync is required.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
+});
+
+test("Next stays while a required field of the step is empty", async () => {
+  renderSetup("/sources/new/confluence");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Next" }));
+
+  expect(await screen.findByText("Wiki URL is required.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Confluence site" })).toBeInTheDocument();
+});
+
+test("Name follows the suggested name until the person edits it", async () => {
+  let suggested = "PAY";
+  const { calls } = renderSetup("/sources/new/confluence", {
+    routes: {
+      "POST /api/v1/genes/confluence/config-check": () => ({ ...NO_ISSUES, suggested_name: suggested }),
+      "POST /api/v1/sources": () => CREATED,
+    },
+  });
+
+  await fillConfluence();
+  const name = screen.getByLabelText("Source name");
+  expect(name).toHaveValue("PAY");
+  expect(name).toHaveAccessibleDescription(expect.stringContaining("Suggested from what this source reads."));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "OPS{Enter}");
+  suggested = "PAY, OPS";
+  await next();
+  await waitFor(() => expect(screen.getByLabelText("Source name")).toHaveValue("PAY, OPS"));
+
+  await userEvent.type(screen.getByLabelText("Source name"), " wiki");
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  suggested = "Something else";
+  await next();
+  expect(await screen.findByLabelText("Source name")).toHaveValue("PAY, OPS wiki");
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({ name: "PAY, OPS wiki" });
+});
+
+test("the rail marks a step complete only once the person has reached it", async () => {
+  renderSetup("/sources/new/confluence", {
+    routes: { "POST /api/v1/genes/confluence/config-check": () => ({ ...NO_ISSUES, suggested_name: "wiki.example.com" }) },
+  });
+
+  await fillConfluenceSite();
+  const rail = screen.getByRole("navigation", { name: "Setup steps" });
+  expect(within(rail).getByRole("button", { name: "Confluence site, complete" })).toBeEnabled();
+  const details = within(rail).getByRole("button", { name: "Details" });
+  expect(details).toBeDisabled();
+  expect(details).toHaveTextContent(/^3Details$/);
+});
+
+test("Create source asks for a name when none is suggested or typed", async () => {
+  const { calls } = renderSetup("/sources/new/confluence");
+
+  await fillConfluence();
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  expect(await screen.findByText("Name this source.")).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText("Source name")).toHaveFocus());
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+});
+
 test("inline project creation selects the new project", async () => {
   let projects = [SHARED, PAYROLL];
   const payments = { id: "p-new", key: "PAYMENTS", name: "Payments", kind: "normal", created_at: null };
-  renderSetup("/sources/new/confluence?step=project", {
+  renderSetup("/sources/new/confluence?step=details", {
     routes: {
       "GET /api/v1/projects": () => ({ data: projects, can_manage: true }),
       "POST /api/v1/projects": () => {
@@ -167,7 +314,8 @@ test("Check setup lists the first five items", async () => {
     },
   });
 
-  await fillConfluence();
+  await fillConfluenceSite();
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
   await userEvent.click(screen.getByRole("button", { name: "Check setup" }));
 
   const found = await screen.findByRole("list", { name: "First items found" });
@@ -205,7 +353,28 @@ test("a new local folder opens its folder picker on the computer chosen in Where
       device_id: "dev-desktop",
     },
   ]);
+  await next();
+  expect(await screen.findByRole("heading", { name: "Files to sync" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Check setup" })).not.toBeInTheDocument();
+});
+
+test("a connection step draws its group's panel after its fields", async () => {
+  renderSetup("/sources/new/teams", {
+    routes: {
+      "POST /api/v1/genes/teams/config-check": () => NO_ISSUES,
+      ...setupJobRoutes({ teams_auth_check: { status: "succeeded", result: { operation: "teams_auth_check", region: "emea", authenticated: true, expires_in_minutes: 50 } } }),
+    },
+  });
+
+  expect(await screen.findByText("Teams session active")).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "EMEA" }).compareDocumentPosition(screen.getByText("Teams session active")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("a type's connection step shows its group's description under the step's heading", async () => {
+  renderSetup("/sources/new/notion", { routes: { "POST /api/v1/genes/notion/config-check": () => NO_ISSUES } });
+
+  expect(await screen.findByRole("heading", { name: "Connection" })).toBeInTheDocument();
+  expect(screen.getByText(/Create an internal connection at notion.so\/profile/)).toBeInTheDocument();
 });
 
 test("a pasted Confluence page URL fills the page tree root and switches an unchosen sync scope to page tree", async () => {
@@ -224,6 +393,8 @@ test("a pasted Confluence page URL fills the page tree root and switches an unch
   await userEvent.tab();
   await waitFor(() => expect(requestsTo(calls, "POST", "/api/v1/genes/confluence/config-check")).not.toHaveLength(0));
   expect(screen.getByLabelText("Wiki URL")).toHaveValue(pageUrl);
+  expect(await bodyOf(calls, "POST", "/api/v1/genes/confluence/config-check")).toEqual({ config: { base_url: pageUrl }, source_id: null, executor: "server" });
+  await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-1");
   await next();
 
   expect(await screen.findByRole("radio", { name: "This page tree" })).toBeChecked();
@@ -231,7 +402,6 @@ test("a pasted Confluence page URL fills the page tree root and switches an unch
   expect(screen.getByLabelText("Page Tree Root")).toHaveValue("12345");
   expect(screen.getByLabelText("Page Tree Root")).toHaveAccessibleDescription(expect.stringContaining("Filled from the URL"));
   expect(screen.queryByLabelText("Spaces to Sync")).not.toBeInTheDocument();
-  expect(await bodyOf(calls, "POST", "/api/v1/genes/confluence/config-check")).toEqual({ config: { base_url: pageUrl }, source_id: null, executor: "server" });
 });
 
 test("a sync scope the user chose is not overwritten by a derived value", async () => {
@@ -266,13 +436,13 @@ test("an untouched mode field is sent absent", async () => {
     routes: { "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }) },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll Jira");
-  await next();
-  expect(screen.getByRole("radio", { name: "Personal access token" })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: "Personal access token" })).toBeChecked();
   await userEvent.type(screen.getByLabelText("Jira Base URL"), "https://jira.example.com");
   await userEvent.type(screen.getByLabelText("Personal Access Token"), "jira-pat");
   await next();
   await userEvent.type(await screen.findByLabelText("Projects to Sync"), "PAY{Enter}");
+  await next();
+  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll Jira");
   await userEvent.click(screen.getByRole("button", { name: "Create source" }));
 
   const body = (await bodyOf(calls, "POST", "/api/v1/sources")) as { config: Record<string, unknown> };
@@ -284,20 +454,133 @@ test("a new Jira source can choose a browser session instead of a token", async 
     routes: { "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }) },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll Jira");
-  await next();
-  await userEvent.click(screen.getByRole("radio", { name: "Browser session" }));
+  await userEvent.click(await screen.findByRole("radio", { name: "Browser session" }));
   expect(screen.queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Jira Base URL"), "https://jira.example.com");
   await next();
   await userEvent.type(await screen.findByLabelText("Projects to Sync"), "PAY{Enter}");
+  await next();
+  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll Jira");
   await userEvent.click(screen.getByRole("button", { name: "Create source" }));
 
   const body = (await bodyOf(calls, "POST", "/api/v1/sources")) as { config: Record<string, unknown> };
   expect(body.config).toEqual({ base_url: "https://jira.example.com", auth_mode: "browser_cookie", projects: ["PAY"] });
 });
 
-test("a stored Confluence source with a root and a blank sync scope opens on the page tree step", async () => {
+test("Access is chosen on Details when creating in a shared workspace", async () => {
+  const { calls } = renderSetup("/sources/new/confluence", {
+    workspace: SHARED_WORKSPACE,
+    routes: { "POST /api/v1/sources": () => CREATED },
+  });
+
+  await fillConfluence();
+  await userEvent.type(screen.getByLabelText("Source name"), "Payroll wiki");
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  expect(await screen.findByText("Choose who can use this source.")).toBeInTheDocument();
+  // Focus moves into the choice, whose group has no focus of its own.
+  await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Who can use this source?" })).toContainElement(document.activeElement as HTMLElement));
+  await userEvent.click(screen.getByRole("radio", { name: /Everyone in this workspace/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({ access_policy: "workspace" });
+});
+
+test("the settings page shows every section at once, with a section nav and a sticky Save changes", async () => {
+  renderSetup("/sources/src-wiki/settings", { sources: [makeSource({ config: CONFLUENCE_CONFIG })] });
+
+  expect(await screen.findByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
+  expect(screen.getByText("Confluence", { selector: "p" })).toBeInTheDocument();
+  const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+  expect(within(nav).getAllByRole("button").map((section) => section.textContent)).toEqual(["Confluence site", "Pages to sync", "Details"]);
+  expect(within(nav).getByRole("button", { name: "Confluence site" })).toHaveAttribute("aria-current", "location");
+  for (const heading of ["Confluence site", "Pages to sync", "Details"]) {
+    expect(screen.getByRole("heading", { name: heading, level: 2 })).toBeInTheDocument();
+  }
+  expect(screen.getByLabelText("Spaces to Sync")).toBeInTheDocument();
+  expect(screen.getByLabelText("Source name")).toHaveValue("Payroll wiki");
+  expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Source name"), " handbook");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
+test("the settings page shows a namespace field as a plain value it cannot change, and sends it unchanged", async () => {
+  const { calls } = renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { "PUT /api/v1/sources/src-wiki": () => ({ ok: true, id: "src-wiki" }) },
+  });
+
+  const site = await screen.findByRole("group", { name: "Wiki URL" });
+  expect(site).toHaveTextContent("https://wiki.example.com");
+  expect(site).toHaveAccessibleDescription("Set when the source was created.");
+  expect(screen.queryByRole("textbox", { name: "Wiki URL" })).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Spaces to Sync"), "OPS{Enter}");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const body = (await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki")) as { config: Record<string, unknown> };
+  expect(body.config).toEqual({ base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY", "OPS"] });
+});
+
+test("the settings page shows Access in a shared workspace as a plain value that names where it changes", async () => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG, access_policy: "workspace" })],
+    workspace: SHARED_WORKSPACE,
+  });
+
+  const access = await screen.findByRole("group", { name: "Who can use this source?" });
+  expect(access).toHaveTextContent("Everyone in this workspace");
+  expect(access).toHaveAccessibleDescription("Change it with “Change who can use this source” in the source's menu.");
+  expect(within(access).queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: /Everyone in this workspace/ })).not.toBeInTheDocument();
+});
+
+test.each([
+  [
+    "a member who cannot change who can use it",
+    { capabilities: { ...makeSource().capabilities!, can_change_access: false } },
+    "Set by the source owner.",
+  ],
+  [
+    "an owner while its access change is under way",
+    { access_state: "changing" as const },
+    "An access change is under way. Open the source on the Sources page to follow it.",
+  ],
+])("the settings page tells %s why Access cannot change from the menu", async (_viewer, overrides, hint) => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG, access_policy: "workspace", ...overrides })],
+    workspace: SHARED_WORKSPACE,
+  });
+
+  const access = await screen.findByRole("group", { name: "Who can use this source?" });
+  expect(access).toHaveAccessibleDescription(hint);
+});
+
+test.each([
+  ["details", "Details"],
+  ["scope", "Pages to sync"],
+  ["connection", "Confluence site"],
+])("?step=%s scrolls to and focuses the %s heading", async (step, heading) => {
+  renderSetup(`/sources/src-wiki/settings?step=${step}`, { sources: [makeSource({ config: CONFLUENCE_CONFIG })] });
+
+  await waitFor(() => expect(screen.getByRole("heading", { name: heading, level: 2 })).toHaveFocus());
+  expect(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: heading })).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+});
+
+test("the section nav moves to a section and focuses its heading", async () => {
+  renderSetup("/sources/src-wiki/settings", { sources: [makeSource({ config: CONFLUENCE_CONFIG })] });
+
+  const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+  await userEvent.click(within(nav).getByRole("button", { name: "Details" }));
+
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Details", level: 2 })).toHaveFocus());
+  expect(within(nav).getByRole("button", { name: "Details" })).toHaveAttribute("aria-current", "location");
+});
+
+test("a stored Confluence source with a root and a blank sync scope opens with page tree", async () => {
   const source = makeSource({ config: { base_url: "https://wiki.example.com", page_tree_root: "12345", pat_configured: true } });
   const { calls } = renderSetup("/sources/src-wiki/settings?step=scope", {
     sources: [source],
@@ -306,7 +589,7 @@ test("a stored Confluence source with a root and a blank sync scope opens on the
     },
   });
 
-  expect(await screen.findByRole("heading", { name: "Payroll wiki settings" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
   expect(await screen.findByRole("radio", { name: "This page tree" })).toBeChecked();
   expect(screen.getByLabelText("Page Tree Root")).toHaveValue("12345");
   expect(await bodyOf(calls, "POST", "/api/v1/genes/confluence/config-check")).toEqual({
@@ -316,7 +599,7 @@ test("a stored Confluence source with a root and a blank sync scope opens on the
   });
 });
 
-test("a config_invalid refusal shows each field's message", async () => {
+test("a config_invalid refusal of a new source opens the step of the first field it names", async () => {
   renderSetup("/sources/new/confluence", {
     routes: {
       "POST /api/v1/sources": () =>
@@ -332,6 +615,7 @@ test("a config_invalid refusal shows each field's message", async () => {
   });
 
   await fillConfluence();
+  await userEvent.type(screen.getByLabelText("Source name"), "Payroll wiki");
   await userEvent.click(screen.getByRole("button", { name: "Create source" }));
 
   expect(await screen.findByText("Wiki URL must use HTTPS.")).toBeInTheDocument();
@@ -340,7 +624,85 @@ test("a config_invalid refusal shows each field's message", async () => {
   expect(screen.getByRole("button", { name: "Confluence site, 1 issue" })).toHaveAttribute("aria-current", "step");
 });
 
-test("editing a scope field previews the transition and save sends expected_scope_transition_id", async () => {
+test("a refused save on the settings page focuses the first field in error, above a summary of every issue", async () => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: {
+      "PUT /api/v1/sources/src-wiki": () =>
+        errorResponse(400, {
+          code: "config_invalid",
+          message: "Refused.",
+          fields: [
+            { key: "spaces", message: "Space OPS does not exist." },
+            { key: null, message: "The site did not answer." },
+          ],
+        }),
+    },
+  });
+
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "OPS{Enter}");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const summary = await screen.findByText("Correct these settings to save");
+  const notice = summary.closest("[role]") ?? summary.parentElement!;
+  expect(notice).toHaveTextContent("Spaces to Sync: Space OPS does not exist.");
+  expect(notice).toHaveTextContent("The site did not answer.");
+  await waitFor(() => expect(screen.getByLabelText("Spaces to Sync")).toHaveFocus());
+  expect(within(screen.getByRole("navigation", { name: "Settings sections" })).getByRole("button", { name: "Pages to sync, 1 issue" })).toBeInTheDocument();
+});
+
+test("a member who cannot configure the connection is told once, in its section, what they can still change", async () => {
+  const source = makeSource({ config: CONFLUENCE_CONFIG });
+  renderSetup("/sources/src-wiki/settings", { sources: [{ ...source, capabilities: { ...source.capabilities!, can_configure_connection: false } }] });
+
+  expect(await screen.findAllByText(/Only the source owner can change its connection and content/)).toHaveLength(1);
+  const content = screen.getByRole("region", { name: "Pages to sync" });
+  expect(content).toHaveTextContent("Set by the source owner");
+  expect(within(content).queryByLabelText("Spaces to Sync")).not.toBeInTheDocument();
+});
+
+function refusedSave(fields: { key: string | null; message: string }[]): Record<string, Route> {
+  return { "PUT /api/v1/sources/src-wiki": () => errorResponse(400, { code: "config_invalid", message: "Refused.", fields }) };
+}
+
+test("a refused save focuses the chosen radio of a choice in error", async () => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: refusedSave([{ key: "sync_mode", message: "Choose a sync scope this site offers." }]),
+  });
+
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "OPS{Enter}");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Whole space" })).toHaveFocus());
+});
+
+test("a refused save focuses a setting that cannot change, shown as a plain value", async () => {
+  renderSetup("/sources/src-wiki/settings?step=details", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: refusedSave([{ key: "base_url", message: "Wiki URL no longer answers." }]),
+  });
+
+  await userEvent.type(await screen.findByLabelText("Source name"), " handbook");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() => expect(screen.getByRole("group", { name: "Wiki URL" })).toHaveFocus());
+});
+
+test("a save that fails without a field to correct moves focus to the notice that says so", async () => {
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { "PUT /api/v1/sources/src-wiki": () => errorResponse(500, { code: "internal_error", message: "The server failed." }) },
+  });
+
+  await userEvent.type(await screen.findByLabelText("Source name"), " handbook");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const notice = await screen.findByText("Could not save the source");
+  await waitFor(() => expect(notice.closest("#setup-form-notices")).toHaveFocus());
+});
+
+test("editing a scope field previews the transition beside Check setup and save sends expected_scope_transition_id", async () => {
   const source = makeSource({ config: CONFLUENCE_CONFIG, scope_transition: makeScopeTransition() });
   const { calls } = renderSetup("/sources/src-wiki/settings?step=scope", {
     sources: [source],
@@ -352,7 +714,10 @@ test("editing a scope field previews the transition and save sends expected_scop
 
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "OPS{Enter}");
 
-  expect(await screen.findByText("This replaces the scope change in progress")).toBeInTheDocument();
+  const notice = await screen.findByText("This replaces the scope change in progress");
+  const content = screen.getByRole("region", { name: "Pages to sync" });
+  expect(content).toContainElement(notice);
+  expect(content).toContainElement(screen.getByRole("button", { name: "Check setup" }));
   expect(await bodyOf(calls, "POST", "/api/v1/sources/src-wiki/scope-change-preview")).toEqual({
     config: { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY", "OPS"] },
   });
@@ -379,13 +744,12 @@ test("a refused scope change explains why and blocks save", async () => {
     },
   });
 
-  await screen.findByLabelText("Wiki URL");
-  await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "OPS{Enter}");
 
   expect(await screen.findByText("This change cannot be saved")).toBeInTheDocument();
   expect(screen.getByText(/points the source at another site or project/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(screen.getByText("Save changes waits until the scope change can be made. The reason is in the Pages to sync section.")).toBeInTheDocument();
 });
 
 test("saving during a running sync stops it, waits for the run to end, then saves", async () => {
@@ -442,22 +806,22 @@ test("a blank secret keeps the stored token", async () => {
   const token = await screen.findByLabelText("Personal Access Token");
   expect(token).toHaveValue("");
   expect(token).toHaveAccessibleDescription(expect.stringContaining("A value is stored. Leave this blank to keep it."));
-  await userEvent.clear(screen.getByLabelText("Wiki URL"));
-  await userEvent.type(screen.getByLabelText("Wiki URL"), "https://docs.example.com");
+  await userEvent.click(screen.getByRole("radio", { name: "This page tree" }));
+  await userEvent.type(screen.getByLabelText("Page Tree Root"), "12345");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
   const body = (await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki")) as { config: Record<string, unknown> };
-  expect(body.config).toEqual({ base_url: "https://docs.example.com", sync_mode: "space", spaces: ["PAY"] });
+  expect(body.config).toEqual({ base_url: "https://wiki.example.com", sync_mode: "page_tree", spaces: ["PAY"], page_tree_root: "12345" });
 });
 
 test("leaving with unsaved changes asks first", async () => {
   renderSetup("/sources/new/confluence");
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Payroll wiki");
+  await userEvent.type(await screen.findByLabelText("Wiki URL"), "https://wiki.example.com");
   await userEvent.click(screen.getByText("Cancel", { selector: "a" }));
   const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
-  expect(screen.getByLabelText("Source name")).toHaveValue("Payroll wiki");
+  expect(screen.getByLabelText("Wiki URL")).toHaveValue("https://wiki.example.com");
 
   await userEvent.click(screen.getByText("Cancel", { selector: "a" }));
   await userEvent.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave without saving" }));
@@ -515,6 +879,18 @@ async function chooseMyComputer() {
   await userEvent.click(await screen.findByRole("radio", { name: /My computer/ }));
 }
 
+/** From a create page's content step: moves on to Details, names the source and creates it. */
+async function createNamed(name: string) {
+  await next();
+  await userEvent.type(await screen.findByLabelText("Source name"), name);
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+}
+
+/** The settings page's section nav. */
+function sectionNav() {
+  return within(screen.getByRole("navigation", { name: "Settings sections" }));
+}
+
 test("Where it runs on My computer creates the source on the chosen computer without its secret", async () => {
   let sources: Source[] = [];
   const { calls } = renderSetup("/sources/new/confluence", {
@@ -528,9 +904,7 @@ test("Where it runs on My computer creates the source on the chosen computer wit
     },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Team wiki");
-  await next();
-  expect(screen.getByRole("radio", { name: /Server/ })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: /Server/ })).toBeChecked();
   await chooseMyComputer();
   // A single computer is chosen already, and its card holds the token fields, with no other computer to change to.
   const card = await screen.findByRole("region", { name: "Your computer" });
@@ -541,7 +915,7 @@ test("Where it runs on My computer creates the source on the chosen computer wit
   await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
   await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await createNamed("Team wiki");
 
   expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({
     executor: "device",
@@ -552,9 +926,9 @@ test("Where it runs on My computer creates the source on the chosen computer wit
   expect(created.config).not.toHaveProperty("pat");
   expect(requestsTo(calls, "POST", "/api/v1/genes/confluence/preview-discovery")).toHaveLength(0);
   // Empty token fields only create the source, whose settings then show what its computer reports.
-  expect(await screen.findByRole("heading", { name: "Team wiki settings" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Team wiki", level: 1 })).toBeInTheDocument();
   expect(within(await screen.findByRole("region", { name: "Your computer" })).getByText("Token required")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "step");
+  expect(sectionNav().getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "location");
   expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
 });
 
@@ -562,7 +936,7 @@ test.each([
   ["no device", [], "Set up MemForge on your computer", "memforge setup"],
   ["an offline device chosen", [makeDevice({ status: "offline" })], "Start MemForge on that computer", "memforge daemon start"],
   ["a device that needs an update chosen", [makeDevice({ acquisition_contracts: { confluence: 1 } })], "Update MemForge on that computer", "memforge upgrade"],
-])("Where it runs disables save with %s and shows the step that makes it ready", async (_, devices, step, command) => {
+])("Where it runs disables Create source with %s and shows the step that makes it ready", async (_, devices, step, command) => {
   renderSetup("/sources/new/confluence?step=connection", {
     routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(devices) },
   });
@@ -570,10 +944,33 @@ test.each([
   await chooseMyComputer();
   expect(await screen.findByText(step)).toBeInTheDocument();
   expect(screen.getByText(command)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Create source" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("radio", { name: /Server/ }));
-  expect(screen.getByRole("button", { name: "Create source" })).toBeEnabled();
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
+  await next();
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
+  await next();
+  expect(await screen.findByRole("button", { name: "Create source" })).toBeDisabled();
+  expect(screen.getByText("Create source waits for the computer that runs this source. Its status is in the Confluence site step.")).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /^Confluence site/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Server/ }));
   expect(screen.getByLabelText("Personal Access Token")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect(await screen.findByRole("button", { name: "Create source" })).toBeEnabled();
+});
+
+test("Save changes says beside it that it waits for the chosen computer the settings page moves a source to", async () => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice({ status: "offline" })]) },
+  });
+
+  await screen.findByLabelText("Source name");
+  await chooseMyComputer();
+  expect(await screen.findByText("Start MemForge on that computer")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(
+    screen.getByText("Save changes waits for the computer that runs this source. Its status is in the Confluence site section."),
+  ).toBeInTheDocument();
 });
 
 test("a server source moves to My computer through the executor change, and empty token fields only move it", async () => {
@@ -583,10 +980,8 @@ test("a server source moves to My computer through the executor change, and empt
   });
 
   await screen.findByLabelText("Source name");
-  await next();
   await chooseMyComputer();
   expect(await screen.findByRole("region", { name: "Your computer" })).toHaveTextContent("Alex's MacBook");
-  await next();
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
   expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki/executor")).toEqual({ executor: "device", execution_device_id: "dev-1" });
@@ -594,8 +989,8 @@ test("a server source moves to My computer through the executor change, and empt
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(await within(step).findByText("Waiting for Alex's MacBook")).toBeInTheDocument();
   expect(within(step).getByRole("button", { name: "Enter a token" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "step");
-  expect(screen.getByRole("heading", { name: "Payroll wiki settings" })).toBeInTheDocument();
+  expect(sectionNav().getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "location");
+  expect(screen.getByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(requestsTo(calls, "PUT", "/api/v1/sources/src-wiki")).toHaveLength(0);
   expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
@@ -715,7 +1110,7 @@ test("Save changes moves a server source to My computer, then enters the typed t
   expect(JSON.stringify(created)).not.toContain("typed-token-123");
   expect(JSON.stringify(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki/executor"))).not.toContain("typed-token-123");
   // The page stays on the source's settings, saved, with nothing left to save.
-  expect(screen.getByRole("heading", { name: "Payroll wiki settings" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 });
 
@@ -764,20 +1159,20 @@ test("an edit made while Save changes enters the typed token stays unsaved", asy
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByRole("button", { name: "Waiting for Alex's MacBook…" });
-  const url = screen.getByLabelText("Wiki URL");
-  await userEvent.clear(url);
-  await userEvent.type(url, "https://docs.example.com");
+  const name = screen.getByLabelText("Source name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "Payroll handbook");
   await waitFor(() => expect(release).toBeDefined());
   release!();
 
   expect(await screen.findByText("Token saved")).toBeInTheDocument();
-  // The move saved what it sent; the site changed meanwhile is still to save.
+  // The move saved what it sent; the name changed meanwhile is still to save.
   expect(requestsTo(calls, "PUT", "/api/v1/sources/src-wiki")).toHaveLength(0);
-  expect(screen.getByLabelText("Wiki URL")).toHaveValue("https://docs.example.com");
+  expect(screen.getByLabelText("Source name")).toHaveValue("Payroll handbook");
   const save = screen.getByRole("button", { name: "Save changes" });
   expect(save).toBeEnabled();
   await userEvent.click(save);
-  expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki")).toMatchObject({ config: { base_url: "https://docs.example.com" } });
+  expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki")).toMatchObject({ name: "Payroll handbook" });
 });
 
 test("a token the provider refuses at Save changes keeps the moved source on its settings, with the refusal at open fields", async () => {
@@ -793,19 +1188,19 @@ test("a token the provider refuses at Save changes keeps the moved source on its
 
   await chooseMyComputer();
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "wrong-token");
-  // Saved from a later step, the result opens the connection step, where the device step shows it.
-  await next();
+  // Saved with another section in view, the result moves to the connection section, where the device step shows it.
+  await userEvent.click(sectionNav().getByRole("button", { name: "Details" }));
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("401 Unauthorized for token [redacted]");
   const step = screen.getByRole("region", { name: "Your computer" });
   expect(step).toContainElement(alert);
-  expect(screen.getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "step");
+  expect(sectionNav().getByRole("button", { name: /^Confluence site/ })).toHaveAttribute("aria-current", "location");
   expect(within(step).getByText("Waiting for Alex's MacBook")).toBeInTheDocument();
   expect(within(step).queryByText("Token saved")).not.toBeInTheDocument();
   expect(within(step).getByLabelText("Personal Access Token")).toHaveValue("");
-  expect(screen.getByRole("heading", { name: "Payroll wiki settings" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
 
   // The owner corrects it there with Save token, which replaces the refusal with its own result.
   await userEvent.type(within(step).getByLabelText("Personal Access Token"), "right-token");
@@ -827,14 +1222,12 @@ test("leaving while Create source enters the typed token asks nothing, since the
     },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Team wiki");
-  await next();
   await chooseMyComputer();
   await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await createNamed("Team wiki");
   await screen.findByRole("button", { name: "Waiting for Alex's MacBook…" });
 
   await userEvent.click(screen.getByText("Cancel", { selector: "a" }));
@@ -951,7 +1344,7 @@ test("the chosen computer's card recognises a site's token that only another wor
  * the field asks the server, which names the site.
  */
 async function mistypeWikiUrl() {
-  const url = screen.getByLabelText("Wiki URL");
+  const url = await screen.findByLabelText("Wiki URL");
   await userEvent.clear(url);
   await userEvent.type(url, "https://wiki.example.co");
   await userEvent.tab();
@@ -963,10 +1356,8 @@ async function fixWikiUrl() {
 }
 
 test("a token typed in the open fields stays open to replace the site's kept token once the Wiki URL names that site", async () => {
-  const created: Parameters<typeof setupJobRoutes>[1] = [];
-  renderSetup("/sources/src-wiki/settings?step=connection", {
-    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
-    routes: { ...moveToDeviceRoutes(created), "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
+  renderSetup("/sources/new/confluence", {
+    routes: { "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
   });
 
   await chooseMyComputer();
@@ -980,10 +1371,6 @@ test("a token typed in the open fields stays open to replace the site's kept tok
   expect(await within(card).findByRole("radiogroup", { name: "Use it for" })).toHaveAccessibleDescription(
     "Replaces the token Alex's MacBook keeps for wiki.example.com, which 1 other source uses. Alex's MacBook then checks it again with that source.",
   );
-  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-
-  expect(await screen.findByText("Token saved")).toBeInTheDocument();
-  expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
 });
 
 test("a token typed in the open fields stays open to replace the kept token when Change computer picks a computer that keeps it", async () => {
@@ -1018,8 +1405,7 @@ test("a token typed in the open fields stays open to replace the kept token when
 });
 
 test("empty fields close once the Wiki URL names a site the chosen computer keeps a token for", async () => {
-  renderSetup("/sources/src-wiki/settings?step=connection", {
-    sources: [makeSource({ config: CONFLUENCE_CONFIG })],
+  renderSetup("/sources/new/confluence", {
     routes: { "GET /api/cloud/local-agent/status": () => keepsWikiToken(1) },
   });
 
@@ -1118,7 +1504,7 @@ function keepsPagesToken() {
   return makeLocalSyncStatus([makeDevice({ site_tokens: [{ source_type: "github_pages", origin: PAGES_HOST, sources: 1 }] })]);
 }
 
-/** A new GitHub Pages source on My computer, named Handbook, on its connection step. */
+/** A new GitHub Pages source on My computer, on its connection step. */
 async function startPagesSourceOnMyComputer(routes: Record<string, Route> = {}) {
   const rendered = renderSetup("/sources/new/github_pages", {
     routes: {
@@ -1127,8 +1513,6 @@ async function startPagesSourceOnMyComputer(routes: Record<string, Route> = {}) 
       ...routes,
     },
   });
-  await userEvent.type(await screen.findByLabelText("Source name"), "Handbook");
-  await next();
   await chooseMyComputer();
   return rendered;
 }
@@ -1183,7 +1567,7 @@ test("Create source with a token typed before the site was known opens the card 
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await next();
   await userEvent.type(await screen.findByLabelText("Page URL"), HANDBOOK_PAGE);
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await createNamed("Handbook");
 
   // The check before save names the site, whose kept token the typed one would replace: the card shows it first.
   expect(await screen.findByText("Choose which sources use the token")).toBeInTheDocument();
@@ -1198,13 +1582,15 @@ test("Create source with a token typed before the site was known opens the card 
 
   // The warning belongs to the card, so the pages step does not show it.
   await next();
+  expect(await screen.findByLabelText("Page URL")).toBeInTheDocument();
   expect(screen.queryByText("Choose which sources use the token")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /^Documentation site/ }));
 
   // Kept for this source alone, the token leaves the site's kept token as it is; choosing answers the warning.
-  await userEvent.click(within(screen.getByRole("region", { name: "Your computer" })).getByRole("radio", { name: "This source only" }));
+  await userEvent.click(within(await screen.findByRole("region", { name: "Your computer" })).getByRole("radio", { name: "This source only" }));
   expect(screen.queryByText("Choose which sources use the token")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Create source" }));
   await waitFor(() => expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]));
   expect(created[1]).toMatchObject({ source_id: "src-new", device_id: "dev-1", payload: { scope: "source" } });
   expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(1);
@@ -1273,7 +1659,6 @@ test("a move saved before the other settings were refused still enters the typed
   const name = await screen.findByLabelText("Source name");
   await userEvent.clear(name);
   await userEvent.type(name, "Payroll handbook");
-  await next();
   await chooseMyComputer();
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1284,7 +1669,7 @@ test("a move saved before the other settings were refused still enters the typed
   expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
   expect(requestsTo(calls, "PUT", "/api/v1/sources/src-wiki")).toHaveLength(1);
   // The refused settings stay unsaved on the page.
-  expect(screen.getByRole("heading", { name: "Payroll wiki settings" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Payroll wiki", level: 1 })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
 });
 
@@ -1305,16 +1690,14 @@ test("a new source whose token the provider refuses opens its settings with the 
     },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Team wiki");
-  await next();
   await chooseMyComputer();
   await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "wrong-token");
   await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await createNamed("Team wiki");
 
-  expect(await screen.findByRole("heading", { name: "Team wiki settings" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Team wiki", level: 1 })).toBeInTheDocument();
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(await within(step).findByRole("alert")).toHaveTextContent("401 Unauthorized for token [redacted]");
   expect(within(step).queryByText("Token saved")).not.toBeInTheDocument();
@@ -1343,16 +1726,14 @@ test("a new source created on My computer with a token opens its settings with t
     },
   });
 
-  await userEvent.type(await screen.findByLabelText("Source name"), "Team wiki");
-  await next();
   await chooseMyComputer();
   await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await next();
   await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
-  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  await createNamed("Team wiki");
 
-  expect(await screen.findByRole("heading", { name: "Team wiki settings" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Team wiki", level: 1 })).toBeInTheDocument();
   expect(within(await screen.findByRole("region", { name: "Your computer" })).getByText("Token saved")).toBeInTheDocument();
   expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
   expect(created[1]).toMatchObject({ source_id: "src-new", device_id: "dev-1", payload: { scope: "site" } });
@@ -1393,7 +1774,6 @@ test("a device source moving to the server checks its setup through the server w
 
   await userEvent.click(await screen.findByRole("radio", { name: /Server/ }));
   await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-2");
-  await next();
   await userEvent.click(await screen.findByRole("button", { name: "Check setup" }));
 
   expect(await bodyOf(calls, "POST", "/api/v1/genes/confluence/preview-discovery")).toMatchObject({
@@ -1854,10 +2234,16 @@ test("a choice of two computers waits for the person to choose one", async () =>
 
   await chooseMyComputer();
   expect(await screen.findByText("Choose the computer that runs this source")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Create source" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("radio", { name: /Alex's desktop/ }));
+  await userEvent.type(screen.getByLabelText("Wiki URL"), "https://wiki.example.com");
+  await next();
+  await userEvent.type(await screen.findByLabelText("Spaces to Sync"), "PAY{Enter}");
+  await next();
+  expect(await screen.findByRole("button", { name: "Create source" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: /^Confluence site/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Alex's desktop/ }));
   expect(screen.queryByText("Choose the computer that runs this source")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Create source" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: /^Details/ }));
+  expect(await screen.findByRole("button", { name: "Create source" })).toBeEnabled();
 });
 
 test("a device source whose computer is offline moves to another of the person's computers", async () => {

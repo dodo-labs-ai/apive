@@ -97,3 +97,18 @@ def test_the_openapi_document_marks_options_deprecated(client):
     properties = client.get("/openapi.json").json()["components"]["schemas"]["ConfigFieldResponse"]["properties"]
 
     assert properties["options"]["deprecated"] is True
+
+
+def test_each_field_says_whether_it_names_what_the_source_reads(client):
+    jira = _fields(_schema(client, "jira"))
+    repo = _fields(_schema(client, "github_repo"))
+
+    assert jira["base_url"]["namespace"] is True
+    assert jira["projects"]["namespace"] is False
+    assert repo["repo_url"]["namespace"] is True
+    # An undeclared namespace field, such as a local folder's vault id, has no field to mark.
+    assert not any(field["namespace"] for field in _schema(client, "local_markdown")["fields"])
+    for descriptor in registered_source_types():
+        fields = _fields(_schema(client, descriptor.source_type))
+        marked = {key for key, field in fields.items() if field["namespace"]}
+        assert marked == set(descriptor.namespace_fields) & set(fields), descriptor.source_type
