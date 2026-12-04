@@ -130,6 +130,15 @@ The foreground `memforge adapter daemon run` and one-shot
 diagnosis. Automatic service installation currently supports macOS launchd and
 Linux systemd.
 
+On macOS and Windows the daemon's requests to sources follow the computer's
+proxy settings: a request goes through the proxy configured for its scheme
+unless the proxy exceptions cover its host, by name (`*.local`) or by an IPv4
+range (`10.0.0.0/8`) that every address of the host falls in, as a company
+server on a VPN does. Proxy environment variables, including `NO_PROXY`, take
+precedence over the computer's settings. The daemon's connection to the
+MemForge server matches an address range only against a host written as an
+address.
+
 `memforge daemon status` reports native service state, the local daemon PID and
 lock, and the server-observed heartbeat for the daemon's stored target and
 keyring credential. `memforge daemon check` exits nonzero unless all three are

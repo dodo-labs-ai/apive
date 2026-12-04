@@ -12,6 +12,7 @@ import httpx
 
 from memforge.auth.teams_auth import TeamsAuthenticator
 from memforge.genes.teams_client import AuthenticationError, TeamsChatClient
+from memforge.system_proxy import system_proxy_transport
 
 _CHAT_API_AUDIENCE = "https://ic3.teams.office.com"
 
@@ -67,6 +68,7 @@ async def browse_teams_conversations(*, region: str = "emea") -> dict[str, Any]:
         base_url=client._chat_base,
         headers={"Authorization": f"Bearer {chat_token}"},
         timeout=30.0,
+        transport=system_proxy_transport(),
     )
     client._graph_client = httpx.AsyncClient(base_url="https://localhost", timeout=1.0)
     try:

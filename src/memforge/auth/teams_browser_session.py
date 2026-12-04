@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from memforge.system_proxy import system_proxy_sync_transport
 
 logger = logging.getLogger(__name__)
 
@@ -253,17 +254,17 @@ class PlaywrightBrowserLauncher:
 class EntraTeamsTokenClient:
     def refresh(self, refresh_token: str) -> TeamsTokenRefresh | None:
         try:
-            response = httpx.post(
-                ENTRA_TOKEN_URL,
-                headers={"Origin": "https://teams.microsoft.com"},
-                data={
-                    "client_id": TEAMS_WEB_CLIENT_ID,
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token,
-                    "scope": f"{CHAT_API_AUDIENCE}/.default offline_access",
-                },
-                timeout=30.0,
-            )
+            with httpx.Client(timeout=30.0, transport=system_proxy_sync_transport()) as client:
+                response = client.post(
+                    ENTRA_TOKEN_URL,
+                    headers={"Origin": "https://teams.microsoft.com"},
+                    data={
+                        "client_id": TEAMS_WEB_CLIENT_ID,
+                        "grant_type": "refresh_token",
+                        "refresh_token": refresh_token,
+                        "scope": f"{CHAT_API_AUDIENCE}/.default offline_access",
+                    },
+                )
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError):
