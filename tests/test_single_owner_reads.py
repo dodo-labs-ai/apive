@@ -47,6 +47,7 @@ from memforge.search_assembly import assemble_search_engine
 from memforge.runtime import DefaultRuntimeProvider
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
 from memforge.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, build_sqlite_adapters
+from memforge.source_structure.source_passages import passage_id
 from memforge.storage.database import Database
 from tests.source_passage_fixture import page_projection
 from tests.embedding_fixture import unconfigured_embedding
@@ -68,6 +69,10 @@ PASSAGE_TEXTS = {
     for source_id in ("src-owner-notes", "src-team-wiki", "src-other-notes")
 }
 OWNER_READABLE_PASSAGES = {PASSAGE_TEXTS["src-owner-notes"], PASSAGE_TEXTS["src-team-wiki"]}
+# Each Source's passage is the first of its one revision, named as _seed_passages stores it.
+PASSAGE_RESOURCES = [
+    f"/api/v1/passages/{passage_id(f'rev-{index}', 0)}/resource" for index in range(len(PASSAGE_TEXTS))
+]
 
 
 def _config(tmp_path: Path) -> AppConfig:
@@ -222,8 +227,9 @@ class _SingleOwnerRuntime(DefaultRuntimeProvider):
 
 
 class _Response:
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, headers: Any) -> None:
         self._body = body
+        self.headers = headers
 
     def __enter__(self) -> _Response:
         return self
@@ -258,7 +264,7 @@ class _AppOpener:
                 response.headers,
                 io.BytesIO(response.content),
             )
-        return _Response(response.content)
+        return _Response(response.content, response.headers)
 
 
 @dataclass
@@ -475,6 +481,27 @@ async def _search_engine_without_request_scope_passages(deployment: _OwnerDeploy
     return {hit.passage.text for hit in hits if isinstance(hit, PassageHit)}
 
 
+async def _passage_resource_route_passages(deployment: _OwnerDeployment) -> set[str]:
+    texts = set()
+    for url in PASSAGE_RESOURCES:
+        response = deployment.client.get(url)
+        if response.status_code == 404:
+            continue
+        texts.add(_ok(response)["passage"]["text"])
+    return texts
+
+
+async def _mcp_get_resource_passages(_deployment: _OwnerDeployment) -> set[str]:
+    texts = set()
+    for url in PASSAGE_RESOURCES:
+        read = plugin_mcp_proxy._call_tool("get_resource", {"url": url})
+        if read.get("status_code") == 404:
+            continue
+        assert "error" not in read, read
+        texts.add(json.loads(read["text"])["passage"]["text"])
+    return texts
+
+
 PASSAGE_SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] = (
     _search_api_passages,
     _tool_client_search_passages,
@@ -482,6 +509,8 @@ PASSAGE_SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] 
     _cli_memory_search_command_passages,
     _mcp_search_tool_passages,
     _search_engine_without_request_scope_passages,
+    _passage_resource_route_passages,
+    _mcp_get_resource_passages,
 )
 
 

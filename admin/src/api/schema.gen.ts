@@ -1589,6 +1589,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/passages/{passage_id}/resource": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Passage Resource
+         * @description Read one Source Passage the caller may read, with links to the passages before and after it.
+         *
+         *     The neighbours are the passages next to it in its Observation revision.
+         *     A revision still stored by an older passage compiler has no neighbours
+         *     to link until it is compiled again. A passage the caller cannot read,
+         *     or a datastore that keeps no passages, is indistinguishable from a
+         *     missing passage.
+         */
+        get: operations["get_passage_resource_api_v1_passages__passage_id__resource_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -4788,7 +4814,7 @@ export interface components {
         };
         /**
          * MemoryHitDetail
-         * @description A Memory that is an item of its own: no passage the caller can read holds its Evidence.
+         * @description A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence.
          */
         MemoryHitDetail: {
             /**
@@ -5846,6 +5872,11 @@ export interface components {
             heading_path: string[];
             /** Id */
             id: string;
+            /**
+             * Resource Url
+             * @description Reads this passage with links to the passages before and after it.
+             */
+            resource_url: string;
             /** Source Id */
             source_id: string;
             /** Text */
@@ -10207,6 +10238,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelDiscoveryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_passage_resource_api_v1_passages__passage_id__resource_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

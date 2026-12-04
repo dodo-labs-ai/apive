@@ -89,6 +89,7 @@ from memforge.source_activity import (
     SourceActivityLease,
     SourceSyncHeartbeat,
 )
+from memforge.storage.adapters.protocols import PassageStore
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.storage.adapters.sqlite import (
     SqliteAdapters,
@@ -381,6 +382,24 @@ def vector_indexes(
     return None
 
 
+@runtime_checkable
+class PassageStoreProvider(Protocol):
+    """A runtime provider whose datastore keeps Source Passages.
+
+    ``passage_store`` returns the passage reads of one database. A provider
+    without the method keeps no passages, so no passage can be read.
+    """
+
+    def passage_store(self, db: "Database", config: AppConfig) -> PassageStore: ...
+
+
+def passage_store(provider: object, db: "Database", config: AppConfig) -> PassageStore | None:
+    """Return the Source Passages of ``db`` that ``provider`` keeps, if it keeps any."""
+    if isinstance(provider, PassageStoreProvider):
+        return provider.passage_store(db, config)
+    return None
+
+
 def first_index_settler(provider: object, db: "Database", config: AppConfig) -> ProfileObserver | None:
     """Return what an Embedding Runtime tells its profile to, so that ``db`` gets its first index.
 
@@ -404,6 +423,10 @@ class DefaultRuntimeProvider:
 
     def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None":
         return _default_vector_indexes(db, config)
+
+    def passage_store(self, db: "Database", config: AppConfig) -> PassageStore:
+        # The store holds no state beyond the database, so each read builds its own.
+        return SqlitePassageStore(db)
 
     def build_structured_llm_client(
         self,

@@ -289,6 +289,7 @@ from memforge.source_runs import (
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.storage.recovery_points import RecoveryPoints, UpgradeError
 from memforge.storage.source_cleanup import SourceArtifactCleanupService
+from memforge.server.passage_api import PassageCardDetail, build_passage_router, passage_card_detail
 from memforge.server.review_admin_service import (
     QueuedMemoryReview, QueuedLifecycleReview, ReviewQueue,
     is_memory_review_stale, read_open_review_ids, read_review_queue, review_access_scope, review_is_visible,
@@ -1746,17 +1747,6 @@ class MemoryHitDetail(MemorySearchResultDetail):
     contributions: list[ItemContributionDetail] = Field(description=_ITEM_CONTRIBUTIONS_DESCRIPTION)
 
 
-class PassageCardDetail(BaseModel):
-    """A Source Passage as a search result shows it."""
-
-    id: str
-    source_id: str
-    title: str
-    heading_path: list[str]
-    text: str
-    document_time: str | None = None
-
-
 class PassageHitDetail(BaseModel):
     """A Source Passage, with the Memories whose Evidence it holds, best ranked first."""
 
@@ -1776,7 +1766,7 @@ def _search_hit_detail(hit: SearchHit) -> MemoryHitDetail | PassageHitDetail:
     if isinstance(hit, PassageHit):
         return PassageHitDetail.model_validate({
             "kind": "passage",
-            "passage": _json_ready(hit.passage),
+            "passage": passage_card_detail(hit.passage),
             "memories": _json_ready(hit.memories),
             "score": hit.score,
             "contributions": contributions,
@@ -5652,6 +5642,7 @@ def create_admin_app(
     document_router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
     source_artifact_router = APIRouter(prefix="/api/v1/source-artifacts", tags=["source-artifacts"])
     source_unit_router = APIRouter(prefix="/api/v1/source-units", tags=["source-units"])
+    passage_router = build_passage_router(get_db=get_db, get_config=get_config)
     memory_router = APIRouter(prefix="/api/v1/memories", tags=["memories"])
     relation_discovery_router = APIRouter(prefix="/api/v1/relation-discovery", tags=["relation-discovery"])
     review_router = APIRouter(prefix="/api/v1/memory-reviews", tags=["memory-reviews"])
@@ -11193,6 +11184,7 @@ def create_admin_app(
     app.include_router(document_router)
     app.include_router(source_artifact_router)
     app.include_router(source_unit_router)
+    app.include_router(passage_router)
     app.include_router(memory_router)
     app.include_router(relation_discovery_router)
     app.include_router(review_router)

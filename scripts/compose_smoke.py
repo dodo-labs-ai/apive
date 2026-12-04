@@ -386,11 +386,19 @@ def _memory_ids(results: list[dict]) -> list[str]:
 
 
 def _find_source_memory(session: McpSession) -> str:
+    """Find a synced memory, and read on from the first passage the search returns, as an agent does."""
     found = session.tool("search", {"query": SOURCE_QUERY})
-    memory_ids = _memory_ids(found.get("results", []))
+    results = found.get("results", [])
+    memory_ids = _memory_ids(results)
     if not memory_ids:
         raise CheckFailed(f"MCP search for {SOURCE_QUERY!r} returned no memory")
-    return memory_ids[0]
+    passage = next((result for result in results if result.get("kind") == "passage"), None)
+    if passage is None:
+        raise CheckFailed(f"MCP search for {SOURCE_QUERY!r} returned no source passage")
+    read = session.tool("get_resource", {"url": passage.get("resource_url", "")})
+    if "error" in read or json.loads(read.get("text", "{}")).get("passage", {}).get("text") != passage.get("text"):
+        raise CheckFailed(f"get_resource does not read the passage {passage.get('resource_url')}: {read}")
+    return f"{memory_ids[0]}, and reads its first passage"
 
 
 def _list_source(session: McpSession, source_id: str) -> None:

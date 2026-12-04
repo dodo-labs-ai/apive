@@ -794,7 +794,8 @@ class ToolClient:
             return {
                 "error": "unsupported resource URL",
                 "hint": (
-                    "Use a relative MemForge /api/v1/source-units/{source_unit_id} or "
+                    "Use a relative MemForge /api/v1/passages/{passage_id}/resource, "
+                    "/api/v1/source-units/{source_unit_id} or "
                     "/api/v1/documents/{doc_id} URL ending in /content, /pdf or "
                     "/artifacts/{kind}, or /api/v1/source-artifacts/{observation_revision_id} "
                     "URL, /api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource, "
@@ -886,9 +887,10 @@ class ToolClient:
                     "hint": "Use mode=file or mode=base64 for binary artifacts.",
                 }
             text = data.decode("utf-8", errors="replace")
-            if target.kind == "evidence_unit" and len(text) > max_chars:
+            json_resource = _JSON_RESOURCE_NAMES.get(target.kind)
+            if json_resource is not None and len(text) > max_chars:
                 return {
-                    **metadata, "error": "pinned Evidence exceeds max_chars", "truncated": True,
+                    **metadata, "error": f"{json_resource} exceeds max_chars", "truncated": True,
                     "hint": "Use mode=file or increase max_chars for the complete JSON resource.",
                 }
             return {**metadata, "text": text[:max_chars], "truncated": len(text) > max_chars}
@@ -985,6 +987,10 @@ _STORED_CONTENT_RESOURCE_IDENTITY = {
 }
 
 
+# JSON resources are returned whole or not at all: a cut document does not parse.
+_JSON_RESOURCE_NAMES = {"evidence_unit": "pinned Evidence", "passage": "the passage"}
+
+
 def _parse_resource_url(
     url: str,
     api_base_url: str,
@@ -1015,6 +1021,11 @@ def _parse_resource_url(
         return ResourceTarget(
             parts[7], "evidence_unit", path,
             request_url_for_path(path[len("/api/v1"):]), identity_key="evidence_reference_id",
+        )
+    if len(parts) == 5 and parts[:3] == ["api", "v1", "passages"] and parts[4] == "resource":
+        return ResourceTarget(
+            parts[3], "passage", path,
+            request_url_for_path(path[len("/api/v1"):]), identity_key="passage_id",
         )
     if (len(parts) == 7 and parts[:3] == ["api", "v1", "memories"]
             and parts[4] == "evidence" and parts[6] == "resource"):

@@ -22,7 +22,7 @@ from typing import Any
 from memforge.config import DEFAULT_SEARCH_TOP_K, RetrievalConfig
 from memforge.models import SearchResult
 from memforge.retrieval.contracts import MemoryQuery, MemoryRanking, RankedMemories, RetrievalQuery
-from memforge.retrieval.hits import MemoryHit, PassageCard, PassageHit, SearchHit
+from memforge.retrieval.hits import MemoryHit, PassageHit, SearchHit, passage_card
 from memforge.retrieval.items import Item, fuse_items, merge_near_duplicates, passage_of_each_memory
 from memforge.retrieval.passage_ranking import PASSAGE_BM25_CHANNEL, PASSAGE_VECTOR_CHANNEL, PassageRanking
 from memforge.retrieval.query_embedding import QueryEmbedder
@@ -208,7 +208,7 @@ class SearchEngine:
                     hits.append(MemoryHit(memory=memories[0], score=item.score, contributions=item.contributions))
                 continue
             hits.append(PassageHit(
-                passage=_card(records[item.passage_id]),
+                passage=passage_card(records[item.passage_id]),
                 memories=memories,
                 score=item.score,
                 contributions=item.contributions,
@@ -242,17 +242,6 @@ async def _checked_and_merged(
         {pid: record.document_time for pid, record in records.items()},
     )
     return merged, records
-
-
-def _card(record: PassageRecord) -> PassageCard:
-    return PassageCard(
-        id=record.id,
-        source_id=record.source_id,
-        title=record.title,
-        heading_path=record.heading_path,
-        text=record.body,
-        document_time=record.document_time,
-    )
 
 
 def _diagnostics(ranking: RankedMemories | None, *, passages: bool) -> dict[str, Any]:

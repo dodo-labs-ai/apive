@@ -5212,7 +5212,7 @@
         "type": "object"
       },
       "MemoryHitDetail": {
-        "description": "A Memory that is an item of its own: no passage the caller can read holds its Evidence.",
+        "description": "A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence.",
         "properties": {
           "contributions": {
             "description": "The retrieval channels that ranked the item, with what each added to its score.",
@@ -8078,6 +8078,11 @@
             "title": "Id",
             "type": "string"
           },
+          "resource_url": {
+            "description": "Reads this passage with links to the passages before and after it.",
+            "title": "Resource Url",
+            "type": "string"
+          },
           "source_id": {
             "title": "Source Id",
             "type": "string"
@@ -8096,7 +8101,8 @@
           "source_id",
           "title",
           "heading_path",
-          "text"
+          "text",
+          "resource_url"
         ],
         "title": "PassageCardDetail",
         "type": "object"
@@ -16309,6 +16315,47 @@
         "summary": "Discover Models",
         "tags": [
           "model-settings"
+        ]
+      }
+    },
+    "/api/v1/passages/{passage_id}/resource": {
+      "get": {
+        "description": "Read one Source Passage the caller may read, with links to the passages before and after it.\n\nThe neighbours are the passages next to it in its Observation revision.\nA revision still stored by an older passage compiler has no neighbours\nto link until it is compiled again. A passage the caller cannot read,\nor a datastore that keeps no passages, is indistinguishable from a\nmissing passage.",
+        "operationId": "get_passage_resource_api_v1_passages__passage_id__resource_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passage_id",
+            "required": true,
+            "schema": {
+              "title": "Passage Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Passage Resource",
+        "tags": [
+          "passages"
         ]
       }
     },

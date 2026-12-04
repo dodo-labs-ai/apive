@@ -98,6 +98,7 @@ def test_search_compacts_a_passage_hit_to_its_text_and_memory_summaries() -> Non
                 "heading_path": ["Payroll", "Closing"],
                 "text": "Payroll closes on the 20th of each month.",
                 "document_time": "2026-11-28T09:12:00Z",
+                "resource_url": "/api/v1/passages/psg-1/resource",
             },
             "memories": [
                 _memory_row("mem-1"),
@@ -114,6 +115,7 @@ def test_search_compacts_a_passage_hit_to_its_text_and_memory_summaries() -> Non
         "heading_path": ["Payroll", "Closing"],
         "text": "Payroll closes on the 20th of each month.",
         "document_time": "2026-11-28T09:12:00Z",
+        "resource_url": "/api/v1/passages/psg-1/resource",
         "memories": [
             {
                 "memory_id": "mem-1",

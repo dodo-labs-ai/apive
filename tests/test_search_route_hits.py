@@ -129,6 +129,7 @@ async def test_a_ranked_search_returns_a_passage_row_with_its_memories_and_a_mem
         "heading_path": ["Payroll", "Approvals"],
         "text": "A7 needs two approvers.",
         "document_time": "2026-07-01T00:00:00Z",
+        "resource_url": f"/api/v1/passages/{APPROVERS}/resource",
     }
     assert [memory["memory_id"] for memory in passage_row["memories"]] == ["mem-held"]
     assert passage_row["memories"][0]["summary"] == "Fact mem-held about the quarterly ledger."

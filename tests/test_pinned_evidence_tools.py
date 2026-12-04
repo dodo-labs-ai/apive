@@ -136,3 +136,42 @@ def test_proxy_relative_pinned_resource_keeps_workspace_locator():
     assert parsed.relative_url == locator
     assert parsed.request_url == "https://memforge.example.test" + locator
     assert proxy._parse_resource_url(locator, target, workspace_id="another-space") is None
+
+
+@pytest.mark.parametrize("budget", [1000, 5])
+def test_a_passage_resource_is_read_whole_and_workspace_routed(resource_reader, monkeypatch, budget):
+    module, read = resource_reader
+    locator = "/api/v1/passages/psg-1/resource"
+    body = json.dumps({"passage": {"id": "psg-1", "text": "原文段落"}, "previous_url": None, "next_url": None}).encode()
+    headers = {
+        "content-type": "application/json", "content-length": str(len(body)),
+        "x-content-sha256": hashlib.sha256(body).hexdigest(),
+    }
+
+    class Response:
+        def __init__(self):
+            self.headers = headers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, size=-1):
+            return body if size == -1 else body[:size]
+
+    class Opener:
+        def open(self, request, timeout):
+            assert request.full_url == "https://memforge.example.test" + locator + "?workspace_id=test-space"
+            return Response()
+
+    monkeypatch.setattr(module, "build_opener", lambda *args: Opener())
+    result = read({"url": locator, "max_chars": budget})
+
+    assert (result["passage_id"], result["kind"]) == ("psg-1", "passage")
+    if budget == 5:
+        assert (result["error"], result["truncated"]) == ("the passage exceeds max_chars", True)
+        assert "text" not in result
+    else:
+        assert json.loads(result["text"]) == json.loads(body)

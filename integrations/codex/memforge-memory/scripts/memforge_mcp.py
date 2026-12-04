@@ -508,7 +508,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_resource",
         "description": (
-            "Read pinned citation material from get_memory.evidence[].resource_url. "
+            "Read a source passage, with links to the passages before and after it, from "
+            "search results[].resource_url, or pinned citation material from "
+            "get_memory.evidence[].resource_url. "
             "Fetch a MemForge source artifact from get_memory.evidence[].items[].artifact.url, "
             "get_memory.evidence[].document.content_url, or "
             "get_memory.evidence[].document.pdf_url. "
@@ -523,8 +525,10 @@ TOOLS: list[dict[str, Any]] = [
                 "url": {
                     "type": "string",
                     "description": (
-                        "A MemForge URL from get_memory.evidence[].document or "
+                        "A MemForge URL from search results[].resource_url, "
+                        "get_memory.evidence[].document or "
                         "get_memory.evidence[].items[].artifact.url, such as "
+                        "/api/v1/passages/{passage_id}/resource, "
                         "/api/v1/source-units/{source_unit_id}/content, "
                         "/api/v1/source-units/{source_unit_id}/pdf, "
                         "/api/v1/source-units/{source_unit_id}/artifacts/{kind}, the same "
@@ -1816,7 +1820,7 @@ def _compact_passage_hit(result: dict[str, Any]) -> dict[str, Any]:
     compact: dict[str, Any] = {"kind": "passage"}
     passage = result.get("passage")
     if isinstance(passage, dict):
-        for key in ("title", "heading_path", "text", "document_time"):
+        for key in ("title", "heading_path", "text", "document_time", "resource_url"):
             if key in passage:
                 compact[key] = passage[key]
     memories = result.get("memories")
@@ -2019,7 +2023,8 @@ def _handle_get_resource(
         return {
             "error": "unsupported resource URL",
             "hint": (
-                "Use a relative MemForge /api/v1/source-units/{source_unit_id} or "
+                "Use a relative MemForge /api/v1/passages/{passage_id}/resource, "
+                "/api/v1/source-units/{source_unit_id} or "
                 "/api/v1/documents/{doc_id} URL ending in /content, /pdf or "
                 "/artifacts/{kind}, or /api/v1/source-artifacts/{observation_revision_id} "
                 "URL, /api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource, "
@@ -2050,6 +2055,10 @@ def _handle_get_resource(
             "url": resource_target.relative_url,
             "detail": str(exc),
         }
+
+
+# JSON resources are returned whole or not at all: a cut document does not parse.
+_JSON_RESOURCE_NAMES = {"evidence_unit": "pinned Evidence", "passage": "the passage"}
 
 
 def _fetch_resource_inline(
@@ -2084,9 +2093,10 @@ def _fetch_resource_inline(
                 "hint": "Use mode=file or mode=base64 for binary artifacts.",
             }
         text = data.decode("utf-8", errors="replace")
-        if target.kind == "evidence_unit" and len(text) > max_chars:
+        json_resource = _JSON_RESOURCE_NAMES.get(target.kind)
+        if json_resource is not None and len(text) > max_chars:
             return {
-                **metadata, "error": "pinned Evidence exceeds max_chars", "truncated": True,
+                **metadata, "error": f"{json_resource} exceeds max_chars", "truncated": True,
                 "hint": "Use mode=file or increase max_chars for the complete JSON resource.",
             }
         return {**metadata, "text": text[:max_chars], "truncated": len(text) > max_chars}
@@ -2241,6 +2251,12 @@ def _parse_resource_url(
             parts[7], "evidence_unit", relative_url,
             _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
             identity_key="evidence_reference_id",
+        )
+    if len(parts) == 5 and parts[:3] == ["api", "v1", "passages"] and parts[4] == "resource":
+        return ResourceTarget(
+            parts[3], "passage", relative_url,
+            _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
+            identity_key="passage_id",
         )
     if (len(parts) == 7 and parts[:3] == ["api", "v1", "memories"]
             and parts[4] == "evidence" and parts[6] == "resource"):

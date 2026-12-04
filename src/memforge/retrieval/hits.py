@@ -12,8 +12,9 @@ from dataclasses import dataclass
 
 from memforge.models import SearchResult
 from memforge.retrieval.rank_fusion import RankContribution
+from memforge.storage.adapters.protocols import PassageRecord
 
-__all__ = ["MemoryHit", "PassageCard", "PassageHit", "SearchHit", "memories_in_item_order"]
+__all__ = ["MemoryHit", "PassageCard", "PassageHit", "SearchHit", "memories_in_item_order", "passage_card"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,18 @@ class PassageCard:
     heading_path: tuple[str, ...]
     text: str
     document_time: str | None
+
+
+def passage_card(record: PassageRecord) -> PassageCard:
+    """The card of a stored passage."""
+    return PassageCard(
+        id=record.id,
+        source_id=record.source_id,
+        title=record.title,
+        heading_path=record.heading_path,
+        text=record.body,
+        document_time=record.document_time,
+    )
 
 
 @dataclass(frozen=True, slots=True)
