@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0b7 - 2026-12-04
 
 - Requests to sources, from the local daemon or the server, and the server's
   model listing and OpenAI-compatible model calls now follow the computer's
