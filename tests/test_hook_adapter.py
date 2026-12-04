@@ -2298,6 +2298,7 @@ def test_mcp_proxy_source_selection_descriptions_guide_scoped_and_global_search(
     assert "self-contained query in the user's language" in search_description
     assert "preserve identifiers and domain terms" in search_description
     assert "translation or keyword stuffing" in search_description
+    assert "source passages with the Memories they support, or Memories alone" in search_description
     assert len(search_description) <= 700
 
     search_schema = tools["search"]["inputSchema"]
@@ -2312,6 +2313,9 @@ def test_mcp_proxy_source_selection_descriptions_guide_scoped_and_global_search(
     assert "conversation context" in intent_description
     assert "quote the exact title, name, or path" in intent_description
     assert "self-contained" in intent_description
+    date_type_description = search_schema["properties"]["time_range"]["properties"]["date_type"]["description"]
+    assert "memory_updated_at" in date_type_description
+    assert "no passages" in date_type_description
 
     assert "Use before source-specific search" in list_sources_description
     assert "exact source_ids" in list_sources_description
@@ -3312,6 +3316,7 @@ def test_mcp_proxy_compacts_search_response_for_agent_context(monkeypatch):
                     },
                     "results": [
                         {
+                            "kind": "memory",
                             "memory_id": "mem-1",
                             "memory_type": "fact",
                             "summary": "Create blocker hint task details",
@@ -3346,6 +3351,7 @@ def test_mcp_proxy_compacts_search_response_for_agent_context(monkeypatch):
     assert result == {
         "results": [
             {
+                "kind": "memory",
                 "memory_id": "mem-1",
                 "memory_type": "fact",
                 "summary": "Create blocker hint task details",

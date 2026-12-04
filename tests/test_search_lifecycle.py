@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge.config import AppConfig, RetrievalConfig
 from memforge.models import DocumentRecord, Memory, content_hash
 from memforge.search_assembly import assemble_search_engine
@@ -115,7 +115,7 @@ async def test_default_search_returns_only_active_memories(db, monkeypatch):
 
     result = await engine.search("PostgreSQL", top_k=10)
 
-    assert [r.memory_id for r in hit_memories(result["results"])] == [active.id]
+    assert [r.memory_id for r in memories_in_item_order(result["results"])] == [active.id]
 
 
 @pytest.mark.asyncio
@@ -141,7 +141,7 @@ async def test_search_results_do_not_expose_top_level_provenance_fields(
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=1)
-    search_result = hit_memories(result["results"])[0]
+    search_result = memories_in_item_order(result["results"])[0]
 
     assert search_result.memory_id == active.id
     assert not hasattr(search_result, "source_doc_id")
@@ -169,7 +169,7 @@ async def test_search_result_without_sources_remains_unverified(db, tmp_path, mo
 
     result = await engine.search("HANA", top_k=1)
 
-    assert hit_memories(result["results"])[0].freshness == "unverified"
+    assert memories_in_item_order(result["results"])[0].freshness == "unverified"
 
 
 @pytest.mark.asyncio
@@ -191,7 +191,7 @@ async def test_search_result_with_source_row_but_no_source_url_is_current(db, tm
 
     result = await engine.search("provenance", top_k=1)
 
-    assert hit_memories(result["results"])[0].freshness == "current"
+    assert memories_in_item_order(result["results"])[0].freshness == "current"
 
 
 @pytest.mark.asyncio
@@ -232,7 +232,7 @@ async def test_search_results_do_not_resolve_artifacts_through_configured_store(
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("HANA", top_k=1)
-    search_result = hit_memories(result["results"])[0]
+    search_result = memories_in_item_order(result["results"])[0]
 
     assert search_result.memory_id == active.id
     assert not hasattr(search_result, "source_doc_id")
@@ -261,7 +261,7 @@ async def test_superseded_memory_reports_stale_freshness(db, tmp_path):
 
     result = await engine.search("Payroll", scope=local_owner_scope(include_superseded=True), top_k=2)
 
-    freshness = {item.memory_id: item.freshness for item in hit_memories(result["results"])}
+    freshness = {item.memory_id: item.freshness for item in memories_in_item_order(result["results"])}
     assert freshness == {active.id: "current", superseded.id: "stale"}
 
 
@@ -286,4 +286,4 @@ async def test_include_superseded_includes_history_but_not_retired_or_pending(db
 
     result = await engine.search("PostgreSQL", scope=local_owner_scope(include_superseded=True), top_k=10)
 
-    assert {r.memory_id for r in hit_memories(result["results"])} == {active.id, superseded.id}
+    assert {r.memory_id for r in memories_in_item_order(result["results"])} == {active.id, superseded.id}

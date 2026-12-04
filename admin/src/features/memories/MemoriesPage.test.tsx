@@ -141,6 +141,32 @@ test("searching within a project ranks results and sends the source as a source 
         query_analysis: {},
         results: [
           {
+            kind: "passage",
+            passage: {
+              id: "psg-cutoff",
+              source_id: "src-handbook",
+              title: "Confluence page\nTitle: Payroll handbook",
+              heading_path: ["Payroll", "Cut-off"],
+              text: "Run the cut-off after the release window closes.",
+              document_time: "2026-11-28T09:12:00Z",
+            },
+            memories: [
+              {
+                memory_id: "mem-window",
+                memory_type: "convention",
+                summary: "Cut-off waits for the release window.",
+                relevance_score: 0.8,
+                corroborated_by: 1,
+                freshness: "current",
+                status: "active",
+                relations: [],
+              },
+            ],
+            score: 0.09,
+            contributions: [],
+          },
+          {
+            kind: "memory",
             memory_id: "mem-hit",
             memory_type: "procedure",
             summary: "Clear the blocker hint, then trigger the cut-off.",
@@ -149,6 +175,8 @@ test("searching within a project ranks results and sends the source as a source 
             freshness: "current",
             status: "active",
             relations: [],
+            score: 0.05,
+            contributions: [],
           },
         ],
         total_candidates: 18,
@@ -163,6 +191,15 @@ test("searching within a project ranks results and sends the source as a source 
   );
 
   expect(await screen.findByText("Clear the blocker hint, then trigger the cut-off.")).toBeInTheDocument();
+  expect(screen.getByText("Run the cut-off after the release window closes.")).toBeInTheDocument();
+  expect(screen.getByText("Payroll > Cut-off")).toBeInTheDocument();
+  // A passage is labelled by its Unit title's values, without the kind line.
+  expect(screen.getByText("Title: Payroll handbook")).toBeInTheDocument();
+  expect(screen.queryByText(/Confluence page/)).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Cut-off waits for the release window." })).toHaveAttribute(
+    "href",
+    "/memories/mem-window",
+  );
   expect(screen.getByText("18 candidates")).toBeInTheDocument();
   expect(
     screen.getByText("Search ranks results within payroll-v2 first, then team-wide. Showing the top 50 matches, so pages are not shown."),

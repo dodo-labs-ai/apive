@@ -44,6 +44,7 @@ __all__ = [
     "readable_source_sql",
     "visible_chroma_where",
     "visible_entity_sql",
+    "visible_passage_chroma_where",
     "visible_passage_sql",
     "visible_sql",
 ]
@@ -237,17 +238,35 @@ def visible_chroma_where(
     return {"$and": clauses} if len(clauses) > 1 else clauses[0]
 
 
+def visible_passage_chroma_where(scope: AccessScope) -> Mapping[str, Any]:
+    """Return a Chroma where dict for passage vectors: visibility, narrowed to the projects of ``project`` mode.
+
+    Source readability lives only in relational storage, so the vector
+    channel re-checks every candidate it returns with ``visible_passage_sql``.
+    """
+    if scope.scope_mode != "project":
+        return _visibility_chroma_where(scope)
+    workspace: Mapping[str, Any] = {
+        "$and": [
+            {"visibility": Visibility.WORKSPACE.value},
+            {"project_key": {"$in": list(_project_mode_keys(scope))}},
+        ]
+    }
+    if not scope.include_private:
+        return workspace
+    return {"$or": [workspace, _private_chroma_branch(scope)]}
+
+
 def _visibility_chroma_where(scope: AccessScope) -> Mapping[str, Any]:
     workspace_branch: Mapping[str, Any] = {"visibility": Visibility.WORKSPACE.value}
     if not scope.include_private:
         return workspace_branch
-    private_branch: Mapping[str, Any] = {
-        "$and": [
-            {"visibility": Visibility.PRIVATE.value},
-            {"owner_user_id": scope.user_id},
-        ]
-    }
-    return {"$or": [workspace_branch, private_branch]}
+    return {"$or": [workspace_branch, _private_chroma_branch(scope)]}
+
+
+def _private_chroma_branch(scope: AccessScope) -> Mapping[str, Any]:
+    """The caller's own private rows."""
+    return {"$and": [{"visibility": Visibility.PRIVATE.value}, {"owner_user_id": scope.user_id}]}
 
 
 def is_visible(

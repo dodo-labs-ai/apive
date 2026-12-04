@@ -16,6 +16,7 @@ from memforge.models import SearchResult
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.storage.adapters.context import AccessScope
+from memforge.storage.adapters.protocols import RangeRef
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,14 @@ class MemoryRanking(Protocol):
         scope: AccessScope,
         options: MemoryQuery,
     ) -> RankedMemories: ...
+
+    async def references(self, ranking: RankedMemories) -> Mapping[str, Sequence[RangeRef]]:
+        """Where each ranked Memory's Evidence starts: its Primary, then its Required references, in stored order.
+
+        These are the Memory's own facts; which passage holds each position,
+        and whether the caller may read it, is the passage corpus's to say.
+        """
+        ...
 
     async def cards(
         self,

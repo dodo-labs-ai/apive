@@ -4,7 +4,10 @@ type Schemas = components["schemas"];
 
 export type Memory = Schemas["MemoryResponse"];
 export type MemoryDetail = Schemas["MemoryDetailResponse"];
-export type MemorySearchHit = Schemas["MemorySearchResultDetail"];
+/** One item of a ranked search: a Source Passage with the Memories it holds, or a Memory alone. */
+export type SearchHit = Schemas["MemorySearchResponse"]["results"][number];
+/** A ranked Memory, alone or held by a passage. */
+export type RankedMemory = Schemas["MemorySearchResultDetail"];
 export type MemorySourceRef = Schemas["MemorySourceRefDetail"];
 export type MemoryRelation = Schemas["MemoryRelationDetail"];
 export type RelatedMemory = Schemas["RelatedMemoryDetail"];

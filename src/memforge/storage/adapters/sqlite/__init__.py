@@ -6,13 +6,14 @@ from memforge.storage.adapters.sqlite.factory import SqliteAdapters, build_sqlit
 from memforge.storage.adapters.sqlite.keyword import SqliteKeywordSearch
 from memforge.storage.adapters.sqlite.passages import SqlitePassageStore
 from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
-from memforge.storage.adapters.sqlite.vector import SqliteVectorStore
+from memforge.storage.adapters.sqlite.vector import SqlitePassageVectorStore, SqliteVectorStore
 
 __all__ = [
     "SqliteAdapters",
     "build_sqlite_adapters",
     "SqliteKeywordSearch",
     "SqlitePassageStore",
+    "SqlitePassageVectorStore",
     "SqliteRelationalStore",
     "SqliteVectorStore",
 ]

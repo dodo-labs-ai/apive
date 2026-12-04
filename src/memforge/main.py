@@ -2153,7 +2153,7 @@ def memory_search(
     include_superseded: bool,
     workspace_id: str | None,
 ):
-    """Search MemForge memories."""
+    """Search MemForge source passages and memories."""
     time_range = (
         {k: v for k, v in {"date_type": date_type, "start_date": start_date, "end_date": end_date}.items() if v}
         if start_date or end_date

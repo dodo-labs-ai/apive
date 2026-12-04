@@ -27,6 +27,7 @@ def _relation() -> dict[str, object]:
 def test_search_compaction_keeps_relations_and_notice() -> None:
     result = _compact_search_result(
         {
+            "kind": "memory",
             "memory_id": "mem-older",
             "summary": "Payroll closes on the 20th.",
             "freshness": "outdated",
@@ -37,11 +38,143 @@ def test_search_compaction_keeps_relations_and_notice() -> None:
     )
 
     assert result == {
+        "kind": "memory",
         "memory_id": "mem-older",
         "summary": "Payroll closes on the 20th.",
         "freshness": "outdated",
         "relation_notice": "Updated by the newer Memory mem-newer from Payroll Jira (recorded 2026-08-01).",
         "relations": [_relation()],
+    }
+
+
+def _memory_row(memory_id: str, **fields: object) -> dict[str, object]:
+    return {
+        "memory_id": memory_id,
+        "memory_type": "fact",
+        "summary": "Payroll closes on the 20th.",
+        "relevance_score": 0.42,
+        "freshness": "current",
+        "status": "active",
+        "relation_notice": None,
+        "relations": [],
+        "content_hash": "hash",
+        "sources": [{"source_id": "src-wiki"}],
+        **fields,
+    }
+
+
+def _contributions() -> list[dict[str, object]]:
+    return [
+        {"channel": "passage_bm25", "rank": 1, "channel_weight": 1.0, "multiplier": 1.0, "weighted_score": 0.047}
+    ]
+
+
+def test_search_compacts_a_memory_hit_to_todays_memory_card_with_its_kind() -> None:
+    result = _compact_search_result(
+        {"kind": "memory", **_memory_row("mem-1"), "score": 0.047, "contributions": _contributions()}
+    )
+
+    assert result == {
+        "kind": "memory",
+        "memory_id": "mem-1",
+        "memory_type": "fact",
+        "summary": "Payroll closes on the 20th.",
+        "relevance_score": 0.42,
+        "freshness": "current",
+        "status": "active",
+        "relation_notice": None,
+        "relations": [],
+    }
+
+
+def test_search_compacts_a_passage_hit_to_its_text_and_memory_summaries() -> None:
+    result = _compact_search_result(
+        {
+            "kind": "passage",
+            "passage": {
+                "id": "psg-1",
+                "source_id": "src-wiki",
+                "title": "Payroll calendar",
+                "heading_path": ["Payroll", "Closing"],
+                "text": "Payroll closes on the 20th of each month.",
+                "document_time": "2026-11-28T09:12:00Z",
+            },
+            "memories": [
+                _memory_row("mem-1"),
+                _memory_row("mem-2", freshness="outdated", relation_notice="Updated by the newer Memory mem-3."),
+            ],
+            "score": 0.047,
+            "contributions": _contributions(),
+        }
+    )
+
+    assert result == {
+        "kind": "passage",
+        "title": "Payroll calendar",
+        "heading_path": ["Payroll", "Closing"],
+        "text": "Payroll closes on the 20th of each month.",
+        "document_time": "2026-11-28T09:12:00Z",
+        "memories": [
+            {
+                "memory_id": "mem-1",
+                "summary": "Payroll closes on the 20th.",
+                "freshness": "current",
+                "relation_notice": None,
+            },
+            {
+                "memory_id": "mem-2",
+                "summary": "Payroll closes on the 20th.",
+                "freshness": "outdated",
+                "relation_notice": "Updated by the newer Memory mem-3.",
+            },
+        ],
+    }
+
+
+def test_search_response_keeps_item_order_across_hit_kinds() -> None:
+    payload = {
+        "results": [
+            {
+                "kind": "passage",
+                "passage": {
+                    "id": "psg-1",
+                    "source_id": "src-wiki",
+                    "title": "Payroll calendar",
+                    "heading_path": [],
+                    "text": "Payroll closes on the 20th.",
+                    "document_time": None,
+                },
+                "memories": [],
+                "score": 0.05,
+                "contributions": [],
+            },
+            {"kind": "memory", **_memory_row("mem-9"), "score": 0.04, "contributions": []},
+        ],
+        "total_candidates": 2,
+        "candidate_count_kind": "exact",
+        "limit": 20,
+        "offset": 0,
+    }
+
+    result = proxy._compact_search_response(payload)
+
+    assert [row["kind"] for row in result["results"]] == ["passage", "memory"]
+    assert all("score" not in row and "contributions" not in row for row in result["results"])
+    assert result["has_more"] is False
+
+
+def test_recent_memory_compaction_has_no_kind_or_relevance_score() -> None:
+    result = proxy._compact_recent_memory_result({**_memory_row("mem-1"), "matched_at": "2026-11-28T09:12:00Z"})
+
+    assert result == {
+        "memory_id": "mem-1",
+        "memory_type": "fact",
+        "summary": "Payroll closes on the 20th.",
+        "freshness": "current",
+        "status": "active",
+        "relation_notice": None,
+        "relations": [],
+        "matched_at": "2026-11-28T09:12:00Z",
     }
 
 

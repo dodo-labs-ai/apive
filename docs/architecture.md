@@ -32,7 +32,8 @@ MemForge or contribute to it.
    waiting for a person; a source that states two incompatible claims keeps
    both. Two memories, from one document or from different ones, are related
    when they state the same thing, update one another or contradict one another.
-4. **Recall.** An agent calls `search` for memory cards, `get_memory` for a
+4. **Recall.** An agent calls `search` for source passages, each with the
+   memories it supports, and memories alone; `get_memory` for a
    memory's Evidence and relations, and `get_resource` for the backing
    document. An agent can also propose creating, correcting or retiring a
    memory, and confirms with the person first. A correction of a memory that a

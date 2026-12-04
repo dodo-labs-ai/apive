@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 import memforge
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge.config import RetrievalConfig
 from memforge.models import (
     Memory,
@@ -184,6 +184,6 @@ async def test_search_with_admin_styled_caller_still_hides_other_users_private(
         scope_mode="project-first",
     )
     result = await engine.search("deploy", scope=admin_styled_scope, top_k=10)
-    ids = {row.memory_id for row in hit_memories(result["results"])}
+    ids = {row.memory_id for row in memories_in_item_order(result["results"])}
     assert "a-shared" in ids
     assert "a-priv-u2" not in ids

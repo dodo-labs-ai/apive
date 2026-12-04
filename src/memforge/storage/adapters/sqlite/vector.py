@@ -19,13 +19,15 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any, Sequence
 
-from memforge.storage.access_predicate import visible_chroma_where
+from memforge.storage.access_predicate import visible_chroma_where, visible_passage_chroma_where
+from memforge.storage.adapters.sqlite.passages import passage_facet_chroma_where
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.vector_index import VectorCollection
 from memforge.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from memforge.storage.adapters.context import AccessScope
 from memforge.vector_index_errors import NoVectorIndex
 
-__all__ = ["SqliteVectorStore", "SIMILARITY_FLOOR"]
+__all__ = ["SqlitePassageVectorStore", "SqliteVectorStore", "SIMILARITY_FLOOR"]
 
 IndexOpener = Callable[[], Awaitable[VectorCollection | None]]
 
@@ -189,4 +191,55 @@ class SqliteVectorStore:
             "id": returned[0],
             "embedding": embeddings[0] if embeddings is not None and len(embeddings) else None,
             "metadata": (metadatas[0] if len(metadatas) else {}) or {},
+        }
+
+
+class SqlitePassageVectorStore:
+    """The passage collection of whichever vector index is in use, read by search.
+
+    The passage vector drain and the rebuild write this collection through a
+    ``SqliteVectorStore`` over it; this store only reads.
+    """
+
+    def __init__(self, open_index: IndexOpener) -> None:
+        self._open_index = open_index
+
+    async def query(
+        self,
+        embedding: Sequence[float],
+        scope: AccessScope,
+        limit: int,
+        *,
+        source_filter: MemorySourceFilter | None,
+        time_range: MemoryTimeRange | None,
+    ) -> list[tuple[str, float]]:
+        facets = passage_facet_chroma_where(source_filter, time_range)
+        if facets is None or limit < 1:
+            return []
+        index = await self._open_index()
+        if index is None:
+            return []
+        visible = visible_passage_chroma_where(scope)
+        params = {
+            "query_embeddings": [list(embedding)],
+            "n_results": limit,
+            "where": {"$and": [visible, *facets]} if facets else visible,
+        }
+        results = await asyncio.to_thread(lambda: index.collection.query(**params))
+        ids = ((results or {}).get("ids") or [[]])[0]
+        distances = ((results or {}).get("distances") or [[0.0] * len(ids)])[0]
+        return [(str(pid), max(1.0 - distance, SIMILARITY_FLOOR)) for pid, distance in zip(ids, distances, strict=True)]
+
+    async def get_embeddings(self, passage_ids: Sequence[str]) -> dict[str, list[float]]:
+        index = await self._open_index()
+        if index is None or not passage_ids:
+            return {}
+        raw = await asyncio.to_thread(lambda: index.collection.get(ids=list(passage_ids), include=["embeddings"]))
+        embeddings = raw.get("embeddings")
+        if embeddings is None:
+            return {}
+        return {
+            str(pid): [float(value) for value in vector]
+            for pid, vector in zip(raw.get("ids") or [], embeddings, strict=False)
+            if vector is not None
         }

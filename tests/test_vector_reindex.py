@@ -20,7 +20,7 @@ import pytest
 from rich.console import Console
 from click.testing import CliRunner
 
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.bindings import embedding_profile, resolve_active_binding
@@ -38,6 +38,7 @@ from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_na
 from memforge.storage.adapters.sqlite import SqlitePassageStore
 from memforge.storage.database import Database
 from memforge.vector_index_errors import ReindexInProgress, is_reindex_refusal
+from tests.source_passage_fixture import page_projection
 from tests.test_vector_index import (
     ENDPOINT,
     IDENTITY_A,
@@ -50,7 +51,6 @@ from tests.test_vector_index import (
     _vectors_from_before_indexes_were_recorded,
     _write_memory,
 )
-from tests.test_source_passage_store import _projection
 from tests.vector_index_fixture import EmbeddingModels
 
 
@@ -59,7 +59,7 @@ async def _passages_of_a_page(db: Database) -> None:
     await db.upsert_source(
         "src-1", "notion", "Handbook", "{}", "workspace", "alice", created_by_user_id="alice",
     )
-    await db.record_source_projection(_projection("run-1", "rev-1"))
+    await db.record_source_projection(page_projection("run-1", "rev-1"))
     assert await SqlitePassageStore(db).count() == 2
 
 
@@ -433,7 +433,7 @@ async def test_search_reads_the_previous_index_until_the_switch(db, config, sett
         if request["model"] != "openai/embed-b" or during:
             return
         hits = await engine.search("unrelated words only", top_k=5)
-        during["hits"] = sorted(hit.memory_id for hit in hit_memories(hits["results"]))
+        during["hits"] = sorted(hit.memory_id for hit in memories_in_item_order(hits["results"]))
         during["status"] = (await settings.vector_index(db)).status
         during["in_use"] = (await db.get_active_vector_index())["fingerprint"]
         during["route"] = await _active_route(db, config)
@@ -449,7 +449,7 @@ async def test_search_reads_the_previous_index_until_the_switch(db, config, sett
         "in_use": PROFILE_A.fingerprint,
         "route": "openai/embed-a",
     }
-    assert hit_memories((await engine.search("unrelated words only", top_k=5))["results"]) == []
+    assert memories_in_item_order((await engine.search("unrelated words only", top_k=5))["results"]) == []
     assert engine.serves_another_index is True
     assert sorted(await _vector_hits(db, config)) == sorted(CONTENTS)
 
@@ -625,7 +625,7 @@ async def test_a_reindex_that_fails_midway_changes_nothing_in_use_and_can_be_run
         _expected_vectors(models, "openai/embed-a")
     )
     hits = await engine.search("unrelated words only", top_k=5)
-    assert sorted(hit.memory_id for hit in hit_memories(hits["results"])) == sorted(CONTENTS)
+    assert sorted(hit.memory_id for hit in memories_in_item_order(hits["results"])) == sorted(CONTENTS)
     await _write_memory(db, config, "mem-after-failure", "A fact written after the failed rebuild")
 
     models.before_answer = None

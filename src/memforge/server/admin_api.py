@@ -210,7 +210,7 @@ from memforge.provenance import (
 )
 from memforge.release import installed_version
 from memforge.retrieval.contracts import MemoryQuery
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import PassageHit, SearchHit
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
@@ -1704,7 +1704,11 @@ class MemorySearchRequest(BaseModel):
 
 
 class MemorySearchResultDetail(BaseModel):
-    """One ranked Memory, as ``SearchResult`` (memforge.models) carries it."""
+    """One ranked Memory, as ``SearchResult`` (memforge.models) carries it.
+
+    ``relevance_score`` is the Memory's own ranking score; the order of a
+    result page is set by the item's ``score``.
+    """
 
     memory_id: str
     memory_type: str
@@ -1720,17 +1724,85 @@ class MemorySearchResultDetail(BaseModel):
     retrieval_evidence: dict[str, Any] | None = None
 
 
-class MemorySearchResponse(BaseModel):
-    """The search engine's result page.
+class ItemContributionDetail(BaseModel):
+    """One retrieval channel's share of an item's fusion score."""
 
-    The route leaves unset fields out, so a queryless listing and a ranked
-    search each keep their own shape: only a listing reports ``total_count``,
-    only a ranked search reports ``retrieval_intent``.
+    channel: str
+    rank: int
+    channel_weight: float
+    multiplier: float
+    weighted_score: float
+
+
+_ITEM_SCORE_DESCRIPTION = "Item-fusion score; sets the order."
+_ITEM_CONTRIBUTIONS_DESCRIPTION = "The retrieval channels that ranked the item, with what each added to its score."
+
+
+class MemoryHitDetail(MemorySearchResultDetail):
+    """A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence."""
+
+    kind: Literal["memory"]
+    score: float = Field(description=_ITEM_SCORE_DESCRIPTION)
+    contributions: list[ItemContributionDetail] = Field(description=_ITEM_CONTRIBUTIONS_DESCRIPTION)
+
+
+class PassageCardDetail(BaseModel):
+    """A Source Passage as a search result shows it."""
+
+    id: str
+    source_id: str
+    title: str
+    heading_path: list[str]
+    text: str
+    document_time: str | None = None
+
+
+class PassageHitDetail(BaseModel):
+    """A Source Passage, with the Memories whose Evidence it holds, best ranked first."""
+
+    kind: Literal["passage"]
+    passage: PassageCardDetail
+    memories: list[MemorySearchResultDetail]
+    score: float = Field(description=_ITEM_SCORE_DESCRIPTION)
+    contributions: list[ItemContributionDetail] = Field(description=_ITEM_CONTRIBUTIONS_DESCRIPTION)
+
+
+SearchHitDetail = Annotated[MemoryHitDetail | PassageHitDetail, Field(discriminator="kind")]
+
+
+def _search_hit_detail(hit: SearchHit) -> MemoryHitDetail | PassageHitDetail:
+    """The response row of one search hit."""
+    contributions = _json_ready(hit.contributions)
+    if isinstance(hit, PassageHit):
+        return PassageHitDetail.model_validate({
+            "kind": "passage",
+            "passage": _json_ready(hit.passage),
+            "memories": _json_ready(hit.memories),
+            "score": hit.score,
+            "contributions": contributions,
+        })
+    return MemoryHitDetail.model_validate({
+        **_json_ready(hit.memory),
+        "kind": "memory",
+        "score": hit.score,
+        "contributions": contributions,
+    })
+
+
+class MemorySearchResponse(BaseModel):
+    """The search engine's result page: one row per item, best first.
+
+    A row is a Source Passage with the Memories whose Evidence it holds
+    (``kind`` ``passage``) or a Memory alone (``kind`` ``memory``); a queryless
+    listing returns Memory rows only. The route leaves unset fields out, so a
+    queryless listing and a ranked search each keep their own shape: only a
+    listing reports ``total_count``, only a ranked search reports
+    ``retrieval_intent``.
     """
 
     query_analysis: dict[str, Any]
     retrieval_intent: dict[str, str | None] | None = None
-    results: list[MemorySearchResultDetail]
+    results: list[SearchHitDetail]
     total_candidates: int
     total_count: int | None = None
     candidate_count_kind: Literal["exact", "windowed"]
@@ -6056,7 +6128,13 @@ def create_admin_app(
         config: AppConfig = Depends(get_config),
         sync_service: SyncService = Depends(get_sync_service),
     ):
-        """Service-owned memory search used by local agent MCP proxies."""
+        """Rank the Source Passages and Memories the caller may see for one query.
+
+        Each result row is an item: a passage with the Memories whose
+        Evidence it holds, or a Memory alone. A query without words lists
+        Memories by the Source and time facets instead. Local agent MCP
+        proxies call this route.
+        """
         from memforge.storage.adapters.context import allowed_search_statuses
         from memforge.storage.adapters.context import AccessScope
 
@@ -6100,7 +6178,10 @@ def create_admin_app(
                 source_filter=(req.source_filter.to_source_filter() if req.source_filter is not None else None),
                 offset=req.offset,
             )
-            return _json_ready({**result, "results": hit_memories(result["results"])})
+            return {
+                **_json_ready({key: value for key, value in result.items() if key != "results"}),
+                "results": [_search_hit_detail(hit) for hit in result["results"]],
+            }
         except HTTPException:
             raise
         except Exception as e:

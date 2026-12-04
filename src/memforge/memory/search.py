@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from memforge.config import RetrievalConfig
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.memory_relation_reader import (
     RelationGraph,
     is_outdated,
@@ -60,6 +61,7 @@ from memforge.storage.adapters.protocols import (
     EntityLinkCandidate,
     KeywordCandidate,
     KeywordSearch,
+    RangeRef,
     RecentMemoryItem,
     RecentMemoryPage,
     RelationalStore,
@@ -538,6 +540,20 @@ class MemorySearch:
                 "retrieval_intent": intent_resolution.to_dict(),
             },
         )
+
+    async def references(self, ranking: MemoryRankingResult) -> dict[str, list[RangeRef]]:
+        """Where each ranked Memory's Evidence starts: its Primary, then its Required references, in stored order."""
+        evidence = await self._relational.get_active_memory_support_evidence_many(list(ranking.memory_ids))
+        references: dict[str, list[RangeRef]] = {}
+        for memory_id, supports in evidence.items():
+            ordered = sorted(supports, key=lambda support: support.role != EvidenceRole.PRIMARY)
+            refs: list[RangeRef] = []
+            for support in ordered:
+                ref = RangeRef(support.anchor.observation_revision_id, support.anchor.range_start)
+                if ref not in refs:
+                    refs.append(ref)
+            references[memory_id] = refs
+        return references
 
     async def cards(
         self,

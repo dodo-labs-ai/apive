@@ -1,5 +1,5 @@
 import { memoryPath, reviewPath } from "@/lib/paths";
-import type { Memory, MemoryRelation, MemorySearchHit, MemorySourceRef } from "./types";
+import type { Memory, MemoryRelation, MemorySourceRef, RankedMemory, SearchHit } from "./types";
 
 export type RelationHint =
   | { kind: "conflicts"; count: number; target: string }
@@ -12,8 +12,9 @@ export interface MemoryContext {
   sources: MemorySourceRef[];
 }
 
-/** One row of the Memories list, from the admin listing or from ranked search. */
+/** One Memory row of the Memories list, from the admin listing or from ranked search. */
 export interface MemoryRow {
+  kind: "memory";
   id: string;
   content: string;
   memoryType: string;
@@ -28,6 +29,30 @@ export interface MemoryRow {
   /** Where opening the row goes: the review a listed Memory waits for, else its detail. */
   target: string;
 }
+
+/** A Memory a passage holds, as its passage row names it. */
+export interface HeldMemory {
+  id: string;
+  summary: string;
+  target: string;
+}
+
+/** A Source Passage that ranked search found, with the Memories whose Evidence it holds. */
+export interface PassageRow {
+  kind: "passage";
+  id: string;
+  /** The Source Unit's title: its kind, then one `name: value` line per value. */
+  title: string;
+  headingPath: string[];
+  text: string;
+  /** The source's time for the passage's content, when the source reports one. */
+  documentTime: string | null;
+  /** Best ranked first. */
+  memories: HeldMemory[];
+}
+
+/** One row of the Memories list. */
+export type MemoryListRow = MemoryRow | PassageRow;
 
 /** Visible only to its owner, as memories from an "Only me" source are. */
 export const PRIVATE_VISIBILITY = "private";
@@ -45,6 +70,7 @@ export function relationHints(memoryId: string, relations: readonly MemoryRelati
 export function memoryRow(memory: Memory): MemoryRow {
   const relations = memory.relations ?? [];
   return {
+    kind: "memory",
     id: memory.id,
     content: memory.content,
     memoryType: memory.memory_type,
@@ -61,18 +87,36 @@ export function memoryRow(memory: Memory): MemoryRow {
   };
 }
 
-/** A ranked search result opens its detail, which links to any review the Memory waits for. */
-export function searchHitRow(hit: MemorySearchHit): MemoryRow {
+/** A ranked Memory opens its detail, which links to any review the Memory waits for. */
+function rankedMemoryRow(memory: RankedMemory): MemoryRow {
   return {
-    id: hit.memory_id,
-    content: hit.summary,
-    memoryType: hit.memory_type,
-    status: hit.status,
+    kind: "memory",
+    id: memory.memory_id,
+    content: memory.summary,
+    memoryType: memory.memory_type,
+    status: memory.status,
     context: null,
-    supportCount: hit.corroborated_by,
-    seenAt: hit.last_observed_at ?? null,
-    relationHints: relationHints(hit.memory_id, hit.relations ?? []),
-    target: memoryPath(hit.memory_id),
+    supportCount: memory.corroborated_by,
+    seenAt: memory.last_observed_at ?? null,
+    relationHints: relationHints(memory.memory_id, memory.relations ?? []),
+    target: memoryPath(memory.memory_id),
+  };
+}
+
+export function searchHitRow(hit: SearchHit): MemoryListRow {
+  if (hit.kind === "memory") return rankedMemoryRow(hit);
+  return {
+    kind: "passage",
+    id: hit.passage.id,
+    title: hit.passage.title,
+    headingPath: hit.passage.heading_path,
+    text: hit.passage.text,
+    documentTime: hit.passage.document_time ?? null,
+    memories: hit.memories.map((memory) => ({
+      id: memory.memory_id,
+      summary: memory.summary,
+      target: memoryPath(memory.memory_id),
+    })),
   };
 }
 

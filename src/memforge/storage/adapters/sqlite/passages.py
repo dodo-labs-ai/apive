@@ -29,13 +29,18 @@ if TYPE_CHECKING:
     from memforge.storage.database import Database
 
 __all__ = [
+    "DOCUMENT_EPOCH",
     "PassageVectorItem",
     "PassageVectorTask",
     "SqlitePassageStore",
     "passage_embedding_text",
+    "passage_facet_chroma_where",
 ]
 
 _WORD = re.compile(r"\w+")
+# The vector metadata field the source time facet filters on: the document
+# time as UTC epoch seconds, since a vector index compares numbers, not times.
+DOCUMENT_EPOCH = "document_epoch"
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +49,7 @@ class PassageVectorItem:
 
     passage_id: str
     text: str
-    metadata: dict[str, str]
+    metadata: dict[str, str | float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +98,18 @@ class SqlitePassageStore:
         ) as cursor:
             return [(str(row[0]), -float(row[1])) async for row in cursor]
 
-    async def get_many(self, passage_ids: Sequence[str], scope: AccessScope) -> dict[str, PassageRecord]:
-        if not passage_ids:
+    async def get_many(
+        self,
+        passage_ids: Sequence[str],
+        scope: AccessScope,
+        *,
+        source_filter: MemorySourceFilter | None = None,
+        time_range: MemoryTimeRange | None = None,
+    ) -> dict[str, PassageRecord]:
+        facets = _facet_sql(source_filter, time_range)
+        if not passage_ids or facets is None:
             return {}
+        facet_sql, facet_params = facets
         visible, visible_params = visible_passage_sql(scope, "p")
         async with self._db.db.execute(
             f"""SELECT p.id, p.source_id, p.source_unit_id, p.observation_id, p.observation_revision_id,
@@ -104,8 +118,8 @@ class SqlitePassageStore:
                   FROM source_passages p
                   JOIN source_units u ON u.id = p.source_unit_id
                  WHERE p.id IN (SELECT value FROM json_each(?))
-                   AND {visible}""",
-            (json.dumps(list(passage_ids)), *visible_params),
+                   AND {visible}{facet_sql}""",
+            (json.dumps(list(passage_ids)), *visible_params, *facet_params),
         ) as cursor:
             return {str(row["id"]): _record(row) async for row in cursor}
 
@@ -207,6 +221,36 @@ def _facet_sql(
     return sql, params
 
 
+def passage_facet_chroma_where(
+    source_filter: MemorySourceFilter | None,
+    time_range: MemoryTimeRange | None,
+) -> list[dict[str, Any]] | None:
+    """The Source and time facets as Chroma where clauses, by the rules of ``_facet_sql``.
+
+    ``None`` when a facet admits no passage. A passage without a document time
+    meets no time bound, as in SQL.
+    """
+    clauses: list[dict[str, Any]] = []
+    if source_filter is not None:
+        if source_filter.repo_identifiers:
+            return None
+        if source_filter.source_ids:
+            clauses.append({"source_id": {"$in": list(source_filter.source_ids)}})
+    if time_range is not None and not time_range.is_empty():
+        if time_range.date_type != "source_updated_at":
+            return None
+        if time_range.after is not None:
+            clauses.append({DOCUMENT_EPOCH: {"$gte": _epoch(time_range.after)}})
+        if time_range.before is not None:
+            clauses.append({DOCUMENT_EPOCH: {"$lt": _epoch(time_range.before)}})
+    return clauses
+
+
+def _epoch(instant: datetime) -> float:
+    """Epoch seconds of ``instant``; a time without a zone is UTC, as ``julianday`` reads it."""
+    return (instant if instant.tzinfo is not None else instant.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def _passage_at(ranges: Sequence[tuple[int, int, int, str]], position: int) -> str | None:
     """The passage whose range contains ``position``, else the one whose range starts next after it.
 
@@ -247,6 +291,7 @@ def _vector_item(row: Any) -> PassageVectorItem:
         metadata["owner_user_id"] = str(row["owner_user_id"])
     if row["document_time"] is not None:
         metadata["document_time"] = str(row["document_time"])
+        metadata[DOCUMENT_EPOCH] = _epoch(datetime.fromisoformat(str(row["document_time"])))
     return PassageVectorItem(
         passage_id=str(row["id"]),
         text=passage_embedding_text(

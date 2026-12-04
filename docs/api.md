@@ -19,7 +19,7 @@ Default base URL: `http://127.0.0.1:8765`.
 | Source types | `GET /api/v1/genes/{type}/config-schema` | A source type's form: fields, labelled choices, the conditions that show them, widgets, step purposes, and the fields that cannot change after create |
 | Source types | `POST /api/v1/genes/{type}/config-check` | What saving a configuration would store and refuse, without saving it: derived values, facts, field issues and a suggested name |
 | Memories | `GET /api/memories` | Search and filter memories |
-| Memories | `POST /api/memories/search` | Service-owned ranked memory search for agent MCP proxies |
+| Memories | `POST /api/memories/search` | Ranked search over Source Passages and Memories for agent MCP proxies: one row per item, a passage with the Memories it supports or a Memory alone |
 | Memories | `GET /api/memories/{memory_id}` | Inspect memory detail and provenance |
 | Source Units | `GET /api/source-units/{source_unit_id}/artifacts` | List the artifacts one Source stored for its Unit's current revision |
 | Source Units | `GET /api/source-units/{source_unit_id}/artifacts/{kind}` | Fetch an explicit artifact such as `normalized_markdown`, `raw_source`, or `pdf` |

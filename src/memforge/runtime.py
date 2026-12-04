@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable, Collection, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -76,6 +76,7 @@ from memforge.pipeline.sync import (
     get_process_extraction_work_pool,
 )
 from memforge.retrieval import vector_index
+from memforge.retrieval.passage_ranking import PassageRanking
 from memforge.retrieval.passage_vectors import PASSAGE_VECTOR_MAX_ATTEMPTS, PassageVectorDelivery
 from memforge.release import current_release
 from memforge.source_item_failures import FailedItemRetry
@@ -89,7 +90,13 @@ from memforge.source_activity import (
     SourceSyncHeartbeat,
 )
 from memforge.storage.document_store import LocalDocumentStore
-from memforge.storage.adapters.sqlite import SqliteAdapters, SqlitePassageStore, SqliteVectorStore, build_sqlite_adapters
+from memforge.storage.adapters.sqlite import (
+    SqliteAdapters,
+    SqlitePassageStore,
+    SqlitePassageVectorStore,
+    SqliteVectorStore,
+    build_sqlite_adapters,
+)
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from memforge.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
 
@@ -821,11 +828,18 @@ def _build_default_adapters(
 
 def _vector_store_in_use(db: "Database", chroma_path: str, corpus: str) -> SqliteVectorStore:
     """The vector store of ``corpus`` in whichever index is in use at each operation."""
+    return SqliteVectorStore.of_index_in_use(_index_opener(db, chroma_path, corpus))
+
+
+def _index_opener(
+    db: "Database", chroma_path: str, corpus: str
+) -> Callable[[], Awaitable[vector_index.VectorCollection | None]]:
+    """Open the ``corpus`` collection of the index in use, each time it is called."""
 
     async def open_index() -> vector_index.VectorCollection | None:
         return await vector_index.open_vector_index(db, chroma_path, corpus)
 
-    return SqliteVectorStore.of_index_in_use(open_index)
+    return open_index
 
 
 def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes | None":
@@ -881,6 +895,10 @@ def _build_default_search_engine(
         ),
         config=_retrieval_config_for_models(config, models),
         structured_llm_client=structured_llm_client,
+        passages=PassageRanking(
+            adapters.passages,
+            SqlitePassageVectorStore(_index_opener(db, config.storage.chroma_path, PASSAGE_CORPUS)),
+        ),
     )
 
 

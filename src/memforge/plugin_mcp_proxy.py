@@ -122,6 +122,7 @@ SOURCE_FILTER_ALLOWED_KEYS = frozenset(
     }
 )
 TIME_RANGE_ALLOWED_KEYS = frozenset({"date_type", "start_date", "end_date"})
+PASSAGE_MEMORY_CARD_KEYS = ("memory_id", "summary", "freshness", "relation_notice")
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SEARCH_TOP_K_MIN = 1
 SEARCH_TOP_K_MAX = 50
@@ -271,13 +272,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search",
         "description": (
-            "Search visible Memories. For source-specific requests, call list_sources first and pass "
-            "exact source_ids. For broad or cross-source requests, omit source_filter; use time_range only "
-            "when explicitly requested. Use list_recent_memories for deterministic source/time listings. "
-            "Send a self-contained query in the user's language; preserve identifiers and domain terms, "
-            "without retrieval-only translation or keyword stuffing. Use total_candidates and offset only "
-            "within the ranked window; ranked queries are not exhaustive. relation_notice flags a "
-            "conflicting or newer Memory (see relations[]); freshness outdated marks the older one: "
+            "Results are source passages with the Memories they support, or Memories alone. For named "
+            "sources, call list_sources first and pass exact source_ids; otherwise omit source_filter. "
+            "Use time_range only when explicitly requested, and list_recent_memories for deterministic "
+            "source/time listings. Send a self-contained query in the user's language; preserve "
+            "identifiers and domain terms, without translation or keyword stuffing. Use total_candidates "
+            "and offset only in the ranked window; ranked queries are not exhaustive. relation_notice flags a "
+            "conflicting or newer Memory (get_memory lists it); freshness outdated marks the older one: "
             "where they differ, prefer the newer. "
             "Call get_memory for provenance."
         ),
@@ -338,7 +339,8 @@ TOOLS: list[dict[str, Any]] = [
                             "enum": ["source_updated_at", "memory_updated_at"],
                             "description": (
                                 "source_updated_at filters by source/provenance update date; "
-                                "memory_updated_at filters by MemForge memory lifecycle update date."
+                                "memory_updated_at filters by MemForge memory lifecycle update date "
+                                "and returns Memories alone, no passages."
                             ),
                         },
                         "start_date": {
@@ -1797,7 +1799,7 @@ def _compact_recent_memories_response(payload: dict[str, Any]) -> dict[str, Any]
 
 
 def _compact_recent_memory_result(result: dict[str, Any]) -> dict[str, Any]:
-    compact = _compact_search_result(result)
+    compact = _compact_memory_card(result)
     compact.pop("relevance_score", None)
     if "matched_at" in result:
         compact["matched_at"] = result["matched_at"]
@@ -1805,6 +1807,28 @@ def _compact_recent_memory_result(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _compact_search_result(result: dict[str, Any]) -> dict[str, Any]:
+    if result.get("kind") == "passage":
+        return _compact_passage_hit(result)
+    return {"kind": "memory", **_compact_memory_card(result)}
+
+
+def _compact_passage_hit(result: dict[str, Any]) -> dict[str, Any]:
+    compact: dict[str, Any] = {"kind": "passage"}
+    passage = result.get("passage")
+    if isinstance(passage, dict):
+        for key in ("title", "heading_path", "text", "document_time"):
+            if key in passage:
+                compact[key] = passage[key]
+    memories = result.get("memories")
+    compact["memories"] = [
+        {key: memory[key] for key in PASSAGE_MEMORY_CARD_KEYS if key in memory}
+        for memory in (memories if isinstance(memories, list) else [])
+        if isinstance(memory, dict)
+    ]
+    return compact
+
+
+def _compact_memory_card(result: dict[str, Any]) -> dict[str, Any]:
     compact: dict[str, Any] = {}
     for key in (
         "memory_id",

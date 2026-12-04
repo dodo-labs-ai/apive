@@ -19,7 +19,7 @@ from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from memforge.llm.providers import ResolvedInvocation
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.contracts import MemoryQuery
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.adapters.protocols import KeywordCandidate, KeywordSearch, VectorStore
@@ -166,7 +166,7 @@ async def run_sqlite_case_set(
 
 
 def _case_run_result(case_id: str, result: dict[str, Any]) -> CaseRunResult:
-    search_results = hit_memories(result["results"])
+    search_results = memories_in_item_order(result["results"])
     ranked_ids = tuple(item.memory_id for item in search_results)
     return CaseRunResult(
         case_id=case_id,

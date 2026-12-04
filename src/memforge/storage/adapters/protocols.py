@@ -995,8 +995,15 @@ class PassageStore(Protocol):
         """
         ...
 
-    async def get_many(self, passage_ids: Sequence[str], scope: AccessScope) -> dict[str, PassageRecord]:
-        """The passages of ``passage_ids`` the caller may read, by id."""
+    async def get_many(
+        self,
+        passage_ids: Sequence[str],
+        scope: AccessScope,
+        *,
+        source_filter: MemorySourceFilter | None = None,
+        time_range: MemoryTimeRange | None = None,
+    ) -> dict[str, PassageRecord]:
+        """The passages of ``passage_ids`` the caller may read and the facets admit, by id."""
         ...
 
     async def passages_for_ranges(self, refs: Sequence[RangeRef], scope: AccessScope) -> dict[RangeRef, str]:
@@ -1008,6 +1015,32 @@ class PassageStore(Protocol):
         with no range maps to the first passage. A revision with no stored
         passages, because it is not current, maps nothing.
         """
+        ...
+
+
+@runtime_checkable
+class PassageVectorStore(Protocol):
+    """The passage collection of the vector index in use, as search reads it."""
+
+    async def query(
+        self,
+        embedding: Sequence[float],
+        scope: AccessScope,
+        limit: int,
+        *,
+        source_filter: MemorySourceFilter | None,
+        time_range: MemoryTimeRange | None,
+    ) -> list[tuple[str, float]]:
+        """The passages nearest ``embedding`` that the caller's visibility, project mode and facets admit, best first.
+
+        Every bound applies before ``limit``, by the rules of ``PassageStore.search_bm25``.
+        Source readability is not applied here; the caller checks every
+        candidate against relational truth.
+        """
+        ...
+
+    async def get_embeddings(self, passage_ids: Sequence[str]) -> dict[str, list[float]]:
+        """The stored vectors of ``passage_ids``; a passage without a vector is left out."""
         ...
 
 

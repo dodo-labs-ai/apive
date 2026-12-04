@@ -12,7 +12,7 @@ from pathlib import Path
 import chromadb
 import pytest
 
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.bindings import (
@@ -140,7 +140,7 @@ async def _vector_hits(db: Database, config: AppConfig, query: str = "unrelated 
     """Search with a query no keyword matches, so that every hit comes from the vector channel."""
     engine = await runtime.build_search_engine(db, config)
     result = await engine.search(query, top_k=5)
-    return [hit.memory_id for hit in hit_memories(result["results"])]
+    return [hit.memory_id for hit in memories_in_item_order(result["results"])]
 
 
 # -- The profile and its fingerprint ------------------------------------------------
@@ -444,7 +444,10 @@ async def test_stored_vectors_of_the_models_length_are_adopted_where_they_are(db
     assert in_use["adopted"] is True
     assert in_use["fingerprint"] == IDENTITY_A.profile(3).fingerprint
     assert in_use["collections"][MEMORY_CORPUS]["vector_count"] == 1
-    assert _collection_names(config.storage.chroma_path) == [STORED_VECTORS_COLLECTION]
+    # The search opened the adopted index's passage collection, which is created on first use.
+    assert _collection_names(config.storage.chroma_path) == sorted(
+        collection["collection_name"] for collection in in_use["collections"].values()
+    ) == [STORED_VECTORS_COLLECTION, "passages"]
     assert _stored_vectors(config.storage.chroma_path, STORED_VECTORS_COLLECTION) == {"mem-stored": [1.0, 1.0, 1.0]}
     assert hits == ["mem-stored"]
     assert models.texts == ["unrelated words only"]
@@ -509,7 +512,7 @@ async def test_a_memory_kept_before_any_embedding_model_is_embedded_by_the_first
         )
     kept_index = await db.get_active_vector_index()
     keyword_engine = await runtime.build_search_engine(db, config)
-    keyword_hits = [hit.memory_id for hit in hit_memories((await keyword_engine.search("release pipeline", top_k=5))["results"])]
+    keyword_hits = [hit.memory_id for hit in memories_in_item_order((await keyword_engine.search("release pipeline", top_k=5))["results"])]
 
     config.llm.embedding_model = "embed-a"
     settings = ModelSettings(config, DefaultRuntimeProvider())
@@ -615,8 +618,8 @@ async def test_search_answers_from_its_other_channels_while_the_index_belongs_to
         by_vector = await engine.search("unrelated words only", top_k=5)
         by_keyword = await engine.search("release pipeline", top_k=5)
 
-    assert hit_memories(by_vector["results"]) == []
-    assert [hit.memory_id for hit in hit_memories(by_keyword["results"])] == ["mem-kept"]
+    assert memories_in_item_order(by_vector["results"]) == []
+    assert [hit.memory_id for hit in memories_in_item_order(by_keyword["results"])] == ["mem-kept"]
     assert engine.serves_another_index is True
     assert [record for record in caplog.records if record.levelname == "ERROR"] == []
     # An engine says once that its vector channel is off, however many searches it answers.

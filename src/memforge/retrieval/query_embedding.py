@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -32,13 +33,16 @@ class QueryEmbedder:
         self.serves_another_index = False
 
     def once(self, text: str) -> Callable[[], Awaitable[list[float] | None]]:
-        """A function that embeds ``text`` on its first call and returns the same vector after."""
-        computed: list[list[float] | None] = []
+        """A function that embeds ``text`` on its first call and returns the same vector after.
+
+        Callers that ask at the same time share the one computation.
+        """
+        computed: list[asyncio.Future[list[float] | None]] = []
 
         async def embedding() -> list[float] | None:
             if not computed:
-                computed.append(await self.embed(text))
-            return computed[0]
+                computed.append(asyncio.ensure_future(self.embed(text)))
+            return await computed[0]
 
         return embedding
 

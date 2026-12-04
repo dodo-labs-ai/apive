@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.embedding import EmbeddingRuntime
@@ -243,7 +243,7 @@ async def test_search_answers_from_its_other_channels_when_the_query_cannot_be_e
     result = await engine.search("release pipeline", top_k=5)
 
     assert len(provider.requests) == 1
-    assert [hit.memory_id for hit in hit_memories(result["results"])] == ["mem-lexical"]
+    assert [hit.memory_id for hit in memories_in_item_order(result["results"])] == ["mem-lexical"]
 
 
 async def test_a_memory_created_through_the_api_is_embedded_at_the_configured_endpoint(

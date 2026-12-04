@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from memforge.retrieval.hits import hit_memories
+from memforge.retrieval.hits import memories_in_item_order
 from memforge.models import (
     Memory,
     Visibility,
@@ -239,7 +239,7 @@ async def test_search_engine_team_search_excludes_private(db, monkeypatch):
         scope_mode="project-first",
     )
     result = await engine.search("thing", scope=team_scope, top_k=10)
-    ids = {row.memory_id for row in hit_memories(result["results"])}
+    ids = {row.memory_id for row in memories_in_item_order(result["results"])}
     assert "se-priv" not in ids
     assert "se-shared" in ids
 

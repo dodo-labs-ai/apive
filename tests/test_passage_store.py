@@ -12,7 +12,7 @@ from memforge.storage.adapters.protocols import PassageStore, RangeRef
 from memforge.storage.adapters.sqlite import SqlitePassageStore
 from memforge.storage.database import Database
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from tests.test_source_passage_store import GUIDE, _projection
+from tests.source_passage_fixture import GUIDE, page_projection
 
 PRIVATE_NOTES = "# Payroll\n\nBob keeps the payroll approvers list here.\n"
 
@@ -39,8 +39,8 @@ async def db(tmp_path):
         "src-2", "notion", "Bob's notes", "{}", "private", "bob",
         created_by_user_id="bob", project_binding={"mode": "fixed", "project_key": "PAYR"},
     )
-    await database.record_source_projection(_projection("run-1", "rev-1"))
-    await database.record_source_projection(_projection(
+    await database.record_source_projection(page_projection("run-1", "rev-1"))
+    await database.record_source_projection(page_projection(
         "run-2", "rev-2", PRIVATE_NOTES, unit="unit-2", source_id="src-2", observed_at="2026-09-01T00:00:00Z",
     ))
     yield database
@@ -110,6 +110,17 @@ async def test_the_source_and_time_facets_apply_before_the_limit(store) -> None:
     assert await _search(store, "approvers", BOB, time_range=before_july) == []
 
 
+async def test_get_many_reads_only_the_passages_the_facets_admit(store) -> None:
+    both = [APPROVERS, BOBS]
+    assert set(await store.get_many(both, BOB, source_filter=MemorySourceFilter(source_ids=("src-2",)))) == {BOBS}
+    since_august = MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
+    assert set(await store.get_many(both, BOB, time_range=since_august)) == {BOBS}
+    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    assert await store.get_many(both, BOB, source_filter=by_repository) == {}
+    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    assert await store.get_many(both, BOB, time_range=memory_time) == {}
+
+
 async def test_a_facet_passages_do_not_carry_admits_no_passage(store) -> None:
     by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
     assert await _search(store, "approvers", BOB, source_filter=by_repository) == []
@@ -141,7 +152,7 @@ async def test_get_many_returns_the_passages_the_caller_may_read(store) -> None:
 
 
 async def test_a_position_maps_to_the_passage_it_falls_in(store) -> None:
-    monthly, approvers = compile_source_passages(_projection("run-1", "rev-1").observation_revisions[0])
+    monthly, approvers = compile_source_passages(page_projection("run-1", "rev-1").observation_revisions[0])
     inside = RangeRef("rev-1", approvers.ranges[0][0] + 1)
     heading = RangeRef("rev-1", 0)
     past_the_end = RangeRef("rev-1", len(GUIDE) + 10)
@@ -169,8 +180,8 @@ async def test_a_position_in_a_unit_cut_at_the_ceiling_maps_to_its_first_piece(d
         + " ".join(f"step{index} restarts the payroll worker" for index in range(700))
         + "\n"
     )
-    await db.record_source_projection(_projection("run-3", "rev-3", long_section, unit="unit-3"))
-    pieces = compile_source_passages(_projection("run-3", "rev-3", long_section, unit="unit-3").observation_revisions[0])
+    await db.record_source_projection(page_projection("run-3", "rev-3", long_section, unit="unit-3"))
+    pieces = compile_source_passages(page_projection("run-3", "rev-3", long_section, unit="unit-3").observation_revisions[0])
     shared = [piece for piece in pieces if piece.ranges == pieces[1].ranges]
     # The long unit is cut into pieces that share its range, after the introduction.
     assert [piece.ordinal for piece in shared][:2] == [1, 2]

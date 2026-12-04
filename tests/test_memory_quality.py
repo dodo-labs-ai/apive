@@ -1755,6 +1755,9 @@ async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, 
         **listing_page,
         "results": [
             {
+                "kind": "memory",
+                "score": 3.0,
+                "contributions": [],
                 "memory_id": "mem-listed",
                 "memory_type": "procedure",
                 "summary": "Run cut-off after release.",

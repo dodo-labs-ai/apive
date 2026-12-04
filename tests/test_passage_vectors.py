@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any
 
 import chromadb
@@ -13,11 +15,18 @@ from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from memforge.retrieval.passage_vectors import PassageVectorDelivery, passage_vector_metadata
 from memforge.retrieval.vector_metadata import embedding_text_hash
 from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore
+from memforge.retrieval.vector_index import VectorCollection
+from memforge.source_structure.source_passages import passage_id
+from memforge.storage.adapters.context import AccessScope
+from memforge.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
 from memforge.storage.database import Database
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
 from tests.embedding_fixture import embedding_invocation, embedding_response
-from tests.test_source_passage_store import NoVectors, _outbox, _projection, _rows
+
+
+ALICE = AccessScope(user_id="alice", include_private=False, allowed_statuses=("active",), active_project=None, scope_mode="project-first")
 
 
 class Provider:
@@ -48,7 +57,7 @@ async def db(tmp_path):
         "src-1", "notion", "Handbook", "{}", "workspace", "alice",
         created_by_user_id="alice", project_binding={"mode": "fixed", "project_key": "PAYR"},
     )
-    await database.record_source_projection(_projection("run-1", "rev-1"))
+    await database.record_source_projection(page_projection("run-1", "rev-1"))
     yield database
     await database.close()
 
@@ -83,7 +92,7 @@ async def _items(db: Database):
 
 
 async def _attempts(db: Database) -> dict[str, tuple[str, int]]:
-    return {row[0]: (row[1], row[2]) for row in await _rows(db, "SELECT passage_id, status, attempts FROM passage_vector_outbox")}
+    return {row[0]: (row[1], row[2]) for row in await table_rows(db, "SELECT passage_id, status, attempts FROM passage_vector_outbox")}
 
 
 async def test_a_queued_passage_gets_a_vector_with_the_metadata_a_query_filters_on(db, collection, provider) -> None:
@@ -104,7 +113,7 @@ async def test_a_queued_passage_gets_a_vector_with_the_metadata_a_query_filters_
             "embedding_text_hash": embedding_text_hash(item.text),
         }.items()
         assert item.text.startswith("Notion page\nTitle: Payroll guide\nPayroll")
-    assert set((await _outbox(db)).values()) == {"completed"}
+    assert set((await outbox_statuses(db)).values()) == {"completed"}
     assert (await _delivery(db, collection, provider).deliver_once()).attempted_tasks == 0
 
 
@@ -123,14 +132,14 @@ async def test_an_access_change_rewrites_the_metadata_and_keeps_the_vector(db, c
     assert result.delivered_tasks == 2
     assert len(provider.requests) == requests
     after = _stored(collection)
-    for passage_id, (vector, metadata) in after.items():
-        assert vector == before[passage_id][0]
+    for identifier, (vector, metadata) in after.items():
+        assert vector == before[identifier][0]
         assert (metadata["visibility"], metadata["owner_user_id"]) == ("private", "alice")
 
 
 async def test_a_new_unit_title_embeds_the_passages_again(db, collection, provider) -> None:
     await _delivery(db, collection, provider).deliver_once()
-    await db.record_source_projection(_projection("run-2", "rev-1", title="Payroll handbook"))
+    await db.record_source_projection(page_projection("run-2", "rev-1", title="Payroll handbook"))
     requests = len(provider.requests)
 
     await _delivery(db, collection, provider).deliver_once()
@@ -150,7 +159,7 @@ async def test_a_passage_no_longer_stored_loses_its_vector(db, collection, provi
 
     assert result.delivered_tasks == 2
     assert _stored(collection) == {}
-    assert set((await _outbox(db)).values()) == {"completed"}
+    assert set((await outbox_statuses(db)).values()) == {"completed"}
 
 
 async def test_a_failed_embedding_backs_off_while_the_other_passages_are_delivered(db, collection, provider) -> None:
@@ -163,7 +172,7 @@ async def test_a_failed_embedding_backs_off_while_the_other_passages_are_deliver
     assert (result.attempted_tasks, result.delivered_tasks, result.failed_tasks) == (2, 1, 1)
     assert await _attempts(db) == {failing.passage_id: ("failed", 1), delivered.passage_id: ("completed", 0)}
     assert set(_stored(collection)) == {delivered.passage_id}
-    (retry_at,) = (await _rows(db, "SELECT next_attempt_at FROM passage_vector_outbox WHERE status = 'failed'"))[0]
+    (retry_at,) = (await table_rows(db, "SELECT next_attempt_at FROM passage_vector_outbox WHERE status = 'failed'"))[0]
     assert retry_at > SqlitePassageStore(db).read_time()
     # The backoff holds the failed work back.
     assert (await _delivery(db, collection, provider).deliver_once()).attempted_tasks == 0
@@ -200,7 +209,7 @@ async def test_work_queued_again_while_the_drain_embeds_stays_pending(db, collec
     result = await _delivery(db, collection, provider).deliver_once()
 
     assert result.delivered_tasks == 2
-    assert set((await _outbox(db)).values()) == {"pending"}
+    assert set((await outbox_statuses(db)).values()) == {"pending"}
 
 
 async def test_passage_vector_metadata_is_the_items_metadata_with_its_text_hash(db) -> None:
@@ -240,7 +249,45 @@ async def test_the_migration_gives_each_index_a_collection_per_corpus(tmp_path) 
             MEMORY_CORPUS: "memories",
             PASSAGE_CORPUS: "passages",
         }
-        columns = {row[1] for row in await _rows(upgraded, "PRAGMA table_info(vector_indexes)")}
+        columns = {row[1] for row in await table_rows(upgraded, "PRAGMA table_info(vector_indexes)")}
         assert not columns & {"collection_name", "memory_count", "vector_count"}
     finally:
         await upgraded.close()
+
+
+async def test_a_vector_query_applies_project_mode_and_the_facets_before_its_limit(db, collection, provider) -> None:
+    await db.upsert_source(
+        "src-2", "notion", "Runbook", "{}", "workspace", "alice",
+        created_by_user_id="alice", project_binding={"mode": "fixed", "project_key": "OPS"},
+    )
+    await db.record_source_projection(page_projection(
+        "run-2", "rev-2", "# Runbook\n\nThe ops rota.\n", unit="unit-2", source_id="src-2",
+        observed_at="2026-09-01T00:00:00Z",
+    ))
+    await _delivery(db, collection, provider).deliver_once()
+
+    async def open_index() -> VectorCollection:
+        return VectorCollection(collection=collection, fingerprint=None)
+
+    vectors = SqlitePassageVectorStore(open_index)
+    runbook = [passage_id("rev-2", 0)]
+    guide = {passage_id("rev-1", 0), passage_id("rev-1", 1)}
+
+    # The query is a guide passage's own vector, so unfiltered a guide passage comes first.
+    query = [float(value) for value in collection.get(ids=[passage_id("rev-1", 0)], include=["embeddings"])["embeddings"][0]]
+
+    async def nearest(scope=ALICE, *, source_filter=None, time_range=None, limit=1) -> list[str]:
+        hits = await vectors.query(query, scope, limit, source_filter=source_filter, time_range=time_range)
+        return [identifier for identifier, _ in hits]
+
+    assert (await nearest())[0] in guide
+    assert await nearest(source_filter=MemorySourceFilter(source_ids=("src-2",))) == runbook
+    assert await nearest(time_range=MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))) == runbook
+    assert await nearest(time_range=MemoryTimeRange(before=datetime(2026, 7, 1, tzinfo=timezone.utc))) == []
+    assert set(await nearest(replace(ALICE, scope_mode="project", active_project="PAYR"), limit=10)) == guide
+    assert await nearest(replace(ALICE, scope_mode="project", active_project="OPS"), limit=10) == runbook
+    # A facet passages do not carry admits none.
+    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    assert await nearest(source_filter=by_repository, limit=10) == []
+    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    assert await nearest(time_range=memory_time, limit=10) == []
