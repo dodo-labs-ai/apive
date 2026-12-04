@@ -9,18 +9,13 @@ shows, so it raises the contract identity of each.
 
 from __future__ import annotations
 
-from memforge.source_projection import UnitTitle
+from memforge.source_projection import UnitTitle, render_unit_title
 
-__all__ = ["UNIT_TITLE_DEFINITION", "render_unit_title", "unit_title_block"]
+__all__ = ["UNIT_TITLE_DEFINITION", "unit_title_block"]
 
 UNIT_TITLE_DEFINITION = """unit_title is a mutable display label used to navigate the Source Unit.
 It is not source Evidence and cannot substantiate claim facts. Use authenticated
 revision-pinned source framing for names, identifiers, attribution and time."""
-
-
-def render_unit_title(title: UnitTitle) -> str:
-    """The kind, then one ``name: value`` line per value."""
-    return "\n".join((title.kind, *(f"{name}: {value}" for name, value in title.fields)))
 
 
 def unit_title_block(title: UnitTitle | None, *, guidance: str = "") -> str:

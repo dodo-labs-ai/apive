@@ -512,6 +512,11 @@ class UnitTitle:
     fields: tuple[tuple[str, str], ...] = ()
 
 
+def render_unit_title(title: UnitTitle) -> str:
+    """The Unit Title as a reader sees it: the kind, then one ``name: value`` line per value."""
+    return "\n".join((title.kind, *(f"{name}: {value}" for name, value in title.fields)))
+
+
 @dataclass(frozen=True, slots=True)
 class SourceProjection:
     run_id: str

@@ -18,7 +18,8 @@ from memforge.pipeline import claim_revision, revision_work
 from memforge.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION, DIRECTIONAL_SUPPORT_RULE
 from memforge.pipeline.revision_assessment import REVISION_SUPPORT_CONTRACT, RevisionAssessmentContext
 from memforge.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
-from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, render_unit_title
+from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION
+from memforge.source_projection import render_unit_title
 from memforge.storage.database import Database
 from tests.coordination_fixture import JIRA_DOCUMENT, SOURCE_ID, ScriptedClient, coordination_engine
 from tests.revision_client_fixture import FixtureSupport

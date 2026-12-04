@@ -1375,15 +1375,26 @@ class SourceSyncWorker:
     async def process_bounded_maintenance_once(self) -> None:
         """Interleave one bounded slice of each non-source lifecycle queue.
 
-        The queues wait while the Memory vector index is rebuilt: their work
-        writes vectors and Memories, which a rebuild needs to stand still.
+        Source Passages missing for a current revision are compiled first.
+        The other queues wait while the Memory vector index is rebuilt: their
+        work writes vectors and Memories, which a rebuild needs to stand still.
         """
 
+        await self._compile_stale_passages_once()
         if await self._vector_reindex_running():
             return
         await self.process_lifecycle_vector_delivery_once()
         await self.process_review_vector_delivery_once()
         await self._process_relation_discovery_once()
+
+    async def _compile_stale_passages_once(self) -> None:
+        try:
+            compiled = await self.db.compile_stale_passages()
+        except Exception:
+            logger.exception("Could not compile the Source Passages of current revisions")
+            return
+        if compiled:
+            logger.info("Compiled the Source Passages of %d current revisions", compiled)
 
     async def _vector_reindex_running(self) -> bool:
         if memory_vector_indexes(self.runtime_provider, self.db, self.config) is None:

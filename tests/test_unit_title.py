@@ -36,7 +36,8 @@ from memforge.pipeline.support_reading import (
     plan_support_revision,
 )
 from memforge.pipeline.stored_document import reprocess_preview
-from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, render_unit_title, unit_title_block
+from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, unit_title_block
+from memforge.source_projection import render_unit_title
 from memforge.source_projection import (
     AnchorKind,
     DeltaAxis,

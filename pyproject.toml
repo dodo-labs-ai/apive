@@ -101,7 +101,8 @@ root_package = "memforge"
 # imports only those below it. The source-structure layer, at the bottom, reads
 # a revision's Fragments, Reading index and Source Passages.
 # ignore_imports lists the imports that broke this order when the contract was
-# introduced. Remove an entry when its import goes; never add one.
+# introduced. Remove an entry when its import goes, and never add one for a new
+# import; an existing import that a new layer exposes is recorded with its reason.
 [[tool.importlinter.contracts]]
 name = "The core does not depend on the Memory module"
 type = "layers"

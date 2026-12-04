@@ -18,7 +18,7 @@ import time
 import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager, nullcontext
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
@@ -70,7 +70,7 @@ from memforge.storage.adapters.protocols import (
     STORAGE_BIND_CHUNK_SIZE,
     build_active_memory_unit_support_states,
 )
-from memforge.project_binding import released_project_bindings
+from memforge.project_binding import released_project_bindings, resolve_project_key
 from memforge.models import (
     ChangelogEntry,
     ContentItem,
@@ -291,9 +291,13 @@ from memforge.source_projection import (
     SourceUnitInventoryFilter,
     SourceUnitInventoryPage,
     SourceUnitRevision,
+    UnitTitle,
+    render_unit_title,
     source_projection_from_payload,
     source_projection_to_payload,
 )
+from memforge.source_structure.source_passages import PASSAGE_COMPILER_VERSION, compile_source_passages
+from memforge.storage import passages as passage_rows
 from memforge.source_representation import (
     EvidenceProfileBackfillReport,
     declared_representation_profiles,
@@ -905,6 +909,25 @@ def _normalize_project_key(project_key: str | None) -> str:
     return project_key or UNSORTED_PROJECT_KEY
 
 
+@dataclass(frozen=True, slots=True)
+class _PassageContext:
+    title: str
+    project_key: str
+    visibility: str
+    owner_user_id: str | None
+
+
+def _unit_title_json(title: UnitTitle) -> str:
+    return json.dumps({"kind": title.kind, "fields": [list(field) for field in title.fields]}, sort_keys=True)
+
+
+def _unit_title_from_json(value: object) -> UnitTitle | None:
+    if not value:
+        return None
+    stored = json.loads(str(value))
+    return UnitTitle(kind=str(stored["kind"]), fields=tuple((str(name), str(text)) for name, text in stored["fields"]))
+
+
 def _entity_from_row(d: dict) -> Entity:
     """Deserialize the durable Entity identity fields."""
     return Entity(
@@ -966,6 +989,58 @@ def _enabled_source_visibility_condition(
 # dates. An updates pair is stored only when those times order it. A classifier
 # relation names the discovery work that recorded it, and that work's next
 # completed run replaces it.
+# Source Passages (OSS ADR 0061): the retrieval units compiled from each current
+# Observation Revision, their revision ranges, their full-text rows and the
+# outbox that delivers their vectors. One row per passage in the outbox: the
+# drain reads relational truth to decide whether to write or remove a vector.
+_SOURCE_PASSAGE_STATEMENTS: tuple[str, ...] = (
+    """CREATE TABLE IF NOT EXISTS source_passages (
+    id                      TEXT PRIMARY KEY,
+    source_id               TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    source_unit_id          TEXT NOT NULL,
+    observation_id          TEXT NOT NULL,
+    observation_revision_id TEXT NOT NULL,
+    ordinal                 INTEGER NOT NULL CHECK (ordinal >= 0),
+    heading_path_json       TEXT NOT NULL,
+    body                    TEXT NOT NULL,
+    token_count             INTEGER NOT NULL,
+    document_time           TEXT,
+    visibility              TEXT NOT NULL,
+    owner_user_id           TEXT,
+    project_key             TEXT NOT NULL,
+    created_at              TEXT NOT NULL,
+    UNIQUE (observation_revision_id, ordinal),
+    CHECK (visibility IN ('private','workspace')),
+    CHECK ((visibility = 'private') = (owner_user_id IS NOT NULL))
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_source_passages_observation ON source_passages(observation_id)",
+    "CREATE INDEX IF NOT EXISTS idx_source_passages_source_time ON source_passages(source_id, document_time)",
+    "CREATE INDEX IF NOT EXISTS idx_source_passages_unit ON source_passages(source_unit_id)",
+    """CREATE TABLE IF NOT EXISTS source_passage_ranges (
+    passage_id              TEXT NOT NULL REFERENCES source_passages(id) ON DELETE CASCADE,
+    observation_revision_id TEXT NOT NULL,
+    range_start             INTEGER NOT NULL,
+    range_end               INTEGER NOT NULL,
+    PRIMARY KEY (passage_id, range_start),
+    CHECK (range_start <= range_end)
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_source_passage_ranges_position
+    ON source_passage_ranges(observation_revision_id, range_start)""",
+    """CREATE VIRTUAL TABLE IF NOT EXISTS source_passages_fts USING fts5(
+    passage_id UNINDEXED, title, heading_path, body, tokenize='porter unicode61'
+)""",
+    """CREATE TABLE IF NOT EXISTS passage_vector_outbox (
+    passage_id      TEXT PRIMARY KEY,
+    status          TEXT NOT NULL CHECK (status IN ('pending','completed','failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    error           TEXT,
+    next_attempt_at TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_passage_vector_outbox_status ON passage_vector_outbox(status, created_at)",
+)
+
 _MEMORY_RELATION_DDL = """
 CREATE TABLE IF NOT EXISTS cross_document_relations (
     memory_low_id       TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
@@ -1425,6 +1500,8 @@ CREATE TABLE IF NOT EXISTS source_units (
     provider_key        TEXT NOT NULL,
     locator_json        TEXT NOT NULL DEFAULT '{}',
     current_revision_id TEXT,
+    -- The current Unit Title (kind and named values) as JSON; NULL before a projection names one.
+    title_json          TEXT,
     updated_at          TEXT NOT NULL,
     UNIQUE (source_id, provider_key)
 );
@@ -1470,6 +1547,8 @@ CREATE TABLE IF NOT EXISTS source_observation_revisions (
     representation_schema_version INTEGER CHECK (
         representation_schema_version IS NULL OR representation_schema_version > 0
     ),
+    -- The passage compiler version whose passages of this revision are stored; NULL when none are.
+    passage_compiler_version      INTEGER,
     created_at                    TEXT NOT NULL,
     CHECK (
         (profile_name IS NULL AND profile_version IS NULL AND coordinate_space IS NULL)
@@ -2452,7 +2531,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_assessment_criterion
     ON agent_assessments(criterion, label, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_assessment_input_fingerprint
     ON agent_assessments(input_fingerprint, status, created_at, assessment_id);
-""" + _MEMORY_RELATION_DDL
+""" + _MEMORY_RELATION_DDL + "".join(f"\n{statement};\n" for statement in _SOURCE_PASSAGE_STATEMENTS)
 
 # ---------------------------------------------------------------------------
 # Migrations - empty for v1; start from v2 onwards.
@@ -5135,6 +5214,18 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
         # Source deletion does; its owner adds the site again.
         [],
     ),
+    (
+        136,
+        "Add Source Passages and record each Unit's current title",
+        # The data step records each Unit's latest Unit Title from its
+        # projection runs. Passages of the current revisions are compiled
+        # afterwards, in the background, by compile_stale_passages.
+        [
+            "ALTER TABLE source_units ADD COLUMN title_json TEXT",
+            "ALTER TABLE source_observation_revisions ADD COLUMN passage_compiler_version INTEGER",
+            *_SOURCE_PASSAGE_STATEMENTS,
+        ],
+    ),
 ]
 
 # Migrations that rebuild a table other tables refer to run with foreign key
@@ -5142,6 +5233,10 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
 # migration runner turns enforcement off before the migration's transaction
 # begins and on again once it has ended.
 _MIGRATIONS_WITHOUT_FOREIGN_KEYS = frozenset({44, 90})
+
+# The migration that adds Source Passages; a migration replayed from an older
+# schema runs before their tables exist.
+_SOURCE_PASSAGES_MIGRATION = 136
 
 
 # The type the documentation website replaced; migration 135 removes its Sources.
@@ -5871,6 +5966,9 @@ class Database:
         if version == 115:
             rebuilt = await self._rebuild_all_memory_fts_unlocked()
             logger.info("Rebuilt the FTS5 rows of %d Memories", rebuilt)
+        if version == _SOURCE_PASSAGES_MIGRATION:
+            titled = await self._record_unit_titles_from_projection_runs_unlocked()
+            logger.info("Recorded the current title of %d Source Units", titled)
 
     async def translate_llm_config(self, defaults: "LlmConfig") -> int:
         """Turn the settings of the llm_config table into active model bindings and drop the table.
@@ -9085,6 +9183,11 @@ class Database:
                     )
                 if unit_input is not None:
                     await self._record_source_unit_input_unlocked(projection, unit_input, now)
+                projected_unit_ids = tuple(revision.source_unit_id for revision in projection.source_unit_revisions)
+                if projection.unit_title is not None:
+                    for source_unit_id in projected_unit_ids:
+                        await self._record_unit_title_unlocked(source_unit_id, projection.unit_title, now)
+                await self._sync_unit_passages_unlocked(projected_unit_ids, now)
 
                 for index, relation in enumerate(projection.relations):
                     await self.db.execute(
@@ -9130,6 +9233,167 @@ class Database:
                 if _manage_transaction:
                     await self.db.rollback()
                 raise
+
+    async def _record_unit_title_unlocked(self, source_unit_id: str, title: UnitTitle, now: str) -> None:
+        """Record a Unit's current title and index its passages under it when it changed."""
+
+        title_json = _unit_title_json(title)
+        updated = await self.db.execute(
+            "UPDATE source_units SET title_json = ? WHERE id = ? AND title_json IS NOT ?",
+            (title_json, source_unit_id, title_json),
+        )
+        if updated.rowcount:
+            await passage_rows.set_unit_title(self.db, source_unit_id, render_unit_title(title), now)
+
+    async def _sync_unit_passages_unlocked(self, source_unit_ids: Sequence[str], now: str) -> int:
+        """Make the stored passages of each Unit's Observations those of their current revisions.
+
+        Passages of a revision that is no longer current are deleted. A current
+        revision whose passages are not stored at this compiler version is
+        compiled and stored. Runs inside the caller's transaction and returns
+        the number of revisions compiled.
+        """
+
+        if not source_unit_ids:
+            return 0
+        async with self.db.execute(
+            """SELECT o.id AS observation_id, o.source_id, o.source_unit_id,
+                      r.id AS revision_id, r.semantic_hash, r.content, r.metadata_json, r.observed_at,
+                      r.profile_name, r.profile_version, r.coordinate_space,
+                      r.representation_schema_name, r.representation_schema_version,
+                      r.passage_compiler_version
+                 FROM source_observations o
+                 LEFT JOIN source_observation_revisions r ON r.id = o.current_revision_id
+                WHERE o.source_unit_id IN (SELECT value FROM json_each(?))
+                ORDER BY o.id""",
+            (json.dumps(sorted(set(source_unit_ids))),),
+        ) as cursor:
+            observations = await cursor.fetchall()
+        await passage_rows.delete_observation_passages_except(
+            self.db,
+            [str(row["observation_id"]) for row in observations],
+            [str(row["revision_id"]) for row in observations if row["revision_id"] is not None],
+            now,
+        )
+        contexts: dict[str, _PassageContext] = {}
+        compiled = 0
+        for row in observations:
+            if row["revision_id"] is None or row["passage_compiler_version"] == PASSAGE_COMPILER_VERSION:
+                continue
+            source_unit_id = str(row["source_unit_id"])
+            if source_unit_id not in contexts:
+                contexts[source_unit_id] = await self._passage_context_unlocked(source_unit_id)
+            context = contexts[source_unit_id]
+            revision = SourceObservationRevision(
+                id=str(row["revision_id"]),
+                observation_id=str(row["observation_id"]),
+                semantic_hash=str(row["semantic_hash"]),
+                content=str(row["content"]),
+                observed_at=row["observed_at"],
+                metadata=json.loads(row["metadata_json"] or "{}"),
+                evidence_profile=_evidence_profile_from_storage_row(row),
+            )
+            await passage_rows.replace_revision_passages(
+                self.db,
+                source_id=str(row["source_id"]),
+                source_unit_id=source_unit_id,
+                revision=revision,
+                passages=compile_source_passages(revision),
+                title=context.title,
+                project_key=context.project_key,
+                visibility=context.visibility,
+                owner_user_id=context.owner_user_id,
+                now=now,
+            )
+            compiled += 1
+        return compiled
+
+    async def _passage_context_unlocked(self, source_unit_id: str) -> _PassageContext:
+        """What every passage of a Unit carries from its Source and Unit: title, project and access.
+
+        The project key is resolved as for the Unit's Memories: from the
+        Source's project binding and the item of the Unit's stored input.
+        """
+
+        async with self.db.execute(
+            """SELECT s.access_policy, s.owner_user_id, s.project_binding, u.title_json, i.item_json
+                 FROM source_units u
+                 JOIN sources s ON s.id = u.source_id
+                 LEFT JOIN source_unit_inputs i ON i.source_unit_id = u.id
+                WHERE u.id = ?""",
+            (source_unit_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row is None:
+            raise ValueError(f"Source Unit {source_unit_id} does not exist")
+        private = str(row["access_policy"]) == "private"
+        item = json.loads(row["item_json"]) if row["item_json"] else {}
+        title = _unit_title_from_json(row["title_json"])
+        return _PassageContext(
+            title=render_unit_title(title) if title is not None else "",
+            project_key=_normalize_project_key(
+                resolve_project_key(
+                    json.loads(row["project_binding"]) if row["project_binding"] else None,
+                    item_field_value=str(item.get("space_or_project") or ""),
+                    repo=None,
+                    workspace=None,
+                )
+            ),
+            visibility="private" if private else "workspace",
+            owner_user_id=str(row["owner_user_id"]) if private else None,
+        )
+
+    async def _record_unit_titles_from_projection_runs_unlocked(self) -> int:
+        """Record each Unit's latest Unit Title from the projection runs that named it."""
+
+        latest: dict[str, str] = {}
+        async with self.db.execute(
+            """SELECT json_extract(payload_json, '$.unit_title') AS title_json,
+                      json_extract(payload_json, '$.source_units') AS units_json
+                 FROM source_projection_runs
+                WHERE json_extract(payload_json, '$.unit_title') IS NOT NULL
+                ORDER BY created_at, id"""
+        ) as cursor:
+            async for row in cursor:
+                title = _unit_title_from_json(row["title_json"])
+                for unit in json.loads(row["units_json"] or "[]"):
+                    if title is not None:
+                        latest[str(unit["id"])] = _unit_title_json(title)
+        for source_unit_id, title_json in latest.items():
+            await self.db.execute("UPDATE source_units SET title_json = ? WHERE id = ?", (title_json, source_unit_id))
+        return len(latest)
+
+    async def compile_stale_passages(self, *, limit: int = 200) -> int:
+        """Compile the passages of up to ``limit`` current revisions that lack them at this compiler version.
+
+        This brings passages to a database that holds revisions from before
+        Source Passages or from an older compiler. The limit only bounds one
+        call: repeated calls reach every such revision. Each Unit is brought
+        up to date in one transaction. Returns the number of revisions compiled.
+        """
+
+        async with self.db.execute(
+            """SELECT DISTINCT o.source_unit_id
+                 FROM source_observations o
+                 JOIN source_observation_revisions r ON r.id = o.current_revision_id
+                 JOIN sources s ON s.id = o.source_id
+                WHERE s.status <> 'retired'
+                  AND (r.passage_compiler_version IS NULL OR r.passage_compiler_version <> ?)
+                LIMIT ?""",
+            (PASSAGE_COMPILER_VERSION, limit),
+        ) as cursor:
+            unit_ids = [str(row[0]) async for row in cursor]
+        compiled = 0
+        for source_unit_id in unit_ids:
+            async with self._write_lock:
+                try:
+                    await self.db.execute("BEGIN IMMEDIATE")
+                    compiled += await self._sync_unit_passages_unlocked((source_unit_id,), _now_iso())
+                    await self.db.commit()
+                except Exception:
+                    await self.db.rollback()
+                    raise
+        return compiled
 
     async def _assert_projection_identity_unlocked(
         self,
@@ -17539,6 +17803,9 @@ class Database:
                        WHERE source_id = ?""",
                     (target_visibility, target_owner, _now_iso(), source_id),
                 )
+                await passage_rows.set_source_access(
+                    self.db, source_id, target_visibility, target_owner, _now_iso()
+                )
                 unique_ids = list(dict.fromkeys(affected_ids))
                 for affected_id in unique_ids:
                     await self._rebuild_memory_fts_unlocked(
@@ -18293,6 +18560,7 @@ class Database:
                         f"UPDATE memories SET project_key = ? WHERE id IN ({placeholders}) AND project_key = ?",
                         (UNSORTED_PROJECT_KEY, *affected_ids, target.key),
                     )
+                await passage_rows.move_project(self.db, target.key, UNSORTED_PROJECT_KEY, _now_iso())
                 await self.db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
                 await self.db.commit()
             except Exception:
@@ -18519,6 +18787,8 @@ class Database:
                 WHERE id = ?""",
             (source_id,),
         )
+        if _SOURCE_PASSAGES_MIGRATION in await self._applied_migration_versions_unlocked():
+            await passage_rows.delete_source_passages(self.db, source_id, now)
         await self.db.execute(
             "DELETE FROM sync_state WHERE source = ?",
             (source_id,),
