@@ -23,6 +23,7 @@ from typing import Any, Iterable, Mapping
 from memforge.models import UNSORTED_PROJECT_KEY
 
 __all__ = [
+    "normalize_project_key",
     "binding_names_project",
     "binding_without_project",
     "released_project_bindings",
@@ -30,6 +31,16 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_project_key(project_key: str | None) -> str:
+    """The stored form of a project key: an unsupplied key files the content as ``UNSORTED``.
+
+    Every stored Memory and Source Passage carries a non-NULL key, so the
+    access predicate can use simple IN semantics without SQL's three-valued
+    NULL traps.
+    """
+    return project_key or UNSORTED_PROJECT_KEY
 
 
 def resolve_project_key(

@@ -1243,6 +1243,8 @@ class SourceSyncWorker:
         self._relation_runtime: SyncRuntime | None = None
         self._vector_runtime: SyncRuntime | None = None
         self._models_version = 0
+        # Where the background passage compile goes on; it starts over after a pass reaches the end.
+        self._stale_passages_after: str | None = None
 
     def models_changed(self) -> None:
         """Discard the runtimes built for the models in use until now.
@@ -1389,12 +1391,13 @@ class SourceSyncWorker:
 
     async def _compile_stale_passages_once(self) -> None:
         try:
-            compiled = await self.db.compile_stale_passages()
+            run = await self.db.compile_stale_passages(after_unit_id=self._stale_passages_after)
         except Exception:
             logger.exception("Could not compile the Source Passages of current revisions")
             return
-        if compiled:
-            logger.info("Compiled the Source Passages of %d current revisions", compiled)
+        self._stale_passages_after = run.last_unit_id
+        if run.compiled_revisions:
+            logger.info("Compiled the Source Passages of %d current revisions", run.compiled_revisions)
 
     async def _vector_reindex_running(self) -> bool:
         if memory_vector_indexes(self.runtime_provider, self.db, self.config) is None:

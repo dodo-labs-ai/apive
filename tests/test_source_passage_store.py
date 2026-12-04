@@ -20,7 +20,9 @@ from memforge.source_projection import (
     UnitTitle,
 )
 from memforge.source_structure.source_passages import PASSAGE_COMPILER_VERSION, compile_source_passages, passage_id
+from memforge.storage import passages as passage_rows
 from memforge.storage.database import MIGRATIONS, Database
+from memforge.storage.passages import StalePassageRun
 
 GUIDE = "# Payroll\n\nPayroll runs monthly.\n\n## Approvals\n\nA7 needs two approvers.\n"
 REVISED = "# Payroll\n\nPayroll runs every two weeks.\n"
@@ -45,12 +47,13 @@ async def db(tmp_path):
 
 def _projection(
     run_id: str, revision_id: str | None, content: str = GUIDE, *, title: str = "Payroll guide",
+    unit: str = "unit-1",
 ) -> SourceProjection:
     """One Notion page whose body is ``content``; with no revision the page holds no body."""
 
     observation = SourceObservation(
-        id="obs-1", source_id="src-1", source_unit_id="unit-1", observation_type="page_body",
-        provider_key="page-1:body", locator={},
+        id=f"obs-{unit}", source_id="src-1", source_unit_id=unit, observation_type="page_body",
+        provider_key=f"{unit}:body", locator={},
     )
     revisions = () if revision_id is None else (SourceObservationRevision(
         id=revision_id, observation_id=observation.id, semantic_hash=revision_id, content=content,
@@ -61,9 +64,9 @@ def _projection(
         coverage=ProjectionCoverage.COMPLETE_SNAPSHOT,
         observations=(observation,) if revisions else (),
         observation_revisions=revisions,
-        source_units=(SourceUnit(id="unit-1", source_id="src-1", unit_type="notion_page", provider_key="page-1"),),
+        source_units=(SourceUnit(id=unit, source_id="src-1", unit_type="notion_page", provider_key=unit),),
         source_unit_revisions=(SourceUnitRevision(
-            id=f"unitrev-{run_id}", source_unit_id="unit-1", semantic_hash=f"unit-{revision_id}",
+            id=f"unitrev-{run_id}", source_unit_id=unit, semantic_hash=f"unit-{revision_id}",
             observation_revision_ids=tuple(revision.id for revision in revisions),
         ),),
         relations=(), deltas=(), checkpoint={},
@@ -190,7 +193,7 @@ async def test_retiring_a_source_deletes_its_passages(db: Database) -> None:
     assert await _rows(db, "SELECT * FROM source_passages_fts") == []
     assert await _outbox(db) == {identifier: "pending" for identifier in ids}
     assert await _marker(db, "rev-1") is None
-    assert await db.compile_stale_passages() == 0
+    assert (await db.compile_stale_passages()).compiled_revisions == 0
 
 
 async def test_an_access_transition_gives_passages_the_sources_new_access(db: Database) -> None:
@@ -226,10 +229,35 @@ async def test_stale_passages_are_compiled_in_the_background(db: Database) -> No
     await db.db.execute("UPDATE source_observation_revisions SET passage_compiler_version = NULL")
     await db.db.commit()
 
-    assert await db.compile_stale_passages(limit=1) == 1
+    run = await db.compile_stale_passages(limit=1)
 
+    assert (run.compiled_revisions, run.last_unit_id) == (1, "unit-1")
     assert await _passages(db) == stored
-    assert await db.compile_stale_passages() == 0
+    assert await db.compile_stale_passages(after_unit_id="unit-1") == StalePassageRun(0, None)
+    assert (await db.compile_stale_passages()).compiled_revisions == 0
+
+
+async def test_a_unit_that_fails_to_compile_holds_up_no_other(db: Database, monkeypatch) -> None:
+    await db.record_source_projection(_projection("run-1", "rev-1"))
+    await db.record_source_projection(_projection("run-2", "rev-2", unit="unit-2"))
+    await db.db.execute("DELETE FROM source_passages_fts")
+    await db.db.execute("DELETE FROM source_passages")
+    await db.db.execute("UPDATE source_observation_revisions SET passage_compiler_version = NULL")
+    await db.db.commit()
+
+    def compile_or_fail(revision):
+        if revision.id == "rev-1":
+            raise ValueError("this revision cannot be compiled")
+        return compile_source_passages(revision)
+
+    monkeypatch.setattr(passage_rows, "compile_source_passages", compile_or_fail)
+    first = await db.compile_stale_passages(limit=1)
+    second = await db.compile_stale_passages(after_unit_id=first.last_unit_id, limit=1)
+
+    assert (first.compiled_revisions, first.last_unit_id) == (0, "unit-1")
+    assert second.compiled_revisions == 1
+    assert {row[1] for row in await _passages(db)} == {"rev-2"}
+    assert (await _marker(db, "rev-1"), await _marker(db, "rev-2")) == (None, PASSAGE_COMPILER_VERSION)
 
 
 async def test_an_older_compiler_versions_passages_are_compiled_again(db: Database) -> None:
@@ -239,7 +267,7 @@ async def test_an_older_compiler_versions_passages_are_compiled_again(db: Databa
     await db.db.commit()
     await _complete_outbox(db)
 
-    assert await db.compile_stale_passages() == 1
+    assert (await db.compile_stale_passages()).compiled_revisions == 1
 
     assert await _marker(db, "rev-1") == PASSAGE_COMPILER_VERSION
     assert len(await _passages(db)) == 2
@@ -274,7 +302,7 @@ async def test_upgrading_to_source_passages_compiles_them_in_the_background(tmp_
         assert json.loads(str(rows[0][0])) == {"kind": "Notion page", "fields": [["Title", "New name"]]}
         assert await _passages(upgraded) == []
 
-        assert await upgraded.compile_stale_passages() == 1
+        assert (await upgraded.compile_stale_passages()).compiled_revisions == 1
 
         assert [row[4] for row in await _passages(upgraded)] == ["Payroll runs monthly.", "A7 needs two approvers."]
         assert {row[0] for row in await _rows(upgraded, "SELECT title FROM source_passages_fts")} == {
