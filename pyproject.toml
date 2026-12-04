@@ -61,6 +61,7 @@ langfuse = [
     "langfuse>=4.14,<5",
 ]
 dev = [
+    "import-linter>=2.1",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
     "pytest-xdist>=3.6",
@@ -91,3 +92,93 @@ filterwarnings = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+
+[tool.importlinter]
+root_package = "memforge"
+
+# The Memory module sits on top of the core (OSS ADR 0061): retrieval, pipeline,
+# llm and storage never import it, and each layer imports only those below it.
+# ignore_imports lists the imports that broke this order when the contract was
+# introduced. Remove an entry when its import goes; never add one.
+[[tool.importlinter.contracts]]
+name = "The core does not depend on the Memory module"
+type = "layers"
+layers = [
+    "memforge.memory",
+    "memforge.retrieval | memforge.pipeline",
+    "memforge.llm",
+    "memforge.storage",
+]
+ignore_imports = [
+    "memforge.derivation_work -> memforge.llm.batch_runner",
+    "memforge.llm.batch_runner -> memforge.pipeline.bounded_work",
+    "memforge.llm.bindings -> memforge.source_secrets",
+    "memforge.llm.structured_image_delivery -> memforge.pipeline.projection_fragments",
+    "memforge.models -> memforge.memory.evidence",
+    "memforge.pipeline.candidate_evidence -> memforge.memory.evidence",
+    "memforge.pipeline.claim_revision -> memforge.memory.relation_classifier",
+    "memforge.pipeline.evidence_fragments -> memforge.memory.evidence",
+    "memforge.pipeline.evidence_fragments -> memforge.memory.text_view",
+    "memforge.pipeline.package_migration -> memforge.runtime",
+    "memforge.pipeline.projection_evidence -> memforge.memory.evidence",
+    "memforge.pipeline.projection_fragments -> memforge.memory.evidence",
+    "memforge.pipeline.reconciler -> memforge.memory.evidence",
+    "memforge.pipeline.reconciler -> memforge.memory.refinement_verification",
+    "memforge.pipeline.reconciler -> memforge.memory.relation_classifier",
+    "memforge.pipeline.revision_work -> memforge.memory.evidence",
+    "memforge.pipeline.support_reading -> memforge.memory.evidence",
+    "memforge.pipeline.support_relation_coordinator -> memforge.memory.evidence",
+    "memforge.pipeline.support_relation_coordinator -> memforge.memory.relation_classifier",
+    "memforge.pipeline.support_work -> memforge.memory.evidence",
+    "memforge.pipeline.sync -> memforge.memory.engine",
+    "memforge.pipeline.sync -> memforge.memory.lifecycle_plan",
+    "memforge.pipeline.sync -> memforge.memory.lifecycle_planner",
+    "memforge.pipeline.sync -> memforge.memory.project_resolver",
+    "memforge.pipeline.sync -> memforge.memory.store",
+    "memforge.pipeline.sync -> memforge.source_derivation",
+    "memforge.retrieval.vector_metadata -> memforge.memory.index_payloads",
+    "memforge.storage.adapters.protocols -> memforge.memory.evidence",
+    "memforge.storage.adapters.protocols -> memforge.memory.lifecycle_plan",
+    "memforge.storage.adapters.protocols -> memforge.memory.memory_relation",
+    "memforge.storage.adapters.protocols -> memforge.memory.relation_discovery_contract",
+    "memforge.storage.adapters.protocols -> memforge.memory.review_decision",
+    "memforge.storage.adapters.protocols -> memforge.retrieval.filters",
+    "memforge.storage.adapters.protocols -> memforge.retrieval.query_plan",
+    "memforge.storage.adapters.sqlite.factory -> memforge.memory.audit",
+    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.access_predicate",
+    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.filters",
+    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.metadata_text",
+    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.query_plan",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.audit",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.evidence",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.lifecycle_plan",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.memory_relation",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.relation_discovery_contract",
+    "memforge.storage.adapters.sqlite.relational -> memforge.memory.review_decision",
+    "memforge.storage.adapters.sqlite.relational -> memforge.retrieval.access_predicate",
+    "memforge.storage.adapters.sqlite.relational -> memforge.retrieval.filters",
+    "memforge.storage.adapters.sqlite.vector -> memforge.retrieval.access_predicate",
+    "memforge.storage.adapters.sqlite.vector -> memforge.retrieval.vector_index",
+    "memforge.storage.adapters.sqlite.vector -> memforge.retrieval.vector_metadata",
+    "memforge.storage.admin_review -> memforge.memory.lifecycle_plan",
+    "memforge.storage.database -> memforge.evals.offline_evaluation",
+    "memforge.storage.database -> memforge.llm.bindings",
+    "memforge.storage.database -> memforge.local_agent.document_acquisition",
+    "memforge.storage.database -> memforge.local_agent.source_contract",
+    "memforge.storage.database -> memforge.memory.audit",
+    "memforge.storage.database -> memforge.memory.cross_source_conflict_reviews",
+    "memforge.storage.database -> memforge.memory.cross_source_review_conversion",
+    "memforge.storage.database -> memforge.memory.evidence",
+    "memforge.storage.database -> memforge.memory.lifecycle",
+    "memforge.storage.database -> memforge.memory.lifecycle_plan",
+    "memforge.storage.database -> memforge.memory.memory_relation",
+    "memforge.storage.database -> memforge.memory.origin",
+    "memforge.storage.database -> memforge.memory.project_resolver",
+    "memforge.storage.database -> memforge.memory.relation_discovery_contract",
+    "memforge.storage.database -> memforge.memory.review_decision",
+    "memforge.storage.database -> memforge.memory.text_view",
+    "memforge.storage.database -> memforge.pipeline.evidence_fragments",
+    "memforge.storage.database -> memforge.retrieval.access_predicate",
+    "memforge.storage.database -> memforge.retrieval.metadata_text",
+    "memforge.storage.database -> memforge.source_derivation",
+]
