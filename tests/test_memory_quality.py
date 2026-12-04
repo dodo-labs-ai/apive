@@ -1550,7 +1550,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.retrieval.filters import MemoryTimeRange
+    from memforge.storage.filters import MemoryTimeRange
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 

@@ -7,7 +7,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.storage.adapters.context import AccessScope
 from memforge.storage.adapters.protocols import RecentMemoryItem
 

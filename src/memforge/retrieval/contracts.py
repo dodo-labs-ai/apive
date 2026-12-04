@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from memforge.models import SearchResult
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.storage.adapters.context import AccessScope
 

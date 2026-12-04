@@ -57,7 +57,7 @@ from memforge.retrieval.vector_index import (
     settle_memory_vector_index,
     stored_vector_dimension,
 )
-from memforge.storage.adapters.sqlite import SqliteVectorStore, build_sqlite_adapters
+from memforge.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore, build_sqlite_adapters
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, VECTOR_CORPORA
 from memforge.vector_index_errors import REINDEX_NOT_REQUIRED
 
@@ -154,6 +154,7 @@ class VectorIndexes:
         embedding_transport: EmbeddingTransport | None = None,
     ) -> None:
         self._db = db
+        self._passages = SqlitePassageStore(db)
         self._chroma_path = chroma_path
         self._embedding_transport = embedding_transport
 
@@ -404,13 +405,13 @@ class VectorIndexes:
         """Embed every Source Passage into the passage collection and return its verified vector count."""
         index_id = str(record["id"])
         collection, store = await self._create_collection(record, PASSAGE_CORPUS, target)
-        total = await self._db.count_source_passages()
+        total = await self._passages.count()
         indexed = 0
         await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
         after = ""
-        while page := await self._db.list_source_passage_ids(after=after, limit=_BATCH_SIZE):
+        while page := await self._passages.list_ids(after=after, limit=_BATCH_SIZE):
             after = page[-1]
-            items = await self._db.passage_vector_items(page)
+            items = await self._passages.vector_items(page)
             if items:
                 vectors = await embed_documents_for_index(embedding, store, [item.text for item in items])
                 await store.upsert(
@@ -421,7 +422,7 @@ class VectorIndexes:
             indexed += len(items)
             await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
         return await self._verify(
-            record, PASSAGE_CORPUS, collection, target, await self._db.count_source_passages(), progress,
+            record, PASSAGE_CORPUS, collection, target, await self._passages.count(), progress,
         )
 
     async def _create_collection(

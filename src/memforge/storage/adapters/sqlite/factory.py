@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from memforge.storage.database import Database
 from memforge.storage.adapters.sqlite.keyword import SqliteKeywordSearch
+from memforge.storage.adapters.sqlite.passages import SqlitePassageStore
 from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
 from memforge.storage.adapters.sqlite.vector import SqliteVectorStore
 
@@ -18,11 +19,12 @@ __all__ = ["SqliteAdapters", "build_sqlite_adapters"]
 
 @dataclass(frozen=True)
 class SqliteAdapters:
-    """The three adapter handles bound to one datastore."""
+    """The adapter handles bound to one datastore."""
 
     relational: SqliteRelationalStore
     keyword: SqliteKeywordSearch
     vector: SqliteVectorStore
+    passages: SqlitePassageStore
 
 
 def build_sqlite_adapters(
@@ -49,4 +51,5 @@ def build_sqlite_adapters(
         relational=SqliteRelationalStore(db, audit_logger=audit_logger),
         keyword=SqliteKeywordSearch(db),
         vector=vector,
+        passages=SqlitePassageStore(db),
     )

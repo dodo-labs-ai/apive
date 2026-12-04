@@ -17,7 +17,7 @@ from memforge.evals.retrieval.schema import (
 )
 from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from memforge.llm.providers import ResolvedInvocation
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.contracts import MemoryQuery
 from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.sqlite import build_sqlite_adapters

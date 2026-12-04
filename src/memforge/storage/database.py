@@ -23379,7 +23379,7 @@ class Database:
                 return "reindex_lease_lost"
         if await self.count_searchable_memories() != vector_counts[MEMORY_CORPUS]:
             return "memories_changed"
-        if await self.count_source_passages() != vector_counts[PASSAGE_CORPUS]:
+        if await passage_rows.count_passages(self.db) != vector_counts[PASSAGE_CORPUS]:
             return "passages_changed"
         if promote_candidate is not None and not await self._promote_model_candidate_unlocked(
             "embedding",
@@ -23405,33 +23405,10 @@ class Database:
         )
         return None
 
-    async def count_source_passages(self) -> int:
-        """Count the stored Source Passages, each of which has one vector."""
-        async with self.db.execute("SELECT COUNT(*) FROM source_passages") as cursor:
-            row = await cursor.fetchone()
-        return int(row[0])
-
-    async def list_source_passage_ids(self, *, after: str = "", limit: int) -> list[str]:
-        """List the IDs of stored Source Passages in ID order, a page at a time."""
-        async with self.db.execute(
-            "SELECT id FROM source_passages WHERE id > ? ORDER BY id LIMIT ?", (after, limit),
-        ) as cursor:
-            return [str(row["id"]) async for row in cursor]
-
-    async def passage_vector_items(self, passage_ids: Sequence[str]) -> list[passage_rows.PassageVectorItem]:
-        """The embedding text and vector metadata of each stored passage of ``passage_ids``."""
-        return await passage_rows.passage_vector_items(self.db, passage_ids)
-
-    async def list_ready_passage_vector_tasks(
-        self, *, limit: int, max_attempts: int,
-    ) -> list[passage_rows.PassageVectorTask]:
-        """The passages whose vector work is due: pending, or failed with attempts left and its backoff over."""
-        return await passage_rows.ready_vector_tasks(self.db, limit=limit, max_attempts=max_attempts, now=_now_iso())
-
     async def complete_passage_vector_tasks(self, passage_ids: Sequence[str], *, read_at: str) -> None:
         """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``.
 
-        ``read_at`` is a ``passage_vector_read_time`` taken before the drain
+        ``read_at`` is a ``SqlitePassageStore.read_time`` taken before the drain
         read the passages it wrote vectors for.
         """
         async with self._write_transaction():
@@ -23447,10 +23424,6 @@ class Database:
                 self.db, passage_id, error=error, next_attempt_at=next_attempt_at, read_at=read_at,
             )
             await self.db.commit()
-
-    def passage_vector_read_time(self) -> str:
-        """The time stamp that ``complete_passage_vector_tasks`` and ``fail_passage_vector_task`` compare."""
-        return _now_iso()
 
     async def delete_vector_index(self, index_id: str) -> None:
         """Forget an index that is not in use, once its vectors are deleted."""

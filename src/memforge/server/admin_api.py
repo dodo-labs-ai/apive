@@ -210,7 +210,7 @@ from memforge.provenance import (
 )
 from memforge.release import installed_version
 from memforge.retrieval.contracts import MemoryQuery
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
     DefaultRuntimeProvider,

@@ -13,7 +13,7 @@ from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from memforge.retrieval.passage_vectors import PassageVectorDelivery, passage_vector_metadata
 from memforge.retrieval.vector_metadata import embedding_text_hash
 from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.storage.adapters.sqlite import SqliteVectorStore
+from memforge.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore
 from memforge.storage.database import Database
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from tests.embedding_fixture import embedding_invocation, embedding_response
@@ -66,7 +66,7 @@ def provider() -> Provider:
 
 
 def _delivery(db: Database, collection: Any, provider: Provider) -> PassageVectorDelivery:
-    return PassageVectorDelivery(db, SqliteVectorStore(collection), provider.runtime())
+    return PassageVectorDelivery(db, SqlitePassageStore(db), SqliteVectorStore(collection), provider.runtime())
 
 
 def _stored(collection: Any) -> dict[str, tuple[list[float], dict[str, Any]]]:
@@ -77,6 +77,11 @@ def _stored(collection: Any) -> dict[str, tuple[list[float], dict[str, Any]]]:
     }
 
 
+async def _items(db: Database):
+    store = SqlitePassageStore(db)
+    return await store.vector_items(await store.list_ids(limit=10))
+
+
 async def _attempts(db: Database) -> dict[str, tuple[str, int]]:
     return {row[0]: (row[1], row[2]) for row in await _rows(db, "SELECT passage_id, status, attempts FROM passage_vector_outbox")}
 
@@ -84,7 +89,7 @@ async def _attempts(db: Database) -> dict[str, tuple[str, int]]:
 async def test_a_queued_passage_gets_a_vector_with_the_metadata_a_query_filters_on(db, collection, provider) -> None:
     result = await _delivery(db, collection, provider).deliver_once()
 
-    items = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    items = await _items(db)
     assert (result.attempted_tasks, result.delivered_tasks, result.failed_tasks) == (2, 2, 0)
     # One text per call.
     assert sorted(provider.requests) == sorted([item.text] for item in items)
@@ -131,7 +136,7 @@ async def test_a_new_unit_title_embeds_the_passages_again(db, collection, provid
     await _delivery(db, collection, provider).deliver_once()
 
     assert len(provider.requests) == requests + 2
-    items = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    items = await _items(db)
     assert {
         passage_id: metadata["embedding_text_hash"] for passage_id, (_vector, metadata) in _stored(collection).items()
     } == {item.passage_id: embedding_text_hash(item.text) for item in items}
@@ -149,7 +154,7 @@ async def test_a_passage_no_longer_stored_loses_its_vector(db, collection, provi
 
 
 async def test_a_failed_embedding_backs_off_while_the_other_passages_are_delivered(db, collection, provider) -> None:
-    items = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    items = await _items(db)
     failing, delivered = items
     provider.failing = {failing.text}
 
@@ -159,7 +164,7 @@ async def test_a_failed_embedding_backs_off_while_the_other_passages_are_deliver
     assert await _attempts(db) == {failing.passage_id: ("failed", 1), delivered.passage_id: ("completed", 0)}
     assert set(_stored(collection)) == {delivered.passage_id}
     (retry_at,) = (await _rows(db, "SELECT next_attempt_at FROM passage_vector_outbox WHERE status = 'failed'"))[0]
-    assert retry_at > db.passage_vector_read_time()
+    assert retry_at > SqlitePassageStore(db).read_time()
     # The backoff holds the failed work back.
     assert (await _delivery(db, collection, provider).deliver_once()).attempted_tasks == 0
 
@@ -175,7 +180,7 @@ async def test_the_work_waits_while_no_index_can_take_the_vectors(db, collection
     else:
         vector = SqliteVectorStore(collection, index_fingerprint="another-model")
 
-    result = await PassageVectorDelivery(db, vector, provider.runtime()).deliver_once()
+    result = await PassageVectorDelivery(db, SqlitePassageStore(db), vector, provider.runtime()).deliver_once()
 
     assert (result.delivered_tasks, result.failed_tasks) == (0, 0)
     assert result.error_types in {("NoVectorIndex",), ("EmbeddingIndexMismatch",)}
@@ -186,7 +191,7 @@ async def test_work_queued_again_while_the_drain_embeds_stays_pending(db, collec
     async def requeue() -> None:
         provider.before_answer = None
         await db.db.execute(
-            "UPDATE passage_vector_outbox SET updated_at = ?", (db.passage_vector_read_time(),),
+            "UPDATE passage_vector_outbox SET updated_at = ?", (SqlitePassageStore(db).read_time(),),
         )
         await db.db.commit()
 
@@ -199,7 +204,7 @@ async def test_work_queued_again_while_the_drain_embeds_stays_pending(db, collec
 
 
 async def test_passage_vector_metadata_is_the_items_metadata_with_its_text_hash(db) -> None:
-    (item, _other) = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    (item, _other) = await _items(db)
 
     assert passage_vector_metadata(item) == {**item.metadata, "embedding_text_hash": embedding_text_hash(item.text)}
 

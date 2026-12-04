@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_plan import build_lexical_query_plan
 from memforge.retrieval.query_plan import sanitize_fts_query
 from memforge.storage.database import Database

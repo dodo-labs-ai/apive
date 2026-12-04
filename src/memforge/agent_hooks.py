@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from memforge.retrieval.filters import MemoryTimeRange
+from memforge.storage.filters import MemoryTimeRange
 from memforge.storage.adapters.context import AccessScope, allowed_search_statuses
 from memforge.storage.database import Database
 

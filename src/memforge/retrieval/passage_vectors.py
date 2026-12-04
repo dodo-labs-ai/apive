@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from memforge.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
 from memforge.retrieval.vector_metadata import embedding_text_hash
-from memforge.storage.passages import PassageVectorItem
+from memforge.storage.adapters.sqlite.passages import PassageVectorItem, SqlitePassageStore
 from memforge.vector_index_errors import NoVectorIndex
 
 if TYPE_CHECKING:
@@ -67,21 +67,28 @@ class PassageVectorDeliveryResult:
 class PassageVectorDelivery:
     """Deliver the due passage vector work, a bounded slice at a time."""
 
-    def __init__(self, db: "Database", vector: "VectorStore", embedding: EmbeddingRuntime) -> None:
+    def __init__(
+        self,
+        db: "Database",
+        passages: SqlitePassageStore,
+        vector: "VectorStore",
+        embedding: EmbeddingRuntime,
+    ) -> None:
         self._db = db
+        self._passages = passages
         self._vector = vector
         self._embedding = embedding
 
     async def deliver_once(self) -> PassageVectorDeliveryResult:
         """Deliver up to ``PASSAGE_VECTOR_BATCH_SIZE`` passages' due vector work."""
-        tasks = await self._db.list_ready_passage_vector_tasks(
+        tasks = await self._passages.ready_vector_tasks(
             limit=PASSAGE_VECTOR_BATCH_SIZE,
             max_attempts=PASSAGE_VECTOR_MAX_ATTEMPTS,
         )
         if not tasks:
             return PassageVectorDeliveryResult()
-        read_at = self._db.passage_vector_read_time()
-        items = {item.passage_id: item for item in await self._db.passage_vector_items([t.passage_id for t in tasks])}
+        read_at = self._passages.read_time()
+        items = {item.passage_id: item for item in await self._passages.vector_items([t.passage_id for t in tasks])}
         delivered: list[str] = []
         failed = 0
         error_types: list[str] = []

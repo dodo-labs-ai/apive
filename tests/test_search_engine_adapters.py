@@ -14,7 +14,7 @@ from memforge.retrieval.contracts import MemoryQuery
 from memforge.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
 from memforge.llm.structured import RerankResponse, StructuredLlmError
 from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_plan import build_lexical_query_plan
 from memforge.memory.search import MemorySearch, _quoted_identity_query
 from memforge.retrieval.search import SearchEngine

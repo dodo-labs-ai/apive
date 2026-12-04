@@ -4230,6 +4230,7 @@ def maintenance_reindex(ctx, mode: str):
         from memforge.llm.providers import ModelConfigError
         from memforge.model_settings import ModelSettings
         from memforge.runtime import DefaultRuntimeProvider
+        from memforge.storage.adapters.sqlite import SqlitePassageStore
 
         config: AppConfig = ctx.obj["config"]
         settings = ModelSettings(config, DefaultRuntimeProvider())
@@ -4237,7 +4238,7 @@ def maintenance_reindex(ctx, mode: str):
         try:
             view = await settings.vector_index(db)
             searchable = await db.count_searchable_memories()
-            passages = await db.count_source_passages()
+            passages = await SqlitePassageStore(db).count()
             in_use = view.in_use
             table = Table(title="Vector index", show_header=False)
             table.add_column("Setting", style="bold")

@@ -34,7 +34,7 @@ from memforge.memory.memory_relation_reader import (
     relation_role,
 )
 from memforge.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
-from memforge.retrieval.filters import MemoryTimeRange
+from memforge.storage.filters import MemoryTimeRange
 from memforge.retrieval.search import SearchEngine
 from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope

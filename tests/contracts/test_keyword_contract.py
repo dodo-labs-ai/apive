@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.retrieval.filters import MemorySourceFilter
+from memforge.storage.filters import MemorySourceFilter
 from memforge.storage.adapters.protocols import KeywordSearch
 
 from tests.contracts._support import (

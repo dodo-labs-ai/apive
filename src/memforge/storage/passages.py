@@ -111,80 +111,19 @@ class _UnitContext:
     owner_user_id: str | None
 
 
-@dataclass(frozen=True, slots=True)
-class PassageVectorItem:
-    """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""
+async def count_passages(conn: aiosqlite.Connection) -> int:
+    """Count the stored Source Passages."""
 
-    passage_id: str
-    text: str
-    metadata: dict[str, str]
-
-
-def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
-    """The text a passage is embedded and indexed as: the Unit title, the heading path, then the body."""
-
-    return "\n".join(part for part in (title, HEADING_SEPARATOR.join(heading_path), body) if part)
+    async with conn.execute("SELECT COUNT(*) FROM source_passages") as cursor:
+        row = await cursor.fetchone()
+    return int(row[0])
 
 
-async def passage_vector_items(conn: aiosqlite.Connection, passage_ids: Sequence[str]) -> list[PassageVectorItem]:
-    """The vector input of each stored passage of ``passage_ids``; a deleted passage has none."""
+def unit_title_text(title_json: object) -> str:
+    """The rendered Unit title stored as ``title_json``; empty for a Unit with no title."""
 
-    async with conn.execute(
-        """SELECT p.id, p.source_id, p.heading_path_json, p.body, p.document_time, p.visibility,
-                  p.owner_user_id, p.project_key, u.title_json
-             FROM source_passages p
-             JOIN source_units u ON u.id = p.source_unit_id
-            WHERE p.id IN (SELECT value FROM json_each(?))
-            ORDER BY p.id""",
-        (json.dumps(list(passage_ids)),),
-    ) as cursor:
-        rows = await cursor.fetchall()
-    items: list[PassageVectorItem] = []
-    for row in rows:
-        title = _unit_title_from_json(row["title_json"])
-        metadata = {
-            "source_id": str(row["source_id"]),
-            "project_key": str(row["project_key"]),
-            "visibility": str(row["visibility"]),
-        }
-        if row["owner_user_id"] is not None:
-            metadata["owner_user_id"] = str(row["owner_user_id"])
-        if row["document_time"] is not None:
-            metadata["document_time"] = str(row["document_time"])
-        items.append(PassageVectorItem(
-            passage_id=str(row["id"]),
-            text=passage_embedding_text(
-                render_unit_title(title) if title is not None else "",
-                json.loads(row["heading_path_json"]),
-                str(row["body"]),
-            ),
-            metadata=metadata,
-        ))
-    return items
-
-
-@dataclass(frozen=True, slots=True)
-class PassageVectorTask:
-    """One passage's due vector work, and how many attempts at it have failed."""
-
-    passage_id: str
-    attempts: int
-
-
-async def ready_vector_tasks(
-    conn: aiosqlite.Connection, *, limit: int, max_attempts: int, now: str,
-) -> list[PassageVectorTask]:
-    """The passages whose vector work is due, oldest first."""
-
-    async with conn.execute(
-        """SELECT passage_id, attempts FROM passage_vector_outbox
-            WHERE status = 'pending'
-               OR (status = 'failed' AND attempts < ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
-            ORDER BY created_at, passage_id
-            LIMIT ?""",
-        (max_attempts, now, limit),
-    ) as cursor:
-        return [PassageVectorTask(passage_id=str(row[0]), attempts=int(row[1])) async for row in cursor]
+    title = _unit_title_from_json(title_json)
+    return render_unit_title(title) if title is not None else ""
 
 
 async def complete_vector_tasks(conn: aiosqlite.Connection, passage_ids: Sequence[str], *, read_at: str) -> None:

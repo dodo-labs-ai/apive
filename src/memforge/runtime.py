@@ -89,7 +89,7 @@ from memforge.source_activity import (
     SourceSyncHeartbeat,
 )
 from memforge.storage.document_store import LocalDocumentStore
-from memforge.storage.adapters.sqlite import SqliteAdapters, SqliteVectorStore, build_sqlite_adapters
+from memforge.storage.adapters.sqlite import SqliteAdapters, SqlitePassageStore, SqliteVectorStore, build_sqlite_adapters
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from memforge.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
 
@@ -1283,7 +1283,8 @@ class SourceSyncWorker:
         try:
             if vector_indexes(self.runtime_provider, self.db, self.config) is None:
                 return False
-            if not await self.db.list_ready_passage_vector_tasks(limit=1, max_attempts=PASSAGE_VECTOR_MAX_ATTEMPTS):
+            passages = SqlitePassageStore(self.db)
+            if not await passages.ready_vector_tasks(limit=1, max_attempts=PASSAGE_VECTOR_MAX_ATTEMPTS):
                 return False
             if self._vector_runtime is None:
                 self._vector_runtime = await self._build_runtime()
@@ -1293,6 +1294,7 @@ class SourceSyncWorker:
                 return False
             delivery = PassageVectorDelivery(
                 self.db,
+                passages,
                 _vector_store_in_use(self.db, self.config.storage.chroma_path, PASSAGE_CORPUS),
                 embedding,
             )

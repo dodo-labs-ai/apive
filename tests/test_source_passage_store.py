@@ -47,24 +47,24 @@ async def db(tmp_path):
 
 def _projection(
     run_id: str, revision_id: str | None, content: str = GUIDE, *, title: str = "Payroll guide",
-    unit: str = "unit-1",
+    unit: str = "unit-1", source_id: str = "src-1", observed_at: str = "2026-07-01T00:00:00Z",
 ) -> SourceProjection:
     """One Notion page whose body is ``content``; with no revision the page holds no body."""
 
     observation = SourceObservation(
-        id=f"obs-{unit}", source_id="src-1", source_unit_id=unit, observation_type="page_body",
+        id=f"obs-{unit}", source_id=source_id, source_unit_id=unit, observation_type="page_body",
         provider_key=f"{unit}:body", locator={},
     )
     revisions = () if revision_id is None else (SourceObservationRevision(
         id=revision_id, observation_id=observation.id, semantic_hash=revision_id, content=content,
-        observed_at="2026-07-01T00:00:00Z", evidence_profile=MARKDOWN_STRUCTURAL_PROFILE,
+        observed_at=observed_at, evidence_profile=MARKDOWN_STRUCTURAL_PROFILE,
     ),)
     return SourceProjection(
-        run_id=run_id, source_id="src-1", source_type="notion", scope={},
+        run_id=run_id, source_id=source_id, source_type="notion", scope={},
         coverage=ProjectionCoverage.COMPLETE_SNAPSHOT,
         observations=(observation,) if revisions else (),
         observation_revisions=revisions,
-        source_units=(SourceUnit(id=unit, source_id="src-1", unit_type="notion_page", provider_key=unit),),
+        source_units=(SourceUnit(id=unit, source_id=source_id, unit_type="notion_page", provider_key=unit),),
         source_unit_revisions=(SourceUnitRevision(
             id=f"unitrev-{run_id}", source_unit_id=unit, semantic_hash=f"unit-{revision_id}",
             observation_revision_ids=tuple(revision.id for revision in revisions),

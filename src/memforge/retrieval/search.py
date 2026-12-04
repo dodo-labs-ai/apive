@@ -12,7 +12,7 @@ from typing import Any
 
 from memforge.config import DEFAULT_SEARCH_TOP_K, RetrievalConfig
 from memforge.retrieval.contracts import MemoryQuery, MemoryRanking, RetrievalQuery
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_embedding import QueryEmbedder
 from memforge.storage.adapters.context import AccessScope, local_owner_scope
 

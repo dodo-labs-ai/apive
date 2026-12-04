@@ -34,6 +34,7 @@ from memforge.scheduler import SyncScheduler
 from memforge.server.admin_api import create_admin_app
 from memforge.source_activity import SourceActivityConflict, SourceActivityKind
 from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
+from memforge.storage.adapters.sqlite import SqlitePassageStore
 from memforge.storage.database import Database
 from memforge.vector_index_errors import ReindexInProgress, is_reindex_refusal
 from tests.test_vector_index import (
@@ -58,7 +59,7 @@ async def _passages_of_a_page(db: Database) -> None:
         "src-1", "notion", "Handbook", "{}", "workspace", "alice", created_by_user_id="alice",
     )
     await db.record_source_projection(_projection("run-1", "rev-1"))
-    assert await db.count_source_passages() == 2
+    assert await SqlitePassageStore(db).count() == 2
 
 
 def _rebuilt_collection_names(profile) -> list[str]:
@@ -1208,7 +1209,8 @@ async def test_the_worker_fills_the_passage_collection_of_the_index_in_use(db, c
 
     assert await worker.process_passage_vector_delivery_once() is True
 
-    items = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    store = SqlitePassageStore(db)
+    items = await store.vector_items(await store.list_ids(limit=10))
     in_use = await db.get_active_vector_index()
     assert _stored_vectors(config.storage.chroma_path, in_use["collections"][PASSAGE_CORPUS]["collection_name"]) == {
         item.passage_id: models.vector("openai/embed-a", item.text) for item in items
@@ -1229,7 +1231,8 @@ async def test_a_reindex_embeds_every_source_passage_into_its_passage_collection
     assert (passages["collection_name"], passages["item_count"], passages["vector_count"]) == (
         f"passages-{PROFILE_B.fingerprint[:32]}", 2, 2,
     )
-    items = await db.passage_vector_items(await db.list_source_passage_ids(limit=10))
+    store = SqlitePassageStore(db)
+    items = await store.vector_items(await store.list_ids(limit=10))
     stored = chromadb.PersistentClient(path=config.storage.chroma_path).get_collection(passages["collection_name"]).get(
         include=["embeddings", "metadatas"],
     )

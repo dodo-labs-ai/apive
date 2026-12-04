@@ -37,7 +37,7 @@ from memforge.memory.search_rerank import MemoryReranker
 from memforge.memory.search_types import ChannelResults, GraphContribution, RankedCandidate
 from memforge.models import Memory, MemoryRelationContext, SHARED_PROJECT_KEY, SearchResult
 from memforge.retrieval.contracts import MemoryQuery, RetrievalQuery
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange, MemoryTimeRangeType
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange, MemoryTimeRangeType
 from memforge.retrieval.intents import (
     RankedRetrievalIntent,
     fusion_weights,
