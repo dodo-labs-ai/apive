@@ -20,8 +20,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from memforge.config import RetrievalConfig
-from memforge.llm.batch_runner import ItemFailure, LlmBatchRunner, LlmRequest
-from memforge.llm.structured import RerankResponse
 from memforge.memory.memory_relation_reader import (
     RelationGraph,
     is_outdated,
@@ -35,6 +33,8 @@ from memforge.memory.recent_listing import (
     encode_recent_listing_cursor,
     recent_listing_fingerprint,
 )
+from memforge.memory.search_rerank import MemoryReranker
+from memforge.memory.search_types import ChannelResults, GraphContribution, RankedCandidate
 from memforge.models import Memory, MemoryRelationContext, SHARED_PROJECT_KEY, SearchResult
 from memforge.retrieval.contracts import MemoryQuery, RetrievalQuery
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
@@ -60,6 +60,8 @@ from memforge.storage.adapters.protocols import (
     EntityLinkCandidate,
     KeywordCandidate,
     KeywordSearch,
+    RecentMemoryItem,
+    RecentMemoryPage,
     RelationalStore,
     VectorStore,
 )
@@ -98,40 +100,6 @@ _MAX_QUOTED_IDENTITY_LENGTH = 256
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class _RankedCandidate:
-    """Intermediate result used during fusion and ranking."""
-
-    memory_id: str
-    rrf_score: float = 0.0
-    final_score: float = 0.0
-    updated_at: datetime | None = None
-    project_key: str | None = None
-    repo_identifier: str | None = None
-    retrieval_evidence: dict[str, Any] | None = None
-
-
-@dataclass(frozen=True)
-class _GraphContribution:
-    memory_id: str
-    rank: int
-    multiplier: float
-    entity_id: int
-
-
-@dataclass
-class _ChannelResults:
-    """What each Memory channel returned for one query."""
-
-    names: list[str]
-    lexical_plan: LexicalQueryPlan
-    vector_results: list[tuple[str, float]] = field(default_factory=list)
-    content_results: list[tuple[str, float]] = field(default_factory=list)
-    metadata_hits: list[KeywordCandidate] = field(default_factory=list)
-    metadata_evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
-    graph_contributions: dict[str, _GraphContribution] = field(default_factory=dict)
 
 
 def _affinity_penalty(project_key: str | None, scope: AccessScope) -> float:
@@ -227,10 +195,10 @@ def _weighted_rrf_fusion(
     vector_results: list[tuple[str, float]],
     content_results: list[tuple[str, float]],
     metadata_results: list[tuple[str, float]],
-    graph_contributions: dict[str, _GraphContribution],
+    graph_contributions: dict[str, GraphContribution],
     intent: RankedRetrievalIntent,
     k: int,
-) -> list[_RankedCandidate]:
+) -> list[RankedCandidate]:
     weights = fusion_weights(intent)
     fused = weighted_reciprocal_rank_fusion(
         channels={
@@ -260,7 +228,7 @@ def _weighted_rrf_fusion(
         k=k,
     )
     return [
-        _RankedCandidate(
+        RankedCandidate(
             memory_id=item.item_id,
             rrf_score=item.score,
             retrieval_evidence={
@@ -308,7 +276,7 @@ def _entity_link_candidate_payload(candidate: EntityLinkCandidate) -> dict[str, 
 class MemoryRankingResult:
     """The ordered Memory window of one query, with what its cards need."""
 
-    candidates: list[_RankedCandidate]
+    candidates: list[RankedCandidate]
     relation_graph: RelationGraph
     total_candidates: int
     diagnostics: Mapping[str, Any]
@@ -343,7 +311,7 @@ class MemorySearch:
     config : RetrievalConfig
         Tuning knobs (``rrf_k``, ``recency_half_life_days``, etc.).
     structured_llm_client : Any | None
-        Optional cross-encoder reranking client.
+        The LLM client of the config-gated rerank.
     """
 
     def __init__(
@@ -358,7 +326,7 @@ class MemorySearch:
         self._keyword = keyword
         self._vector = vector
         self._config = config
-        self._structured_llm_client = structured_llm_client
+        self._reranker = MemoryReranker(relational, config, structured_llm_client)
 
     # ==================================================================
     # Listing
@@ -380,13 +348,7 @@ class MemorySearch:
         key. It is not a database MVCC snapshot: concurrent or late-arriving
         source changes are intentionally observed by a new listing.
         """
-        if time_range.after is None or time_range.before is None:
-            raise ValueError("recent-memory listing requires start_at and end_at")
-        if time_range.after >= time_range.before:
-            raise ValueError("recent-memory listing requires start_at before end_at")
-        if page_size < 1 or page_size > 50:
-            raise ValueError("page_size must be from 1 to 50")
-
+        _validate_recent_listing(time_range, page_size)
         scope = scope or local_owner_scope()
         if scope.allowed_statuses != ("active",):
             scope = replace(scope, allowed_statuses=("active",))
@@ -398,13 +360,11 @@ class MemorySearch:
             memory_types=normalized_types,
             scope=scope,
         )
-
         if cursor is None:
             listing_watermark = datetime.now(timezone.utc)
             after = None
         else:
             listing_watermark, after = decode_recent_listing_cursor(cursor, fingerprint=fingerprint)
-
         page = await self._relational.list_recent_memory_ids(
             normalized_filter,
             time_range,
@@ -414,18 +374,29 @@ class MemorySearch:
             after=after,
             limit=page_size,
         )
-        ids = [item.memory_id for item in page.items]
+        results = await self._recent_listing_cards(page.items, page_size, scope)
+        return _recent_listing_response(
+            page, results, time_range, page_size, listing_watermark=listing_watermark, fingerprint=fingerprint
+        )
+
+    async def _recent_listing_cards(
+        self,
+        items: Sequence[RecentMemoryItem],
+        page_size: int,
+        scope: AccessScope,
+    ) -> list[dict[str, Any]]:
+        """The cards of a listing page, in listing order, each with when it matched."""
         ranked = [
-            _RankedCandidate(
+            RankedCandidate(
                 memory_id=item.memory_id,
                 final_score=float(page_size - index),
                 updated_at=item.sort_at,
             )
-            for index, item in enumerate(page.items)
+            for index, item in enumerate(items)
         ]
-        enriched_results = await self._enrich_results(ids, ranked, scope=scope)
+        enriched_results = await self._enrich_results([item.memory_id for item in items], ranked, scope=scope)
         matched_at_by_memory_id = {
-            item.memory_id: item.sort_at.astimezone(timezone.utc).isoformat() for item in page.items
+            item.memory_id: item.sort_at.astimezone(timezone.utc).isoformat() for item in items
         }
         results: list[dict[str, Any]] = []
         for result in enriched_results:
@@ -433,32 +404,7 @@ class MemorySearch:
             payload.pop("relevance_score", None)
             payload["matched_at"] = matched_at_by_memory_id[result.memory_id]
             results.append(payload)
-        next_cursor = None
-        if page.has_more and page.items:
-            next_cursor = encode_recent_listing_cursor(
-                fingerprint=fingerprint,
-                listing_watermark=listing_watermark,
-                after=page.items[-1],
-            )
-        return {
-            "results": results,
-            "result_kind": "current_memories",
-            "is_changelog": False,
-            "time_field": time_range.date_type,
-            "resolved_window": {
-                "start_at": time_range.after.astimezone(timezone.utc).isoformat(),
-                "end_at": time_range.before.astimezone(timezone.utc).isoformat(),
-            },
-            "listing_watermark": listing_watermark.isoformat(),
-            "cursor_kind": "keyset",
-            "consistency": "request_bound_watermark_not_mvcc_snapshot",
-            "total_candidates": page.total_count,
-            "candidate_count_kind": "exact",
-            "count_scope": "current_page_read",
-            "limit": page_size,
-            "has_more": page.has_more,
-            "next_cursor": next_cursor,
-        }
+        return results
 
     async def list_by_source_and_time(
         self,
@@ -487,7 +433,7 @@ class MemorySearch:
             memory_types=options.memory_types,
         )
         ranked = [
-            _RankedCandidate(memory_id=memory_id, rrf_score=float(limit - index), final_score=float(limit - index))
+            RankedCandidate(memory_id=memory_id, rrf_score=float(limit - index), final_score=float(limit - index))
             for index, memory_id in enumerate(ids)
         ]
         results = await self._enrich_results(ids, ranked, scope=scope)
@@ -557,7 +503,7 @@ class MemorySearch:
         total_candidates = len(fused)
 
         ranked = await self._apply_ranking(fused, scope=scope)
-        ranked = await self._rerank_with_llm(query.text, ranked)
+        ranked = await self._reranker.rerank(query.text, ranked)
 
         relation_graph = await load_relation_graph(
             self._relational,
@@ -642,7 +588,7 @@ class MemorySearch:
         requested_intent: RankedRetrievalIntent | None,
         analysis: QueryAnalysis,
         graph_candidates: list[EntityLinkCandidate],
-    ) -> _ChannelResults:
+    ) -> ChannelResults:
         """Run the active channels in parallel and collect what each returned."""
         memory_types = list(options.memory_types) or None
         lexical_plan = build_lexical_query_plan(query.text)
@@ -685,7 +631,7 @@ class MemorySearch:
             ))
             names.append("graph")
 
-        collected = _ChannelResults(names=names, lexical_plan=lexical_plan)
+        collected = ChannelResults(names=names, lexical_plan=lexical_plan)
         for name, result in zip(names, await asyncio.gather(*tasks, return_exceptions=True)):
             if isinstance(result, BaseException):
                 logger.error("Channel %s failed: %s", name, result, exc_info=result)
@@ -860,8 +806,8 @@ class MemorySearch:
     def _graph_contributions(
         graph_candidates: list[EntityLinkCandidate],
         per_entity_results: list[Any],
-    ) -> dict[str, _GraphContribution]:
-        contributions: dict[str, _GraphContribution] = {}
+    ) -> dict[str, GraphContribution]:
+        contributions: dict[str, GraphContribution] = {}
         for candidate, result in zip(graph_candidates, per_entity_results):
             if isinstance(result, BaseException):
                 logger.error("Graph channel failed for entity %s: %s", candidate.entity_id, result, exc_info=result)
@@ -880,7 +826,7 @@ class MemorySearch:
                     -existing.rank,
                     -existing.entity_id,
                 ):
-                    contributions[memory_id] = _GraphContribution(
+                    contributions[memory_id] = GraphContribution(
                         memory_id=memory_id,
                         rank=rank,
                         multiplier=multiplier,
@@ -890,7 +836,7 @@ class MemorySearch:
 
     @staticmethod
     def _attach_retrieval_evidence(
-        candidates: list[_RankedCandidate],
+        candidates: list[RankedCandidate],
         metadata_evidence: dict[str, dict[str, Any]],
     ) -> None:
         for candidate in candidates:
@@ -903,9 +849,9 @@ class MemorySearch:
 
     async def _filter_candidates_by_status(
         self,
-        candidates: list[_RankedCandidate],
+        candidates: list[RankedCandidate],
         scope: AccessScope,
-    ) -> list[_RankedCandidate]:
+    ) -> list[RankedCandidate]:
         """Apply the source-of-truth visibility re-check after channel fusion."""
         if not candidates:
             return []
@@ -920,10 +866,10 @@ class MemorySearch:
 
     async def _apply_ranking(
         self,
-        candidates: list[_RankedCandidate],
+        candidates: list[RankedCandidate],
         *,
         scope: AccessScope,
-    ) -> list[_RankedCandidate]:
+    ) -> list[RankedCandidate]:
         """Apply recency-weighted final ranking with the cross-project penalty.
 
         ``final_score = max(0, w_rrf * rrf_normalized + w_recency * recency - penalty)``
@@ -974,113 +920,13 @@ class MemorySearch:
         return candidates
 
     # ==================================================================
-    # Cross-encoder reranking (config-gated)
-    # ==================================================================
-
-    async def _rerank_with_llm(
-        self,
-        query: str,
-        candidates: list[_RankedCandidate],
-    ) -> list[_RankedCandidate]:
-        """Rerank top candidates using an LLM cross-encoder pass.
-
-        Scores each (query, memory) pair independently, resolving RRF
-        channel-count bias by evaluating actual relevance regardless of
-        which channel found the result.
-
-        Requires ``retrieval.enable_reranking = true`` in config.
-        Uses Claude Haiku by default (~200ms, ~$0.001/query).
-        """
-        if not self._config.enable_reranking:
-            return candidates
-
-        rerank_n = min(len(candidates), self._config.rerank_candidates)
-        to_rerank = candidates[:rerank_n]
-        remainder = candidates[rerank_n:]
-
-        # Fetch memory content for each candidate
-        id_to_content: dict[str, str] = {}
-        for c in to_rerank:
-            try:
-                mem = await self._relational.get_memory(c.memory_id)
-                if mem:
-                    id_to_content[c.memory_id] = mem.content
-            except Exception:
-                pass
-
-        if not id_to_content:
-            return candidates
-
-        # Build the reranking prompt
-        numbered = []
-        idx_to_id: dict[int, str] = {}
-        for i, c in enumerate(to_rerank):
-            content = id_to_content.get(c.memory_id, "")
-            if content:
-                numbered.append(_rerank_memory_card(i, content, c.retrieval_evidence))
-                idx_to_id[i] = c.memory_id
-
-        if not numbered:
-            return candidates
-
-        prompt = (
-            f"Rank these memories by relevance to the query. "
-            f"Return ONLY a JSON object with a ranking array of memory numbers in order, most relevant first.\n\n"
-            f"Query: {query}\n\n"
-            f"Memories:\n" + "\n".join(numbered) + "\n\n"
-            'Return format: {"ranking": [3, 0, 7, 1]}'
-        )
-
-        if self._structured_llm_client is None:
-            return candidates
-        try:
-            # The ranking is one indivisible request; any failure keeps the fused order.
-            response = await LlmBatchRunner(self._structured_llm_client, model=self._config.rerank_model).run_one(
-                LlmRequest(prompt, RerankResponse),
-                call=self._structured_llm_client.rerank_memories,
-            )
-            if isinstance(response, ItemFailure):
-                logger.warning(
-                    "LLM reranking failed (%s), falling back to RRF ranking", response.error_code,
-                    exc_info=response.error,
-                )
-                return candidates
-            ranking = response.ranking
-
-            # Rebuild candidate list in LLM-ranked order
-            id_to_candidate = {c.memory_id: c for c in to_rerank}
-            reranked: list[_RankedCandidate] = []
-            seen: set[str] = set()
-
-            for idx in ranking:
-                if isinstance(idx, int) and idx in idx_to_id:
-                    mid = idx_to_id[idx]
-                    if mid in id_to_candidate and mid not in seen:
-                        c = id_to_candidate[mid]
-                        c.final_score = 1.0 - (len(reranked) * 0.01)  # preserve order
-                        reranked.append(c)
-                        seen.add(mid)
-
-            # Append any candidates the LLM didn't rank
-            for c in to_rerank:
-                if c.memory_id not in seen:
-                    reranked.append(c)
-
-            reranked.extend(remainder)
-            return reranked
-
-        except Exception:
-            logger.warning("LLM reranking failed, falling back to RRF ranking", exc_info=True)
-            return candidates
-
-    # ==================================================================
     # Result enrichment
     # ==================================================================
 
     async def _enrich_results(
         self,
         memory_ids: list[str],
-        ranked: list[_RankedCandidate],
+        ranked: list[RankedCandidate],
         *,
         scope: AccessScope,
         relation_graph: RelationGraph | None = None,
@@ -1244,31 +1090,51 @@ def _best_metadata_evidence(hits: list[KeywordCandidate]) -> dict[str, dict[str,
     }
 
 
-def _rerank_memory_card(
-    index: int,
-    content: str,
-    retrieval_evidence: dict[str, Any] | None,
-) -> str:
-    card = f"{index}. Memory: {content}"
-    metadata_evidence = (retrieval_evidence or {}).get("metadata_lexical")
-    if not metadata_evidence:
-        return card
-    evidence_lines = []
-    matched_texts = metadata_evidence.get("matched_text") or []
-    if matched_texts:
-        evidence_lines.append("metadata: " + " || ".join(str(text) for text in matched_texts[:3]))
-    source_refs = metadata_evidence.get("source_refs") or []
-    if source_refs:
-        refs = [
-            f"{ref.get('source_type')}:{ref.get('doc_id')}"
-            for ref in source_refs[:3]
-            if isinstance(ref, dict)
-        ]
-        if refs:
-            evidence_lines.append("source_refs: " + ", ".join(refs))
-    if evidence_lines:
-        return card + "\n   Retrieval evidence: " + " ; ".join(evidence_lines)
-    return card
+def _validate_recent_listing(time_range: MemoryTimeRange, page_size: int) -> None:
+    if time_range.after is None or time_range.before is None:
+        raise ValueError("recent-memory listing requires start_at and end_at")
+    if time_range.after >= time_range.before:
+        raise ValueError("recent-memory listing requires start_at before end_at")
+    if page_size < 1 or page_size > 50:
+        raise ValueError("page_size must be from 1 to 50")
+
+
+def _recent_listing_response(
+    page: RecentMemoryPage,
+    results: list[dict[str, Any]],
+    time_range: MemoryTimeRange,
+    page_size: int,
+    *,
+    listing_watermark: datetime,
+    fingerprint: str,
+) -> dict[str, Any]:
+    """The listing response of one page, with the keyset cursor of the next."""
+    next_cursor = None
+    if page.has_more and page.items:
+        next_cursor = encode_recent_listing_cursor(
+            fingerprint=fingerprint,
+            listing_watermark=listing_watermark,
+            after=page.items[-1],
+        )
+    return {
+        "results": results,
+        "result_kind": "current_memories",
+        "is_changelog": False,
+        "time_field": time_range.date_type,
+        "resolved_window": {
+            "start_at": time_range.after.astimezone(timezone.utc).isoformat(),
+            "end_at": time_range.before.astimezone(timezone.utc).isoformat(),
+        },
+        "listing_watermark": listing_watermark.isoformat(),
+        "cursor_kind": "keyset",
+        "consistency": "request_bound_watermark_not_mvcc_snapshot",
+        "total_candidates": page.total_count,
+        "candidate_count_kind": "exact",
+        "count_scope": "current_page_read",
+        "limit": page_size,
+        "has_more": page.has_more,
+        "next_cursor": next_cursor,
+    }
 
 
 def _compute_freshness(
