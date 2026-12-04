@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A Jira issue whose description or comment has crossing wiki formatting
+  markers, such as `_a -b_ c-`, now syncs. Jira renders them as overlapping
+  HTML elements, which MemForge now reads as browsers do instead of failing the
+  issue. Issues that already synced read exactly as before.
+
 ## 0.2.0b7 - 2026-12-04
 
 - Requests to sources, from the local daemon or the server, and the server's
