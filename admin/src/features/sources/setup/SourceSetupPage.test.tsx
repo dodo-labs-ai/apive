@@ -88,6 +88,10 @@ async function bodyOf(calls: Request[], method: string, path: string): Promise<u
   return requestsTo(calls, method, path).at(-1)!.clone().json();
 }
 
+/**
+ * Presses Next. Next opens the following step only once its check answers, so a caller waits for that step to show
+ * before pressing Next again: a second press can otherwise land on the step being left.
+ */
 async function next() {
   await userEvent.click(screen.getByRole("button", { name: "Next" }));
 }
@@ -1569,6 +1573,7 @@ test("Create source with a token typed before the site was known opens the card 
   await userEvent.type(within(await screen.findByRole("region", { name: "Your computer" })).getByLabelText("Personal Access Token"), "typed-token-123");
   await userEvent.type(screen.getByLabelText("Repository URL"), HANDBOOK_REPO);
   await next();
+  await screen.findByLabelText("Folders or Files");
   siteNamed = true;
   await createNamed("Handbook");
 
@@ -2546,6 +2551,7 @@ test("Create returns to step 1 when Site URL was changed since to a site that do
   await pasteSiteUrl(DOCS_PAGE);
   await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT));
   await next();
+  await screen.findByRole("heading", { name: "Pages to sync" });
   await next();
   expect(await screen.findByLabelText("Source name")).toBeInTheDocument();
 
@@ -2580,6 +2586,7 @@ test("a create the server refuses because the site no longer opens shows the sit
   await pasteSiteUrl(DOCS_PAGE);
   await waitFor(() => expect(screen.getByLabelText("Site URL")).toHaveValue(DOCS_ROOT));
   await next();
+  await screen.findByRole("heading", { name: "Pages to sync" });
   await createNamed("Handbook");
 
   expect(await screen.findByText("This site needs a sign-in")).toBeInTheDocument();
