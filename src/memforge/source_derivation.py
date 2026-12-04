@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memforge.memory.text_view import TextEvidenceView
+from memforge.text_view import TextEvidenceView
 
 import hashlib
 import json
@@ -17,12 +17,8 @@ from typing import Any, Protocol
 from memforge.llm.failure_trace import failure_trace_context
 from memforge.derivation_work import DerivationWorkStore
 from memforge.models import ContentItem, DocumentRecord, MemoryExtractionResult, RawMemory, SourceUnitInput
-from memforge.memory.evidence import (
-    EvidencePartKind,
-    EvidenceRole,
-    ResolvedEvidencePart,
-    ResolvedEvidenceSelection,
-)
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
 from memforge.evals.agent_evaluation import (
     AgentAssessment,
     AgentAssessmentSink,

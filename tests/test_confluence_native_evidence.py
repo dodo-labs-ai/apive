@@ -6,7 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.pipeline.evidence_fragments import build_revision_fragment_index
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.projection_fragments import SupportRevalidationLimitation

@@ -9,8 +9,9 @@ from enum import Enum
 from hashlib import sha256
 from typing import Any, Generic, Mapping, Protocol, TypeVar
 
+from memforge.evidence_role import EvidenceRole
 from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.memory.text_view import TextEvidenceView
+from memforge.text_view import TextEvidenceView
 
 
 CandidateT = TypeVar("CandidateT")
@@ -74,14 +75,6 @@ class EvidenceContentProvenance(str, Enum):
     # readable; nothing records new Units with it.
     LEGACY_LIMITED = "legacy_limited"
     NO_EXCERPT = "no_excerpt"
-
-
-class EvidenceRole(str, Enum):
-    """How a revision-pinned source reference contributes to one claim."""
-
-    PRIMARY = "primary"
-    REQUIRED = "required"
-    CONTEXT = "context"
 
 
 EVIDENCE_UNIT_SUPPORT_SCOPE = "evidence-unit-set-v2"

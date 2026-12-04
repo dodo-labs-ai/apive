@@ -15,7 +15,8 @@ from memforge.derivation_work import payload_hash
 from memforge.llm.batch_runner import RequestTooLarge
 from memforge.llm.relation_catalog import RequestCatalog
 from memforge.llm.structured_images import StructuredLlmImage
-from memforge.memory.evidence import EvidencePartKind, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind
 from memforge.models import RawMemory
 
 _REF_PREFIX_BY_ROLE = {EvidenceRole.PRIMARY: "PRM", EvidenceRole.REQUIRED: "REQ"}

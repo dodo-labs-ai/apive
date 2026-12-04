@@ -14,6 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MEMFORGE_BASE_DIR=/data \
     MEMFORGE_ADMIN_API_PORT=8765 \
     MEMFORGE_CORS_ORIGINS=http://localhost:5174,http://127.0.0.1:5174 \
+    TIKTOKEN_CACHE_DIR=/app/tiktoken \
     PATH=/app/.venv/bin:$PATH
 
 WORKDIR /app
@@ -47,6 +48,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     else \
         uv sync --locked --no-dev --no-install-project; \
     fi
+
+# Passage compilation counts tokens with the cl100k_base encoding. The image
+# carries its file, so a server without internet egress compiles passages too.
+RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"
 
 COPY src ./src
 

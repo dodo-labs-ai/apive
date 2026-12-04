@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.evidence import EvidenceReference, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidenceReference
 from memforge.models import RawMemory
 from memforge.pipeline.evidence_fragments import observation_presentation
 from memforge.pipeline.projection_context import preceding_observation_id, replied_to_observation_id

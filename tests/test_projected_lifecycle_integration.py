@@ -66,6 +66,7 @@ from memforge.memory.engine import (
     SourceUnitLifecycleExecutionError,
 )
 from memforge.memory.health import MemoryIndexHealthChecker
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     AuthorityCase,
     CandidateMemory,
@@ -73,7 +74,6 @@ from memforge.memory.evidence import (
     EvidencePartKind,
     EvidenceRelationRecord,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     LifecycleAction,
     MemoryUnitSupportAssertion,

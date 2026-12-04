@@ -527,7 +527,8 @@ async def test_memory_detail_represents_unprojected_legacy_provenance_without_re
 async def test_pinned_evidence_does_not_link_to_another_revisions_latest_input(
     db: Database, tmp_path: Path, monkeypatch, same_revision: bool,
 ) -> None:
-    from memforge.memory.evidence import EvidencePartKind, EvidenceRole, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
+    from memforge.evidence_role import EvidenceRole
+    from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
     from memforge.server.admin_api import create_admin_app
     from memforge.source_projection import AnchorKind, SourceAnchor
 
@@ -650,7 +651,8 @@ async def test_memory_detail_and_source_artifact_route_preserve_exact_image_evid
 ) -> None:
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.document_store import LocalDocumentStore
-    from memforge.memory.evidence import EvidenceReference, EvidenceRole, EvidencePartKind, evidence_part_set_digest
+    from memforge.evidence_role import EvidenceRole
+    from memforge.memory.evidence import EvidenceReference, EvidencePartKind, evidence_part_set_digest
     from memforge.source_projection import SourceAnchor, AnchorKind
 
     class StreamingOnlyLocalDocumentStore(LocalDocumentStore):

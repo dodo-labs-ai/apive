@@ -41,8 +41,9 @@ from memforge.memory.memory_relation import (
     RelationSubject,
     StructuredMemoryRelationClassifier,
 )
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
-from memforge.memory.text_view import TextEvidenceView
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
+from memforge.text_view import TextEvidenceView
 from memforge.memory.destructive_validation import validate_destructive_operations
 from memforge.models import (
     Memory,

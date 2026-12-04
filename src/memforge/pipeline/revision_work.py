@@ -31,7 +31,7 @@ from memforge.llm.structured import (
     EvidenceDisplay,
     SupportAssessmentWireResponse as AssessmentResponse,
 )
-from memforge.memory.evidence import EvidenceRole
+from memforge.evidence_role import EvidenceRole
 from memforge.models import Memory, RawMemory
 from memforge.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION, DIRECTIONAL_SUPPORT_RULE
 from memforge.pipeline.extraction_contract import EVIDENCE_DISPLAY_RULES

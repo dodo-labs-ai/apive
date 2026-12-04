@@ -9,7 +9,7 @@ from dataclasses import replace
 import pytest
 
 from memforge.llm.structured import ChangeImpactWireResponse, StructuredLlmError, SupportAssessmentWireResponse
-from memforge.memory.evidence import EvidenceRole
+from memforge.evidence_role import EvidenceRole
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
 from memforge.pipeline.support_reading import SupportWorkItem, plan_support_revision

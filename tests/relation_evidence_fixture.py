@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-from memforge.memory.evidence import (
-    EvidencePartKind,
-    EvidenceRole,
-    MemoryEvidenceItemProjection,
-    MemoryEvidenceUnitProjection,
-)
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
 from memforge.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
 from memforge.source_representation import MARKDOWN_STRUCTURAL_PROFILE
 

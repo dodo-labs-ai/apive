@@ -16,7 +16,8 @@ import pytest
 
 from memforge.llm.structured import ChangeImpactWireResponse
 from memforge.memory.candidate_admission import admit_candidates
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.models import ContentItem, NormalizedContent, RawContent, RawMemory
 from memforge.pipeline.extraction_requests import plan_extraction_requests
 from memforge.pipeline.memory_extractor import MemoryExtractor

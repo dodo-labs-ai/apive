@@ -9,12 +9,8 @@ import pytest_asyncio
 from fastapi.testclient import TestClient
 
 from memforge.config import AppConfig
-from memforge.memory.evidence import (
-    EvidenceContentProvenance,
-    EvidenceReference,
-    EvidenceRole,
-    EvidenceUnit,
-)
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
 from memforge.memory.lifecycle_plan import (
     CoverageProof,
     IncumbentDecision,

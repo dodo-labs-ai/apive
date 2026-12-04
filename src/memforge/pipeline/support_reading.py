@@ -19,7 +19,8 @@ from hashlib import sha256
 from enum import Enum
 from typing import Any
 
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole, ResolvedEvidenceSelection
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence, ResolvedEvidenceSelection
 from memforge.models import Memory
 from memforge.pipeline.evidence_fragments import EvidenceFragment
 from memforge.pipeline.projection_fragments import (

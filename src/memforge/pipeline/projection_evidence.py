@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     ResolvedEvidenceSelection,
     evidence_part_set_digest,

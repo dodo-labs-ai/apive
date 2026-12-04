@@ -7,7 +7,8 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.pipeline.evidence_fragments import build_revision_fragment_index, canonical_record_is_tombstoned
 from memforge.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,

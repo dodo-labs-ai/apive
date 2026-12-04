@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.memory.evidence import EvidenceRole
+from memforge.evidence_role import EvidenceRole
 from memforge.pipeline.evidence_fragments import (
     _markdown_parser,
     build_revision_fragment_index,

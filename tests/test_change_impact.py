@@ -13,7 +13,7 @@ from memforge.llm.structured import (
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from memforge.memory.evidence import EvidenceRole
+from memforge.evidence_role import EvidenceRole
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.revision_work import (
     CHANGE_IMPACT_CONTRACT,

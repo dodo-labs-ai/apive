@@ -7,7 +7,7 @@ FTS5 rows must be manually synced on insert/update/delete of memories.
 
 from __future__ import annotations
 
-from memforge.memory.text_view import TextEvidenceView
+from memforge.text_view import TextEvidenceView
 
 import asyncio
 import hashlib
@@ -104,6 +104,7 @@ from memforge.models import (
     source_artifact_cleanup_task_id,
 )
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
     ActiveSupportEvidence,
@@ -113,7 +114,6 @@ from memforge.memory.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
-    EvidenceRole,
     EvidenceRelationRecord,
     EvidenceUnit,
     LifecycleAction,
