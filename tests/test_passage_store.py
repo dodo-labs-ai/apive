@@ -161,3 +161,20 @@ async def test_a_position_maps_to_the_passage_it_falls_in(store) -> None:
     assert monthly.ranges[0][0] > 0
     assert (await store.passages_for_ranges([private], BOB)) == {private: BOBS}
     assert await store.passages_for_ranges([], BOB) == {}
+
+
+async def test_a_position_in_a_unit_cut_at_the_ceiling_maps_to_its_first_piece(db, store) -> None:
+    long_section = (
+        "# Payroll\n\nA short introduction.\n\n## Runbook\n\n"
+        + " ".join(f"step{index} restarts the payroll worker" for index in range(700))
+        + "\n"
+    )
+    await db.record_source_projection(_projection("run-3", "rev-3", long_section, unit="unit-3"))
+    pieces = compile_source_passages(_projection("run-3", "rev-3", long_section, unit="unit-3").observation_revisions[0])
+    shared = [piece for piece in pieces if piece.ranges == pieces[1].ranges]
+    # The long unit is cut into pieces that share its range, after the introduction.
+    assert [piece.ordinal for piece in shared][:2] == [1, 2]
+
+    position = RangeRef("rev-3", pieces[1].ranges[0][0] + 1)
+
+    assert await store.passages_for_ranges([position], ALICE) == {position: passage_id("rev-3", shared[0].ordinal)}
