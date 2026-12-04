@@ -670,19 +670,45 @@ async def _insert_rerank_memories(db) -> None:
         await db.insert_memory(_memory(memory_id, content))
 
 
-async def _rerank_search(db, reranker: RecordingRerankClient) -> list[str]:
+async def _rerank_search(db, reranker: RecordingRerankClient, *, rerank_candidates: int = 10) -> list[str]:
     adapters = build_sqlite_adapters(db, FakeCollection(["m-first", "m-second"], [0.01, 0.02]))
     engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
-        config=RetrievalConfig(enable_reranking=True, rerank_candidates=10),
+        config=RetrievalConfig(enable_reranking=True, rerank_candidates=rerank_candidates),
         structured_llm_client=reranker,
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
     result = await engine.search("lifecycle assignment", top_k=10)
     return [r.memory_id for r in result["results"]]
+
+
+@pytest.mark.asyncio
+async def test_rerank_orders_results_by_the_llm_ranking(db):
+    await _insert_rerank_memories(db)
+    baseline = await _rerank_search(db, RecordingRerankClient(respond=lambda _prompt: RerankResponse(ranking=[])))
+    assert sorted(baseline) == sorted(memory_id for memory_id, _ in _RERANK_MEMORIES)
+    # Prompt numbers follow the fused order, so ranking [1, 0] reverses it.
+    reranker = RecordingRerankClient(respond=lambda _prompt: RerankResponse(ranking=[1, 0]))
+
+    assert await _rerank_search(db, reranker) == list(reversed(baseline))
+    assert len(reranker.prompts) == 1
+
+
+@pytest.mark.asyncio
+async def test_rerank_keeps_candidates_past_the_rerank_window_after_the_reranked_ones(db):
+    await _insert_rerank_memories(db)
+    baseline = await _rerank_search(db, RecordingRerankClient(respond=lambda _prompt: RerankResponse(ranking=[])))
+    assert sorted(baseline) == sorted(memory_id for memory_id, _ in _RERANK_MEMORIES)
+    reranker = RecordingRerankClient(respond=lambda _prompt: RerankResponse(ranking=[0]))
+
+    assert await _rerank_search(db, reranker, rerank_candidates=1) == baseline
+    content = dict(_RERANK_MEMORIES)
+    assert reranker.prompt is not None
+    assert content[baseline[0]] in reranker.prompt
+    assert content[baseline[1]] not in reranker.prompt
 
 
 @pytest.mark.asyncio

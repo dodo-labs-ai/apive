@@ -37,7 +37,7 @@ from memforge.memory.search_rerank import MemoryReranker
 from memforge.memory.search_types import ChannelResults, GraphContribution, RankedCandidate
 from memforge.models import Memory, MemoryRelationContext, SHARED_PROJECT_KEY, SearchResult
 from memforge.retrieval.contracts import MemoryQuery, RetrievalQuery
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange, MemoryTimeRangeType
 from memforge.retrieval.intents import (
     RankedRetrievalIntent,
     fusion_weights,
@@ -348,7 +348,7 @@ class MemorySearch:
         key. It is not a database MVCC snapshot: concurrent or late-arriving
         source changes are intentionally observed by a new listing.
         """
-        _validate_recent_listing(time_range, page_size)
+        resolved_window = _validate_recent_listing(time_range, page_size)
         scope = scope or local_owner_scope()
         if scope.allowed_statuses != ("active",):
             scope = replace(scope, allowed_statuses=("active",))
@@ -376,7 +376,13 @@ class MemorySearch:
         )
         results = await self._recent_listing_cards(page.items, page_size, scope)
         return _recent_listing_response(
-            page, results, time_range, page_size, listing_watermark=listing_watermark, fingerprint=fingerprint
+            page,
+            results,
+            time_field=time_range.date_type,
+            resolved_window=resolved_window,
+            page_size=page_size,
+            listing_watermark=listing_watermark,
+            fingerprint=fingerprint,
         )
 
     async def _recent_listing_cards(
@@ -1090,21 +1096,28 @@ def _best_metadata_evidence(hits: list[KeywordCandidate]) -> dict[str, dict[str,
     }
 
 
-def _validate_recent_listing(time_range: MemoryTimeRange, page_size: int) -> None:
-    if time_range.after is None or time_range.before is None:
+def _validate_recent_listing(time_range: MemoryTimeRange, page_size: int) -> dict[str, str]:
+    """The listing's resolved UTC window, once its window and page size are valid."""
+    after, before = time_range.after, time_range.before
+    if after is None or before is None:
         raise ValueError("recent-memory listing requires start_at and end_at")
-    if time_range.after >= time_range.before:
+    if after >= before:
         raise ValueError("recent-memory listing requires start_at before end_at")
     if page_size < 1 or page_size > 50:
         raise ValueError("page_size must be from 1 to 50")
+    return {
+        "start_at": after.astimezone(timezone.utc).isoformat(),
+        "end_at": before.astimezone(timezone.utc).isoformat(),
+    }
 
 
 def _recent_listing_response(
     page: RecentMemoryPage,
     results: list[dict[str, Any]],
-    time_range: MemoryTimeRange,
-    page_size: int,
     *,
+    time_field: MemoryTimeRangeType,
+    resolved_window: dict[str, str],
+    page_size: int,
     listing_watermark: datetime,
     fingerprint: str,
 ) -> dict[str, Any]:
@@ -1120,11 +1133,8 @@ def _recent_listing_response(
         "results": results,
         "result_kind": "current_memories",
         "is_changelog": False,
-        "time_field": time_range.date_type,
-        "resolved_window": {
-            "start_at": time_range.after.astimezone(timezone.utc).isoformat(),
-            "end_at": time_range.before.astimezone(timezone.utc).isoformat(),
-        },
+        "time_field": time_field,
+        "resolved_window": resolved_window,
         "listing_watermark": listing_watermark.isoformat(),
         "cursor_kind": "keyset",
         "consistency": "request_bound_watermark_not_mvcc_snapshot",
