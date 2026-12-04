@@ -28,12 +28,12 @@ from memforge.memory import reindex
 from memforge.memory.repair import MemoryIndexRepairer
 from memforge.model_settings import CandidateDraft, ModelSettings
 from memforge.retrieval.passage_vectors import passage_vector_metadata
-from memforge.retrieval.vector_index import STORED_VECTORS_COLLECTION, collection_name_for, index_collections
+from memforge.retrieval.vector_index import STORED_VECTORS_COLLECTION, index_collections
 from memforge.runtime import DefaultRuntimeProvider, SourceSyncActivityConflict, SourceSyncWorker, SyncService
 from memforge.scheduler import SyncScheduler
 from memforge.server.admin_api import create_admin_app
 from memforge.source_activity import SourceActivityConflict, SourceActivityKind
-from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
 from memforge.storage.database import Database
 from memforge.vector_index_errors import ReindexInProgress, is_reindex_refusal
 from tests.test_vector_index import (
@@ -65,7 +65,7 @@ def _rebuilt_collection_names(profile) -> list[str]:
     """The collections an index rebuilt for ``profile`` holds: one per corpus."""
     return sorted(
         collection["collection_name"]
-        for collection in index_collections(collection_name_for(profile.fingerprint)).values()
+        for collection in index_collections(profile.fingerprint).values()
     )
 
 
@@ -217,7 +217,7 @@ async def test_the_first_embedding_model_of_an_installation_gets_its_index_with_
     in_use = await db.get_active_vector_index()
     assert (outcome.promoted, outcome.reindex_required) == (True, False)
     assert in_use["fingerprint"] == PROFILE_A.fingerprint
-    assert (in_use["collections"][MEMORY_CORPUS]["collection_name"], in_use["adopted"]) == (collection_name_for(PROFILE_A.fingerprint), False)
+    assert (in_use["collections"][MEMORY_CORPUS]["collection_name"], in_use["adopted"]) == (collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint), False)
     assert (await settings.vector_index(db)).status == "ready"
 
 
@@ -298,7 +298,7 @@ async def test_a_candidate_of_another_vector_space_stays_validated_and_waits_for
         "reindex_target": "candidate",
         "index": {
             "fingerprint": PROFILE_A.fingerprint,
-            "collection": collection_name_for(PROFILE_A.fingerprint),
+            "collection": collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint),
             "dimension": 3,
             "adopted": False,
             "vector_count": 3,
@@ -335,13 +335,13 @@ async def test_a_reindex_builds_verifies_switches_and_deletes_the_previous_index
     assert ended["reindex"]["error_code"] is None
     assert (ended["reindex"]["memories_total"], ended["reindex"]["memories_indexed"]) == (3, 3)
     assert ended["reindex"]["fingerprint"] == ended["index"]["fingerprint"] == PROFILE_B.fingerprint
-    assert (ended["index"]["collection"], ended["index"]["adopted"]) == (collection_name_for(PROFILE_B.fingerprint), False)
+    assert (ended["index"]["collection"], ended["index"]["adopted"]) == (collection_name_for(MEMORY_CORPUS, PROFILE_B.fingerprint), False)
     assert ended["index"]["vector_count"] == 3
     assert read["embedding"]["candidate"] is None
     assert read["embedding"]["active"]["route"] == "openai/embed-b"
     assert read["embedding"]["active"]["state"] == "ready"
     assert _collection_names(config.storage.chroma_path) == _rebuilt_collection_names(PROFILE_B)
-    assert _stored_vectors(config.storage.chroma_path, collection_name_for(PROFILE_B.fingerprint)) == (
+    assert _stored_vectors(config.storage.chroma_path, collection_name_for(MEMORY_CORPUS, PROFILE_B.fingerprint)) == (
         _expected_vectors(models, "openai/embed-b")
     )
     assert app.state.memory_search_engine is not stale_engine
@@ -395,7 +395,7 @@ async def test_a_switch_stands_when_the_previous_index_cannot_be_deleted(
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
     indexes, target, record = await _hold_rebuild(settings, db)
-    previous = collection_name_for(PROFILE_A.fingerprint)
+    previous = collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)
     delete = reindex.delete_index_collection
     switched: list[bool] = []
 
@@ -499,7 +499,7 @@ async def test_a_switch_that_fails_inside_its_transaction_changes_nothing(db, co
     assert await _active_route(db, config) == "openai/embed-a"
     assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
     assert (await settings.view(db, "embedding")).candidate.waits_for_reindex is True
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
     assert sorted(await _vector_hits(db, config)) == sorted(CONTENTS)
     assert (await settings.run_reindex(db))["state"] == "active"
     assert await _active_route(db, config) == "openai/embed-b"
@@ -616,10 +616,10 @@ async def test_a_reindex_that_fails_midway_changes_nothing_in_use_and_can_be_run
     assert view.in_use["fingerprint"] == PROFILE_A.fingerprint
     assert await _active_route(db, config) == "openai/embed-a"
     assert (await settings.view(db, "embedding")).candidate.binding.route == "openai/embed-b"
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
     # The failed rebuild leaves no vector files of its own on disk either.
     assert _segment_directories(config.storage.chroma_path) == files_before != []
-    assert _stored_vectors(config.storage.chroma_path, collection_name_for(PROFILE_A.fingerprint)) == (
+    assert _stored_vectors(config.storage.chroma_path, collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)) == (
         _expected_vectors(models, "openai/embed-a")
     )
     hits = await engine.search("unrelated words only", top_k=5)
@@ -692,7 +692,7 @@ async def test_a_starting_server_ends_the_reindex_of_a_process_that_was_killed_o
         "failed",
         "interrupted",
     )
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
     await _write_memory(db, config, "mem-after-kill", "A fact written after the server was killed")
     assert (await restarted.run_reindex(db))["state"] == "active"
 
@@ -789,7 +789,7 @@ async def test_a_reindex_command_asked_to_terminate_records_the_reindex_as_inter
     assert (latest["state"], latest["error_code"]) == ("failed", "interrupted")
     assert await db.vector_reindex_running() is False
     assert await _active_route(db, config) == "openai/embed-a"
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
 
 
@@ -815,7 +815,7 @@ async def test_a_server_that_stops_records_its_running_reindex_as_interrupted(db
     assert (latest["state"], latest["error_code"]) == ("failed", "interrupted")
     assert await db.vector_reindex_running() is False
     assert await _active_route(db, config) == "openai/embed-a"
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
 
 
 @pytest.mark.parametrize(
@@ -839,7 +839,7 @@ async def test_an_index_that_does_not_verify_is_not_put_into_use(
     assert (failed["state"], failed["error_code"]) == ("failed", error_code)
     assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
     assert await _active_route(db, config) == "openai/embed-a"
-    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PROFILE_A.fingerprint)]
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)]
 
 
 async def test_a_model_that_answers_with_another_length_than_it_was_validated_with_fails_the_reindex(
@@ -1315,9 +1315,7 @@ async def test_a_reindex_never_empties_the_collection_of_the_index_in_use(db, tm
             "adopted": False,
             "dimension": 3,
             "profile": PROFILE_A.fields(),
-            "collections": index_collections(
-                record["collections"][MEMORY_CORPUS]["collection_name"], memory_vector_count=1,
-            ),
+            "collections": index_collections(PROFILE_A.fingerprint, memory_vector_count=1),
         }
     )
 
@@ -1445,7 +1443,7 @@ async def test_an_adopted_index_can_be_rebuilt_for_the_model_in_use(db, tmp_path
     assert (rebuilt.status, rebuilt.reindex_target, rebuilt.in_use["adopted"]) == ("ready", None, False)
     assert rebuilt.in_use["fingerprint"] == adopted.in_use["fingerprint"] == PROFILE_A.fingerprint
     assert _collection_names(config.storage.chroma_path) == _rebuilt_collection_names(PROFILE_A)
-    assert _stored_vectors(config.storage.chroma_path, collection_name_for(PROFILE_A.fingerprint)) == {
+    assert _stored_vectors(config.storage.chroma_path, collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)) == {
         "mem-stored": models.vector("openai/embed-a", "Fact: A fact from before the index was recorded\nEntities: "),
     }
 
@@ -1594,7 +1592,7 @@ async def test_the_reindex_command_offers_the_rebuild_for_a_changed_environment_
     assert "maintenance reindex --apply" in check.output
     assert asked_by_the_check == 0
     assert applied.exit_code == 0, applied.output
-    assert f"3 vectors in {collection_name_for(PROFILE_B.fingerprint)}" in applied.output
+    assert f"3 vectors in {collection_name_for(MEMORY_CORPUS, PROFILE_B.fingerprint)}" in applied.output
 
 
 async def test_the_reindex_command_offers_the_rebuild_of_stored_vectors_before_the_model_is_checked(
@@ -1613,7 +1611,7 @@ async def test_the_reindex_command_offers_the_rebuild_of_stored_vectors_before_t
     assert "maintenance reindex --apply" in check.output
     assert "--apply checks the embedding model first" in check.output
     assert applied.exit_code == 0, applied.output
-    assert f"1 vectors in {collection_name_for(PROFILE_A.fingerprint)}" in applied.output
+    assert f"1 vectors in {collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)}" in applied.output
 
 
 async def test_the_reindex_command_checks_without_changing_anything(db, config, settings, models, monkeypatch) -> None:
@@ -1626,7 +1624,7 @@ async def test_the_reindex_command_checks_without_changing_anything(db, config, 
     for result in (default, check):
         assert result.exit_code == 0, result.output
         assert "ready" in result.output
-        assert collection_name_for(PROFILE_A.fingerprint) in result.output
+        assert collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint) in result.output
         assert "embed-a, 3 dimensions" in result.output
         assert "the embedding candidate that waits for the index" in result.output
         assert "maintenance reindex --apply" in result.output
@@ -1644,7 +1642,7 @@ async def test_the_reindex_command_applies_the_same_rebuild_as_the_server(db, co
 
     assert applied.exit_code == 0, applied.output
     assert "3/3 memories embedded" in applied.output
-    assert f"3 vectors in {collection_name_for(PROFILE_B.fingerprint)}" in applied.output
+    assert f"3 vectors in {collection_name_for(MEMORY_CORPUS, PROFILE_B.fingerprint)}" in applied.output
     assert await _active_route(db, config) == "openai/embed-b"
     assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_B.fingerprint
     assert _collection_names(config.storage.chroma_path) == _rebuilt_collection_names(PROFILE_B)

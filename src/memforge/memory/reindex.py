@@ -48,7 +48,6 @@ from memforge.retrieval.passage_vectors import passage_vector_metadata
 from memforge.retrieval.vector_index import (
     STORED_VECTORS_COLLECTION,
     VectorCollection,
-    collection_name_for,
     count_valid_vectors,
     create_index_collection,
     delete_index_collection,
@@ -187,7 +186,7 @@ class VectorIndexes:
             {
                 "id": uuid.uuid4().hex,
                 "fingerprint": target.profile.fingerprint,
-                "collections": index_collections(collection_name_for(target.profile.fingerprint)),
+                "collections": index_collections(target.profile.fingerprint),
                 "dimension": target.profile.dimension,
                 "profile": target.profile.fields(),
                 "binding_slot": target.binding_slot,

@@ -35,7 +35,6 @@ from memforge.model_settings import ModelSettings
 from memforge.models import DocumentRecord, Memory, content_hash
 from memforge.retrieval.vector_index import (
     STORED_VECTORS_COLLECTION,
-    collection_name_for,
     create_index_collection,
     delete_index_collection,
     index_collections,
@@ -44,7 +43,7 @@ from memforge.retrieval.vector_index import (
 )
 from memforge.runtime import DefaultRuntimeProvider
 from memforge.storage.adapters.sqlite import SqliteVectorStore
-from memforge.vector_corpora import MEMORY_CORPUS
+from memforge.vector_corpora import MEMORY_CORPUS, collection_name_for
 from memforge.storage.database import Database
 from memforge.vector_index_errors import NoVectorIndex
 from tests.embedding_fixture import embedding_invocation, texts_transport
@@ -252,14 +251,14 @@ def test_a_profile_says_whether_the_similarity_thresholds_were_tuned_on_its_mode
 # -- Storage: each index once, one in use -------------------------------------------
 
 
-def _record(profile: EmbeddingProfile, name: str, *, index_id: str, adopted: bool = False) -> dict:
+def _record(profile: EmbeddingProfile, *, index_id: str, adopted: bool = False) -> dict:
     return {
         "id": index_id,
         "fingerprint": profile.fingerprint,
         "adopted": adopted,
         "dimension": profile.dimension,
         "profile": profile.fields(),
-        "collections": index_collections(name),
+        "collections": index_collections(profile.fingerprint, adopted=adopted),
     }
 
 
@@ -267,11 +266,11 @@ async def test_an_installation_has_at_most_one_index_in_use(db) -> None:
     first = IDENTITY_A.profile(3)
 
     assert await db.get_active_vector_index() is None
-    assert await db.record_active_vector_index(_record(first, "memories-first", index_id="first")) is True
-    assert await db.record_active_vector_index(_record(IDENTITY_B.profile(4), "memories-second", index_id="second")) is False
+    assert await db.record_active_vector_index(_record(first, index_id="first")) is True
+    assert await db.record_active_vector_index(_record(IDENTITY_B.profile(4), index_id="second")) is False
 
     in_use = await db.get_active_vector_index()
-    assert (in_use["id"], in_use["fingerprint"], in_use["collections"][MEMORY_CORPUS]["collection_name"]) == ("first", first.fingerprint, "memories-first")
+    assert (in_use["id"], in_use["fingerprint"], in_use["collections"][MEMORY_CORPUS]["collection_name"]) == ("first", first.fingerprint, collection_name_for(MEMORY_CORPUS, first.fingerprint))
     assert (in_use["state"], in_use["adopted"], in_use["dimension"]) == ("active", False, 3)
     assert in_use["profile"] == first.fields()
     assert in_use["activated_at"] is not None
@@ -362,7 +361,7 @@ async def test_opening_returns_the_index_in_use_with_its_fingerprint(db, tmp_pat
 
     index = await open_vector_index(db, chroma_path, MEMORY_CORPUS)
     assert index.fingerprint == profile.fingerprint
-    assert index.name == collection_name_for(profile.fingerprint) == f"memories-{profile.fingerprint[:32]}"
+    assert index.name == collection_name_for(MEMORY_CORPUS, profile.fingerprint) == f"memories-{profile.fingerprint[:32]}"
     assert (index.dimension, index.adopted) == (3, False)
     assert index.collection.name == index.name
     assert (await open_vector_index(db, chroma_path, MEMORY_CORPUS)).collection is index.collection
@@ -412,7 +411,7 @@ async def test_an_installation_with_no_vectors_gets_a_new_index_directly(db, tmp
     profile = IDENTITY_A.profile(3)
     in_use = await db.get_active_vector_index()
     assert in_use["fingerprint"] == profile.fingerprint
-    assert in_use["collections"][MEMORY_CORPUS]["collection_name"] == collection_name_for(profile.fingerprint)
+    assert in_use["collections"][MEMORY_CORPUS]["collection_name"] == collection_name_for(MEMORY_CORPUS, profile.fingerprint)
     assert in_use["adopted"] is False
     assert _collection_names(config.storage.chroma_path) == [in_use["collections"][MEMORY_CORPUS]["collection_name"]]
     assert list(_stored_vectors(config.storage.chroma_path, in_use["collections"][MEMORY_CORPUS]["collection_name"])) == ["mem-first"]
@@ -913,7 +912,7 @@ def _embedding_health_once_checked(config: AppConfig, db: Database) -> dict:
 @pytest.mark.parametrize(
     ("stored_dimension", "vector_index", "collection", "adopted"),
     [
-        (None, "ready", collection_name_for(IDENTITY_A.profile(3).fingerprint), False),
+        (None, "ready", collection_name_for(MEMORY_CORPUS, IDENTITY_A.profile(3).fingerprint), False),
         (3, "ready", STORED_VECTORS_COLLECTION, True),
         (8, "reindex_required", None, None),
     ],

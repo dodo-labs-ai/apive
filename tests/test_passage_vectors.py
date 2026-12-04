@@ -217,9 +217,9 @@ async def test_the_migration_gives_each_index_a_collection_per_corpus(tmp_path) 
                ALTER TABLE vector_indexes ADD COLUMN memory_count INTEGER;
                ALTER TABLE vector_indexes ADD COLUMN vector_count INTEGER NOT NULL DEFAULT 0;
                INSERT INTO vector_indexes
-                   (id, fingerprint, collection_name, state, dimension, memory_count, vector_count, created_at)
-               VALUES ('in-use', 'f', 'memories-f', 'active', 3, 5, 5, '2026-10-14T00:00:00+00:00'),
-                      ('adopted', 'g', 'memories', 'retired', 3, NULL, 2, '2026-10-13T00:00:00+00:00');"""
+                   (id, fingerprint, collection_name, state, adopted, dimension, memory_count, vector_count, created_at)
+               VALUES ('in-use', 'f', 'memories-f', 'active', 0, 3, 5, 5, '2026-10-14T00:00:00+00:00'),
+                      ('adopted', 'g', 'memories', 'retired', 1, 3, NULL, 2, '2026-10-13T00:00:00+00:00');"""
         )
         connection.commit()
 

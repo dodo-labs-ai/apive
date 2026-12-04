@@ -111,16 +111,6 @@ class _UnitContext:
     owner_user_id: str | None
 
 
-def passage_collection_name(memory_collection_name: str) -> str:
-    """The name of the passage collection of the index whose Memory collection is ``memory_collection_name``.
-
-    The two share the index's naming: ``memories-<fingerprint>`` pairs with
-    ``passages-<fingerprint>``, and the adopted ``memories`` with ``passages``.
-    """
-
-    return "passages" + memory_collection_name.removeprefix("memories")
-
-
 @dataclass(frozen=True, slots=True)
 class PassageVectorItem:
     """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""

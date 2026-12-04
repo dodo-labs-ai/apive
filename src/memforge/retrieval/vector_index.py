@@ -34,8 +34,7 @@ import numpy as np
 from chromadb.errors import NotFoundError
 
 from memforge.llm.embedding_profile import EmbeddingProfile
-from memforge.storage.passages import passage_collection_name
-from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from memforge.vector_corpora import MEMORY_CORPUS, VECTOR_CORPORA, adopted_collection_name, collection_name_for
 
 if TYPE_CHECKING:
     from memforge.storage.database import Database
@@ -45,7 +44,6 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "STORED_VECTORS_COLLECTION",
     "VectorCollection",
-    "collection_name_for",
     "count_valid_vectors",
     "create_index_collection",
     "delete_index_collection",
@@ -58,11 +56,8 @@ __all__ = [
 ]
 
 # The collection the vectors of an installation with no recorded index are in.
-STORED_VECTORS_COLLECTION = "memories"
+STORED_VECTORS_COLLECTION = adopted_collection_name(MEMORY_CORPUS)
 _COLLECTION_METADATA = {"hnsw:space": "cosine"}
-_COLLECTION_PREFIX = "memories-"
-# Collection names are limited in length; this much of a fingerprint is unique.
-_FINGERPRINT_NAME_LENGTH = 32
 _VERIFY_PAGE_SIZE = 500
 
 # One client per path: several PersistentClient instances on one path contend
@@ -170,15 +165,14 @@ def first_index_record(
         if holds_memories:
             return None
         delete_index_collection(chroma_path, STORED_VECTORS_COLLECTION)
-        name = collection_name_for(profile.fingerprint)
-        _get_or_create(chroma_path, name)
-        return _index_record(profile, name, adopted=False, memory_vector_count=0)
+        record = _index_record(profile, adopted=False, memory_vector_count=0)
+        _get_or_create(chroma_path, record["collections"][MEMORY_CORPUS]["collection_name"])
+        return record
     if stored_dimension != profile.dimension:
         return None
     stored = _existing(chroma_path, STORED_VECTORS_COLLECTION)
     return _index_record(
         profile,
-        STORED_VECTORS_COLLECTION,
         adopted=True,
         memory_vector_count=0 if stored is None else int(stored.count()),
     )
@@ -195,17 +189,19 @@ def stored_vector_dimension(chroma_path: str) -> int | None:
     return len(embeddings[0])
 
 
-def collection_name_for(fingerprint: str) -> str:
-    """The name of the Memory collection of a new index built with ``fingerprint``."""
-    return f"{_COLLECTION_PREFIX}{fingerprint[:_FINGERPRINT_NAME_LENGTH]}"
-
-
-def index_collections(memory_collection_name: str, *, memory_vector_count: int = 0) -> dict[str, dict[str, Any]]:
-    """The collections of a new index whose Memory collection is ``memory_collection_name``."""
-    return {
-        MEMORY_CORPUS: {"collection_name": memory_collection_name, "vector_count": memory_vector_count},
-        PASSAGE_CORPUS: {"collection_name": passage_collection_name(memory_collection_name), "vector_count": 0},
+def index_collections(
+    fingerprint: str,
+    *,
+    adopted: bool = False,
+    memory_vector_count: int = 0,
+) -> dict[str, dict[str, Any]]:
+    """The collections of an index built with ``fingerprint``, one per corpus."""
+    collections = {
+        corpus: {"collection_name": collection_name_for(corpus, fingerprint, adopted=adopted), "vector_count": 0}
+        for corpus in VECTOR_CORPORA
     }
+    collections[MEMORY_CORPUS]["vector_count"] = memory_vector_count
+    return collections
 
 
 def create_index_collection(chroma_path: str, name: str) -> Any:
@@ -287,7 +283,6 @@ def _segment_directories(chroma_path: str, collection_id: str) -> list[Path]:
 
 def _index_record(
     profile: EmbeddingProfile,
-    memory_collection_name: str,
     *,
     adopted: bool,
     memory_vector_count: int,
@@ -298,7 +293,9 @@ def _index_record(
         "adopted": adopted,
         "dimension": profile.dimension,
         "profile": profile.fields(),
-        "collections": index_collections(memory_collection_name, memory_vector_count=memory_vector_count),
+        "collections": index_collections(
+            profile.fingerprint, adopted=adopted, memory_vector_count=memory_vector_count,
+        ),
     }
 
 

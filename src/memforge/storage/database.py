@@ -293,8 +293,8 @@ from memforge.source_projection import (
     source_projection_to_payload,
 )
 from memforge.storage import passages as passage_rows
-from memforge.storage.passages import SOURCE_PASSAGE_STATEMENTS, StalePassageRun, passage_collection_name
-from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from memforge.storage.passages import SOURCE_PASSAGE_STATEMENTS, StalePassageRun
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
 from memforge.storage.revision_rows import evidence_profile_from_row, revision_from_row
 from memforge.source_representation import (
     EvidenceProfileBackfillReport,
@@ -6251,12 +6251,15 @@ class Database:
                SELECT id, ?, collection_name, memory_count, vector_count FROM vector_indexes""",
             (MEMORY_CORPUS,),
         )
-        async with self.db.execute("SELECT id, collection_name FROM vector_indexes") as cursor:
-            indexes = [(str(row["id"]), str(row["collection_name"])) async for row in cursor]
+        async with self.db.execute("SELECT id, fingerprint, adopted FROM vector_indexes") as cursor:
+            indexes = [(str(row["id"]), str(row["fingerprint"]), bool(row["adopted"])) async for row in cursor]
         await self.db.executemany(
             """INSERT OR IGNORE INTO vector_index_collections (index_id, corpus, collection_name, vector_count)
                VALUES (?, ?, ?, 0)""",
-            [(index_id, PASSAGE_CORPUS, passage_collection_name(name)) for index_id, name in indexes],
+            [
+                (index_id, PASSAGE_CORPUS, collection_name_for(PASSAGE_CORPUS, fingerprint, adopted=adopted))
+                for index_id, fingerprint, adopted in indexes
+            ],
         )
         await self._drop_columns_if_present_unlocked("vector_indexes", "collection_name", "memory_count", "vector_count")
 
