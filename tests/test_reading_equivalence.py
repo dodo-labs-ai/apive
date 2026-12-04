@@ -29,6 +29,7 @@ from memforge.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
     EvidenceRepresentationContract,
+    RecordSection,
     canonical_record_profile,
 )
 from memforge.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
@@ -305,6 +306,7 @@ def _schema(version: int, **changes) -> CanonicalRecordSchema:
         name="test-record", version=version,
         fields=(CanonicalRecordField("/body", nested_profile="plain-text"),
                 CanonicalRecordField("/owner", contextual=True)),
+        sections=(RecordSection(("/body",)),),
         model_interpretation="The owner decides the rule.",
     ), **changes)
 
@@ -331,7 +333,8 @@ def test_an_upgrade_that_reads_the_same_changes_nothing(monkeypatch) -> None:
 
 def test_a_field_promoted_to_selectable_is_changed(monkeypatch) -> None:
     promoted = _schema(2, fields=(CanonicalRecordField("/body", nested_profile="plain-text"),
-                                  CanonicalRecordField("/owner")))
+                                  CanonicalRecordField("/owner")),
+                       sections=(RecordSection(("/body",)), RecordSection(("/owner",))))
 
     # The body is no longer read with the owner as its context, so it changed too.
     assert _readings(monkeypatch, _schema(1), promoted) == ["Approval is required.", "Audit every run.", "team_alpha"]
@@ -352,12 +355,19 @@ def test_a_changed_descriptor_label_changes_what_it_labels(monkeypatch) -> None:
     ]
 
 
-def test_framing_the_target_does_not_declare_governs(monkeypatch) -> None:
-    framed = _schema(1, framing_fields=(("/note", "Note"),))
+def test_a_changed_framing_value_changes_what_it_frames(monkeypatch) -> None:
+    framed = _schema(1, framing_fields=(("/note", "Note"),), fields=(
+        CanonicalRecordField("/body", nested_profile="plain-text"),
+        CanonicalRecordField("/owner", contextual=True),
+        CanonicalRecordField("/note", contextual=True),
+    ))
 
     changed = _readings(monkeypatch, framed, framed, target_record={**_RECORD, "note": "final"})
 
-    assert changed == ["Note: final\nApproval is required.", "Note: final\nAudit every run.", "Note: final\nteam_alpha"]
+    # The note itself changed, and so did every reading it frames.
+    assert changed == [
+        "Note: final\nApproval is required.", "Note: final\nAudit every run.", "final", "Note: final\nteam_alpha",
+    ]
 
 
 def test_only_a_contextual_field_can_be_shown_without_governing_interpretation() -> None:

@@ -6,21 +6,29 @@ model call. Compilation runs in three steps.
 
 1. Units. A unit is a structural Reading Group: one Fragment, or one outermost
    list with its lead-in. Heading Fragments are not units: they name their
-   section in its heading path. A unit over ``CEILING`` tokens is cut at line
-   boundaries, and a single line too long for one piece is cut at token
-   boundaries; each piece of a cut Markdown table repeats the table's header
-   and separator lines.
-2. Sections. Consecutive units that share a section key form one section, and
-   a passage never crosses a section. In a headed document the key is the
-   deepest heading scope; in a canonical record it is the field with its
-   context fields and any heading scope inside the field; a document without
-   headings is one section.
+   section in its heading path. A canonical record field with an empty value
+   (``""``, ``[]``, ``{}`` or ``null``) is no unit. A unit over ``CEILING``
+   tokens is cut at line boundaries, and a single line too long for one piece
+   is cut at token boundaries; each piece of a cut Markdown table repeats the
+   table's header and separator lines.
+2. Sections. Units that share a section key form one section, and a passage
+   never crosses a section. In a headed document the key is the deepest
+   heading scope, and a document without headings is one section. A canonical
+   record declares its sections in its schema
+   (:class:`~memforge.source_adapters.contracts.RecordSection`); the key is the
+   declared section with any heading scope inside the field. A record's
+   sections come in declared order, a document's in document order.
 3. Parts. A section of ``total`` tokens is cut, only between units, into
    ``ceil(total / BUDGET)`` consecutive parts of close to equal size, and no
    part grows past ``CEILING``. Each part is one passage.
 
-Tokens are counted with the ``cl100k_base`` encoding, one fixed measure that
-keeps passage boundaries independent of the Embedding Profile.
+A record passage is headed by the record's framing fields and the section
+name. Its body shows each field's own framing and context once per array
+element, then the value, as ``Label: value`` in a section of several fields.
+
+Tokens are counted by one fixed offline measure (:func:`count_tokens`), which
+keeps passage boundaries independent of the Embedding Profile and of any
+tokenizer download.
 """
 
 from __future__ import annotations
@@ -30,15 +38,14 @@ import math
 import re
 import string
 from dataclasses import dataclass, replace
-from functools import cache
 from hashlib import sha256
 from typing import Mapping, Sequence
 
-import tiktoken
-
 from memforge.pipeline.evidence_fragments import EvidenceFragment, EvidenceFragmentKind, build_revision_fragment_index
 from memforge.pipeline.revision_reading import ReadingGroup, RevisionReadingIndex, build_revision_reading_index
+from memforge.source_adapters.contracts import CanonicalRecordSchema
 from memforge.source_projection import SourceAnchor, SourceObservationRevision
+from memforge.source_representation import representation_contract_for_profile
 from memforge.storage.passages import CompiledPassage
 
 BUDGET = 400
@@ -48,12 +55,29 @@ CEILING = 2048
 """Largest passage in tokens, a guard against embedding-model input limits; a larger unit is cut."""
 
 PASSAGE_COMPILER_VERSION = 1
-"""Raised whenever the compiler's output for an unchanged revision can change."""
+"""Raised whenever the compiler's output for an unchanged revision can change.
+
+Passage ids are ``(revision, ordinal, version)``, so a change to the token
+measure, ``BUDGET``, ``CEILING``, the section rules or a schema's declared
+sections raises it.
+"""
 
 # Heading Fragment types: Markdown headings and RST titles, HTML h1 to h6, and both inside canonical records.
 _HEADING_TYPE = re.compile(r"(?:^|-)(?:heading|h[1-6])$")
 _ATX_OPENING = re.compile(r"^#{1,6}(?:\s+|$)")
 _ATX_CLOSING = re.compile(r"\s+#+$")
+_EMPTY_VALUES = frozenset({"", "[]", "{}", "null"})
+
+# The offline token measure: one token per ASCII letter run of up to 8, digit
+# run of up to 3, and any other character, such as an accented, CJK, Cyrillic or
+# Greek letter or a symbol. Against cl100k_base it reads a median 1.23 times
+# (p10 1.04, p1 0.93) on prose, Markdown and records, 1.0 on Chinese and Greek,
+# 2.0 on Russian and 0.74 on German compounds. Counting accented letters into
+# runs reads German and French lower still, since cl100k splits them more.
+_PIECE = re.compile(r"[A-Za-z]{1,8}|\d{1,3}|\S")
+_RUN = re.compile(r"\S+")
+# A run without spaces this long, such as base64 or a hash, counts at least one token per two characters.
+_LONG_RUN = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +88,12 @@ class _Unit:
     tokens: int
     section: tuple[object, ...]
     heading_path: tuple[str, ...]
+    # A record field's own framing and context lines, shown once per element above its values.
+    prefix: tuple[str, ...] = ()
+    # The context Fragments that identify the field's record element; ``None`` outside records.
+    element: tuple[SourceAnchor, ...] | None = None
+    # Whether ``text`` is one ``Label: value`` line of a section of several fields.
+    labelled: bool = False
     is_table: bool = False
 
 
@@ -77,27 +107,30 @@ class _HeadingScope:
 
 @dataclass(frozen=True, slots=True)
 class _Structure:
-    """The Reading index structure that places a unit in its section."""
+    """The structure that places a unit in its section."""
 
     scopes: tuple[_HeadingScope, ...]
     # The context fields a canonical record shows with each Fragment of a field.
     field_context: Mapping[SourceAnchor, tuple[EvidenceFragment, ...]]
+    schema: CanonicalRecordSchema | None
 
 
 def compile_source_passages(revision: SourceObservationRevision) -> tuple[CompiledPassage, ...]:
-    """The passages of one revision in document order, numbered from 0.
+    """The passages of one revision, numbered from 0.
 
     A revision with no readable text, such as a binary Artifact or a revision
     its profile cannot compile, has no passages.
     """
 
+    contract = representation_contract_for_profile(revision.evidence_profile)
     fragments = build_revision_fragment_index(revision).fragments
-    units = _reading_units(build_revision_reading_index(revision, fragments))
+    index = build_revision_reading_index(revision, fragments)
+    units = _reading_units(index, contract.canonical_schema if contract else None)
     passages: list[CompiledPassage] = []
     for section in _sections(units):
         pieces = [piece for unit in section for piece in _cut_at_ceiling(unit)]
         for start, end in _balanced_parts([piece.tokens for piece in pieces], BUDGET, cap=CEILING):
-            passages.append(_passage(len(passages), pieces[start:end]))
+            passages.append(_passage(len(passages), pieces[start:end], revision.content))
     return tuple(passages)
 
 
@@ -108,7 +141,13 @@ def passage_id(observation_revision_id: str, ordinal: int) -> str:
     return sha256(material.encode()).hexdigest()[:32]
 
 
-def _reading_units(index: RevisionReadingIndex) -> list[_Unit]:
+def count_tokens(text: str) -> int:
+    """The compiler's fixed token measure of ``text``."""
+
+    return len(_token_ends(text))
+
+
+def _reading_units(index: RevisionReadingIndex, schema: CanonicalRecordSchema | None) -> list[_Unit]:
     """The structural Reading Groups of one revision in document order."""
 
     by_anchor = {fragment.anchor: fragment for fragment in index.fragments}
@@ -120,6 +159,7 @@ def _reading_units(index: RevisionReadingIndex) -> list[_Unit]:
             if group.kind == "canonical-field-context"
             for anchor in group.trigger_anchors
         },
+        schema=schema,
     )
     claimed = {scope.anchor for scope in structure.scopes}
     groups: list[tuple[EvidenceFragment, ...]] = []
@@ -181,36 +221,62 @@ def _unit(members: tuple[EvidenceFragment, ...], structure: _Structure) -> _Unit
     enclosing = tuple(
         scope for scope in structure.scopes if scope.range_start <= start and end <= scope.range_end
     )
-    field_path = _field_path(members[0], structure.field_context.get(members[0].anchor, ()))
+    scope_anchor = enclosing[-1].anchor if enclosing else None
+    headings = tuple(scope.name for scope in enclosing if scope.name)
     text = "\n".join(member.reading.core.strip("\n") for member in members)
+    is_table = len(members) == 1 and members[0].fragment_type.endswith("markdown-table")
+    reading = members[0].reading
+    if reading.field is None:
+        return _Unit(
+            range_start=start, range_end=end, text=text, tokens=count_tokens(text),
+            section=(None, scope_anchor), heading_path=headings, is_table=is_table,
+        )
+    schema = structure.schema
+    if schema is None:
+        raise ValueError(f"record field {reading.field} has no canonical record schema")
+    section_index = schema.section_of(reading.field)
+    if section_index is None:
+        raise ValueError(f"{schema.qualified_name} declares no section for {reading.field}")
+    section = schema.sections[section_index]
+    if reading.core.strip() in _EMPTY_VALUES:
+        text = ""
+    context = structure.field_context.get(members[0].anchor, ())
+    framed = {pointer for pointer, _label, _value in reading.framing}
+    shown = (
+        *((pointer, f"{label}: {value}") for pointer, label, value in reading.framing),
+        *(
+            (item.reading.field, f"{item.reading.label}: {item.reading.core}" if item.reading.label else item.reading.core)
+            for item in context
+            if item.reading.field not in framed and item.reading.core
+        ),
+    )
+    labelled = len(section.fields) > 1 and reading.label is not None
+    if labelled and text:
+        text = f"{reading.label}: {text}"
+    prefix = tuple(line for pointer, line in shown if _per_element(schema, pointer))
     return _Unit(
         range_start=start,
         range_end=end,
         text=text,
-        tokens=_tokens(text),
-        section=(members[0].reading.field, field_path, enclosing[-1].anchor if enclosing else None),
-        heading_path=(*field_path, *(scope.name for scope in enclosing if scope.name)),
-        is_table=len(members) == 1 and members[0].fragment_type.endswith("markdown-table"),
-    )
-
-
-def _field_path(fragment: EvidenceFragment, context: Sequence[EvidenceFragment]) -> tuple[str, ...]:
-    """How a canonical record names a field: its framing, its other context fields, then its label.
-
-    Text outside a canonical record has none of these, so its path is empty.
-    """
-
-    reading = fragment.reading
-    framed = {pointer for pointer, _label, _value in reading.framing}
-    return (
-        *(f"{label}: {value}" for _pointer, label, value in reading.framing),
-        *(
-            f"{item.reading.label}: {item.reading.core}" if item.reading.label else item.reading.core
-            for item in context
-            if item.reading.field not in framed and item.reading.core
+        tokens=count_tokens("\n".join((*prefix, text))),
+        section=(section_index, scope_anchor),
+        heading_path=(
+            *(line for pointer, line in shown if not _per_element(schema, pointer)),
+            *((section.name,) if section.name else ()),
+            *headings,
         ),
-        *((reading.label,) if reading.label else ()),
+        prefix=prefix,
+        element=tuple(item.anchor for item in context),
+        labelled=labelled,
+        is_table=is_table,
     )
+
+
+def _per_element(schema: CanonicalRecordSchema, pointer: str | None) -> bool:
+    """Whether a framing or context field varies by array element: its declared pointer has a ``*`` segment."""
+
+    field = schema.field_of(pointer) if pointer is not None else None
+    return field is not None and "*" in field.json_pointer.split("/")
 
 
 def _is_readable(fragment: EvidenceFragment) -> bool:
@@ -226,17 +292,21 @@ def _range(fragment: EvidenceFragment) -> tuple[int, int]:
 
 
 def _sections(units: Sequence[_Unit]) -> list[list[_Unit]]:
-    sections: list[list[_Unit]] = []
+    """Units grouped by section key: a record's sections in declared order, a document's in document order."""
+
+    sections: dict[tuple[object, ...], list[_Unit]] = {}
     for unit in units:
-        if sections and sections[-1][-1].section == unit.section:
-            sections[-1].append(unit)
-        else:
-            sections.append([unit])
-    return sections
+        sections.setdefault(unit.section, []).append(unit)
+    return sorted(sections.values(), key=_declared_order)
+
+
+def _declared_order(members: Sequence[_Unit]) -> int:
+    section_index = members[0].section[0]
+    return -1 if section_index is None else int(section_index)
 
 
 def _cut_at_ceiling(unit: _Unit) -> list[_Unit]:
-    """Cut a unit over the ceiling at line boundaries; every piece keeps the unit's range.
+    """Cut a unit over the ceiling at line boundaries; every piece keeps the unit's range and prefix.
 
     A Fragment is the smallest range anything cites, so pieces of one unit
     share its range. A line that alone exceeds the piece budget, such as an
@@ -248,26 +318,40 @@ def _cut_at_ceiling(unit: _Unit) -> list[_Unit]:
         return [unit]
     lines = unit.text.splitlines(keepends=True)
     header = "".join(lines[:2]) if unit.is_table and len(lines) > 2 else ""
-    budget = max(CEILING - _tokens(header), CEILING // 2)
+    fixed = count_tokens("\n".join((*unit.prefix, header)))
+    budget = max(CEILING - fixed, CEILING // 2)
     body = [segment for line in (lines[2:] if header else lines) for segment in _token_segments(line, budget)]
     pieces = []
-    for start, end in _balanced_parts([_tokens(segment) for segment in body], budget, cap=budget):
+    for start, end in _balanced_parts([count_tokens(segment) for segment in body], budget, cap=budget):
         text = (header + "".join(body[start:end])).strip("\n")
-        pieces.append(replace(unit, text=text, tokens=_tokens(text)))
+        pieces.append(replace(unit, text=text, tokens=count_tokens("\n".join((*unit.prefix, text)))))
     return pieces
 
 
 def _token_segments(line: str, budget: int) -> list[str]:
     """A line over ``budget`` tokens cut at token boundaries into balanced segments, else the line itself."""
 
-    tokens = _encoding().encode(line, disallowed_special=())
-    if len(tokens) <= budget:
+    ends = _token_ends(line)
+    if len(ends) <= budget:
         return [line]
-    # Offsets are character positions, so every segment is an exact slice of the line.
-    _text, offsets = _encoding().decode_with_offsets(tokens)
-    count = math.ceil(len(tokens) / budget)
-    bounds = [0, *(offsets[len(tokens) * k // count] for k in range(1, count)), len(line)]
+    count = math.ceil(len(ends) / budget)
+    bounds = [0, *(ends[len(ends) * k // count - 1] for k in range(1, count)), len(line)]
     return [line[start:end] for start, end in zip(bounds, bounds[1:]) if start < end]
+
+
+def _token_ends(text: str) -> list[int]:
+    """The end offset of each token of ``text`` under the offline measure."""
+
+    ends: list[int] = []
+    for run in _RUN.finditer(text):
+        start, end = run.span()
+        pieces = [start + piece.end() for piece in _PIECE.finditer(run.group())]
+        if end - start > _LONG_RUN and len(pieces) < math.ceil((end - start) / 2):
+            ends.extend(range(start + 2, end, 2))
+            ends.append(end)
+        else:
+            ends.extend(pieces)
+    return ends
 
 
 def _balanced_parts(sizes: Sequence[int], budget: int, *, cap: int) -> list[tuple[int, int]]:
@@ -307,23 +391,44 @@ def _balanced_parts(sizes: Sequence[int], budget: int, *, cap: int) -> list[tupl
     return parts
 
 
-def _passage(ordinal: int, units: Sequence[_Unit]) -> CompiledPassage:
-    body = "\n\n".join(unit.text for unit in units)
+def _passage(ordinal: int, units: Sequence[_Unit], content: str) -> CompiledPassage:
+    body = _body(units)
     return CompiledPassage(
         ordinal=ordinal,
-        range_start=min(unit.range_start for unit in units),
-        range_end=max(unit.range_end for unit in units),
+        ranges=_ranges(units, content),
         heading_path=units[0].heading_path,
         body=body,
-        token_count=_tokens(body),
+        token_count=count_tokens(body),
     )
 
 
-@cache
-def _encoding() -> tiktoken.Encoding:
-    return tiktoken.get_encoding("cl100k_base")
+def _ranges(units: Sequence[_Unit], content: str) -> tuple[tuple[int, int], ...]:
+    """The units' revision ranges in document order, joined where only whitespace lies between.
+
+    Units are disjoint Fragments or lists of them, so ranges of different
+    units never overlap. A Fragment is the smallest range anything cites, so
+    the pieces of one unit cut at the ceiling all keep its range, and the
+    passages holding them share it.
+    """
+
+    ranges: list[tuple[int, int]] = []
+    for start, end in sorted({(unit.range_start, unit.range_end) for unit in units}):
+        if ranges and not content[ranges[-1][1]:start].strip():
+            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
+        else:
+            ranges.append((start, end))
+    return tuple(ranges)
 
 
-def _tokens(text: str) -> int:
-    # Source text may contain special-token literals such as "<|endoftext|>"; they count as plain text.
-    return len(_encoding().encode(text, disallowed_special=()))
+def _body(units: Sequence[_Unit]) -> str:
+    """The passage text: blocks apart by a blank line, and one element's labelled fields under one prefix."""
+
+    blocks: list[str] = []
+    previous: _Unit | None = None
+    for unit in units:
+        if previous is not None and unit.labelled and previous.labelled and unit.element == previous.element:
+            blocks[-1] += "\n" + unit.text
+        else:
+            blocks.append("\n".join((*unit.prefix, unit.text)))
+        previous = unit
+    return "\n\n".join(blocks)

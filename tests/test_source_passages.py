@@ -1,4 +1,4 @@
-"""Source Passage compilation: sections, units, the balanced cut and the ceiling cut."""
+"""Source Passage compilation: sections, units, the balanced cut, the ceiling cut and the token measure."""
 
 from __future__ import annotations
 
@@ -7,25 +7,23 @@ import hashlib
 import json
 import math
 
-import tiktoken
+import pytest
 
-from memforge.pipeline.source_passages import BUDGET, CEILING, compile_source_passages, passage_id
+from memforge.pipeline.source_passages import BUDGET, CEILING, compile_source_passages, count_tokens, passage_id
 from memforge.source_adapters.contracts import (
     BINARY_ARTIFACT_PROFILE,
+    CanonicalRecordField,
+    CanonicalRecordSchema,
     MARKDOWN_RST_TITLES_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
     PLAIN_TEXT_PROFILE,
+    RecordSection,
 )
 from memforge.source_adapters.confluence import CURRENT_OBSERVATION_PROFILES as CONFLUENCE_PROFILES, page_record
 from memforge.source_adapters.jira import CURRENT_OBSERVATION_PROFILES, changelog_record, comment_record, issue_record
+from memforge.source_adapters.notion import CURRENT_OBSERVATION_PROFILES as NOTION_PROFILES, properties_record
 from memforge.source_projection import EvidenceRepresentationProfile, SourceObservationRevision
-
-_ENCODING = tiktoken.get_encoding("cl100k_base")
-
-
-def _tokens(text: str) -> int:
-    return len(_ENCODING.encode(text))
-
+from memforge.source_representation import _SUPPORTED_REPRESENTATION_CONTRACTS
 
 def _revision(
     content: str,
@@ -66,8 +64,8 @@ def test_headed_markdown_passages_follow_the_deepest_heading_scope() -> None:
         (3, ("Payroll", "Cutoff"), "The cutoff is Friday."),
     ]
     for passage in passages:
-        assert content[passage.range_start:passage.range_end] == passage.body
-        assert passage.token_count == _tokens(passage.body)
+        assert [content[start:end] for start, end in passage.ranges] == [passage.body]
+        assert passage.token_count == count_tokens(passage.body)
 
 
 def test_sections_are_never_merged_even_when_small() -> None:
@@ -115,7 +113,7 @@ def test_an_outermost_list_stays_whole_with_its_lead_in() -> None:
 def test_a_long_section_is_cut_into_balanced_parts() -> None:
     paragraphs = [_paragraph(index, 12 + index % 7 * 4) for index in range(40)]
     content = "# Policy\n\n" + "\n\n".join(paragraphs) + "\n"
-    total = sum(_tokens(paragraph) for paragraph in paragraphs)
+    total = sum(count_tokens(paragraph) for paragraph in paragraphs)
     parts = math.ceil(total / BUDGET)
     step = total / parts
 
@@ -123,18 +121,18 @@ def test_a_long_section_is_cut_into_balanced_parts() -> None:
 
     assert len(passages) == parts
     assert "\n\n".join(p.body for p in passages) == "\n\n".join(paragraphs)
-    largest_unit = max(_tokens(paragraph) for paragraph in paragraphs)
+    largest_unit = max(count_tokens(paragraph) for paragraph in paragraphs)
     for passage in passages:
         assert step - largest_unit <= passage.token_count <= step + largest_unit
         assert passage.heading_path == ("Policy",)
     assert [p.ordinal for p in passages] == list(range(parts))
-    assert all(left.range_end <= right.range_start for left, right in zip(passages, passages[1:]))
+    assert all(left.ranges[-1][1] <= right.ranges[0][0] for left, right in zip(passages, passages[1:]))
 
 
 def test_a_large_unit_gets_no_tiny_part_beside_it() -> None:
     block = "```\n" + "\n".join(_paragraph(index, 20) for index in range(18)) + "\n```"
     content = f"# Code\n\nSee below.\n\n{block}\n\nThat is all.\n"
-    assert 2 * BUDGET < _tokens(block) <= CEILING
+    assert 2 * BUDGET < count_tokens(block) <= CEILING
 
     passages = compile_source_passages(_revision(content))
 
@@ -147,39 +145,43 @@ def test_an_oversized_table_is_cut_with_its_header_repeated() -> None:
     rows = [f"| C{index} | {_paragraph(index, 12)} |" for index in range(220)]
     table = header + "\n".join(rows)
     content = f"# Codes\n\n{table}\n"
-    assert _tokens(table) > CEILING
+    assert count_tokens(table) > CEILING
 
     passages = compile_source_passages(_revision(content))
 
-    assert len(passages) == math.ceil(_tokens(table) / CEILING)
+    assert len(passages) == math.ceil(count_tokens(table) / CEILING)
     table_start = content.index(header)
     seen: list[str] = []
     for passage in passages:
         assert passage.body.startswith(header)
-        assert passage.token_count <= CEILING + _tokens(rows[0])
-        assert (passage.range_start, passage.range_end) == (table_start, table_start + len(table))
+        assert passage.token_count <= CEILING + count_tokens(rows[0])
+        assert passage.ranges == ((table_start, table_start + len(table)),)
         assert passage.heading_path == ("Codes",)
         seen.extend(passage.body.removeprefix(header).split("\n"))
     assert seen == rows
+    cited = content.index(rows[-1])
+    holding = [p.ordinal for p in passages if any(start <= cited < end for start, end in p.ranges)]
+    assert holding == [p.ordinal for p in passages]
+    assert min(holding) == passages[0].ordinal
 
 
 def test_a_line_over_the_ceiling_is_cut_at_token_boundaries() -> None:
     image = base64.b64encode(b"".join(hashlib.sha256(str(index).encode()).digest() for index in range(1000))).decode()
     paragraph = f"The flow is drawn here: ![flow](data:image/png;base64,{image}) and described below."
     content = f"# Diagram\n\nThe diagram follows.\n\n{paragraph}\n\nThe approver signs last.\n"
-    assert _tokens(paragraph) > 4 * CEILING
+    assert count_tokens(paragraph) > 4 * CEILING
 
     passages = compile_source_passages(_revision(content))
 
-    assert len(passages) >= math.ceil(_tokens(paragraph) / CEILING)
+    assert len(passages) >= math.ceil(count_tokens(paragraph) / CEILING)
     assert all(passage.token_count <= CEILING for passage in passages)
     assert "".join(p.body for p in passages).replace("\n\n", "") == (
         f"The diagram follows.{paragraph}The approver signs last."
     )
     paragraph_start = content.index(paragraph)
     for passage in passages:
-        assert passage.range_start <= paragraph_start
-        assert paragraph_start + len(paragraph) <= passage.range_end
+        assert passage.ranges[0][0] <= paragraph_start
+        assert paragraph_start + len(paragraph) <= passage.ranges[-1][1]
 
 
 def test_a_document_without_headings_is_one_section() -> None:
@@ -187,12 +189,12 @@ def test_a_document_without_headings_is_one_section() -> None:
 
     passages = compile_source_passages(_revision(content, PLAIN_TEXT_PROFILE))
 
-    assert [(p.heading_path, p.body, p.range_start, p.range_end) for p in passages] == [
-        ((), "First note.\n\nSecond note mentions <|endoftext|> literally.\n\nThird note.", 0, len(content) - 1),
+    assert [(p.heading_path, p.body, p.ranges) for p in passages] == [
+        ((), "First note.\n\nSecond note mentions <|endoftext|> literally.\n\nThird note.", ((0, len(content) - 1),)),
     ]
 
 
-def test_a_canonical_record_reads_each_field_with_its_context_fields() -> None:
+def test_a_canonical_record_reads_its_declared_sections_under_its_framing() -> None:
     issue = issue_record({
         "key": "PAYR-123", "id": "10012",
         "fields": {
@@ -216,10 +218,8 @@ def test_a_canonical_record_reads_each_field_with_its_context_fields() -> None:
 
     framing = ("Issue: PAYR-123", "Issue ID: 10012")
     assert [(p.heading_path, p.body) for p in issue_passages] == [
+        ((*framing, "Issue fields"), 'Status: {"id":"1","name":"Open"}\nSummary: Payroll cutoff'),
         ((*framing, "Description"), "Cutoff is Friday.\n\nLate runs need approval."),
-        ((*framing, "Labels"), "[]"),
-        ((*framing, "Status"), '{"id":"1","name":"Open"}'),
-        ((*framing, "Summary"), "Payroll cutoff"),
     ]
     assert [(p.heading_path, p.body) for p in comment_passages] == [(
         ("Issue: PAYR-123", "Comment author: Ana", "Author ID: ana",
@@ -228,7 +228,30 @@ def test_a_canonical_record_reads_each_field_with_its_context_fields() -> None:
     )]
     body_start = comment_revision.content.index("<p>Agreed.</p>")
     passage = comment_passages[0]
-    assert (passage.range_start, passage.range_end) == (body_start, body_start + len("<p>Agreed.</p>"))
+    assert passage.ranges == ((body_start, body_start + len("<p>Agreed.</p>")),)
+
+
+def test_a_record_passage_reads_only_its_own_fields_ranges() -> None:
+    issue = issue_record({
+        "key": "PAYR-123", "id": "10012",
+        "fields": {
+            "summary": "Payroll cutoff", "description": "Cutoff is Friday.",
+            "status": {"id": "1", "name": "Open"}, "priority": None, "labels": [], "resolution": None,
+            "assignee": {"displayName": "Ana", "key": "ana"},
+        },
+        "renderedFields": {"description": "<p>Cutoff is Friday.</p>"},
+    })
+    revision = _revision(json.dumps(issue, sort_keys=True), CURRENT_OBSERVATION_PROFILES["issue_core"])
+    cited = revision.content.index("Cutoff is Friday.")
+
+    passages = compile_source_passages(revision)
+
+    assert [p.heading_path[-1] for p in passages] == ["Issue fields", "Description"]
+    covered = sorted((start, end, p.ordinal) for p in passages for start, end in p.ranges)
+    assert all(left[1] <= right[0] for left, right in zip(covered, covered[1:]))
+    assert [p.heading_path[-1] for p in passages if any(start <= cited < end for start, end in p.ranges)] == [
+        "Description",
+    ]
 
 
 def test_html_headings_scope_the_passages_of_a_confluence_page() -> None:
@@ -255,25 +278,87 @@ def test_html_headings_scope_the_passages_of_a_confluence_page() -> None:
         (("Payroll guide", "History"), "The policy dates from 2024."),
     ]
     for passage in passages:
-        assert "<h" not in revision.content[passage.range_start:passage.range_end]
+        assert all("<h" not in revision.content[start:end] for start, end in passage.ranges)
 
 
-def test_a_changelog_item_reads_each_value_as_its_own_field() -> None:
+def test_a_changelog_reads_each_item_under_its_changed_field_in_one_change_section() -> None:
     history = changelog_record({
         "id": "5", "created": "2026-07-01T10:00:00.000+0000", "author": {"displayName": "Ana", "key": "ana"},
-        "items": [{"field": "status", "fieldtype": "jira", "fromString": "Open", "toString": "Done",
-                   "from": "1", "to": "3"}],
+        "items": [
+            {"field": "status", "fieldtype": "jira", "fromString": "Open", "toString": "Done", "from": "1", "to": "3"},
+            {"field": "assignee", "fieldtype": "jira", "fromString": None, "toString": "Bo", "from": None, "to": "bo"},
+        ],
     }, issue_key="PAYR-123")
     revision = _revision(json.dumps(history, sort_keys=True), CURRENT_OBSERVATION_PROFILES["changelog"])
 
     passages = compile_source_passages(revision)
 
-    context = ("Issue: PAYR-123", "Change recorded: 2026-07-01T10:00:00.000+0000", "Change author: Ana",
-               "Author ID: ana", "Changed field: status")
-    assert [(p.heading_path, p.body) for p in passages] == [
-        ((*context, "Previous value"), "Open"),
-        ((*context, "New value"), "Done"),
+    framing = ("Issue: PAYR-123", "Change recorded: 2026-07-01T10:00:00.000+0000", "Change author: Ana",
+               "Author ID: ana")
+    assert [(p.heading_path, p.body) for p in passages] == [((*framing, "Change"), (
+        "Changed field: status\nPrevious value: Open\nNew value: Done\n\n"
+        "Changed field: assignee\nNew value: Bo"
+    ))]
+
+
+def test_each_notion_property_value_reads_under_its_property_name() -> None:
+    record = properties_record([
+        {"name": "Owner", "type": "people", "value": "Ana"},
+        {"name": "Status", "type": "select", "value": "Done"},
+        {"name": "Notes", "type": "rich_text", "value": ""},
+    ])
+    revision = _revision(json.dumps(record, sort_keys=True), NOTION_PROFILES["properties"])
+
+    passages = compile_source_passages(revision)
+
+    assert [(p.heading_path, p.body) for p in passages] == [(("Properties",), "Owner\nAna\n\nStatus\nDone")]
+
+
+def test_a_record_schema_must_place_every_selectable_field_in_one_section() -> None:
+    fields = (
+        CanonicalRecordField("/title"),
+        CanonicalRecordField("/body"),
+        CanonicalRecordField("/id", contextual=True),
+    )
+
+    CanonicalRecordSchema("note", 1, fields, sections=(RecordSection(("/title", "/body")),))
+    with pytest.raises(ValueError, match="exactly once"):
+        CanonicalRecordSchema("note", 1, fields, sections=(RecordSection(("/body",)),))
+    with pytest.raises(ValueError, match="exactly once"):
+        CanonicalRecordSchema("note", 1, fields, sections=(RecordSection(("/title", "/body")), RecordSection(("/body",))))
+    with pytest.raises(ValueError, match="exactly once"):
+        CanonicalRecordSchema("note", 1, fields, sections=(RecordSection(("/title", "/body", "/id")),))
+    with pytest.raises(ValueError, match="undeclared fields"):
+        CanonicalRecordSchema(
+            "note", 1, fields, sections=(RecordSection(("/title", "/body")),), framing_fields=(("/author", "Author"),),
+        )
+
+
+def test_every_registered_record_schema_builds_with_its_sections() -> None:
+    schemas = [
+        contract.canonical_schema
+        for contract in _SUPPORTED_REPRESENTATION_CONTRACTS.values()
+        if contract.canonical_schema is not None
     ]
+
+    assert schemas
+    for schema in schemas:
+        for field in schema.fields:
+            expected = None if field.contextual else schema.section_of(field.json_pointer)
+            assert (expected is None) == field.contextual, (schema.qualified_name, field.json_pointer)
+
+
+def test_the_token_measure_counts_letter_runs_numbers_and_every_other_character() -> None:
+    assert count_tokens("") == 0
+    assert count_tokens("Payroll runs monthly.") == 4
+    assert count_tokens("approvals") == 2
+    assert count_tokens("12345") == 2
+    assert count_tokens("工资每月发放") == 6
+    assert count_tokens("café") == 2
+    assert count_tokens("snake_case") == 3
+    assert count_tokens("x" * 5000) == 2500
+    hashed = hashlib.sha256(b"x").hexdigest()
+    assert count_tokens(hashed) == 32
 
 
 def test_a_binary_artifact_has_no_passage() -> None:

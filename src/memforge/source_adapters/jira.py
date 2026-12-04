@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Mapping
 
-from memforge.source_adapters.contracts import CanonicalRecordField, CanonicalRecordSchema, canonical_record_profile
+from memforge.source_adapters.contracts import (
+    CanonicalRecordField,
+    CanonicalRecordSchema,
+    RecordSection,
+    canonical_record_profile,
+)
 from memforge.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
 from memforge.source_time import latest_source_time, reported_source_time
 
@@ -41,11 +46,20 @@ CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
                 comparison_keys=("id", "key", "name", "value"),
             ),
         ),
+        # The issue's short fields read as one section; its description is a document of its own.
+        sections=(
+            RecordSection(
+                ("/summary", "/status", "/priority", "/assignee", "/labels", "/resolution"),
+                name="Issue fields",
+            ),
+            RecordSection(("/description",), name="Description"),
+        ),
     ),
     ("jira-comment", 1): CanonicalRecordSchema(
         name="jira-comment",
         version=1,
         fields=(CanonicalRecordField("/body", nested_profile="markdown-structural"),),
+        sections=(RecordSection(("/body",)),),
     ),
     ("jira-changelog", 1): CanonicalRecordSchema(
         name="jira-changelog",
@@ -61,6 +75,8 @@ CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
             CanonicalRecordField("/items/*/fromString", nested_profile="markdown-structural"),
             CanonicalRecordField("/items/*/toString", nested_profile="markdown-structural"),
         ),
+        # One change event reads as one section: every changed field with its previous and new value.
+        sections=(RecordSection(("/items/*/fromString", "/items/*/toString"), name="Change"),),
     ),
 }
 
@@ -83,6 +99,7 @@ ISSUE_SCHEMA = replace(
 COMMENT_SCHEMA = CanonicalRecordSchema(
     name="jira-comment", version=2,
     fields=(CanonicalRecordField("/body", text_format=LEGACY_RENDERED_HTML_FORMAT),),
+    sections=(RecordSection(("/body",)),),
 )
 CHANGELOG_SCHEMA = replace(
     CANONICAL_RECORD_SCHEMAS[("jira-changelog", 1)],
