@@ -12,6 +12,7 @@ from pathlib import Path
 import chromadb
 import pytest
 
+from memforge.retrieval.hits import hit_memories
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.bindings import (
@@ -139,7 +140,7 @@ async def _vector_hits(db: Database, config: AppConfig, query: str = "unrelated 
     """Search with a query no keyword matches, so that every hit comes from the vector channel."""
     engine = await runtime.build_search_engine(db, config)
     result = await engine.search(query, top_k=5)
-    return [hit.memory_id for hit in result["results"]]
+    return [hit.memory_id for hit in hit_memories(result["results"])]
 
 
 # -- The profile and its fingerprint ------------------------------------------------
@@ -508,7 +509,7 @@ async def test_a_memory_kept_before_any_embedding_model_is_embedded_by_the_first
         )
     kept_index = await db.get_active_vector_index()
     keyword_engine = await runtime.build_search_engine(db, config)
-    keyword_hits = [hit.memory_id for hit in (await keyword_engine.search("release pipeline", top_k=5))["results"]]
+    keyword_hits = [hit.memory_id for hit in hit_memories((await keyword_engine.search("release pipeline", top_k=5))["results"])]
 
     config.llm.embedding_model = "embed-a"
     settings = ModelSettings(config, DefaultRuntimeProvider())
@@ -614,8 +615,8 @@ async def test_search_answers_from_its_other_channels_while_the_index_belongs_to
         by_vector = await engine.search("unrelated words only", top_k=5)
         by_keyword = await engine.search("release pipeline", top_k=5)
 
-    assert by_vector["results"] == []
-    assert [hit.memory_id for hit in by_keyword["results"]] == ["mem-kept"]
+    assert hit_memories(by_vector["results"]) == []
+    assert [hit.memory_id for hit in hit_memories(by_keyword["results"])] == ["mem-kept"]
     assert engine.serves_another_index is True
     assert [record for record in caplog.records if record.levelname == "ERROR"] == []
     # An engine says once that its vector channel is off, however many searches it answers.

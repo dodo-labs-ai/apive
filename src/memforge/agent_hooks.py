@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
+from memforge.retrieval.hits import hit_memories
 from memforge.storage.filters import MemoryTimeRange
 from memforge.storage.adapters.context import AccessScope, allowed_search_statuses
 from memforge.storage.database import Database
@@ -211,7 +212,7 @@ async def _search_memories(
     query = " ".join(terms)
     result = await engine.search(query, scope=scope, top_k=limit)
     rows: list[dict[str, Any]] = []
-    for row in result.get("results", []):
+    for row in hit_memories(result["results"]):
         if row.memory_id is None:
             continue
         rows.append({

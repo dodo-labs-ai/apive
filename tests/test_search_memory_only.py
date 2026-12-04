@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from memforge.retrieval.hits import hit_memories
 from memforge import runtime
 from memforge.config import AppConfig, RetrievalConfig
 from memforge.models import Memory, content_hash
@@ -110,6 +111,6 @@ async def test_search_does_not_append_document_results_when_memory_results_are_s
 
     result = await engine.search("PostgreSQL", top_k=5)
 
-    assert [r.memory_id for r in result["results"]] == [memory.id]
-    assert all(r.memory_id is not None for r in result["results"])
-    assert all(not hasattr(r, "is_document_result") for r in result["results"])
+    assert [r.memory_id for r in hit_memories(result["results"])] == [memory.id]
+    assert all(r.memory_id is not None for r in hit_memories(result["results"]))
+    assert all(not hasattr(r, "is_document_result") for r in hit_memories(result["results"]))

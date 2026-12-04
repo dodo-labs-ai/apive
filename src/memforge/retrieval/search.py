@@ -12,6 +12,7 @@ from typing import Any
 
 from memforge.config import DEFAULT_SEARCH_TOP_K, RetrievalConfig
 from memforge.retrieval.contracts import MemoryQuery, MemoryRanking, RetrievalQuery
+from memforge.retrieval.hits import MemoryHit
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_embedding import QueryEmbedder
 from memforge.storage.adapters.context import AccessScope, local_owner_scope
@@ -68,7 +69,7 @@ class SearchEngine:
         Returns
         -------
         dict
-            ``results``: the page of :class:`~memforge.models.SearchResult`;
+            ``results``: the page of :data:`~memforge.retrieval.hits.SearchHit`;
             ``query_analysis`` and ``retrieval_intent``: how the query was read;
             ``total_candidates``, ``has_more`` and the paging fields;
             ``retrieval_time_ms``: wall-clock milliseconds for the search.
@@ -84,7 +85,11 @@ class SearchEngine:
                 limit=top_k,
                 offset=offset,
             )
-            return {**listing, "retrieval_time_ms": _elapsed_ms(started)}
+            return {
+                **listing,
+                "results": [MemoryHit(memory=card, score=card.relevance_score) for card in listing["results"]],
+                "retrieval_time_ms": _elapsed_ms(started),
+            }
 
         configured_window = max(1, self._config.rank_window_size)
         window = max(configured_window, top_k + offset)
@@ -100,7 +105,10 @@ class SearchEngine:
             memory,
         )
         page = ranking.memory_ids[offset : offset + top_k]
-        results = await self.memories.cards(ranking, page, scope)
+        results = [
+            MemoryHit(memory=card, score=card.relevance_score)
+            for card in await self.memories.cards(ranking, page, scope)
+        ]
         return {
             **ranking.diagnostics,
             "results": results,

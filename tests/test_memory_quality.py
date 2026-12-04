@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
+from memforge.models import SearchResult
+from memforge.retrieval.hits import MemoryHit
 from memforge.config import AppConfig
 from memforge.memory.store import MemoryStore
 from memforge.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
@@ -105,7 +107,7 @@ def _ranked_search_page(results: list) -> dict:
             "intent_source": "default",
             "fallback_reason": None,
         },
-        "results": results,
+        "results": [MemoryHit(memory=result, score=result.relevance_score) for result in results],
         "total_candidates": len(results),
         "candidate_count_kind": "windowed",
         "ranking_window_size": len(results),
@@ -1705,20 +1707,20 @@ async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, 
     listing_page = {
         "query_analysis": {"detected_entities": [], "strategies_used": ["source_time_listing"]},
         "results": [
-            {
-                "memory_id": "mem-listed",
-                "memory_type": "procedure",
-                "summary": "Run cut-off after release.",
-                "relevance_score": 3.0,
-                "corroborated_by": 2,
-                "last_observed_at": "2026-09-22T09:14:00+00:00",
-                "freshness": "current",
-                "relation_notice": None,
-                "relations": [],
-                "status": "active",
-                "repo_identifier": None,
-                "retrieval_evidence": {"channels": ["source_time_listing"]},
-            }
+            MemoryHit(
+                memory=SearchResult(
+                    memory_id="mem-listed",
+                    memory_type="procedure",
+                    summary="Run cut-off after release.",
+                    relevance_score=3.0,
+                    corroborated_by=2,
+                    last_observed_at="2026-09-22T09:14:00+00:00",
+                    freshness="current",
+                    status="active",
+                    retrieval_evidence={"channels": ["source_time_listing"]},
+                ),
+                score=3.0,
+            )
         ],
         "total_candidates": 1,
         "total_count": 1,
@@ -1749,7 +1751,25 @@ async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, 
         )
 
     assert response.status_code == 200, response.text
-    assert response.json() == listing_page
+    assert response.json() == {
+        **listing_page,
+        "results": [
+            {
+                "memory_id": "mem-listed",
+                "memory_type": "procedure",
+                "summary": "Run cut-off after release.",
+                "relevance_score": 3.0,
+                "corroborated_by": 2,
+                "last_observed_at": "2026-09-22T09:14:00+00:00",
+                "freshness": "current",
+                "relation_notice": None,
+                "relations": [],
+                "status": "active",
+                "repo_identifier": None,
+                "retrieval_evidence": {"channels": ["source_time_listing"]},
+            }
+        ],
+    }
 
 
 @pytest.mark.asyncio

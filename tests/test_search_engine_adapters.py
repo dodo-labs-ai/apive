@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from memforge.retrieval.hits import hit_memories
 from memforge.retrieval.contracts import MemoryQuery
 from memforge.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
 from memforge.llm.structured import RerankResponse, StructuredLlmError
@@ -201,7 +202,7 @@ async def test_search_routes_vector_and_bm25_through_the_adapters(db, monkeypatc
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=10)
-    assert [r.memory_id for r in result["results"]] == [active.id]
+    assert [r.memory_id for r in hit_memories(result["results"])] == [active.id]
 
 
 @pytest.mark.asyncio
@@ -231,7 +232,7 @@ async def test_search_exposes_rank_fusion_contributions_for_each_result(db):
 
     evidence_by_id = {
         item.memory_id: item.retrieval_evidence or {}
-        for item in result["results"]
+        for item in hit_memories(result["results"])
     }
     assert evidence_by_id[content_target.id]["rank_fusion"] == {
         "intent": "known_item",
@@ -318,7 +319,7 @@ async def test_search_resolves_ranked_intent_without_language_shape_routing(
         "bm25_content",
         "bm25_metadata_tokens",
     ]
-    evidence = result["results"][0].retrieval_evidence or {}
+    evidence = hit_memories(result["results"])[0].retrieval_evidence or {}
     assert evidence["rank_fusion"]["intent"] == resolved_intent
     assert "profile" not in evidence["rank_fusion"]
 
@@ -381,7 +382,7 @@ async def test_search_path_uses_entity_linker_not_legacy_query_analysis(db, monk
 
     result = await engine.search("PostgreSQL", memory=MemoryQuery(entities=tuple(["postgresql"] or ())), top_k=10)
 
-    assert [r.memory_id for r in result["results"]] == [active.id]
+    assert [r.memory_id for r in hit_memories(result["results"])] == [active.id]
     assert result["query_analysis"]["detected_entities"] == ["postgresql"]
     assert result["query_analysis"]["entity_linking"][0]["channel"] == "explicit"
 
@@ -411,9 +412,9 @@ async def test_search_recalls_memory_from_source_title_metadata(db, monkeypatch)
 
     result = await engine.search("create blocker hint", top_k=10)
 
-    assert [r.memory_id for r in result["results"]] == ["m-blocker"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-blocker"]
     assert "bm25_metadata_tokens" in result["query_analysis"]["strategies_used"]
-    evidence = result["results"][0].retrieval_evidence
+    evidence = hit_memories(result["results"])[0].retrieval_evidence
     assert evidence is not None
     assert evidence["metadata_lexical"] == {
         "channel": "bm25_metadata_tokens",
@@ -472,8 +473,8 @@ async def test_requested_known_item_recalls_quoted_title_inside_natural_language
         "intent_source": "requested",
         "fallback_reason": None,
     }
-    assert [item.memory_id for item in result["results"]] == [target.id]
-    evidence = result["results"][0].retrieval_evidence
+    assert [item.memory_id for item in hit_memories(result["results"])] == [target.id]
+    evidence = hit_memories(result["results"])[0].retrieval_evidence
     assert evidence is not None
     assert evidence["metadata_lexical"]["channel"] == "bm25_metadata_tokens"
     assert evidence["metadata_lexical"]["query_paths"] == [
@@ -549,7 +550,7 @@ async def test_exact_quoted_title_is_an_anchor_without_requested_known_item(
 
     result = await engine.search('Find the memory titled "Create Access Review in Quarterly Payroll"', memory=MemoryQuery(intent=intent), top_k=10)
 
-    assert [item.memory_id for item in result["results"]] == ["m-access-review"]
+    assert [item.memory_id for item in hit_memories(result["results"])] == ["m-access-review"]
 
 
 @pytest.mark.asyncio
@@ -577,8 +578,8 @@ async def test_search_recalls_compound_query_from_metadata_trigram(db, monkeypat
 
     result = await engine.search("create blockerhints", top_k=10)
 
-    assert [r.memory_id for r in result["results"]] == ["m-blocker"]
-    evidence = result["results"][0].retrieval_evidence
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-blocker"]
+    evidence = hit_memories(result["results"])[0].retrieval_evidence
     assert evidence is not None
     assert evidence["metadata_lexical"]["channel"] == "metadata_trigram"
     assert "metadata_trigram" in evidence["metadata_lexical"]["matched_fields"]
@@ -623,8 +624,8 @@ async def test_source_filter_prevents_non_matching_metadata_evidence(db, monkeyp
         top_k=10,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-shared"]
-    evidence = result["results"][0].retrieval_evidence or {}
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-shared"]
+    evidence = hit_memories(result["results"])[0].retrieval_evidence or {}
     assert "metadata_lexical" not in evidence
 
 
@@ -655,7 +656,7 @@ async def test_rerank_prompt_includes_metadata_evidence_for_metadata_hits(db, mo
 
     result = await engine.search("create blocker hint", top_k=10)
 
-    assert [r.memory_id for r in result["results"]] == ["m-blocker"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-blocker"]
     assert reranker.prompt is not None
     assert "Retrieval evidence:" in reranker.prompt
     assert "Create Blocker Hint in On Demand Lifecycle Assignment" in reranker.prompt
@@ -682,7 +683,7 @@ async def _rerank_search(db, reranker: RecordingRerankClient, *, rerank_candidat
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
     result = await engine.search("lifecycle assignment", top_k=10)
-    return [r.memory_id for r in result["results"]]
+    return [r.memory_id for r in hit_memories(result["results"])]
 
 
 @pytest.mark.asyncio
@@ -763,7 +764,7 @@ async def test_source_filter_applies_to_vector_hits(db, monkeypatch):
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", source_filter=MemorySourceFilter(source_ids=("wiki",)), top_k=10)
-    assert [r.memory_id for r in result["results"]] == ["m-backed"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-backed"]
 
 
 @pytest.mark.asyncio
@@ -800,7 +801,7 @@ async def test_structured_source_filter_accepts_multiple_source_ids(db, monkeypa
         top_k=10,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-structured", "m-top-level"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-structured", "m-top-level"]
 
 
 @pytest.mark.asyncio
@@ -853,7 +854,7 @@ async def test_structured_source_filter_applies_to_vector_hits(db, monkeypatch):
         top_k=10,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-notes"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-notes"]
 
 
 @pytest.mark.asyncio
@@ -903,7 +904,7 @@ async def test_explicit_time_range_filters_vector_hits_before_ranking(db, monkey
         top_k=10,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-in-window"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-in-window"]
 
 
 @pytest.mark.asyncio
@@ -934,8 +935,8 @@ async def test_known_item_prefers_rank_one_metadata_over_vector_plus_content(db,
     result = await engine.search("ISSUE-12345 lifecycle blocker", top_k=2)
 
     assert result["retrieval_intent"]["resolved_intent"] == "known_item"
-    assert [r.memory_id for r in result["results"]][:2] == ["m-metadata", "m-content"]
-    assert result["results"][0].retrieval_evidence["metadata_lexical"]["channel"] == "bm25_metadata_tokens"
+    assert [r.memory_id for r in hit_memories(result["results"])][:2] == ["m-metadata", "m-content"]
+    assert hit_memories(result["results"])[0].retrieval_evidence["metadata_lexical"]["channel"] == "bm25_metadata_tokens"
 
 
 @pytest.mark.asyncio
@@ -974,7 +975,7 @@ async def test_code_symbol_metadata_hit_resolves_known_item(db, monkeypatch):
     result = await engine.search("PayrollCutoffCommand", top_k=2)
 
     assert result["retrieval_intent"]["resolved_intent"] == "known_item"
-    assert result["results"][0].memory_id == "m-code-symbol"
+    assert hit_memories(result["results"])[0].memory_id == "m-code-symbol"
 
 
 @pytest.mark.asyncio
@@ -1014,8 +1015,8 @@ async def test_code_symbol_with_ordinary_words_ranks_exact_symbol_first_under_ge
 
     assert result["retrieval_intent"]["resolved_intent"] == "general_hybrid"
     assert result["retrieval_intent"]["intent_source"] == "default"
-    assert [item.memory_id for item in result["results"]] == [symbol_target.id, semantic_competitor.id]
-    evidence = result["results"][0].retrieval_evidence or {}
+    assert [item.memory_id for item in hit_memories(result["results"])] == [symbol_target.id, semantic_competitor.id]
+    evidence = hit_memories(result["results"])[0].retrieval_evidence or {}
     assert evidence["metadata_lexical"]["matched_fields"] == ["metadata_exact_anchor"]
 
 
@@ -1205,8 +1206,8 @@ async def test_requested_relationship_downweights_broad_entity_fanout(db, monkey
     assert linked["specific topic"]["specificity"] == pytest.approx(1.0)
     assert linked["broad topic"]["visible_memory_count"] >= 100
     assert linked["broad topic"]["specificity"] < 1.0
-    assert result["results"][0].memory_id == specific.id
-    graph_evidence = result["results"][0].retrieval_evidence or {}
+    assert hit_memories(result["results"])[0].memory_id == specific.id
+    graph_evidence = hit_memories(result["results"])[0].retrieval_evidence or {}
     assert graph_evidence["rank_fusion"]["intent"] == "relationship"
     assert graph_evidence["rank_fusion"]["contributions"] == [
         {
@@ -1283,7 +1284,7 @@ async def test_queried_search_honors_offset_after_ranking(db, monkeypatch):
 
     result = await engine.search("PostgreSQL pagination", top_k=1, offset=1)
 
-    assert [r.memory_id for r in result["results"]] == ["m-second"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-second"]
     assert result["total_candidates"] == 3
     assert "total_count" not in result
 
@@ -1334,7 +1335,7 @@ async def test_queried_search_top_k_does_not_change_ranking_prefix(db, monkeypat
     first_page = await engine.search("Payroll rank window", top_k=10)
     larger_page = await engine.search("Payroll rank window", top_k=20)
 
-    assert [r.memory_id for r in first_page["results"]] == [r.memory_id for r in larger_page["results"][:10]]
+    assert [r.memory_id for r in hit_memories(first_page["results"])] == [r.memory_id for r in hit_memories(larger_page["results"])[:10]]
     assert first_page["ranking_window_size"] == larger_page["ranking_window_size"]
     assert first_page["candidate_count_kind"] == "windowed"
     assert first_page["has_more"] is True
@@ -1373,13 +1374,13 @@ async def test_queried_search_top_k_prefix_stable_with_sqlite_metadata_channel(d
     first_page = await engine.search("create blocker hint", top_k=10)
     larger_page = await engine.search("create blocker hint", top_k=20)
 
-    assert [r.memory_id for r in first_page["results"]] == [r.memory_id for r in larger_page["results"][:10]]
+    assert [r.memory_id for r in hit_memories(first_page["results"])] == [r.memory_id for r in hit_memories(larger_page["results"])[:10]]
     assert first_page["ranking_window_size"] == larger_page["ranking_window_size"] == DEFAULT_RANK_WINDOW_SIZE
     assert "bm25_metadata_tokens" in first_page["query_analysis"]["strategies_used"]
     assert any(
         result.retrieval_evidence
         and result.retrieval_evidence.get("metadata_lexical", {}).get("channel") == "bm25_metadata_tokens"
-        for result in first_page["results"]
+        for result in hit_memories(first_page["results"])
     )
 
 
@@ -1416,8 +1417,8 @@ async def test_search_engine_returns_only_memory_results_even_when_top_k_has_roo
         top_k=2,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-target"]
-    assert all(r.memory_id is not None for r in result["results"])
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-target"]
+    assert all(r.memory_id is not None for r in hit_memories(result["results"]))
 
 
 @pytest.mark.asyncio
@@ -1479,7 +1480,7 @@ async def test_queryless_source_id_time_range_uses_relational_listing_only(db, m
         top_k=10,
     )
 
-    assert [r.memory_id for r in result["results"]] == ["m-newer", "m-older"]
+    assert [r.memory_id for r in hit_memories(result["results"])] == ["m-newer", "m-older"]
     assert result["total_candidates"] == 2
     assert result["query_analysis"]["strategies_used"] == ["source_time_listing"]
 
@@ -1513,7 +1514,7 @@ async def test_queryless_search_compatibility_applies_memory_types_before_pagina
             date_type="source_updated_at",
         ), top_k=1)
 
-    assert [item.memory_id for item in result["results"]] == ["m-queryless-decision"]
+    assert [item.memory_id for item in hit_memories(result["results"])] == ["m-queryless-decision"]
     assert result["total_candidates"] == 1
 
 

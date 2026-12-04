@@ -210,6 +210,7 @@ from memforge.provenance import (
 )
 from memforge.release import installed_version
 from memforge.retrieval.contracts import MemoryQuery
+from memforge.retrieval.hits import hit_memories
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
@@ -6099,7 +6100,7 @@ def create_admin_app(
                 source_filter=(req.source_filter.to_source_filter() if req.source_filter is not None else None),
                 offset=req.offset,
             )
-            return _json_ready(result)
+            return _json_ready({**result, "results": hit_memories(result["results"])})
         except HTTPException:
             raise
         except Exception as e:

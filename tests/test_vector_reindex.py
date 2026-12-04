@@ -20,6 +20,7 @@ import pytest
 from rich.console import Console
 from click.testing import CliRunner
 
+from memforge.retrieval.hits import hit_memories
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.bindings import embedding_profile, resolve_active_binding
@@ -432,7 +433,7 @@ async def test_search_reads_the_previous_index_until_the_switch(db, config, sett
         if request["model"] != "openai/embed-b" or during:
             return
         hits = await engine.search("unrelated words only", top_k=5)
-        during["hits"] = sorted(hit.memory_id for hit in hits["results"])
+        during["hits"] = sorted(hit.memory_id for hit in hit_memories(hits["results"]))
         during["status"] = (await settings.vector_index(db)).status
         during["in_use"] = (await db.get_active_vector_index())["fingerprint"]
         during["route"] = await _active_route(db, config)
@@ -448,7 +449,7 @@ async def test_search_reads_the_previous_index_until_the_switch(db, config, sett
         "in_use": PROFILE_A.fingerprint,
         "route": "openai/embed-a",
     }
-    assert (await engine.search("unrelated words only", top_k=5))["results"] == []
+    assert hit_memories((await engine.search("unrelated words only", top_k=5))["results"]) == []
     assert engine.serves_another_index is True
     assert sorted(await _vector_hits(db, config)) == sorted(CONTENTS)
 
@@ -624,7 +625,7 @@ async def test_a_reindex_that_fails_midway_changes_nothing_in_use_and_can_be_run
         _expected_vectors(models, "openai/embed-a")
     )
     hits = await engine.search("unrelated words only", top_k=5)
-    assert sorted(hit.memory_id for hit in hits["results"]) == sorted(CONTENTS)
+    assert sorted(hit.memory_id for hit in hit_memories(hits["results"])) == sorted(CONTENTS)
     await _write_memory(db, config, "mem-after-failure", "A fact written after the failed rebuild")
 
     models.before_answer = None

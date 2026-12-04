@@ -24,6 +24,7 @@ import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
+from memforge.retrieval.hits import hit_memories
 from memforge import plugin_mcp_proxy, tool_client
 from memforge.api_target import build_target
 from memforge.config import AppConfig, RetrievalConfig
@@ -370,7 +371,7 @@ async def _hook_context_search(deployment: _OwnerDeployment) -> set[str]:
 
 
 async def _search_engine_without_request_scope(deployment: _OwnerDeployment) -> set[str]:
-    return {row.memory_id for row in (await deployment.engine.search(QUERY, top_k=10))["results"]}
+    return {row.memory_id for row in hit_memories((await deployment.engine.search(QUERY, top_k=10))["results"])}
 
 
 SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] = (
