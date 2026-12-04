@@ -7,7 +7,9 @@ comparison values. This grammar does not interpret Jira's native wiki strings.
 The renderer's element, class, attribute and style vocabulary is open. Declared
 decoration is erased and declared semantics are presented; anything undeclared
 stays in comparison material and is shown beside the text it controls. Only
-malformed markup is rejected.
+malformed markup is rejected. Overlapping inline formatting, which Jira's wiki
+renderer emits for crossing markers such as ``_a -b_ c-``, is not malformed: it
+reads as browsers read it, and every element still needs its own end tag.
 """
 
 from __future__ import annotations
@@ -33,6 +35,11 @@ _NOT_DISPLAYED = {"script", "style"}
 _CODE_SPAN_CLASSES = {"code-tag", "code-quote", "code-keyword", "code-comment", "code-object", "code-quote-red"}
 _JIRA_FORMATTING = {"ins": "u", "del": "strikethrough", "s": "strikethrough", "strike": "strikethrough"}
 _ALIASES = {"b": "strong", "i": "em", "s": "del", "strike": "del", "tt": "code"}
+# HTML's formatting elements: one closed early by an overlapping end tag
+# continues over the text that follows it.
+_FORMATTING_ELEMENTS = {"a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u"}
+# Inline elements an overlapping end tag may close, or be closed by.
+_PHRASING = _FORMATTING_ELEMENTS | {"abbr", "cite", "del", "dfn", "ins", "kbd", "mark", "q", "samp", "span", "sub", "sup", "var"}
 _BLOCKS = {"root", "p", "div", "blockquote", "li", "td", "th", "caption", "h1", "h2", "h3", "h4", "h5", "h6"}
 
 
@@ -107,6 +114,28 @@ class _Node:
     controls: tuple[tuple[str, str], ...] = ()
 
 
+@dataclass(slots=True)
+class _OwedEndTag:
+    """An inline element closed early whose own end tag is still to come.
+
+    A formatting element reopens as ``node`` at the next inline content of its
+    block; any other element's later end tag closes nothing. The end tag must
+    come before ``block`` closes.
+    """
+
+    block: _Node
+    closed: _Node
+    node: _Node | None = None
+
+    @property
+    def tag(self):
+        return self.closed.tag
+
+    @property
+    def reopens(self):
+        return self.closed.tag in _FORMATTING_ELEMENTS
+
+
 class _Parser(HTMLParser):
     def __init__(self, source: str):
         super().__init__(convert_charrefs=False)
@@ -114,6 +143,7 @@ class _Parser(HTMLParser):
         self.lines = [0, *(m.end() for m in re.finditer("\n", source))]
         self.root = _Node("root", {}, 0, len(source))
         self.stack = [self.root]
+        self.owed: list[_OwedEndTag] = []
 
     def _position(self):
         line, column = self.getpos()
@@ -125,21 +155,78 @@ class _Parser(HTMLParser):
     def handle_startendtag(self, tag, attrs):
         self._start(tag, attrs, True)
 
+    def _block(self):
+        return next(node for node in reversed(self.stack) if node.tag not in _PHRASING)
+
+    def _reopen(self):
+        """Continue formatting closed early by an overlapping end tag, as HTML does."""
+        block = self._block()
+        for owed in self.owed:
+            if owed.reopens and owed.node is None and owed.block is block:
+                start = self._position()
+                owed.node = _Node(owed.tag, dict(owed.closed.attrs), start, start)
+                self.stack[-1].children.append(owed.node)
+                self.stack.append(owed.node)
+
     def _start(self, tag, attrs, closed):
         if len(dict(attrs)) != len(attrs):
             raise ValueError("Jira rendered HTML has duplicate attributes")
+        if tag in _PHRASING or tag in _VOID or tag in _NOT_DISPLAYED:
+            self._reopen()
         start = self._position()
         node = _Node(tag, {key: value or "" for key, value in attrs}, start, start + len(self.get_starttag_text()))
         self.stack[-1].children.append(node)
         if not closed and tag not in _VOID:
             self.stack.append(node)
 
+    def _close(self, node, end):
+        node.end = end
+        if any(owed.block is node for owed in self.owed):
+            raise ValueError("unclosed Jira rendered HTML element")
+        self.owed = [owed for owed in self.owed if owed.node is not node]
+
     def handle_endtag(self, tag):
-        if tag in _VOID or len(self.stack) == 1 or self.stack[-1].tag != tag:
+        if tag in _VOID:
             raise ValueError("unbalanced Jira rendered HTML elements")
-        self.stack.pop().end = self.source.index(">", self._position()) + 1
+        end = self.source.index(">", self._position()) + 1
+        block = self._block()
+        # An end tag for formatting not yet reopened ends it before any content.
+        pending = next((o for o in self.owed if o.reopens and o.node is None and o.tag == tag and o.block is block), None)
+        if pending:
+            self.owed.remove(pending)
+            return
+        if len(self.stack) > 1 and self.stack[-1].tag == tag:
+            self._close(self.stack.pop(), end)
+            return
+        depth = len(self.stack) - 1
+        while depth > 0 and self.stack[depth].tag in _PHRASING and self.stack[depth].tag != tag:
+            depth -= 1
+        if depth > 0 and self.stack[depth].tag == tag and tag in _PHRASING:
+            self._close_overlapping(depth, end)
+            return
+        # The end tag of an inline element an overlapping end tag closed early.
+        stray = next((o for o in self.owed if not o.reopens and o.tag == tag and o.block is block), None)
+        if stray:
+            self.owed.remove(stray)
+            return
+        raise ValueError("unbalanced Jira rendered HTML elements")
+
+    def _close_overlapping(self, depth, end):
+        """Close the element at ``depth`` and the inline elements opened inside it.
+
+        Those end where its end tag starts and still owe their own end tags.
+        """
+        position = self._position()
+        inner = self.stack[depth + 1:]
+        del self.stack[depth + 1:]
+        for node in reversed(inner):
+            self._close(node, position)
+        self._close(self.stack.pop(), end)
+        block = self._block()
+        self.owed.extend(_OwedEndTag(block, node) for node in inner)
 
     def _text(self, value, raw_length):
+        self._reopen()
         start = self._position()
         previous = self.stack[-1].children[-1] if self.stack[-1].children else None
         if isinstance(previous, _Text) and previous.end == start:
@@ -174,7 +261,7 @@ class _Parser(HTMLParser):
     def parse(self):
         self.feed(self.source)
         self.close()
-        if len(self.stack) != 1:
+        if len(self.stack) != 1 or self.owed:
             raise ValueError("unclosed Jira rendered HTML element")
         return self.root
 

@@ -329,9 +329,30 @@ def test_table_headers_and_ordered_list_numbering_remain_readable_context():
     assert parsed.fragments[2].presentation == "3. Approval\n7. Execute"
 
 
+def test_overlapping_inline_formatting_reads_as_browsers_read_it():
+    # Jira's wiki renderer emits crossing markers such as `_a -b_ c-` as overlapping elements.
+    source = '<p>Use <em>the <del>old</em> label</del> here.</p>'
+    fragment = parse_rendered_html(source).fragments[0]
+    assert fragment.presentation == "Use the [struck through: old] label here."
+    assert (fragment.start, fragment.end) == (0, len(source))
+    assert issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": source}})
+    # A formatting element closed early continues over the text that follows.
+    crossed = parse_rendered_html('<p><b>1<i>2</b>3</i>4</p>').fragments[0]
+    nested = parse_rendered_html('<p><b>1<i>2</i></b><i>3</i>4</p>').fragments[0]
+    assert crossed.presentation == "1234"
+    assert crossed.content_value == nested.content_value
+    assert parse_rendered_html('<p><em>a<b>b</em></b>c</p>').fragments[0].presentation == "abc"
+    # Crossing markers two levels deep, as `*0 _1 -2_* 3-` renders.
+    deep = parse_rendered_html('<p><strong>0 <em>1 <del>2</em></strong> 3</del></p>').fragments[0]
+    assert deep.presentation == "0 1 [struck through: 2] 3"
+    assert [f.presentation for f in parse_rendered_html('<b>1<span>2</b>3</span>').fragments] == ["12", "3"]
+
+
 @pytest.mark.parametrize("source", [
     '<p>Open', '<p><em>Wrong nesting</p></em>', '<p a="x" a="y">Duplicated attribute</p>',
     '<p>&undefined;</p>', '<?php echo 1 ?><p>Visible</p>',
+    '<p><em>a<b>b</em>c</p>', '<p><em>a<del>b</em>c</p>', '<p>a</del></p>', '<p><em>a<div>b</em></div></p>',
+    '<div><b>1<span>2</b><p>3</span></p></div>', '<div><b>1<i>2</b><p>3</i></p></div>',
 ])
 def test_malformed_html_fails_as_a_whole(source):
     with pytest.raises(ValueError):
