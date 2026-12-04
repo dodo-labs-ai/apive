@@ -19,7 +19,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any, Sequence
 
-from memforge.retrieval.access_predicate import visible_chroma_where
+from memforge.storage.access_predicate import visible_chroma_where
 from memforge.retrieval.vector_index import VectorCollection
 from memforge.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from memforge.storage.adapters.context import AccessScope

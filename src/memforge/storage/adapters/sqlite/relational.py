@@ -51,7 +51,7 @@ from memforge.models import (
     Visibility,
     canonicalize_entity_name,
 )
-from memforge.retrieval.access_predicate import visible_sql
+from memforge.storage.access_predicate import visible_sql
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.source_activity import SourceActivityLease
 from memforge.source_artifacts import SourceArtifactRevision

@@ -21,7 +21,7 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.retrieval.access_predicate import is_visible
+from memforge.storage.access_predicate import is_visible
 from memforge.storage.adapters.context import AccessScope
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.database import Database

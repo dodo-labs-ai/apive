@@ -12,7 +12,7 @@ import logging
 import math
 from typing import Any
 
-from memforge.retrieval.access_predicate import visible_sql
+from memforge.storage.access_predicate import visible_sql
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.metadata_text import compact_query_variants, quoted_query_terms
 from memforge.retrieval.query_plan import MetadataLexicalQueryPlan

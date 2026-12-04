@@ -249,7 +249,7 @@ from memforge.vector_index_errors import (
     REINDEX_NOT_REQUIRED_MESSAGE,
     VectorReindexRefused,
 )
-from memforge.retrieval.access_predicate import readable_source_sql, visible_entity_sql, visible_sql
+from memforge.storage.access_predicate import readable_source_sql, visible_entity_sql, visible_sql
 from memforge.retrieval.metadata_text import metadata_alias_text, metadata_compact_text
 from memforge.source_access import infer_legacy_source_access
 from memforge.source_item_failures import SourceItemFailure
