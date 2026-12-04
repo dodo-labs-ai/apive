@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.evidence_fragments import verify_text_evidence_view
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import verify_text_evidence_view
 from memforge.pipeline.source_projection_adapters import project_source_item
 from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
 from memforge.source_adapters.jira import (

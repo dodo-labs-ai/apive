@@ -9913,7 +9913,7 @@ class Database:
             excerpt = str(row["unit_excerpt"])
         elif anchor.kind is AnchorKind.WHOLE_OBSERVATION:
             # A whole Observation stored without a presentation reads as its profile presents it.
-            from memforge.pipeline.evidence_fragments import observation_presentation
+            from memforge.source_structure.evidence_fragments import observation_presentation
 
             excerpt = observation_presentation(SourceObservationRevision(
                 id=anchor.observation_revision_id, observation_id=anchor.observation_id,
@@ -9930,7 +9930,7 @@ class Database:
         interpretation_available = text_view is None or (
             text_view.version == 1 and representation_contract_for_profile(pinned_profile) is not None)
         if text_view is not None and interpretation_available:
-            from memforge.pipeline.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
+            from memforge.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
 
             revision = SourceObservationRevision(
                 id=anchor.observation_revision_id, observation_id=anchor.observation_id,

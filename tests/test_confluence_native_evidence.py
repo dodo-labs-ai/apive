@@ -8,7 +8,7 @@ import pytest
 
 from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.projection_fragments import SupportRevalidationLimitation
 from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute, SupportWorkItem, plan_support_revision

@@ -97,7 +97,9 @@ target-version = "py312"
 root_package = "memforge"
 
 # The Memory module sits on top of the core (OSS ADR 0061): retrieval, pipeline,
-# llm and storage never import it, and each layer imports only those below it.
+# llm, storage and the source-structure layer never import it, and each layer
+# imports only those below it. The source-structure layer, at the bottom, reads
+# a revision's Fragments, Reading index and Source Passages.
 # ignore_imports lists the imports that broke this order when the contract was
 # introduced. Remove an entry when its import goes; never add one.
 [[tool.importlinter.contracts]]
@@ -108,8 +110,12 @@ layers = [
     "memforge.retrieval | memforge.pipeline",
     "memforge.llm",
     "memforge.storage",
+    "memforge.source_structure",
 ]
 ignore_imports = [
+    # A source type descriptor names its connector's Gene only for typing and in a
+    # lazy lookup; importing the source-structure layer loads no connector.
+    "memforge.source_types.descriptor -> memforge.genes.family",
     "memforge.derivation_work -> memforge.llm.batch_runner",
     "memforge.llm.batch_runner -> memforge.pipeline.bounded_work",
     "memforge.llm.bindings -> memforge.source_secrets",
@@ -173,7 +179,6 @@ ignore_imports = [
     "memforge.storage.database -> memforge.memory.project_resolver",
     "memforge.storage.database -> memforge.memory.relation_discovery_contract",
     "memforge.storage.database -> memforge.memory.review_decision",
-    "memforge.storage.database -> memforge.pipeline.evidence_fragments",
     "memforge.storage.database -> memforge.retrieval.access_predicate",
     "memforge.storage.database -> memforge.retrieval.metadata_text",
     "memforge.storage.database -> memforge.source_derivation",

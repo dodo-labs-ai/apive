@@ -22,7 +22,7 @@ from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
 from memforge.memory.relation_classifier import run_pair_items
 from memforge.models import Memory
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     CanonicalFieldRange,
     EvidenceCandidateRange,
     EvidenceFragment,

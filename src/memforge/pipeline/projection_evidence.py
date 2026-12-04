@@ -17,7 +17,7 @@ from memforge.memory.evidence import (
     evidence_unit_id_v2,
 )
 from memforge.models import RawMemory, content_hash
-from memforge.pipeline.evidence_fragments import observation_presentation
+from memforge.source_structure.evidence_fragments import observation_presentation
 from memforge.pipeline.projection_context import (
     replied_to_observation_id,
 )

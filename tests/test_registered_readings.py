@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
 from memforge.source_adapters.contracts import canonical_record_profile
 from memforge.source_projection import SourceObservationRevision
 from memforge.source_representation import _CANONICAL_RECORD_SCHEMAS

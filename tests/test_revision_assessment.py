@@ -295,7 +295,7 @@ async def test_changed_artifact_bytes_are_supplied_in_the_first_part():
 
 def test_a_stored_document_artifact_without_recorded_eligibility_is_not_read():
     from types import SimpleNamespace
-    from memforge.pipeline.evidence_fragments import EvidenceFragmentKind
+    from memforge.source_structure.evidence_fragments import EvidenceFragmentKind
     from memforge.pipeline.projection_images import load_projection_images
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 

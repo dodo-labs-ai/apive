@@ -209,7 +209,7 @@ def test_corrupt_raw_or_display_integrity_is_a_technical_failure():
 @pytest.mark.parametrize("retired", [False, True])
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_whole_artifact_integrity_uses_authoritative_byte_digest(retired, corrupt):
-    from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+    from memforge.source_structure.evidence_fragments import build_revision_fragment_index
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
     base = _projection_with_artifact(run_id="artifact-integrity", payload=b"opaque-native-bytes",

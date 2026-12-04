@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Sequence
 
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     CanonicalFieldRange,
     EvidenceFragment,
     _OffsetHTMLParser,

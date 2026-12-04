@@ -127,7 +127,7 @@ from memforge.models import (
     ReconcileOperation,
     content_hash,
 )
-from memforge.pipeline.evidence_fragments import EvidenceFragment
+from memforge.source_structure.evidence_fragments import EvidenceFragment
 from memforge.pipeline.projection_evidence import build_projected_claim_evidence
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge import source_derivation as source_derivation_module

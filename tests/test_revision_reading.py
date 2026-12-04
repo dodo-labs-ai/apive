@@ -4,12 +4,12 @@ import hashlib
 import json
 from dataclasses import replace
 
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     EvidenceFragment,
     build_revision_fragment_index,
     canonical_record_field_ranges,
 )
-from memforge.pipeline.revision_reading import build_revision_reading_index
+from memforge.source_structure.revision_reading import build_revision_reading_index
 from memforge.source_projection import (
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,

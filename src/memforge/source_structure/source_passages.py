@@ -41,12 +41,11 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import Mapping, Sequence
 
-from memforge.pipeline.evidence_fragments import EvidenceFragment, EvidenceFragmentKind, build_revision_fragment_index
-from memforge.pipeline.revision_reading import ReadingGroup, RevisionReadingIndex, build_revision_reading_index
+from memforge.source_structure.evidence_fragments import EvidenceFragment, EvidenceFragmentKind, build_revision_fragment_index
+from memforge.source_structure.revision_reading import ReadingGroup, RevisionReadingIndex, build_revision_reading_index
 from memforge.source_adapters.contracts import CanonicalRecordSchema
 from memforge.source_projection import SourceAnchor, SourceObservationRevision
 from memforge.source_representation import representation_contract_for_profile
-from memforge.storage.passages import CompiledPassage
 
 BUDGET = 400
 """Target passage size in tokens; a section larger than this is cut into balanced parts."""
@@ -78,6 +77,28 @@ _PIECE = re.compile(r"[A-Za-z]{1,8}|\d{1,3}|\S")
 _RUN = re.compile(r"\S+")
 # A run without spaces this long, such as base64 or a hash, counts at least one token per two characters.
 _LONG_RUN = 32
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledPassage:
+    """One passage as the compiler produces it from a pinned revision.
+
+    ``ordinal`` numbers the passages of one Observation Revision from 0 in
+    section order. ``ranges`` are the character ranges of the revision content
+    the passage reads, in document order. Ranges of different units never
+    overlap. The passages holding the pieces of one unit cut at the ceiling
+    share that unit's range, and a position in it maps to the passage with the
+    first piece, the lowest such ordinal. ``heading_path`` names the section
+    the passage belongs to, outermost first, and ``body`` is its text.
+    ``token_count`` counts the body's tokens under the compiler's fixed offline
+    token measure.
+    """
+
+    ordinal: int
+    ranges: tuple[tuple[int, int], ...]
+    heading_path: tuple[str, ...]
+    body: str
+    token_count: int
 
 
 @dataclass(frozen=True, slots=True)

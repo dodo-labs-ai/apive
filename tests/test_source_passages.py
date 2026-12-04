@@ -9,7 +9,7 @@ import math
 
 import pytest
 
-from memforge.pipeline.source_passages import BUDGET, CEILING, compile_source_passages, count_tokens, passage_id
+from memforge.source_structure.source_passages import BUDGET, CEILING, compile_source_passages, count_tokens, passage_id
 from memforge.source_adapters.contracts import (
     BINARY_ARTIFACT_PROFILE,
     CanonicalRecordField,

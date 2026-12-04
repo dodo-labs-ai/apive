@@ -11,7 +11,7 @@ import pytest
 from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.models import ContentItem, NormalizedContent
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
 from memforge.pipeline.memory_extractor import ExtractionReading
 from memforge.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,

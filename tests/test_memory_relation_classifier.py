@@ -35,7 +35,7 @@ from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import EvidencePartKind
 from memforge.memory.relation_classifier import MemoryPairClassificationError
 from memforge.models import Memory, content_hash
-from memforge.pipeline.evidence_fragments import DEFAULT_MAX_PRESENTATION_CHARS
+from memforge.source_structure.evidence_fragments import DEFAULT_MAX_PRESENTATION_CHARS
 from memforge.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
 from memforge.source_representation import (
     MARKDOWN_STRUCTURAL_PROFILE,

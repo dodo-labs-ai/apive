@@ -54,14 +54,14 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Callable, Literal
 
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     EvidenceFragment,
     build_revision_fragment_index,
     canonical_record_is_tombstoned,
     changed_material_keys,
     revision_changed_structural_ranges,
 )
-from memforge.pipeline.revision_reading import RevisionReadingIndex, build_revision_reading_index
+from memforge.source_structure.revision_reading import RevisionReadingIndex, build_revision_reading_index
 from memforge.source_projection import SourceAnchor, SourceObservationRevision
 from memforge.source_representation import CanonicalRecordSchema, representation_contract_for_profile
 

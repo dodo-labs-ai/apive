@@ -7,13 +7,13 @@ from dataclasses import replace
 import pytest
 
 from memforge.evidence_role import EvidenceRole
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     _markdown_parser,
     build_revision_fragment_index,
     compile_fragments,
     revision_changed_structural_ranges,
 )
-from memforge.pipeline.revision_reading import build_revision_reading_index
+from memforge.source_structure.revision_reading import build_revision_reading_index
 from memforge.source_adapters.contracts import (
     MARKDOWN_RST_TITLES_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
