@@ -252,7 +252,7 @@ async def provider(monkeypatch):
     monkeypatch.setattr(litellm, "module_level_aclient", module_client)
 
     def listing_client(**options: Any) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(provider.handle), **options)
+        return httpx.AsyncClient(**{**options, "transport": httpx.MockTransport(provider.handle)})
 
     monkeypatch.setattr(
         model_settings_api,

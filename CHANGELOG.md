@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Requests to sources, from the local daemon or the server, and the server's
+  model listing and OpenAI-compatible model calls now follow the computer's
+  proxy exceptions on macOS and Windows. A host the exceptions name, or a host
+  the computer resolves only into excepted IPv4 ranges such as `10.0.0.0/8`, is
+  reached directly, so a company server that a VPN resolves to a private
+  address no longer goes to the proxy. Proxy environment variables still take
+  precedence, unchanged. The connection to the MemForge server keeps the
+  standard library's rule, which matches an address range only against a host
+  written as an address.
+
 ## 0.2.0b6 - 2026-12-03
 
 - Upgrading: a computer that syncs sources must run this release before it

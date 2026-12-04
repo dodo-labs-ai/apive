@@ -98,6 +98,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from memforge.system_proxy import system_proxy_transport
+
 __all__ = [
     "DEFAULT_RETRY_POLICY",
     "IDEMPOTENT_METHODS",
@@ -226,7 +228,9 @@ class ConnectorHttpClient:
     (module docstring). ``clock``, ``sleep`` and ``transport`` exist for tests: the
     client reads monotonic time only through ``clock`` (``time.monotonic`` by
     default) and waits only through ``sleep``; a caller that sets a
-    ``deadline`` reads it from :attr:`clock` too.
+    ``deadline`` reads it from :attr:`clock` too. Without a ``transport`` each
+    request goes directly or through a proxy as the operating system's proxy
+    settings say (:mod:`memforge.system_proxy`).
 
     Close it with ``await client.aclose()``; ``is_closed`` tells whether it
     is. ``Gene.close()`` does this for the client in ``self._client``.
@@ -262,7 +266,7 @@ class ConnectorHttpClient:
             timeout=timeout,
             verify=verify,
             follow_redirects=follow_redirects,
-            transport=transport,
+            transport=transport or system_proxy_transport(verify=verify),
         )
 
     # ------------------------------------------------------------------

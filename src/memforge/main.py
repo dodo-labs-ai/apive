@@ -4009,12 +4009,15 @@ def auth_teams(region: str):
     if chat_token:
         import httpx
 
+        from memforge.system_proxy import system_proxy_sync_transport
+
         try:
-            resp = httpx.get(
-                f"https://teams.cloud.microsoft/api/chatsvc/{region}/v1/users/ME/conversations",
-                headers={"Authorization": f"Bearer {chat_token}"},
-                params={"view": "msnp24Equivalent", "pageSize": 3},
-            )
+            with httpx.Client(transport=system_proxy_sync_transport()) as client:
+                resp = client.get(
+                    f"https://teams.cloud.microsoft/api/chatsvc/{region}/v1/users/ME/conversations",
+                    headers={"Authorization": f"Bearer {chat_token}"},
+                    params={"view": "msnp24Equivalent", "pageSize": 3},
+                )
             if resp.status_code == 200:
                 data = resp.json()
                 convs = data.get("conversations", [])

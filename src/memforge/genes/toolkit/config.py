@@ -236,9 +236,12 @@ def tls_verify(config: Mapping[str, Any], *, honor_requests_ca_bundle: bool = Fa
     A configured CA bundle (see :func:`tls_ca_bundle`) becomes an
     ``ssl.SSLContext`` that trusts it. Without one this returns ``True``, and
     httpx uses its default trust store, honouring ``SSL_CERT_FILE`` and
-    ``SSL_CERT_DIR``::
+    ``SSL_CERT_DIR``. A gene passes it to its client::
 
-        httpx.AsyncClient(base_url=base_url, verify=tls_verify(self.config))
+        ConnectorHttpClient(
+            product_name="Jira", base_url=base_url, timeout=30.0, follow_redirects=False,
+            verify=tls_verify(self.config),
+        )
     """
     ca_bundle = tls_ca_bundle(config, honor_requests_ca_bundle=honor_requests_ca_bundle)
     if ca_bundle is None:

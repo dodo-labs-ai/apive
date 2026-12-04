@@ -34,6 +34,7 @@ from memforge.source_artifacts import (
     normalize_source_artifact_media_type,
     parse_source_artifact_content_length,
 )
+from memforge.system_proxy import system_proxy_transport
 
 logger = logging.getLogger(__name__)
 
@@ -190,14 +191,14 @@ class TeamsChatClient:
             base_url=self._chat_base,
             headers={"Authorization": f"Bearer {chat_token}"},
             timeout=30.0,
-            transport=self._transport,
+            transport=self._transport or system_proxy_transport(),
         )
         if graph_token:
             self._graph_client = httpx.AsyncClient(
                 base_url=_GRAPH_BASE,
                 headers={"Authorization": f"Bearer {graph_token}"},
                 timeout=30.0,
-                transport=self._transport,
+                transport=self._transport or system_proxy_transport(),
             )
 
     def _require_graph_client(self, capability: str) -> httpx.AsyncClient:

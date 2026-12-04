@@ -50,6 +50,7 @@ from memforge.model_settings import (
     VectorIndexStatus,
     VectorIndexView,
 )
+from memforge.system_proxy import system_proxy_transport
 
 __all__ = [
     "ModelDiscoveryResponse",
@@ -1027,7 +1028,9 @@ async def list_endpoint_models(
     redirected: tuple[int, int] | None = None
     non_json_latency_ms: int | None = None
 
-    async with httpx.AsyncClient(timeout=_LISTING_TIMEOUT_S, follow_redirects=False) as client:
+    async with httpx.AsyncClient(
+        timeout=_LISTING_TIMEOUT_S, follow_redirects=False, transport=system_proxy_transport()
+    ) as client:
         for url in listing.request_urls(value, kind):
             started = time.perf_counter()
             try:

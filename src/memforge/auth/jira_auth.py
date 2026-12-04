@@ -30,6 +30,7 @@ from memforge.genes.jira_gene import JIRA_AUTH_MODE_COOKIE, jira_auth_mode
 from memforge.genes.toolkit.config import require_https_base_url, tls_verify
 from memforge.local_agent.source_contract import source_runs_on_device
 from memforge.source_secrets import decrypt_secret, encrypt_secret
+from memforge.system_proxy import system_proxy_transport
 
 logger = logging.getLogger(__name__)
 
@@ -373,12 +374,14 @@ async def validate_jira_cookie_session(
         "Accept": "application/json",
         "Cookie": cookie_header,
     }
+    verify = tls_verify(tls_config or {})
     async with httpx.AsyncClient(
         base_url=canonical_jira_origin(origin),
         headers=headers,
         timeout=httpx.Timeout(JIRA_VALIDATE_READ_TIMEOUT_SECONDS, connect=JIRA_VALIDATE_CONNECT_TIMEOUT_SECONDS),
         follow_redirects=True,
-        verify=tls_verify(tls_config or {}),
+        verify=verify,
+        transport=system_proxy_transport(verify=verify),
     ) as client:
         response = await _probe_jira_myself(client, origin)
         if response.status_code == 401:

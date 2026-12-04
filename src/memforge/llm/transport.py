@@ -32,6 +32,8 @@ import httpx
 import litellm
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
+from memforge.system_proxy import system_proxy_transport
+
 __all__ = [
     "NoRedirectAsyncClient",
     "disable_sdk_default_retries",
@@ -89,7 +91,7 @@ class NoRedirectAsyncClient(httpx.AsyncClient):
             return pool
 
     def _new_pool(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(follow_redirects=False)
+        return httpx.AsyncClient(follow_redirects=False, transport=system_proxy_transport())
 
 
 def install_no_redirect_http_client() -> httpx.AsyncClient:
