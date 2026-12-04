@@ -70,7 +70,7 @@ from memforge.storage.adapters.protocols import (
     STORAGE_BIND_CHUNK_SIZE,
     build_active_memory_unit_support_states,
 )
-from memforge.memory.project_resolver import released_project_bindings
+from memforge.project_binding import released_project_bindings
 from memforge.models import (
     ChangelogEntry,
     ContentItem,

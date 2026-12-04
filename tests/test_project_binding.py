@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from memforge.memory.project_resolver import (
+from memforge.project_binding import (
     binding_names_project,
     binding_without_project,
     released_project_bindings,

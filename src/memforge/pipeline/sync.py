@@ -78,7 +78,7 @@ from memforge.memory.lifecycle_planner import (
     lifecycle_access_context_hash,
     lifecycle_plan_id,
 )
-from memforge.memory.project_resolver import resolve_project_key
+from memforge.project_binding import resolve_project_key
 from memforge.source_projection import (
     ProjectionEnvelope,
     ProjectionRequest,
