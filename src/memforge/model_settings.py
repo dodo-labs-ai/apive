@@ -12,8 +12,8 @@ One check of a binding runs at a time. A caller that asks for a check while one
 of the same binding is running waits for it and takes its outcome, so no number
 of simultaneous requests makes more than one model call.
 
-The embedding binding and the Memory vector index belong together: an index
-holds the vectors of one Embedding Profile. An embedding candidate that passes
+The embedding binding and the vector index belong together: an index holds
+the vectors of one Embedding Profile, for Memories and Source Passages alike. An embedding candidate that passes
 its check becomes active at once only when its profile is the one the index in
 use was built with. Otherwise it waits, validated, for a rebuild of the index,
 which is started on request, runs beside the server and makes the candidate
@@ -74,7 +74,7 @@ from memforge.runtime import (
     ResolvedModels,
     RuntimeProvider,
     generation_token_limits,
-    memory_vector_indexes,
+    vector_indexes,
 )
 from memforge.vector_index_errors import (
     REINDEX_IN_PROGRESS,
@@ -84,7 +84,7 @@ from memforge.vector_index_errors import (
 )
 
 if TYPE_CHECKING:
-    from memforge.memory.reindex import MemoryVectorIndexes, ReindexProgress, ReindexTarget
+    from memforge.memory.reindex import VectorIndexes, ReindexProgress, ReindexTarget
     from memforge.storage.database import Database
 
 logger = logging.getLogger(__name__)
@@ -163,7 +163,7 @@ class BindingView:
 
 @dataclass(frozen=True)
 class VectorIndexView:
-    """The Memory vector index as Settings shows it."""
+    """The vector index as Settings shows it."""
 
     status: VectorIndexStatus
     # Whether search reads the index in use: there is one, and the embedding
@@ -175,7 +175,7 @@ class VectorIndexView:
     reindex_target: BindingSlot | None = None
     # The record of the index in use.
     in_use: Mapping[str, Any] | None = None
-    # The vectors the index in use holds now, when they were counted.
+    # The Memory vectors the index in use holds now, when they were counted.
     vector_count: int | None = None
     # The record of the latest rebuild, whatever became of it.
     reindex: Mapping[str, Any] | None = None
@@ -289,12 +289,12 @@ class ModelSettings:
         return report
 
     async def vector_index(self, db: "Database", *, count_vectors: bool = False) -> VectorIndexView:
-        """Report the Memory vector index in use and whether it fits the embedding model.
+        """Report the vector index in use and whether it fits the embedding model.
 
         An installation with no index in use gets its first one here, when the
         Embedding Profile of the active binding is known and the stored vectors,
         if there are any, have its length. ``count_vectors`` also counts the
-        vectors the index holds.
+        Memory vectors the index holds.
         """
         indexes = self._indexes(db)
         if indexes is None:
@@ -658,7 +658,7 @@ class ModelSettings:
             await indexes.clean_up()
             await self._settle_first_index(db, await self._active(db, "embedding"))
         except Exception:
-            logger.exception("Could not prepare the Memory vector index")
+            logger.exception("Could not prepare the vector index")
 
     async def start_reindex(
         self,
@@ -702,7 +702,7 @@ class ModelSettings:
 
     async def _admit_reindex(
         self,
-        indexes: "MemoryVectorIndexes",
+        indexes: "VectorIndexes",
         target: "ReindexTarget",
     ) -> Mapping[str, Any]:
         try:
@@ -712,7 +712,7 @@ class ModelSettings:
 
     async def _run_reindex(
         self,
-        indexes: "MemoryVectorIndexes",
+        indexes: "VectorIndexes",
         record: Mapping[str, Any],
         target: "ReindexTarget",
         *,
@@ -720,7 +720,7 @@ class ModelSettings:
     ) -> None:
         await indexes.rebuild(record, target, on_switch=on_switch)
 
-    async def _reindex_target(self, db: "Database") -> tuple["MemoryVectorIndexes", "ReindexTarget"]:
+    async def _reindex_target(self, db: "Database") -> tuple["VectorIndexes", "ReindexTarget"]:
         """Decide which embedding binding a rebuild started now is for."""
         from memforge.memory.reindex import ReindexTarget
 
@@ -806,9 +806,9 @@ class ModelSettings:
                 "The vector index is being rebuilt. Change the embedding model once the rebuild has finished.",
             )
 
-    def _indexes(self, db: "Database") -> "MemoryVectorIndexes | None":
+    def _indexes(self, db: "Database") -> "VectorIndexes | None":
         """The vector indexes this service manages for ``db``, if the runtime provider has it do so."""
-        return memory_vector_indexes(self._runtime_provider, db, self._config)
+        return vector_indexes(self._runtime_provider, db, self._config)
 
     async def discovery_key(
         self,

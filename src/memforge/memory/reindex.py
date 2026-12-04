@@ -1,8 +1,9 @@
-"""Rebuild the Memory vector index for another embedding model.
+"""Rebuild the vector index for another embedding model.
 
 Changing the embedding model changes the vector space, so the vectors of every
-searchable Memory are made again. A rebuild embeds them from the relational
-rows into a new index, verifies that index, and only then puts it into use, in
+searchable Memory and every Source Passage are made again. A rebuild embeds
+them from the relational rows into the collections of a new index, verifies
+each collection, and only then puts the index into use, in
 the same transaction that makes the embedding binding it was built for the one
 in use. Search reads the previous index until that moment. The previous index
 is deleted afterwards.
@@ -43,19 +44,22 @@ from memforge.llm.providers import ResolvedInvocation
 from memforge.memory.lifecycle_plan import LifecycleVectorOperation
 from memforge.memory.store import MemoryStore
 from memforge.retrieval import vector_index
+from memforge.retrieval.passage_vectors import passage_vector_metadata
 from memforge.retrieval.vector_index import (
     STORED_VECTORS_COLLECTION,
-    MemoryVectorIndex,
+    VectorCollection,
     collection_name_for,
     count_valid_vectors,
     create_index_collection,
     delete_index_collection,
     first_index_record,
-    forget_index_collection,
+    forget_index_collections,
+    index_collections,
     settle_memory_vector_index,
     stored_vector_dimension,
 )
 from memforge.storage.adapters.sqlite import SqliteVectorStore, build_sqlite_adapters
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, VECTOR_CORPORA
 from memforge.vector_index_errors import REINDEX_NOT_REQUIRED
 
 if TYPE_CHECKING:
@@ -65,8 +69,9 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "REINDEX_LEASE_SECONDS",
-    "MemoryVectorIndexes",
+    "ReindexProgress",
     "ReindexTarget",
+    "VectorIndexes",
 ]
 
 # How long a rebuild holds the installation after its last renewal: a rebuild
@@ -80,7 +85,9 @@ _BATCH_SIZE = 64
 # first process of a restarted container has.
 _PROCESS_TOKEN = uuid.uuid4().hex
 
-ReindexProgress = Callable[[int, int], Awaitable[None] | None]
+# Called with the corpus being embedded, how many of its items are embedded,
+# and how many it has.
+ReindexProgress = Callable[[str, int, int], Awaitable[None] | None]
 
 
 @dataclass(frozen=True)
@@ -137,8 +144,8 @@ def _process_exists(pid: int) -> bool:
     return True
 
 
-class MemoryVectorIndexes:
-    """The Memory vector indexes of one database: the one in use, and how another is built."""
+class VectorIndexes:
+    """The vector indexes of one database: the one in use, and how another is built."""
 
     def __init__(
         self,
@@ -151,9 +158,9 @@ class MemoryVectorIndexes:
         self._chroma_path = chroma_path
         self._embedding_transport = embedding_transport
 
-    async def in_use(self) -> MemoryVectorIndex | None:
-        """Open the index in use."""
-        return await vector_index.open_memory_vector_index(self._db, self._chroma_path)
+    async def in_use(self, corpus: str = MEMORY_CORPUS) -> VectorCollection | None:
+        """Open the collection of ``corpus`` in the index in use."""
+        return await vector_index.open_vector_index(self._db, self._chroma_path, corpus)
 
     async def settle(self, profile: EmbeddingProfile) -> dict[str, Any] | None:
         """Give an installation with no index in use its first one, for ``profile``."""
@@ -180,7 +187,7 @@ class MemoryVectorIndexes:
             {
                 "id": uuid.uuid4().hex,
                 "fingerprint": target.profile.fingerprint,
-                "collection_name": collection_name_for(target.profile.fingerprint),
+                "collections": index_collections(collection_name_for(target.profile.fingerprint)),
                 "dimension": target.profile.dimension,
                 "profile": target.profile.fields(),
                 "binding_slot": target.binding_slot,
@@ -212,10 +219,10 @@ class MemoryVectorIndexes:
         index_id = str(record["id"])
         lease = asyncio.create_task(self._keep_lease(index_id))
         try:
-            vector_count = await self._build(record, target, progress)
+            vector_counts = await self._build(record, target, progress)
             refusal = await self._db.activate_vector_index(
                 index_id,
-                vector_count=vector_count,
+                vector_counts=vector_counts,
                 promote_candidate=target.promotion,
             )
             if refusal is not None:
@@ -230,15 +237,16 @@ class MemoryVectorIndexes:
         except EmbeddingError as exc:
             await self._abandon(record, embedding_error_code(exc))
         except Exception:
-            logger.exception("The rebuild of the Memory vector index failed")
+            logger.exception("The rebuild of the vector index failed")
             await self._abandon(record, "index_error")
         else:
             if on_switch is not None:
                 on_switch()
             logger.info(
-                "The Memory vector index was rebuilt: %d vectors in %s",
-                vector_count,
-                record["collection_name"],
+                "The vector index was rebuilt: %s",
+                ", ".join(
+                    f"{vector_counts[corpus]} vectors in {_collection_name(record, corpus)}" for corpus in VECTOR_CORPORA
+                ),
             )
             await self._delete_replaced_index()
         finally:
@@ -265,13 +273,8 @@ class MemoryVectorIndexes:
         kept = await self._held_collections()
         for state in ("failed", "retired"):
             for index in await self._db.list_vector_indexes(state):
-                if index["collection_name"] not in kept:
-                    await asyncio.to_thread(
-                        delete_index_collection,
-                        self._chroma_path,
-                        str(index["collection_name"]),
-                    )
-                forget_index_collection(self._chroma_path, str(index["id"]))
+                await self._delete_collections(index, kept=kept)
+                forget_index_collections(self._chroma_path, str(index["id"]))
                 if state == "retired":
                     await self._db.delete_vector_index(str(index["id"]))
         # With no index in use the stored vectors may still be adopted.
@@ -281,10 +284,16 @@ class MemoryVectorIndexes:
     async def _held_collections(self) -> set[str]:
         """The collections that the index in use or a running rebuild holds, which stay."""
         return {
-            str(index["collection_name"])
+            name
             for state in ("active", "building")
             for index in await self._db.list_vector_indexes(state)
+            for name in _collection_names(index)
         }
+
+    async def _delete_collections(self, index: Mapping[str, Any], *, kept: set[str]) -> None:
+        """Delete the collections of ``index`` that no index in use or running rebuild holds."""
+        for name in sorted(_collection_names(index) - kept):
+            await asyncio.to_thread(delete_index_collection, self._chroma_path, name)
 
     async def _keep_lease(self, index_id: str) -> None:
         """Renew the lease of a running rebuild until the rebuild ends or loses it.
@@ -299,7 +308,7 @@ class MemoryVectorIndexes:
                 if not await self._db.renew_vector_reindex(index_id, lease_seconds=REINDEX_LEASE_SECONDS):
                     return
             except Exception:
-                logger.warning("Could not renew the lease of the Memory vector index rebuild", exc_info=True)
+                logger.warning("Could not renew the lease of the vector index rebuild", exc_info=True)
 
     async def _delete_replaced_index(self) -> None:
         """Clean up after a switch, which stands whether or not the clean-up succeeds.
@@ -311,7 +320,7 @@ class MemoryVectorIndexes:
             await self.clean_up()
         except Exception:
             logger.warning(
-                "Could not delete the Memory vector index that was replaced; the next clean-up deletes it",
+                "Could not delete the vector index that was replaced; the next clean-up deletes it",
                 exc_info=True,
             )
 
@@ -320,20 +329,15 @@ class MemoryVectorIndexes:
         record: Mapping[str, Any],
         target: ReindexTarget,
         progress: ReindexProgress | None,
-    ) -> int:
-        """Embed every searchable Memory into the new index and return its verified vector count."""
-        index_id = str(record["id"])
-        dimension = target.profile.dimension
+    ) -> dict[str, int]:
+        """Embed every searchable Memory and every Source Passage into the new index.
+
+        Returns the verified vector count of each corpus.
+        """
         in_use = await self._db.get_active_vector_index()
-        if in_use is not None and in_use["collection_name"] == record["collection_name"]:
-            # Creating the collection empties it, and it holds the index in use.
+        if in_use is not None and _collection_names(in_use) & _collection_names(record):
+            # Creating a collection empties it, and it holds the index in use.
             raise _RebuildFailed(REINDEX_NOT_REQUIRED)
-        collection = await asyncio.to_thread(
-            create_index_collection,
-            self._chroma_path,
-            str(record["collection_name"]),
-        )
-        store = SqliteVectorStore(collection, index_fingerprint=target.profile.fingerprint)
         embedding = EmbeddingRuntime(
             EmbeddingSettings(
                 invocation=target.invocation,
@@ -342,6 +346,21 @@ class MemoryVectorIndexes:
             ),
             transport=self._embedding_transport,
         )
+        return {
+            MEMORY_CORPUS: await self._build_memories(record, target, embedding, progress),
+            PASSAGE_CORPUS: await self._build_passages(record, target, embedding, progress),
+        }
+
+    async def _build_memories(
+        self,
+        record: Mapping[str, Any],
+        target: ReindexTarget,
+        embedding: EmbeddingRuntime,
+        progress: ReindexProgress | None,
+    ) -> int:
+        """Embed every searchable Memory into the Memory collection and return its verified vector count."""
+        index_id = str(record["id"])
+        collection, store = await self._create_collection(record, MEMORY_CORPUS, target)
         adapters = build_sqlite_adapters(self._db, store)
         projections = MemoryStore(
             relational=adapters.relational,
@@ -352,7 +371,7 @@ class MemoryVectorIndexes:
 
         total = await self._db.count_searchable_memories()
         indexed = 0
-        await self._report(index_id, total, indexed, progress)
+        await self._report(index_id, MEMORY_CORPUS, total, indexed, progress)
         after = ""
         while page := await self._db.list_searchable_memory_ids(after=after, limit=_BATCH_SIZE):
             after = page[-1]
@@ -371,45 +390,107 @@ class MemoryVectorIndexes:
                 vectors = await embed_documents_for_index(embedding, store, texts)
                 await store.upsert(ids, vectors, metadatas)
             indexed += len(ids)
-            await self._report(index_id, total, indexed, progress)
+            await self._report(index_id, MEMORY_CORPUS, total, indexed, progress)
+        return await self._verify(
+            record, MEMORY_CORPUS, collection, target, await self._db.count_searchable_memories(), progress,
+        )
 
-        searchable = await self._db.count_searchable_memories()
-        vector_count, valid = await asyncio.to_thread(count_valid_vectors, collection, dimension=dimension)
-        if vector_count != searchable:
+    async def _build_passages(
+        self,
+        record: Mapping[str, Any],
+        target: ReindexTarget,
+        embedding: EmbeddingRuntime,
+        progress: ReindexProgress | None,
+    ) -> int:
+        """Embed every Source Passage into the passage collection and return its verified vector count."""
+        index_id = str(record["id"])
+        collection, store = await self._create_collection(record, PASSAGE_CORPUS, target)
+        total = await self._db.count_source_passages()
+        indexed = 0
+        await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
+        after = ""
+        while page := await self._db.list_source_passage_ids(after=after, limit=_BATCH_SIZE):
+            after = page[-1]
+            items = await self._db.passage_vector_items(page)
+            if items:
+                vectors = await embed_documents_for_index(embedding, store, [item.text for item in items])
+                await store.upsert(
+                    [item.passage_id for item in items],
+                    vectors,
+                    [passage_vector_metadata(item) for item in items],
+                )
+            indexed += len(items)
+            await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
+        return await self._verify(
+            record, PASSAGE_CORPUS, collection, target, await self._db.count_source_passages(), progress,
+        )
+
+    async def _create_collection(
+        self,
+        record: Mapping[str, Any],
+        corpus: str,
+        target: ReindexTarget,
+    ) -> tuple[Any, SqliteVectorStore]:
+        collection = await asyncio.to_thread(
+            create_index_collection,
+            self._chroma_path,
+            _collection_name(record, corpus),
+        )
+        return collection, SqliteVectorStore(collection, index_fingerprint=target.profile.fingerprint)
+
+    async def _verify(
+        self,
+        record: Mapping[str, Any],
+        corpus: str,
+        collection: Any,
+        target: ReindexTarget,
+        expected: int,
+        progress: ReindexProgress | None,
+    ) -> int:
+        """Check that ``collection`` holds ``expected`` valid vectors, and return the count."""
+        vector_count, valid = await asyncio.to_thread(
+            count_valid_vectors, collection, dimension=target.profile.dimension,
+        )
+        if vector_count != expected:
             raise _RebuildFailed("vector_count_mismatch")
         if valid != vector_count:
             raise _RebuildFailed("vector_invalid")
-        await self._report(index_id, searchable, vector_count, progress)
+        await self._report(str(record["id"]), corpus, expected, vector_count, progress)
         return vector_count
 
     async def _report(
         self,
         index_id: str,
+        corpus: str,
         total: int,
         indexed: int,
         progress: ReindexProgress | None,
     ) -> None:
-        """Record how far the rebuild is, and stop it when it no longer holds its lease."""
+        """Record how far the rebuild is with ``corpus``, and stop it when it no longer holds its lease."""
         renewed = await self._db.renew_vector_reindex(
             index_id,
             lease_seconds=REINDEX_LEASE_SECONDS,
-            memory_count=total,
+            corpus=corpus,
+            item_count=total,
             vector_count=indexed,
         )
         if not renewed:
             raise _RebuildFailed("reindex_lease_lost")
         if progress is not None:
-            reported = progress(indexed, total)
+            reported = progress(corpus, indexed, total)
             if reported is not None:
                 await reported
 
     async def _abandon(self, record: Mapping[str, Any], error_code: str) -> None:
-        """Record the rebuild as failed and drop the index it was building."""
-        logger.warning("The rebuild of the Memory vector index failed (%s)", error_code)
+        """Record the rebuild as failed and drop the collections it was building."""
+        logger.warning("The rebuild of the vector index failed (%s)", error_code)
         await self._db.fail_vector_reindex(str(record["id"]), error_code=error_code)
-        if record["collection_name"] not in await self._held_collections():
-            await asyncio.to_thread(
-                delete_index_collection,
-                self._chroma_path,
-                str(record["collection_name"]),
-            )
+        await self._delete_collections(record, kept=await self._held_collections())
+
+
+def _collection_name(index: Mapping[str, Any], corpus: str) -> str:
+    return str(index["collections"][corpus]["collection_name"])
+
+
+def _collection_names(index: Mapping[str, Any]) -> set[str]:
+    return {str(collection["collection_name"]) for collection in index["collections"].values()}

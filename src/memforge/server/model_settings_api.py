@@ -1,7 +1,7 @@
 """HTTP API for model settings.
 
 Provider descriptors, the bindings of both kinds, their validation, model
-discovery, and the Memory vector index that belongs to the embedding model.
+discovery, and the vector index that belongs to the embedding model.
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ from memforge.model_settings import (
     VectorIndexView,
 )
 from memforge.system_proxy import system_proxy_transport
+from memforge.vector_corpora import MEMORY_CORPUS
 
 __all__ = [
     "ModelDiscoveryResponse",
@@ -267,10 +268,10 @@ class ModelKindSettingsResponse(BaseModel):
 
 
 class VectorIndexRecordResponse(BaseModel):
-    """One physical Memory vector index."""
+    """One physical vector index, as its Memory collection shows it."""
 
     fingerprint: str = Field(description="The fingerprint of the Embedding Profile it was built with.")
-    collection: str = Field(description="The name of the collection that holds its vectors.")
+    collection: str = Field(description="The name of the collection that holds its Memory vectors.")
     dimension: int
     adopted: bool = Field(
         description=(
@@ -278,7 +279,7 @@ class VectorIndexRecordResponse(BaseModel):
             "they came from is assumed to be the profile's, not known."
         ),
     )
-    vector_count: int = Field(description="The vectors the index holds now.")
+    vector_count: int = Field(description="The Memory vectors the index holds now.")
     activated_at: str | None = Field(description="When the index came into use.")
     profile: EmbeddingProfileResponse | None = Field(
         description="The Embedding Profile the index was built with.",
@@ -546,7 +547,7 @@ def build_model_settings_router(
         db: Any = Depends(get_db),
         settings: ModelSettings = Depends(get_model_settings),
     ):
-        """Read the Memory vector index in use and the latest rebuild of it."""
+        """Read the vector index in use and the latest rebuild of it."""
         return _vector_index_response(await settings.vector_index(db, count_vectors=True))
 
     @router.post("/vector-index/reindex", response_model=VectorIndexResponse, status_code=202)
@@ -801,10 +802,14 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
             if in_use is None
             else VectorIndexRecordResponse(
                 fingerprint=in_use["fingerprint"],
-                collection=in_use["collection_name"],
+                collection=in_use["collections"][MEMORY_CORPUS]["collection_name"],
                 dimension=in_use["dimension"],
                 adopted=in_use["adopted"],
-                vector_count=in_use["vector_count"] if view.vector_count is None else view.vector_count,
+                vector_count=(
+                    in_use["collections"][MEMORY_CORPUS]["vector_count"]
+                    if view.vector_count is None
+                    else view.vector_count
+                ),
                 activated_at=in_use["activated_at"],
                 profile=_recorded_profile(in_use),
             )
@@ -817,8 +822,8 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
                 target=reindex["binding_slot"],
                 fingerprint=reindex["fingerprint"],
                 profile=_recorded_profile(reindex),
-                memories_total=reindex["memory_count"],
-                memories_indexed=reindex["vector_count"],
+                memories_total=reindex["collections"][MEMORY_CORPUS]["item_count"],
+                memories_indexed=reindex["collections"][MEMORY_CORPUS]["vector_count"],
                 started_at=reindex["started_at"],
                 finished_at=reindex["finished_at"],
                 error_code=_reindex_error_code(reindex, running=view.reindex_running),

@@ -76,6 +76,7 @@ from memforge.pipeline.sync import (
     get_process_extraction_work_pool,
 )
 from memforge.retrieval import vector_index
+from memforge.retrieval.passage_vectors import PASSAGE_VECTOR_MAX_ATTEMPTS, PassageVectorDelivery
 from memforge.release import current_release
 from memforge.source_item_failures import FailedItemRetry
 from memforge.source_secrets import decrypt_source_config_for_runtime, source_secret_fields
@@ -89,12 +90,13 @@ from memforge.source_activity import (
 )
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.storage.adapters.sqlite import SqliteAdapters, SqliteVectorStore, build_sqlite_adapters
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from memforge.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
 
 if TYPE_CHECKING:
     from memforge.evals.agent_evaluation import RuntimeEventTraceSink
     from memforge.local_agent.job_store import LocalAgentJobStore
-    from memforge.memory.reindex import MemoryVectorIndexes
+    from memforge.memory.reindex import VectorIndexes
     from memforge.storage.database import Database
 
 logger = logging.getLogger(__name__)
@@ -350,25 +352,25 @@ class RuntimeProvider(Protocol):
 
 @runtime_checkable
 class VectorIndexProvider(Protocol):
-    """A runtime provider whose Memory vector index is settled and rebuilt by this service.
+    """A runtime provider whose vector index is settled, filled and rebuilt by this service.
 
-    ``memory_vector_indexes`` returns the indexes of one database, or ``None``
+    ``vector_indexes`` returns the indexes of one database, or ``None``
     for a database whose index the provider keeps by its own means. A provider
     without the method keeps every index that way: no index is recorded, no
     rebuild is offered and nothing is guarded for one.
     """
 
-    def memory_vector_indexes(self, db: "Database", config: AppConfig) -> "MemoryVectorIndexes | None": ...
+    def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None": ...
 
 
-def memory_vector_indexes(
+def vector_indexes(
     provider: object,
     db: "Database",
     config: AppConfig,
-) -> "MemoryVectorIndexes | None":
+) -> "VectorIndexes | None":
     """Return the vector indexes ``provider`` lets this service manage for ``db``, if it does."""
     if isinstance(provider, VectorIndexProvider):
-        return provider.memory_vector_indexes(db, config)
+        return provider.vector_indexes(db, config)
     return None
 
 
@@ -379,7 +381,7 @@ def first_index_settler(provider: object, db: "Database", config: AppConfig) -> 
     embedding model answers: the answer shows the vector length, and with it
     the Embedding Profile the index is recorded for.
     """
-    indexes = memory_vector_indexes(provider, db, config)
+    indexes = vector_indexes(provider, db, config)
     if indexes is None:
         return None
 
@@ -393,7 +395,7 @@ def first_index_settler(provider: object, db: "Database", config: AppConfig) -> 
 class DefaultRuntimeProvider:
     """Default SQLite-backed runtime provider."""
 
-    def memory_vector_indexes(self, db: "Database", config: AppConfig) -> "MemoryVectorIndexes | None":
+    def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None":
         return _default_vector_indexes(db, config)
 
     def build_structured_llm_client(
@@ -630,7 +632,7 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
     index_consistency: RuntimeHealthComponent | None = None
     try:
         index = (
-            await vector_index.open_memory_vector_index(db, config.storage.chroma_path)
+            await vector_index.open_vector_index(db, config.storage.chroma_path, MEMORY_CORPUS)
             if Path(config.storage.chroma_path).exists()
             else None
         )
@@ -653,7 +655,7 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         else:
             index_consistency = RuntimeHealthComponent(
                 status="not_configured",
-                detail="No Memory vector index is in use",
+                detail="No vector index is in use",
             )
     except Exception as exc:
         overall = "degraded"
@@ -809,27 +811,31 @@ def _build_default_adapters(
     *,
     audit_logger: MemoryAuditLogger | None,
 ) -> SqliteAdapters:
-    """Bind the SQLite stores to the Memory vector index in use at ``config.storage.chroma_path``."""
-    chroma_path = config.storage.chroma_path
-
-    async def open_index() -> vector_index.MemoryVectorIndex | None:
-        return await vector_index.open_memory_vector_index(db, chroma_path)
-
+    """Bind the SQLite stores to the Memory collection of the vector index in use at ``config.storage.chroma_path``."""
     return build_sqlite_adapters(
         db,
-        SqliteVectorStore.of_index_in_use(open_index),
+        _vector_store_in_use(db, config.storage.chroma_path, MEMORY_CORPUS),
         audit_logger=audit_logger,
     )
 
 
-def _default_vector_indexes(db: "Database", config: AppConfig) -> "MemoryVectorIndexes | None":
+def _vector_store_in_use(db: "Database", chroma_path: str, corpus: str) -> SqliteVectorStore:
+    """The vector store of ``corpus`` in whichever index is in use at each operation."""
+
+    async def open_index() -> vector_index.VectorCollection | None:
+        return await vector_index.open_vector_index(db, chroma_path, corpus)
+
+    return SqliteVectorStore.of_index_in_use(open_index)
+
+
+def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes | None":
     """The Chroma indexes recorded in a SQLite database; any other store has none here."""
-    from memforge.memory.reindex import MemoryVectorIndexes
+    from memforge.memory.reindex import VectorIndexes
     from memforge.storage.database import Database
 
     if not isinstance(db, Database):
         return None
-    return MemoryVectorIndexes(db, config.storage.chroma_path)
+    return VectorIndexes(db, config.storage.chroma_path)
 
 
 async def build_search_engine(
@@ -1271,6 +1277,39 @@ class SourceSyncWorker:
             if models_version == self._models_version:
                 return runtime
 
+    async def process_passage_vector_delivery_once(self) -> bool:
+        """Deliver one bounded slice of passage vector work into the index this service keeps."""
+
+        try:
+            if vector_indexes(self.runtime_provider, self.db, self.config) is None:
+                return False
+            if not await self.db.list_ready_passage_vector_tasks(limit=1, max_attempts=PASSAGE_VECTOR_MAX_ATTEMPTS):
+                return False
+            if self._vector_runtime is None:
+                self._vector_runtime = await self._build_runtime()
+            embedding = self._vector_runtime.memory_store.embedding
+            if not embedding.configured:
+                # Without an embedding model the work waits for one.
+                return False
+            delivery = PassageVectorDelivery(
+                self.db,
+                _vector_store_in_use(self.db, self.config.storage.chroma_path, PASSAGE_CORPUS),
+                embedding,
+            )
+            result = await delivery.deliver_once()
+            self._discard_runtime_of_another_index(result)
+            if result.attempted_tasks:
+                logger.info(
+                    "Passage vector slice attempted=%d delivered=%d failed=%d",
+                    result.attempted_tasks,
+                    result.delivered_tasks,
+                    result.failed_tasks,
+                )
+            return bool(result.attempted_tasks)
+        except Exception:
+            logger.exception("Passage vector worker slice failed")
+            return False
+
     async def process_lifecycle_vector_delivery_once(self) -> bool:
         """Process one bounded durable vector-outbox slice while the worker is idle."""
 
@@ -1377,14 +1416,17 @@ class SourceSyncWorker:
     async def process_bounded_maintenance_once(self) -> None:
         """Interleave one bounded slice of each non-source lifecycle queue.
 
-        Source Passages missing for a current revision are compiled first.
-        The other queues wait while the Memory vector index is rebuilt: their
-        work writes vectors and Memories, which a rebuild needs to stand still.
+        Every queue waits while the vector index is rebuilt: its work writes
+        vectors, Memories or Source Passages, which a rebuild needs to stand
+        still. Source Passages missing for a current revision are compiled
+        first, so that the passage vector work they queue is delivered in the
+        same slice.
         """
 
-        await self._compile_stale_passages_once()
         if await self._vector_reindex_running():
             return
+        await self._compile_stale_passages_once()
+        await self.process_passage_vector_delivery_once()
         await self.process_lifecycle_vector_delivery_once()
         await self.process_review_vector_delivery_once()
         await self._process_relation_discovery_once()
@@ -1400,12 +1442,12 @@ class SourceSyncWorker:
             logger.info("Compiled the Source Passages of %d current revisions", run.compiled_revisions)
 
     async def _vector_reindex_running(self) -> bool:
-        if memory_vector_indexes(self.runtime_provider, self.db, self.config) is None:
+        if vector_indexes(self.runtime_provider, self.db, self.config) is None:
             return False
         try:
             return await self.db.vector_reindex_running()
         except Exception:
-            logger.exception("Could not tell whether the Memory vector index is being rebuilt")
+            logger.exception("Could not tell whether the vector index is being rebuilt")
             return True
 
     async def _heartbeat_until_stopped(

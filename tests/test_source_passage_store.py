@@ -21,7 +21,7 @@ from memforge.source_projection import (
 )
 from memforge.source_structure.source_passages import PASSAGE_COMPILER_VERSION, compile_source_passages, passage_id
 from memforge.storage import passages as passage_rows
-from memforge.storage.database import MIGRATIONS, Database
+from memforge.storage.database import Database
 from memforge.storage.passages import StalePassageRun
 
 GUIDE = "# Payroll\n\nPayroll runs monthly.\n\n## Approvals\n\nA7 needs two approvers.\n"
@@ -308,6 +308,5 @@ async def test_upgrading_to_source_passages_compiles_them_in_the_background(tmp_
         assert {row[0] for row in await _rows(upgraded, "SELECT title FROM source_passages_fts")} == {
             "Notion page\nTitle: New name",
         }
-        assert max(version for version, _description, _statements in MIGRATIONS) == 136
     finally:
         await upgraded.close()

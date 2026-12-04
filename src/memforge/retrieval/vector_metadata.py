@@ -1,13 +1,25 @@
-"""Helpers for Chroma vector metadata that depends on stored embeddings."""
+"""Vector metadata: the hashes of what a vector was made from, and the stored vector itself."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
-from memforge.memory.index_payloads import embedding_vector_hash
+from memforge.models import content_hash
 
-__all__ = ["upsert_with_stored_vector_hash"]
+__all__ = ["embedding_text_hash", "embedding_vector_hash", "upsert_with_stored_vector_hash"]
+
+
+def embedding_text_hash(text: str) -> str:
+    """Hash the exact text used as vector embedding input."""
+    return content_hash(text)
+
+
+def embedding_vector_hash(embedding: Sequence[float]) -> str:
+    """Hash the exact vector payload stored in Chroma."""
+    payload = json.dumps([float(value) for value in embedding], separators=(",", ":"))
+    return content_hash(payload)
 
 
 def upsert_with_stored_vector_hash(

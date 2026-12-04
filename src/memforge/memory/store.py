@@ -28,10 +28,8 @@ from memforge.memory.evidence import (
     RelationType,
     relation_run_id_for,
 )
-from memforge.memory.index_payloads import (
-    embedding_text_hash,
-    memory_embedding_text,
-)
+from memforge.memory.index_payloads import memory_embedding_text
+from memforge.retrieval.vector_metadata import embedding_text_hash
 from memforge.memory.lifecycle_plan import (
     LifecycleVectorDeliveryResult,
     LifecycleVectorDeliveryState,

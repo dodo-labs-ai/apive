@@ -1,4 +1,4 @@
-"""SqliteVectorStore: wraps the Chroma collection of the Memory vector index.
+"""SqliteVectorStore: wraps one Chroma collection of the vector index.
 
 Owns every distance/score conversion in one place so no caller assumes a
 distance metric: similarity() for ranking, within_dedup_threshold() for the
@@ -20,14 +20,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Sequence
 
 from memforge.retrieval.access_predicate import visible_chroma_where
-from memforge.retrieval.vector_index import MemoryVectorIndex
+from memforge.retrieval.vector_index import VectorCollection
 from memforge.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from memforge.storage.adapters.context import AccessScope
 from memforge.vector_index_errors import NoVectorIndex
 
 __all__ = ["SqliteVectorStore", "SIMILARITY_FLOOR"]
 
-IndexOpener = Callable[[], Awaitable[MemoryVectorIndex | None]]
+IndexOpener = Callable[[], Awaitable[VectorCollection | None]]
 
 # Cosine distance can exceed 1.0 for opposed vectors, which would yield a
 # negative similarity. Scores feed rank fusion, where negatives are
@@ -47,7 +47,7 @@ class SqliteVectorStore:
         model.
         """
         self.collection = collection
-        self._index = MemoryVectorIndex(collection=collection, fingerprint=index_fingerprint)
+        self._index = VectorCollection(collection=collection, fingerprint=index_fingerprint)
         self._open_index: IndexOpener | None = None
 
     @classmethod
@@ -61,7 +61,7 @@ class SqliteVectorStore:
         store._open_index = open_index
         return store
 
-    async def _index_in_use(self) -> MemoryVectorIndex | None:
+    async def _index_in_use(self) -> VectorCollection | None:
         if self._open_index is None:
             return self._index
         return await self._open_index()
@@ -153,7 +153,7 @@ class SqliteVectorStore:
     ) -> None:
         index = await self._index_in_use()
         if index is None:
-            raise NoVectorIndex("No Memory vector index is in use, so the vector cannot be written")
+            raise NoVectorIndex("No vector index is in use, so the vector cannot be written")
         await asyncio.to_thread(
             upsert_with_stored_vector_hash,
             index.collection,

@@ -139,7 +139,6 @@ ignore_imports = [
     "memforge.pipeline.sync -> memforge.memory.lifecycle_planner",
     "memforge.pipeline.sync -> memforge.memory.store",
     "memforge.pipeline.sync -> memforge.source_derivation",
-    "memforge.retrieval.vector_metadata -> memforge.memory.index_payloads",
     "memforge.storage.adapters.protocols -> memforge.memory.evidence",
     "memforge.storage.adapters.protocols -> memforge.memory.lifecycle_plan",
     "memforge.storage.adapters.protocols -> memforge.memory.memory_relation",

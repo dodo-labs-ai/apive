@@ -293,7 +293,8 @@ from memforge.source_projection import (
     source_projection_to_payload,
 )
 from memforge.storage import passages as passage_rows
-from memforge.storage.passages import SOURCE_PASSAGE_STATEMENTS, StalePassageRun
+from memforge.storage.passages import SOURCE_PASSAGE_STATEMENTS, StalePassageRun, passage_collection_name
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from memforge.storage.revision_rows import evidence_profile_from_row, revision_from_row
 from memforge.source_representation import (
     EvidenceProfileBackfillReport,
@@ -630,20 +631,19 @@ def _model_binding_from_row(row: Any) -> dict[str, Any]:
     }
 
 
-def _vector_index_from_row(row: Any) -> dict[str, Any]:
+def _vector_index_from_row(row: Any, collections: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """An index record; ``collections`` maps each corpus to its ``collection_name``, ``item_count`` and ``vector_count``."""
     stored = dict(row)
     return {
         "id": stored["id"],
         "fingerprint": stored["fingerprint"],
-        "collection_name": stored["collection_name"],
+        "collections": collections,
         "state": stored["state"],
         "adopted": bool(stored["adopted"]),
         "dimension": stored["dimension"],
         "profile": json.loads(stored["profile_json"] or "{}"),
         "binding_slot": stored["binding_slot"],
         "binding_saved_at": stored["binding_saved_at"],
-        "memory_count": stored["memory_count"],
-        "vector_count": stored["vector_count"],
         "error_code": stored["error_code"],
         "lease_expires_epoch": stored["lease_expires_epoch"],
         "runner": json.loads(stored["runner_json"]) if stored["runner_json"] else None,
@@ -985,8 +985,8 @@ _VECTOR_REINDEX_RUNNING_SQL = (
     "WHERE state = 'building' AND lease_expires_epoch > CAST(strftime('%s', 'now') AS INTEGER)"
 )
 # While a vector index is building under a current lease, a write that would
-# change which Memories are searchable, or what a vector is made from, is
-# refused with the code a caller reports. The triggers are attached each time
+# change which Memories or Source Passages are searchable, or what a vector is
+# made from, is refused with the code a caller reports. The triggers are attached each time
 # the database is opened, after its migrations: a migration that rebuilds the
 # memories table drops whatever is attached to it.
 _REINDEX_WRITE_REFUSAL_TRIGGERS = tuple(
@@ -1000,6 +1000,18 @@ END"""
         ("insert", "INSERT"),
         ("delete", "DELETE"),
         ("update", f"UPDATE OF {', '.join(_MEMORY_VECTOR_COLUMNS)}"),
+    )
+) + tuple(
+    f"""CREATE TRIGGER IF NOT EXISTS source_passages_{name}_refused_during_reindex
+BEFORE {event} ON source_passages
+WHEN EXISTS ({_VECTOR_REINDEX_RUNNING_SQL})
+BEGIN
+    SELECT RAISE(ABORT, '{REINDEX_IN_PROGRESS}');
+END"""
+    for name, event in (
+        ("insert", "INSERT"),
+        ("delete", "DELETE"),
+        ("update", "UPDATE OF visibility, owner_user_id, project_key"),
     )
 )
 
@@ -2026,15 +2038,12 @@ CREATE TABLE IF NOT EXISTS model_secrets (
 CREATE TABLE IF NOT EXISTS vector_indexes (
     id                   TEXT PRIMARY KEY,
     fingerprint          TEXT NOT NULL,
-    collection_name      TEXT NOT NULL,
     state                TEXT NOT NULL CHECK (state IN ('building', 'active', 'failed', 'retired')),
     adopted              INTEGER NOT NULL DEFAULT 0,
     dimension            INTEGER NOT NULL,
     profile_json         TEXT NOT NULL DEFAULT '{}',
     binding_slot         TEXT CHECK (binding_slot IN ('active', 'candidate')),
     binding_saved_at     TEXT,
-    memory_count         INTEGER,
-    vector_count         INTEGER NOT NULL DEFAULT 0,
     error_code           TEXT,
     lease_expires_epoch  INTEGER,
     runner_json          TEXT,
@@ -2047,6 +2056,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_vector_indexes_one_active
     ON vector_indexes(state) WHERE state = 'active';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_vector_indexes_one_building
     ON vector_indexes(state) WHERE state = 'building';
+-- The collection of each corpus an index holds (OSS ADR 0061), with how many
+-- items it was to hold and how many vectors it holds.
+CREATE TABLE IF NOT EXISTS vector_index_collections (
+    index_id        TEXT NOT NULL REFERENCES vector_indexes(id) ON DELETE CASCADE,
+    corpus          TEXT NOT NULL CHECK (corpus IN ('memory', 'passage')),
+    collection_name TEXT NOT NULL,
+    item_count      INTEGER,
+    vector_count    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (index_id, corpus)
+);
 
 -- ---------------------------------------------------------------
 -- Projects: per-row metadata for the relevance bucket on each memory.
@@ -5104,6 +5123,23 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
             *SOURCE_PASSAGE_STATEMENTS,
         ],
     ),
+    (
+        137,
+        "Record the collection of each corpus a vector index holds",
+        # The data step moves each index's collection and counts into its
+        # Memory row and names its Source Passage collection, which the
+        # passage outbox fills; then it drops the moved columns.
+        [
+            """CREATE TABLE IF NOT EXISTS vector_index_collections (
+                index_id        TEXT NOT NULL REFERENCES vector_indexes(id) ON DELETE CASCADE,
+                corpus          TEXT NOT NULL CHECK (corpus IN ('memory', 'passage')),
+                collection_name TEXT NOT NULL,
+                item_count      INTEGER,
+                vector_count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (index_id, corpus)
+            )""",
+        ],
+    ),
 ]
 
 # Migrations that rebuild a table other tables refer to run with foreign key
@@ -5847,6 +5883,8 @@ class Database:
         if version == _SOURCE_PASSAGES_MIGRATION:
             titled = await passage_rows.record_unit_titles_from_projection_runs(self.db)
             logger.info("Recorded the current title of %d Source Units", titled)
+        if version == 137:
+            await self._split_vector_index_collections_unlocked()
 
     async def translate_llm_config(self, defaults: "LlmConfig") -> int:
         """Turn the settings of the llm_config table into active model bindings and drop the table.
@@ -6200,6 +6238,27 @@ class Database:
             backfilled_revision_count=backfilled,
             unresolved_revision_ids=tuple(unresolved),
         )
+
+    async def _split_vector_index_collections_unlocked(self) -> None:
+        """Move each vector index's collection and counts into its Memory row, and name its passage collection."""
+        async with self.db.execute("PRAGMA table_info(vector_indexes)") as cursor:
+            columns = {str(row[1]) async for row in cursor}
+        if "collection_name" not in columns:
+            return
+        await self.db.execute(
+            """INSERT OR IGNORE INTO vector_index_collections
+                   (index_id, corpus, collection_name, item_count, vector_count)
+               SELECT id, ?, collection_name, memory_count, vector_count FROM vector_indexes""",
+            (MEMORY_CORPUS,),
+        )
+        async with self.db.execute("SELECT id, collection_name FROM vector_indexes") as cursor:
+            indexes = [(str(row["id"]), str(row["collection_name"])) async for row in cursor]
+        await self.db.executemany(
+            """INSERT OR IGNORE INTO vector_index_collections (index_id, corpus, collection_name, vector_count)
+               VALUES (?, ?, ?, 0)""",
+            [(index_id, PASSAGE_CORPUS, passage_collection_name(name)) for index_id, name in indexes],
+        )
+        await self._drop_columns_if_present_unlocked("vector_indexes", "collection_name", "memory_count", "vector_count")
 
     async def _drop_columns_if_present_unlocked(self, table: str, *column_names: str) -> None:
         """Drop columns that a database created before their removal still has."""
@@ -22965,7 +23024,40 @@ class Database:
             "SELECT * FROM vector_indexes WHERE state = ? ORDER BY created_at, rowid",
             (state,),
         ) as cursor:
-            return [_vector_index_from_row(row) async for row in cursor]
+            rows = await cursor.fetchall()
+        return [_vector_index_from_row(row, await self._vector_index_collections(str(row["id"]))) for row in rows]
+
+    async def _vector_index_collections(self, index_id: str) -> dict[str, dict[str, Any]]:
+        async with self.db.execute(
+            "SELECT corpus, collection_name, item_count, vector_count FROM vector_index_collections WHERE index_id = ?",
+            (index_id,),
+        ) as cursor:
+            return {
+                str(row["corpus"]): {
+                    "collection_name": str(row["collection_name"]),
+                    "item_count": row["item_count"],
+                    "vector_count": int(row["vector_count"]),
+                }
+                async for row in cursor
+            }
+
+    async def _record_vector_index_collections_unlocked(
+        self, index_id: str, collections: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        await self.db.executemany(
+            """INSERT INTO vector_index_collections (index_id, corpus, collection_name, item_count, vector_count)
+               VALUES (?, ?, ?, ?, ?)""",
+            [
+                (
+                    index_id,
+                    corpus,
+                    str(collection["collection_name"]),
+                    collection.get("item_count"),
+                    int(collection.get("vector_count") or 0),
+                )
+                for corpus, collection in collections.items()
+            ],
+        )
 
     async def vector_reindex_running(self) -> bool:
         """Whether a rebuild of the vector index holds a current lease."""
@@ -22983,7 +23075,9 @@ class Database:
     async def _one_vector_index(self, where: str, params: Sequence[Any] = ()) -> dict[str, Any] | None:
         async with self.db.execute(f"SELECT * FROM vector_indexes WHERE {where} LIMIT 1", params) as cursor:
             row = await cursor.fetchone()
-        return None if row is None else _vector_index_from_row(row)
+        if row is None:
+            return None
+        return _vector_index_from_row(row, await self._vector_index_collections(str(row["id"])))
 
     async def record_active_vector_index(self, record: Mapping[str, Any]) -> bool:
         """Record ``record`` as the index in use of an installation that has none.
@@ -23006,21 +23100,19 @@ class Database:
         now = _now_iso()
         await self.db.execute(
             """INSERT INTO vector_indexes (
-                   id, fingerprint, collection_name, state, adopted, dimension, profile_json,
-                   vector_count, created_at, activated_at
-               ) VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)""",
+                   id, fingerprint, state, adopted, dimension, profile_json, created_at, activated_at
+               ) VALUES (?, ?, 'active', ?, ?, ?, ?, ?)""",
             (
                 record["id"],
                 record["fingerprint"],
-                record["collection_name"],
                 1 if record.get("adopted") else 0,
                 record["dimension"],
                 json.dumps(record.get("profile") or {}, sort_keys=True),
-                int(record.get("vector_count") or 0),
                 now,
                 now,
             ),
         )
+        await self._record_vector_index_collections_unlocked(str(record["id"]), record["collections"])
         return True
 
     async def start_vector_reindex(
@@ -23055,10 +23147,16 @@ class Database:
                             "The Memory vector index is already being rebuilt.",
                         )
                 async with self.db.execute(
-                    """SELECT 1 FROM vector_indexes
-                        WHERE state = 'active'
-                          AND (collection_name = ? OR (fingerprint = ? AND adopted = 0))""",
-                    (record["collection_name"], record["fingerprint"]),
+                    """SELECT 1 FROM vector_indexes i
+                        WHERE i.state = 'active'
+                          AND ((i.fingerprint = ? AND i.adopted = 0) OR EXISTS (
+                              SELECT 1 FROM vector_index_collections c
+                               WHERE c.index_id = i.id AND c.collection_name IN (SELECT value FROM json_each(?))
+                          ))""",
+                    (
+                        record["fingerprint"],
+                        json.dumps([collection["collection_name"] for collection in record["collections"].values()]),
+                    ),
                 ) as cursor:
                     if await cursor.fetchone() is not None:
                         raise VectorReindexRefused(REINDEX_NOT_REQUIRED, REINDEX_NOT_REQUIRED_MESSAGE)
@@ -23073,14 +23171,12 @@ class Database:
                         )
                 await self.db.execute(
                     """INSERT INTO vector_indexes (
-                           id, fingerprint, collection_name, state, adopted, dimension, profile_json,
-                           binding_slot, binding_saved_at, memory_count, vector_count,
-                           lease_expires_epoch, runner_json, created_at, started_at
-                       ) VALUES (?, ?, ?, 'building', 0, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?)""",
+                           id, fingerprint, state, adopted, dimension, profile_json,
+                           binding_slot, binding_saved_at, lease_expires_epoch, runner_json, created_at, started_at
+                       ) VALUES (?, ?, 'building', 0, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         record["id"],
                         record["fingerprint"],
-                        record["collection_name"],
                         record["dimension"],
                         json.dumps(record.get("profile") or {}, sort_keys=True),
                         record["binding_slot"],
@@ -23091,6 +23187,7 @@ class Database:
                         now,
                     ),
                 )
+                await self._record_vector_index_collections_unlocked(str(record["id"]), record["collections"])
                 await self.db.commit()
             except BaseException:
                 await self.db.rollback()
@@ -23135,10 +23232,11 @@ class Database:
         index_id: str,
         *,
         lease_seconds: int,
-        memory_count: int | None = None,
+        corpus: str | None = None,
+        item_count: int | None = None,
         vector_count: int | None = None,
     ) -> bool:
-        """Extend the lease of a running rebuild and record how far it is.
+        """Extend the lease of a running rebuild and record how far it is with ``corpus``.
 
         Returns False when the rebuild no longer holds its lease: it ran out, or
         the rebuild was recorded as failed.
@@ -23146,15 +23244,20 @@ class Database:
         now_epoch = int(time.time())
         async with self._write_transaction():
             cursor = await self.db.execute(
-                """UPDATE vector_indexes
-                      SET lease_expires_epoch = ?,
-                          memory_count = COALESCE(?, memory_count),
-                          vector_count = COALESCE(?, vector_count)
+                """UPDATE vector_indexes SET lease_expires_epoch = ?
                     WHERE id = ? AND state = 'building' AND lease_expires_epoch > ?""",
-                (now_epoch + max(1, lease_seconds), memory_count, vector_count, index_id, now_epoch),
+                (now_epoch + max(1, lease_seconds), index_id, now_epoch),
             )
+            renewed = cursor.rowcount == 1
+            if renewed and corpus is not None:
+                await self.db.execute(
+                    """UPDATE vector_index_collections
+                          SET item_count = COALESCE(?, item_count), vector_count = COALESCE(?, vector_count)
+                        WHERE index_id = ? AND corpus = ?""",
+                    (item_count, vector_count, index_id, corpus),
+                )
             await self.db.commit()
-            return cursor.rowcount == 1
+            return renewed
 
     async def fail_vector_reindex(self, index_id: str, *, error_code: str) -> bool:
         """Record a running rebuild as failed. The index in use is not touched."""
@@ -23219,7 +23322,7 @@ class Database:
         self,
         index_id: str,
         *,
-        vector_count: int,
+        vector_counts: Mapping[str, int],
         promote_candidate: Mapping[str, Any] | None = None,
     ) -> str | None:
         """Put a verified index into use, in one transaction, and end its rebuild.
@@ -23232,8 +23335,8 @@ class Database:
 
         Returns ``None`` when the switch was made, and otherwise the code of
         why nothing changed: the rebuild lost its lease, the candidate was
-        saved again, or the count of searchable Memories is no longer the one
-        the index was verified against.
+        saved again, or the count of searchable Memories or of Source Passages
+        is no longer the one ``vector_counts`` verified for its corpus.
         """
         now_epoch = int(time.time())
         now = _now_iso()
@@ -23242,7 +23345,7 @@ class Database:
             try:
                 refusal = await self._activate_vector_index_unlocked(
                     index_id,
-                    vector_count=vector_count,
+                    vector_counts=vector_counts,
                     promote_candidate=promote_candidate,
                     now=now,
                     now_epoch=now_epoch,
@@ -23260,7 +23363,7 @@ class Database:
         self,
         index_id: str,
         *,
-        vector_count: int,
+        vector_counts: Mapping[str, int],
         promote_candidate: Mapping[str, Any] | None,
         now: str,
         now_epoch: int,
@@ -23271,8 +23374,10 @@ class Database:
         ) as cursor:
             if await cursor.fetchone() is None:
                 return "reindex_lease_lost"
-        if await self.count_searchable_memories() != vector_count:
+        if await self.count_searchable_memories() != vector_counts[MEMORY_CORPUS]:
             return "memories_changed"
+        if await self.count_source_passages() != vector_counts[PASSAGE_CORPUS]:
+            return "passages_changed"
         if promote_candidate is not None and not await self._promote_model_candidate_unlocked(
             "embedding",
             updated_at=promote_candidate["updated_at"],
@@ -23286,12 +23391,63 @@ class Database:
         )
         await self.db.execute(
             """UPDATE vector_indexes
-                  SET state = 'active', vector_count = ?, memory_count = ?, error_code = NULL,
-                      lease_expires_epoch = NULL, finished_at = ?, activated_at = ?
+                  SET state = 'active', error_code = NULL, lease_expires_epoch = NULL, finished_at = ?, activated_at = ?
                 WHERE id = ?""",
-            (vector_count, vector_count, now, now, index_id),
+            (now, now, index_id),
+        )
+        await self.db.executemany(
+            """UPDATE vector_index_collections SET item_count = ?, vector_count = ?
+                WHERE index_id = ? AND corpus = ?""",
+            [(count, count, index_id, corpus) for corpus, count in vector_counts.items()],
         )
         return None
+
+    async def count_source_passages(self) -> int:
+        """Count the stored Source Passages, each of which has one vector."""
+        async with self.db.execute("SELECT COUNT(*) FROM source_passages") as cursor:
+            row = await cursor.fetchone()
+        return int(row[0])
+
+    async def list_source_passage_ids(self, *, after: str = "", limit: int) -> list[str]:
+        """List the IDs of stored Source Passages in ID order, a page at a time."""
+        async with self.db.execute(
+            "SELECT id FROM source_passages WHERE id > ? ORDER BY id LIMIT ?", (after, limit),
+        ) as cursor:
+            return [str(row["id"]) async for row in cursor]
+
+    async def passage_vector_items(self, passage_ids: Sequence[str]) -> list[passage_rows.PassageVectorItem]:
+        """The embedding text and vector metadata of each stored passage of ``passage_ids``."""
+        return await passage_rows.passage_vector_items(self.db, passage_ids)
+
+    async def list_ready_passage_vector_tasks(
+        self, *, limit: int, max_attempts: int,
+    ) -> list[passage_rows.PassageVectorTask]:
+        """The passages whose vector work is due: pending, or failed with attempts left and its backoff over."""
+        return await passage_rows.ready_vector_tasks(self.db, limit=limit, max_attempts=max_attempts, now=_now_iso())
+
+    async def complete_passage_vector_tasks(self, passage_ids: Sequence[str], *, read_at: str) -> None:
+        """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``.
+
+        ``read_at`` is a ``passage_vector_read_time`` taken before the drain
+        read the passages it wrote vectors for.
+        """
+        async with self._write_transaction():
+            await passage_rows.complete_vector_tasks(self.db, passage_ids, read_at=read_at)
+            await self.db.commit()
+
+    async def fail_passage_vector_task(
+        self, passage_id: str, *, error: str, next_attempt_at: str, read_at: str,
+    ) -> None:
+        """Record a failed attempt at one passage's vector work, to be retried at ``next_attempt_at``."""
+        async with self._write_transaction():
+            await passage_rows.fail_vector_task(
+                self.db, passage_id, error=error, next_attempt_at=next_attempt_at, read_at=read_at,
+            )
+            await self.db.commit()
+
+    def passage_vector_read_time(self) -> str:
+        """The time stamp that ``complete_passage_vector_tasks`` and ``fail_passage_vector_task`` compare."""
+        return _now_iso()
 
     async def delete_vector_index(self, index_id: str) -> None:
         """Forget an index that is not in use, once its vectors are deleted."""

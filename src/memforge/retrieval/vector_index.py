@@ -1,10 +1,12 @@
-"""The Memory vector index: the Chroma collection that holds the vectors in use.
+"""The vector index: the Chroma collections that hold the vectors in use.
 
 The database records each physical index once, with the fingerprint of the
-Embedding Profile it was built with, and marks one of them as in use.
-``open_memory_vector_index`` is the one way to that collection: it returns the
-index in use together with its fingerprint, so whoever embeds for it can tell
-whether its vectors belong there.
+Embedding Profile it was built with, and marks one of them as in use. An index
+holds one collection per corpus (``memforge.vector_corpora``): the Memory
+vectors and the Source Passage vectors, which one query embedding serves.
+``open_vector_index`` is the one way to a collection: it returns the
+collection of the index in use together with its fingerprint, so whoever
+embeds for it can tell whether its vectors belong there.
 
 An installation starts without a recorded index. Its first one is settled the
 first time the Embedding Profile in use is known: the collection of an
@@ -32,6 +34,8 @@ import numpy as np
 from chromadb.errors import NotFoundError
 
 from memforge.llm.embedding_profile import EmbeddingProfile
+from memforge.storage.passages import passage_collection_name
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 
 if TYPE_CHECKING:
     from memforge.storage.database import Database
@@ -40,14 +44,15 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "STORED_VECTORS_COLLECTION",
-    "MemoryVectorIndex",
+    "VectorCollection",
     "collection_name_for",
     "count_valid_vectors",
     "create_index_collection",
     "delete_index_collection",
     "first_index_record",
-    "forget_index_collection",
-    "open_memory_vector_index",
+    "forget_index_collections",
+    "index_collections",
+    "open_vector_index",
     "settle_memory_vector_index",
     "stored_vector_dimension",
 ]
@@ -64,14 +69,15 @@ _VERIFY_PAGE_SIZE = 500
 # for the SQLite file inside ChromaDB.
 _chroma_clients: dict[str, chromadb.ClientAPI] = {}
 _chroma_lock = threading.Lock()
-# The open collection of each recorded index, by path and index ID. An index
-# ID names one physical collection for as long as that collection exists.
-_open_collections: dict[tuple[str, str], Any] = {}
+# The open collections of each recorded index, by path, index ID and corpus.
+# An index ID and a corpus name one physical collection for as long as that
+# collection exists.
+_open_collections: dict[tuple[str, str, str], Any] = {}
 
 
 @dataclass(frozen=True)
-class MemoryVectorIndex:
-    """The Memory vector index in use: its collection and the fingerprint it was built with."""
+class VectorCollection:
+    """One corpus's collection of the vector index in use, and the fingerprint the index was built with."""
 
     collection: Any
     # ``None`` for a collection that records none; such an index is bound to no
@@ -85,26 +91,27 @@ class MemoryVectorIndex:
     adopted: bool = False
 
 
-async def open_memory_vector_index(db: "Database", chroma_path: str) -> MemoryVectorIndex | None:
-    """Open the Memory vector index in use, or return ``None`` when there is none.
+async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> VectorCollection | None:
+    """Open the collection of ``corpus`` in the index in use, or return ``None`` when there is no index.
 
-    Every reader and writer of Memory vectors comes through here, each time it
-    needs the index, so all of them move to a rebuilt index the moment it is
-    put into use.
+    Every reader and writer of vectors comes through here, each time it needs
+    the index, so all of them move to a rebuilt index the moment it is put
+    into use.
     """
     record = await db.get_active_vector_index()
     if record is None:
         return None
-    key = (chroma_path, str(record["id"]))
+    name = str(record["collections"][corpus]["collection_name"])
+    key = (chroma_path, str(record["id"]), corpus)
     collection = _open_collections.get(key)
     if collection is None:
-        collection = await asyncio.to_thread(_get_or_create, chroma_path, str(record["collection_name"]))
+        collection = await asyncio.to_thread(_get_or_create, chroma_path, name)
         _open_collections[key] = collection
-    return MemoryVectorIndex(
+    return VectorCollection(
         collection=collection,
         fingerprint=str(record["fingerprint"]),
         id=str(record["id"]),
-        name=str(record["collection_name"]),
+        name=name,
         dimension=int(record["dimension"]),
         adopted=bool(record["adopted"]),
     )
@@ -132,8 +139,8 @@ async def settle_memory_vector_index(
     in_use = await db.get_active_vector_index()
     if in_use is not None and in_use["id"] == record["id"]:
         logger.info(
-            "The Memory vector index in use is %s (%s)",
-            record["collection_name"],
+            "The vector index in use is %s (%s)",
+            record["collections"][MEMORY_CORPUS]["collection_name"],
             "adopted" if record["adopted"] else "new",
         )
     return in_use
@@ -150,7 +157,8 @@ def first_index_record(
     Stored vectors of the profile's length are adopted where they are, and the
     model they came from is taken to be the profile's. With no stored vectors
     the index is a new, empty collection named from the fingerprint, which
-    pending vector work fills.
+    pending vector work fills. The passage collection starts empty either way:
+    the passage vector work every stored passage has queued fills it.
 
     ``None`` means the first index has to be built by a rebuild: the stored
     vectors have another length, or ``holds_memories`` says Memories were kept
@@ -164,7 +172,7 @@ def first_index_record(
         delete_index_collection(chroma_path, STORED_VECTORS_COLLECTION)
         name = collection_name_for(profile.fingerprint)
         _get_or_create(chroma_path, name)
-        return _index_record(profile, name, adopted=False, vector_count=0)
+        return _index_record(profile, name, adopted=False, memory_vector_count=0)
     if stored_dimension != profile.dimension:
         return None
     stored = _existing(chroma_path, STORED_VECTORS_COLLECTION)
@@ -172,7 +180,7 @@ def first_index_record(
         profile,
         STORED_VECTORS_COLLECTION,
         adopted=True,
-        vector_count=0 if stored is None else int(stored.count()),
+        memory_vector_count=0 if stored is None else int(stored.count()),
     )
 
 
@@ -188,8 +196,16 @@ def stored_vector_dimension(chroma_path: str) -> int | None:
 
 
 def collection_name_for(fingerprint: str) -> str:
-    """The name of the collection of a new index built with ``fingerprint``."""
+    """The name of the Memory collection of a new index built with ``fingerprint``."""
     return f"{_COLLECTION_PREFIX}{fingerprint[:_FINGERPRINT_NAME_LENGTH]}"
+
+
+def index_collections(memory_collection_name: str, *, memory_vector_count: int = 0) -> dict[str, dict[str, Any]]:
+    """The collections of a new index whose Memory collection is ``memory_collection_name``."""
+    return {
+        MEMORY_CORPUS: {"collection_name": memory_collection_name, "vector_count": memory_vector_count},
+        PASSAGE_CORPUS: {"collection_name": passage_collection_name(memory_collection_name), "vector_count": 0},
+    }
 
 
 def create_index_collection(chroma_path: str, name: str) -> Any:
@@ -216,9 +232,10 @@ def delete_index_collection(chroma_path: str, name: str) -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def forget_index_collection(chroma_path: str, index_id: str) -> None:
-    """Drop the open collection of an index that is no longer in use."""
-    _open_collections.pop((chroma_path, index_id), None)
+def forget_index_collections(chroma_path: str, index_id: str) -> None:
+    """Drop the open collections of an index that is no longer in use."""
+    for key in [key for key in _open_collections if key[:2] == (chroma_path, index_id)]:
+        _open_collections.pop(key, None)
 
 
 def count_valid_vectors(collection: Any, *, dimension: int) -> tuple[int, int]:
@@ -270,19 +287,18 @@ def _segment_directories(chroma_path: str, collection_id: str) -> list[Path]:
 
 def _index_record(
     profile: EmbeddingProfile,
-    collection_name: str,
+    memory_collection_name: str,
     *,
     adopted: bool,
-    vector_count: int,
+    memory_vector_count: int,
 ) -> dict[str, Any]:
     return {
         "id": uuid.uuid4().hex,
         "fingerprint": profile.fingerprint,
-        "collection_name": collection_name,
         "adopted": adopted,
         "dimension": profile.dimension,
         "profile": profile.fields(),
-        "vector_count": vector_count,
+        "collections": index_collections(memory_collection_name, memory_vector_count=memory_vector_count),
     }
 
 

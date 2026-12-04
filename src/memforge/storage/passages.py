@@ -111,6 +111,115 @@ class _UnitContext:
     owner_user_id: str | None
 
 
+def passage_collection_name(memory_collection_name: str) -> str:
+    """The name of the passage collection of the index whose Memory collection is ``memory_collection_name``.
+
+    The two share the index's naming: ``memories-<fingerprint>`` pairs with
+    ``passages-<fingerprint>``, and the adopted ``memories`` with ``passages``.
+    """
+
+    return "passages" + memory_collection_name.removeprefix("memories")
+
+
+@dataclass(frozen=True, slots=True)
+class PassageVectorItem:
+    """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""
+
+    passage_id: str
+    text: str
+    metadata: dict[str, str]
+
+
+def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
+    """The text a passage is embedded and indexed as: the Unit title, the heading path, then the body."""
+
+    return "\n".join(part for part in (title, HEADING_SEPARATOR.join(heading_path), body) if part)
+
+
+async def passage_vector_items(conn: aiosqlite.Connection, passage_ids: Sequence[str]) -> list[PassageVectorItem]:
+    """The vector input of each stored passage of ``passage_ids``; a deleted passage has none."""
+
+    async with conn.execute(
+        """SELECT p.id, p.source_id, p.heading_path_json, p.body, p.document_time, p.visibility,
+                  p.owner_user_id, p.project_key, u.title_json
+             FROM source_passages p
+             JOIN source_units u ON u.id = p.source_unit_id
+            WHERE p.id IN (SELECT value FROM json_each(?))
+            ORDER BY p.id""",
+        (json.dumps(list(passage_ids)),),
+    ) as cursor:
+        rows = await cursor.fetchall()
+    items: list[PassageVectorItem] = []
+    for row in rows:
+        title = _unit_title_from_json(row["title_json"])
+        metadata = {
+            "source_id": str(row["source_id"]),
+            "project_key": str(row["project_key"]),
+            "visibility": str(row["visibility"]),
+        }
+        if row["owner_user_id"] is not None:
+            metadata["owner_user_id"] = str(row["owner_user_id"])
+        if row["document_time"] is not None:
+            metadata["document_time"] = str(row["document_time"])
+        items.append(PassageVectorItem(
+            passage_id=str(row["id"]),
+            text=passage_embedding_text(
+                render_unit_title(title) if title is not None else "",
+                json.loads(row["heading_path_json"]),
+                str(row["body"]),
+            ),
+            metadata=metadata,
+        ))
+    return items
+
+
+@dataclass(frozen=True, slots=True)
+class PassageVectorTask:
+    """One passage's due vector work, and how many attempts at it have failed."""
+
+    passage_id: str
+    attempts: int
+
+
+async def ready_vector_tasks(
+    conn: aiosqlite.Connection, *, limit: int, max_attempts: int, now: str,
+) -> list[PassageVectorTask]:
+    """The passages whose vector work is due, oldest first."""
+
+    async with conn.execute(
+        """SELECT passage_id, attempts FROM passage_vector_outbox
+            WHERE status = 'pending'
+               OR (status = 'failed' AND attempts < ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+            ORDER BY created_at, passage_id
+            LIMIT ?""",
+        (max_attempts, now, limit),
+    ) as cursor:
+        return [PassageVectorTask(passage_id=str(row[0]), attempts=int(row[1])) async for row in cursor]
+
+
+async def complete_vector_tasks(conn: aiosqlite.Connection, passage_ids: Sequence[str], *, read_at: str) -> None:
+    """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``."""
+
+    await conn.execute(
+        """UPDATE passage_vector_outbox SET status = 'completed', error = NULL, next_attempt_at = NULL
+            WHERE passage_id IN (SELECT value FROM json_each(?)) AND updated_at < ?""",
+        (json.dumps(list(passage_ids)), read_at),
+    )
+
+
+async def fail_vector_task(
+    conn: aiosqlite.Connection, passage_id: str, *, error: str, next_attempt_at: str, read_at: str,
+) -> None:
+    """Record a failed attempt at one passage's vector work, unless a write queued it again since ``read_at``."""
+
+    await conn.execute(
+        """UPDATE passage_vector_outbox
+              SET status = 'failed', attempts = attempts + 1, error = ?, next_attempt_at = ?
+            WHERE passage_id = ? AND updated_at < ?""",
+        (error, next_attempt_at, passage_id, read_at),
+    )
+
+
 async def sync_unit_passages(conn: aiosqlite.Connection, source_unit_ids: Sequence[str], now: str) -> int:
     """Make the stored passages of each Unit's Observations those of their current revisions.
 
