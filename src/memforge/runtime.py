@@ -860,10 +860,10 @@ def _build_default_search_engine(
     audit_logger: MemoryAuditLogger | None,
     first_index: ProfileObserver | None = None,
 ) -> Any:
-    from memforge.retrieval.search import SearchEngine
+    from memforge.search_assembly import assemble_search_engine
 
     adapters = _build_default_adapters(db, config, audit_logger=audit_logger)
-    return SearchEngine(
+    return assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,

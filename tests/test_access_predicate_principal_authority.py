@@ -59,7 +59,7 @@ def _install_search_engine(monkeypatch, vector_ids: list[str]) -> None:
 
     async def fake_build_search_engine(_provider, db, config, *, audit_logger=None):
         from memforge.config import RetrievalConfig
-        from memforge.retrieval.search import SearchEngine
+        from memforge.search_assembly import assemble_search_engine
         from memforge.storage.adapters.sqlite import build_sqlite_adapters
 
         class _Coll:
@@ -79,7 +79,7 @@ def _install_search_engine(monkeypatch, vector_ids: list[str]) -> None:
                 return {"ids": []}
 
         adapters = build_sqlite_adapters(db, _Coll())
-        return SearchEngine(
+        return assemble_search_engine(
             relational=adapters.relational,
             keyword=adapters.keyword,
             vector=adapters.vector,
@@ -209,10 +209,13 @@ def test_recent_memory_listing_includes_the_callers_own_private_memories_by_defa
 
     scopes = []
 
-    class FakeSearchEngine:
-        async def list_recent_memories(self, *, request_scope, **_kwargs):
-            scopes.append(request_scope)
+    class FakeMemorySearch:
+        async def list_recent_memories(self, *, scope, **_kwargs):
+            scopes.append(scope)
             return {"results": [], "result_kind": "current_memories", "is_changelog": False, "next_cursor": None}
+
+    class FakeSearchEngine:
+        memories = FakeMemorySearch()
 
     class FakeRuntimeProvider:
         async def build_search_engine(self, _db, _config, *, audit_logger=None):

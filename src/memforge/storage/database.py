@@ -241,7 +241,7 @@ from memforge.evals.offline_evaluation import (
     external_annotation_task_to_payload,
     validate_external_annotation_task_transition,
 )
-from memforge.memory.lifecycle import allowed_search_statuses, normalize_memory_status
+from memforge.memory.lifecycle import normalize_memory_status
 from memforge.memory.review_decision import ReviewVectorTask
 from memforge.vector_index_errors import (
     REINDEX_IN_PROGRESS,
@@ -303,7 +303,7 @@ from memforge.source_artifacts import (
     SourceArtifactRevision,
     source_artifact_revision_from_metadata,
 )
-from memforge.storage.adapters.context import AccessScope
+from memforge.storage.adapters.context import AccessScope, allowed_search_statuses
 from memforge.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,

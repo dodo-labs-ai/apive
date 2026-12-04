@@ -6,17 +6,19 @@ import base64
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from memforge.retrieval.contracts import MemoryQuery
 from memforge.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
 from memforge.llm.structured import RerankResponse, StructuredLlmError
 from memforge.models import DocumentRecord, Memory, content_hash
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_plan import build_lexical_query_plan
-from memforge.retrieval.search import SearchEngine, _quoted_identity_query
+from memforge.memory.search import MemorySearch, _quoted_identity_query
+from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.database import Database
 from memforge.storage.adapters.protocols import EntityLinkCandidate, KeywordCandidate
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
@@ -143,14 +145,14 @@ async def _title_only_search_engine(
         source_updated_at=None,
     )
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
     return target, engine
 
 
@@ -189,14 +191,14 @@ async def test_search_routes_vector_and_bm25_through_the_adapters(db, monkeypatc
     await db.insert_memory(active)
 
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=10)
     assert [r.memory_id for r in result["results"]] == [active.id]
@@ -216,16 +218,16 @@ async def test_search_exposes_rank_fusion_contributions_for_each_result(db):
             distances=[0.01, 0.02],
         ),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("PostgreSQL", intent="known_item", top_k=10)
+    result = await engine.search("PostgreSQL", memory=MemoryQuery(intent="known_item"), top_k=10)
 
     evidence_by_id = {
         item.memory_id: item.retrieval_evidence or {}
@@ -294,16 +296,16 @@ async def test_search_resolves_ranked_intent_without_language_shape_routing(
     memory = _memory("m-intent", "Rule locking behavior")
     await db.insert_memory(memory)
     adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search(query, intent=requested_intent, top_k=1)
+    result = await engine.search(query, memory=MemoryQuery(intent=requested_intent), top_k=1)
 
     assert result["retrieval_intent"] == {
         "requested_intent": requested_intent,
@@ -326,16 +328,16 @@ async def test_requested_relationship_falls_back_without_traversable_entity(db):
     memory = _memory("m-fallback", "General relationship note")
     await db.insert_memory(memory)
     adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("how is this related", intent="relationship", top_k=1)
+    result = await engine.search("how is this related", memory=MemoryQuery(intent="relationship"), top_k=1)
 
     assert result["retrieval_intent"] == {
         "requested_intent": "relationship",
@@ -347,7 +349,7 @@ async def test_requested_relationship_falls_back_without_traversable_entity(db):
 
 @pytest.mark.asyncio
 async def test_search_rejects_unknown_intent_before_adapter_access():
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=object(),
         keyword=object(),
         vector=object(),
@@ -356,7 +358,7 @@ async def test_search_rejects_unknown_intent_before_adapter_access():
     )
 
     with pytest.raises(ValueError, match="unsupported retrieval intent"):
-        await engine.search("payroll", intent="semantic_lookup")
+        await engine.search("payroll", memory=MemoryQuery(intent="semantic_lookup"))
 
 
 @pytest.mark.asyncio
@@ -367,17 +369,17 @@ async def test_search_path_uses_entity_linker_not_legacy_query_analysis(db, monk
     await db.link_memory_entity(active.id, entity_id)
 
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
-    assert not hasattr(engine, "_build_known_entities")
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
+    assert not hasattr(engine.memories, "_build_known_entities")
 
-    result = await engine.search("PostgreSQL", entities=["postgresql"], top_k=10)
+    result = await engine.search("PostgreSQL", memory=MemoryQuery(entities=tuple(["postgresql"] or ())), top_k=10)
 
     assert [r.memory_id for r in result["results"]] == [active.id]
     assert result["query_analysis"]["detected_entities"] == ["postgresql"]
@@ -398,14 +400,14 @@ async def test_search_recalls_memory_from_source_title_metadata(db, monkeypatch)
     await db.add_memory_source("m-blocker", "PAYR-179397", "jira", None, source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("create blocker hint", top_k=10)
 
@@ -462,11 +464,7 @@ async def test_requested_known_item_recalls_quoted_title_inside_natural_language
 ):
     target, engine = await _title_only_search_engine(db)
 
-    result = await engine.search(
-        query,
-        intent="known_item",
-        top_k=10,
-    )
+    result = await engine.search(query, memory=MemoryQuery(intent="known_item"), top_k=10)
 
     assert result["retrieval_intent"] == {
         "requested_intent": "known_item",
@@ -516,7 +514,7 @@ async def test_metadata_query_paths_only_report_retained_channel_hits(
     quoted_score,
     expected_paths,
 ):
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=object(),
         keyword=QueryScoredKeyword(
             full_score=full_score,
@@ -527,7 +525,7 @@ async def test_metadata_query_paths_only_report_retained_channel_hits(
         config=RetrievalConfig(),
     )
 
-    hits, paths = await engine._metadata_searches(
+    hits, paths = await engine.memories._metadata_searches(
         build_lexical_query_plan('Find the memory titled "Create Access Review in Quarterly Payroll"'),
         "known_item",
         None,
@@ -549,11 +547,7 @@ async def test_exact_quoted_title_is_an_anchor_without_requested_known_item(
 ):
     _target, engine = await _title_only_search_engine(db)
 
-    result = await engine.search(
-        'Find the memory titled "Create Access Review in Quarterly Payroll"',
-        intent=intent,
-        top_k=10,
-    )
+    result = await engine.search('Find the memory titled "Create Access Review in Quarterly Payroll"', memory=MemoryQuery(intent=intent), top_k=10)
 
     assert [item.memory_id for item in result["results"]] == ["m-access-review"]
 
@@ -572,14 +566,14 @@ async def test_search_recalls_compound_query_from_metadata_trigram(db, monkeypat
     await db.add_memory_source("m-blocker", "PAYR-179397", "jira", None, source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("create blockerhints", top_k=10)
 
@@ -614,14 +608,14 @@ async def test_source_filter_prevents_non_matching_metadata_evidence(db, monkeyp
     await db.add_memory_source("m-shared", "wiki-runbook", "confluence", None, source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection(["m-shared"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search(
         "create blocker hint",
@@ -649,7 +643,7 @@ async def test_rerank_prompt_includes_metadata_evidence_for_metadata_hits(db, mo
 
     reranker = RecordingRerankClient()
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -657,7 +651,7 @@ async def test_rerank_prompt_includes_metadata_evidence_for_metadata_hits(db, mo
         config=RetrievalConfig(enable_reranking=True, rerank_candidates=10),
         structured_llm_client=reranker,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("create blocker hint", top_k=10)
 
@@ -678,7 +672,7 @@ async def _insert_rerank_memories(db) -> None:
 
 async def _rerank_search(db, reranker: RecordingRerankClient) -> list[str]:
     adapters = build_sqlite_adapters(db, FakeCollection(["m-first", "m-second"], [0.01, 0.02]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -686,7 +680,7 @@ async def _rerank_search(db, reranker: RecordingRerankClient) -> list[str]:
         config=RetrievalConfig(enable_reranking=True, rerank_candidates=10),
         structured_llm_client=reranker,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
     result = await engine.search("lifecycle assignment", top_k=10)
     return [r.memory_id for r in result["results"]]
 
@@ -733,14 +727,14 @@ async def test_source_filter_applies_to_vector_hits(db, monkeypatch):
     await db.add_memory_source("m-unbacked", "doc-other", "other", None, source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection(["m-backed", "m-unbacked"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", source_filter=MemorySourceFilter(source_ids=("wiki",)), top_k=10)
     assert [r.memory_id for r in result["results"]] == ["m-backed"]
@@ -765,14 +759,14 @@ async def test_structured_source_filter_accepts_multiple_source_ids(db, monkeypa
         db,
         FakeCollection(["m-structured", "m-top-level", "m-other"]),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search(
         "PostgreSQL",
@@ -816,14 +810,14 @@ async def test_structured_source_filter_applies_to_vector_hits(db, monkeypatch):
         db,
         FakeCollection(["m-notes", "m-jira", "m-other-repo"]),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search(
         "Scheduler claim",
@@ -863,14 +857,14 @@ async def test_explicit_time_range_filters_vector_hits_before_ranking(db, monkey
         db,
         FakeCollection(["m-out-of-window", "m-in-window"]),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search(
         "Payroll incident",
@@ -902,14 +896,14 @@ async def test_known_item_prefers_rank_one_metadata_over_vector_plus_content(db,
     await db.add_memory_source("m-metadata", "ISSUE-12345", "issue", None, source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection(["m-content", "m-metadata"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("ISSUE-12345 lifecycle blocker", top_k=2)
 
@@ -942,14 +936,14 @@ async def test_code_symbol_metadata_hit_resolves_known_item(db, monkeypatch):
     )
 
     adapters = build_sqlite_adapters(db, FakeCollection(["m-semantic", "m-code-symbol"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PayrollCutoffCommand", top_k=2)
 
@@ -981,14 +975,14 @@ async def test_code_symbol_with_ordinary_words_ranks_exact_symbol_first_under_ge
     )
 
     adapters = build_sqlite_adapters(db, FakeCollection([semantic_competitor.id, symbol_target.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PersistCutOffBlockerHintsCommand blocker hint", top_k=2)
 
@@ -1016,14 +1010,14 @@ async def test_exact_metadata_channel_evidence_resolves_known_item_independent_o
     metadata_target = _memory("m-metadata", "Durable source-backed note")
     await db.insert_memory(metadata_target)
     adapters = build_sqlite_adapters(db, FakeCollection([metadata_target.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     async def metadata_results(
         _query,
@@ -1043,7 +1037,7 @@ async def test_exact_metadata_channel_evidence_resolves_known_item_independent_o
             )
         ]
 
-    monkeypatch.setattr(engine, "_bm25_metadata_search", metadata_results)
+    monkeypatch.setattr(engine.memories, "_bm25_metadata_search", metadata_results)
 
     result = await engine.search(query, top_k=1)
 
@@ -1056,14 +1050,14 @@ async def test_generic_metadata_token_hit_does_not_force_known_item(db, monkeypa
     metadata_target = _memory("m-metadata", "Durable source-backed note")
     await db.insert_memory(metadata_target)
     adapters = build_sqlite_adapters(db, FakeCollection([metadata_target.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     async def metadata_results(*args, **kwargs):
         return [
@@ -1075,7 +1069,7 @@ async def test_generic_metadata_token_hit_does_not_force_known_item(db, monkeypa
             )
         ]
 
-    monkeypatch.setattr(engine, "_bm25_metadata_search", metadata_results)
+    monkeypatch.setattr(engine.memories, "_bm25_metadata_search", metadata_results)
 
     result = await engine.search("payroll", top_k=1)
 
@@ -1089,14 +1083,14 @@ async def test_metadata_trigram_hit_does_not_force_known_item(db, monkeypatch):
     await db.insert_memory(metadata_target)
 
     adapters = build_sqlite_adapters(db, FakeCollection(["m-metadata"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     async def metadata_results(
         _query,
@@ -1116,7 +1110,7 @@ async def test_metadata_trigram_hit_does_not_force_known_item(db, monkeypatch):
             )
         ]
 
-    monkeypatch.setattr(engine, "_bm25_metadata_search", metadata_results)
+    monkeypatch.setattr(engine.memories, "_bm25_metadata_search", metadata_results)
 
     result = await engine.search("create blocker hint", top_k=1)
 
@@ -1129,14 +1123,14 @@ async def test_explanatory_query_defaults_to_general_hybrid(db, monkeypatch):
     await db.insert_memory(memory)
 
     adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search(
         "why does payroll cutoff affect payment retry policy",
@@ -1162,28 +1156,23 @@ async def test_requested_relationship_downweights_broad_entity_fanout(db, monkey
         await db.link_memory_entity(memory.id, broad_entity)
 
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     async def empty_channel(*args, **kwargs):
         return []
 
-    monkeypatch.setattr(engine, "_vector_search", empty_channel)
-    monkeypatch.setattr(engine, "_bm25_search", empty_channel)
-    monkeypatch.setattr(engine, "_bm25_metadata_search", empty_channel)
+    monkeypatch.setattr(engine.memories, "_vector_search", empty_channel)
+    monkeypatch.setattr(engine.memories, "_bm25_search", empty_channel)
+    monkeypatch.setattr(engine.memories, "_bm25_metadata_search", empty_channel)
 
-    result = await engine.search(
-        "related risks dependencies around",
-        entities=["specific topic", "broad topic"],
-        intent="relationship",
-        top_k=5,
-    )
+    result = await engine.search("related risks dependencies around", memory=MemoryQuery(entities=tuple(["specific topic", "broad topic"] or ()), intent="relationship"), top_k=5)
 
     assert result["retrieval_intent"]["resolved_intent"] == "relationship"
     linked = {item["canonical_name"]: item for item in result["query_analysis"]["entity_linking"]}
@@ -1232,7 +1221,7 @@ def test_graph_contributions_choose_best_specific_entity_without_summing() -> No
         specificity=1.0,
     )
 
-    contributions = SearchEngine._graph_contributions(
+    contributions = MemorySearch._graph_contributions(
         [broad, specific],
         [[("m-shared", 1.0)], [("m-shared", 1.0)]],
     )
@@ -1256,15 +1245,15 @@ async def test_queried_search_honors_offset_after_ranking(db, monkeypatch):
         db,
         FakeCollection(["m-first", "m-second", "m-third"]),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
-    monkeypatch.setattr(engine, "_bm25_search", no_bm25)
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
+    monkeypatch.setattr(engine.memories, "_bm25_search", no_bm25)
 
     result = await engine.search("PostgreSQL pagination", top_k=1, offset=1)
 
@@ -1281,14 +1270,14 @@ async def test_queried_search_top_k_does_not_change_ranking_prefix(db, monkeypat
 
     vector_order = [memory.id for memory in memories]
     adapters = build_sqlite_adapters(db, FakeCollection(vector_order))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     lexical_order = [f"m-{index}" for index in range(20, 40)] + [f"m-{index}" for index in range(20)]
 
@@ -1313,8 +1302,8 @@ async def test_queried_search_top_k_does_not_change_ranking_prefix(db, monkeypat
             for index, memory_id in enumerate(lexical_order[:limit])
         ]
 
-    monkeypatch.setattr(engine, "_bm25_search", bm25_results)
-    monkeypatch.setattr(engine, "_bm25_metadata_search", metadata_results)
+    monkeypatch.setattr(engine.memories, "_bm25_search", bm25_results)
+    monkeypatch.setattr(engine.memories, "_bm25_metadata_search", metadata_results)
 
     first_page = await engine.search("Payroll rank window", top_k=10)
     larger_page = await engine.search("Payroll rank window", top_k=20)
@@ -1346,14 +1335,14 @@ async def test_queried_search_top_k_prefix_stable_with_sqlite_metadata_channel(d
 
     vector_order = [memory.id for memory in reversed(memories)]
     adapters = build_sqlite_adapters(db, FakeCollection(vector_order))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     first_page = await engine.search("create blocker hint", top_k=10)
     larger_page = await engine.search("create blocker hint", top_k=20)
@@ -1366,57 +1355,6 @@ async def test_queried_search_top_k_prefix_stable_with_sqlite_metadata_channel(d
         and result.retrieval_evidence.get("metadata_lexical", {}).get("channel") == "bm25_metadata_tokens"
         for result in first_page["results"]
     )
-
-
-@pytest.mark.asyncio
-async def test_queried_search_legacy_config_uses_default_rank_window(db, monkeypatch):
-    memory = _memory("m-legacy", "Payroll rank window memory")
-    await db.insert_memory(memory)
-
-    adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = SearchEngine(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=unconfigured_embedding(),
-        config=SimpleNamespace(
-            embedding_cache_size=256,
-            rrf_k=60,
-            recency_half_life_days=90,
-            enable_reranking=False,
-        ),
-    )
-    engine._embed_query = AsyncMock(return_value=[0.1])
-    seen_limits = []
-
-    async def vector_results(_query, _memory_types, _scope, limit):
-        seen_limits.append(limit)
-        return [(memory.id, 1.0)]
-
-    async def bm25_results(_query, _analysis, _memory_types, _scope, limit):
-        seen_limits.append(limit)
-        return []
-
-    async def metadata_results(
-        _query,
-        _memory_types,
-        _scope,
-        limit,
-        *,
-        source_filter,
-        time_range,
-    ):
-        seen_limits.append(limit)
-        return []
-
-    monkeypatch.setattr(engine, "_vector_search", vector_results)
-    monkeypatch.setattr(engine, "_bm25_search", bm25_results)
-    monkeypatch.setattr(engine, "_bm25_metadata_search", metadata_results)
-
-    result = await engine.search("Payroll rank window", top_k=10)
-
-    assert seen_limits == [DEFAULT_RANK_WINDOW_SIZE] * 3
-    assert result["ranking_window_size"] == DEFAULT_RANK_WINDOW_SIZE
 
 
 @pytest.mark.asyncio
@@ -1436,15 +1374,15 @@ async def test_search_engine_returns_only_memory_results_even_when_top_k_has_roo
         return []
 
     memory_adapters = build_sqlite_adapters(db, FakeCollection(["m-target"]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=memory_adapters.relational,
         keyword=memory_adapters.keyword,
         vector=memory_adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
-    monkeypatch.setattr(engine, "_bm25_search", no_bm25)
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
+    monkeypatch.setattr(engine.memories, "_bm25_search", no_bm25)
 
     result = await engine.search(
         "Team Alpha payroll defect",
@@ -1493,14 +1431,14 @@ async def test_queryless_source_id_time_range_uses_relational_listing_only(db, m
         db,
         FakeCollection(["m-other", "m-older", "m-newer"]),
     )
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(
+    engine._embedder.embed = AsyncMock(
         side_effect=AssertionError("queryless search must not embed")
     )
 
@@ -1535,7 +1473,7 @@ async def test_queryless_search_compatibility_applies_memory_types_before_pagina
             source_updated_at=datetime(2026, 7, 25, tzinfo=timezone.utc),
         )
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -1543,17 +1481,11 @@ async def test_queryless_search_compatibility_applies_memory_types_before_pagina
         config=RetrievalConfig(),
     )
 
-    result = await engine.search(
-        "",
-        memory_types=["decision"],
-        source_filter=MemorySourceFilter(source_ids=("src-jira",)),
-        time_range=MemoryTimeRange(
+    result = await engine.search("", memory=MemoryQuery(memory_types=tuple(["decision"] or ())), source_filter=MemorySourceFilter(source_ids=("src-jira",)), time_range=MemoryTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="source_updated_at",
-        ),
-        top_k=1,
-    )
+        ), top_k=1)
 
     assert [item.memory_id for item in result["results"]] == ["m-queryless-decision"]
     assert result["total_candidates"] == 1
@@ -1590,7 +1522,7 @@ async def test_recent_memory_listing_pages_with_a_request_bound_keyset_cursor(db
     )
 
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -1604,13 +1536,13 @@ async def test_recent_memory_listing_pages_with_a_request_bound_keyset_cursor(db
         date_type="source_updated_at",
     )
 
-    first = await engine.list_recent_memories(
+    first = await engine.memories.list_recent_memories(
         source_filter=source_filter,
         time_range=window,
         memory_types=["decision"],
         page_size=1,
     )
-    second = await engine.list_recent_memories(
+    second = await engine.memories.list_recent_memories(
         source_filter=source_filter,
         time_range=window,
         memory_types=["decision"],
@@ -1656,7 +1588,7 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
             source_updated_at=source_updated_at,
         )
     adapters = build_sqlite_adapters(db, FakeCollection([]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -1669,7 +1601,7 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
         before=datetime(2026, 7, 28, tzinfo=timezone.utc),
         date_type="source_updated_at",
     )
-    first = await engine.list_recent_memories(
+    first = await engine.memories.list_recent_memories(
         source_filter=source_filter,
         time_range=window,
         memory_types=["decision"],
@@ -1679,7 +1611,7 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
     assert isinstance(cursor, str)
 
     with pytest.raises(ValueError, match="does not match"):
-        await engine.list_recent_memories(
+        await engine.memories.list_recent_memories(
             source_filter=source_filter,
             time_range=window,
             memory_types=["fact"],
@@ -1687,7 +1619,7 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
             cursor=cursor,
         )
     with pytest.raises(ValueError, match="invalid"):
-        await engine.list_recent_memories(
+        await engine.memories.list_recent_memories(
             source_filter=source_filter,
             time_range=window,
             memory_types=["decision"],
@@ -1696,7 +1628,7 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
         )
     non_object_cursor = base64.urlsafe_b64encode(b"[]").rstrip(b"=").decode("ascii")
     with pytest.raises(ValueError, match="invalid"):
-        await engine.list_recent_memories(
+        await engine.memories.list_recent_memories(
             source_filter=source_filter,
             time_range=window,
             memory_types=["decision"],

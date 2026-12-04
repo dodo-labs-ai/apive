@@ -18,7 +18,8 @@ from memforge.evals.retrieval.schema import (
 from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from memforge.llm.providers import ResolvedInvocation
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.retrieval.search import SearchEngine
+from memforge.retrieval.contracts import MemoryQuery
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.adapters.protocols import KeywordCandidate, KeywordSearch, VectorStore
 from memforge.storage.adapters.context import AccessScope
@@ -64,7 +65,7 @@ class RetrievalEvalReport:
     """Golden eval report.
 
     ``run`` uses deterministic rank-derived surrogate scores, not raw
-    SearchEngine model scores. Metrics should treat them as ordering signals.
+    search engine scores. Metrics should treat them as ordering signals.
     """
 
     case_results: dict[str, CaseRunResult]
@@ -120,7 +121,7 @@ async def run_sqlite_case_set(
             adapters = build_sqlite_adapters(db, _EmptyVectorCollection())
             vector_results = case.ranked_channel_results.get("vector")
             content_results = case.ranked_channel_results.get("bm25_content")
-            engine = SearchEngine(
+            engine = assemble_search_engine(
                 relational=adapters.relational,
                 keyword=(
                     _RankedContentKeywordSearch(adapters.keyword, content_results or ())
@@ -137,13 +138,12 @@ async def run_sqlite_case_set(
             )
             result = await engine.search(
                 case.query,
+                scope=case.scope.to_access_scope(),
+                memory=MemoryQuery(entities=tuple(case.entities), intent=case.requested_intent),
                 time_range=_time_range_from_case(case),
                 top_k=case.top_k,
                 offset=case.offset,
-                entities=list(case.entities),
                 source_filter=_source_filter_from_case(case),
-                request_scope=case.scope.to_access_scope(),
-                intent=case.requested_intent,
             )
         finally:
             await db.close()

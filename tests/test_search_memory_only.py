@@ -16,7 +16,7 @@ import pytest
 from memforge import runtime
 from memforge.config import AppConfig, RetrievalConfig
 from memforge.models import Memory, content_hash
-from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
@@ -99,14 +99,14 @@ async def test_search_does_not_append_document_results_when_memory_results_are_s
     await db.insert_memory(memory)
 
     adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=5)
 

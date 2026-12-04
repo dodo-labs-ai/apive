@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from memforge.config import AppConfig
 from memforge.memory.store import MemoryStore
 from memforge.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
+from memforge.retrieval.contracts import MemoryQuery
 from memforge.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
@@ -1477,7 +1478,7 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.memory.lifecycle import allowed_search_statuses
+    from memforge.storage.adapters.context import allowed_search_statuses
     from memforge.models import SearchResult
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
@@ -1527,15 +1528,12 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     assert calls == [
         {
             "query": "proxy search",
-            "memory_types": None,
-            "source_filter": None,
+            "scope": expected_scope,
+            "memory": MemoryQuery(),
             "time_range": None,
-            "entities": None,
-            "include_superseded": False,
             "top_k": 3,
-            "request_scope": expected_scope,
+            "source_filter": None,
             "offset": 0,
-            "intent": None,
         }
     ]
     assert payload["results"][0]["memory_id"] == "mem-proxy-search"
@@ -1556,7 +1554,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
 
     calls = []
 
-    class FakeSearchEngine:
+    class FakeMemorySearch:
         async def list_recent_memories(self, **kwargs):
             calls.append(kwargs)
             return {
@@ -1565,6 +1563,9 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
                 "is_changelog": False,
                 "next_cursor": None,
             }
+
+    class FakeSearchEngine:
+        memories = FakeMemorySearch()
 
     class FakeRuntimeProvider:
         async def build_search_engine(self, _db, _config, *, audit_logger=None):
@@ -1603,7 +1604,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
             "memory_types": ["decision"],
             "page_size": 25,
             "cursor": None,
-            "request_scope": AccessScope(
+            "scope": AccessScope(
                 user_id=LOCAL_DEV_USER_ID,
                 include_private=True,
                 allowed_statuses=("active",),

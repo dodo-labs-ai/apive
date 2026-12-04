@@ -26,7 +26,7 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.context import AccessScope
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.database import Database
@@ -164,14 +164,14 @@ async def test_search_with_admin_styled_caller_still_hides_other_users_private(
     await db.insert_memory(_mem("a-priv-u2", "deploy decision", visibility=PRIVATE, owner="u-2"))
 
     adapters = build_sqlite_adapters(db, coll)
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1, 0.1, 0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1, 0.1, 0.1])
 
     # An admin-styled caller from u-1: they cannot escalate by claiming to be
     # an administrator. The scope is the only authority.
@@ -182,11 +182,7 @@ async def test_search_with_admin_styled_caller_still_hides_other_users_private(
         active_project=None,
         scope_mode="project-first",
     )
-    result = await engine.search(
-        "deploy",
-        top_k=10,
-        request_scope=admin_styled_scope,
-    )
+    result = await engine.search("deploy", scope=admin_styled_scope, top_k=10)
     ids = {row.memory_id for row in result["results"]}
     assert "a-shared" in ids
     assert "a-priv-u2" not in ids

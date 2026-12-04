@@ -209,6 +209,7 @@ from memforge.provenance import (
     source_unit_resource_path,
 )
 from memforge.release import installed_version
+from memforge.retrieval.contracts import MemoryQuery
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
@@ -6023,13 +6024,13 @@ def create_admin_app(
                 available = await db.list_searchable_source_ids_for_user(req.source_ids, user_id)
                 if any(source_id not in available for source_id in req.source_ids):
                     raise HTTPException(status_code=400, detail="unknown_or_unavailable_source_id")
-            result = await engine.list_recent_memories(
+            result = await engine.memories.list_recent_memories(
                 source_filter=(MemorySourceFilter(source_ids=tuple(req.source_ids)) if req.source_ids else None),
                 time_range=req.time_range.to_time_range(),
                 memory_types=req.memory_types,
                 page_size=req.page_size,
                 cursor=req.cursor,
-                request_scope=AccessScope(
+                scope=AccessScope(
                     user_id=user_id,
                     include_private=req.include_private,
                     allowed_statuses=("active",),
@@ -6055,7 +6056,7 @@ def create_admin_app(
         sync_service: SyncService = Depends(get_sync_service),
     ):
         """Service-owned memory search used by local agent MCP proxies."""
-        from memforge.memory.lifecycle import allowed_search_statuses
+        from memforge.storage.adapters.context import allowed_search_statuses
         from memforge.storage.adapters.context import AccessScope
 
         try:
@@ -6087,15 +6088,16 @@ def create_admin_app(
             )
             result = await engine.search(
                 query=req.query,
-                memory_types=req.memory_types,
+                scope=scope,
+                memory=MemoryQuery(
+                    memory_types=tuple(req.memory_types or ()),
+                    entities=tuple(req.entities or ()),
+                    intent=req.intent,
+                ),
                 time_range=req.time_range.to_time_range() if req.time_range is not None else None,
-                entities=req.entities,
-                include_superseded=req.include_superseded,
                 top_k=req.top_k,
                 source_filter=(req.source_filter.to_source_filter() if req.source_filter is not None else None),
-                request_scope=scope,
                 offset=req.offset,
-                intent=req.intent,
             )
             return _json_ready(result)
         except HTTPException:

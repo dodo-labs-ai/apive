@@ -37,6 +37,7 @@ from memforge.models import (
     content_hash,
 )
 from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.runtime import DefaultRuntimeProvider
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
@@ -171,7 +172,7 @@ def _matches(metadata: dict[str, Any], clause: dict[str, Any]) -> bool:
 
 def _search_engine(db: Database, collection: _VectorCollection) -> SearchEngine:
     adapters = build_sqlite_adapters(db, collection)
-    return SearchEngine(
+    return assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,

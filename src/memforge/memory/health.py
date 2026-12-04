@@ -10,7 +10,7 @@ from memforge.memory.index_payloads import (
     embedding_vector_hash,
     memory_embedding_text,
 )
-from memforge.memory.lifecycle import allowed_search_statuses
+from memforge.storage.adapters.context import allowed_search_statuses
 from memforge.models import Memory
 from memforge.source_types import registered_source_types
 

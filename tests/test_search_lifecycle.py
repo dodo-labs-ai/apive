@@ -10,7 +10,8 @@ import pytest
 
 from memforge.config import AppConfig, RetrievalConfig
 from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
+from memforge.storage.adapters.context import local_owner_scope
 from memforge.storage.database import Database
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import unconfigured_embedding
@@ -102,14 +103,14 @@ async def test_default_search_returns_only_active_memories(db, monkeypatch):
         await db.insert_memory(mem)
 
     adapters = build_sqlite_adapters(db, FakeCollection([retired.id, pending.id, superseded.id, active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=10)
 
@@ -129,14 +130,14 @@ async def test_search_results_do_not_expose_top_level_provenance_fields(
 
     config = _config(tmp_path)
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=config.retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("PostgreSQL", top_k=1)
     search_result = result["results"][0]
@@ -156,14 +157,14 @@ async def test_search_result_without_sources_remains_unverified(db, tmp_path, mo
     await db.insert_memory(active)
 
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=_config(tmp_path).retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("HANA", top_k=1)
 
@@ -178,14 +179,14 @@ async def test_search_result_with_source_row_but_no_source_url_is_current(db, tm
     await db.add_memory_source(active.id, doc.doc_id, "confluence", source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=_config(tmp_path).retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("provenance", top_k=1)
 
@@ -220,14 +221,14 @@ async def test_search_results_do_not_resolve_artifacts_through_configured_store(
     await db.add_memory_source(active.id, doc.doc_id, "jira", excerpt="source excerpt", source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection([active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=_config(tmp_path).retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
     result = await engine.search("HANA", top_k=1)
     search_result = result["results"][0]
@@ -248,16 +249,16 @@ async def test_superseded_memory_reports_stale_freshness(db, tmp_path):
         await db.add_memory_source(memory.id, doc.doc_id, "confluence", source_updated_at=None)
 
     adapters = build_sqlite_adapters(db, FakeCollection([superseded.id, active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=_config(tmp_path).retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("Payroll", include_superseded=True, top_k=2)
+    result = await engine.search("Payroll", scope=local_owner_scope(include_superseded=True), top_k=2)
 
     freshness = {item.memory_id: item.freshness for item in result["results"]}
     assert freshness == {active.id: "current", superseded.id: "stale"}
@@ -273,15 +274,15 @@ async def test_include_superseded_includes_history_but_not_retired_or_pending(db
         await db.insert_memory(mem)
 
     adapters = build_sqlite_adapters(db, FakeCollection([retired.id, pending.id, superseded.id, active.id]))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("PostgreSQL", include_superseded=True, top_k=10)
+    result = await engine.search("PostgreSQL", scope=local_owner_scope(include_superseded=True), top_k=10)
 
     assert {r.memory_id for r in result["results"]} == {active.id, superseded.id}

@@ -854,9 +854,9 @@ async def test_the_search_engine_built_after_a_model_change_has_an_empty_cache(d
     second = await runtime.build_search_engine(db, config)
     await second.search("unrelated words only", top_k=5)
 
-    assert first._embedding is not second._embedding
+    assert first._embedder._embedding is not second._embedder._embedding
     assert models.models()[-2:] == ["openai/embed-a", "openai/embed-c"]
-    assert first._embedding.fingerprint != second._embedding.fingerprint
+    assert first._embedder._embedding.fingerprint != second._embedder._embedding.fingerprint
 
 
 async def test_a_store_with_no_index_in_use_reads_nothing_and_refuses_a_vector(db, tmp_path) -> None:

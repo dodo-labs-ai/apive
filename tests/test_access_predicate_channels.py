@@ -188,7 +188,7 @@ async def test_vector_pre_filter_does_not_drop_workspace_memory_by_project_key(d
 async def test_search_engine_team_search_excludes_private(db, monkeypatch):
     # Reuses the construction shape from tests/test_search_engine_adapters.py:
     # build a SearchEngine over the adapters with a stubbed embedding.
-    from memforge.retrieval.search import SearchEngine
+    from memforge.search_assembly import assemble_search_engine
     from memforge.config import RetrievalConfig
 
     coll = _Coll()
@@ -221,14 +221,14 @@ async def test_search_engine_team_search_excludes_private(db, monkeypatch):
     await db.insert_memory(_mem("se-shared", "team thing", visibility=WORKSPACE))
     await db.insert_memory(_mem("se-priv", "private thing", visibility=PRIVATE, owner="u-2"))
     adapters = build_sqlite_adapters(db, coll)
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1, 0.1, 0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1, 0.1, 0.1])
 
     team_scope = AccessScope(
         user_id="u-1",
@@ -237,7 +237,7 @@ async def test_search_engine_team_search_excludes_private(db, monkeypatch):
         active_project=None,
         scope_mode="project-first",
     )
-    result = await engine.search("thing", top_k=10, request_scope=team_scope)
+    result = await engine.search("thing", scope=team_scope, top_k=10)
     ids = {row.memory_id for row in result["results"]}
     assert "se-priv" not in ids
     assert "se-shared" in ids
@@ -251,7 +251,7 @@ async def test_agent_hook_uses_personalized_predicate(db, monkeypatch):
         AgentHookContextRequest,
         build_agent_hook_context,
     )
-    from memforge.retrieval.search import SearchEngine
+    from memforge.search_assembly import assemble_search_engine
     from memforge.config import RetrievalConfig
 
     coll = _Coll()
@@ -299,14 +299,14 @@ async def test_agent_hook_uses_personalized_predicate(db, monkeypatch):
     await db.insert_memory(_mem("h-u2-priv", "deploy decision", visibility=PRIVATE, owner="u-2"))
 
     adapters = build_sqlite_adapters(db, coll)
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    engine._embed_query = AsyncMock(return_value=[0.1, 0.1, 0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1, 0.1, 0.1])
 
     request = AgentHookContextRequest(
         client="codex",
@@ -342,12 +342,12 @@ async def test_agent_hook_recent_changes_excludes_other_users_private(db):
         build_agent_hook_context,
     )
     from memforge.config import RetrievalConfig
-    from memforge.retrieval.search import SearchEngine
+    from memforge.search_assembly import assemble_search_engine
 
     await db.insert_memory(_mem("rc-shared", "team change", visibility=WORKSPACE))
     await db.insert_memory(_mem("rc-priv", "private change", visibility=PRIVATE, owner="u-2"))
     adapters = build_sqlite_adapters(db, _Coll())
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,

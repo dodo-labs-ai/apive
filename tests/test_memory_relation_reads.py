@@ -36,6 +36,7 @@ from memforge.memory.memory_relation_reader import (
 from memforge.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
 from memforge.retrieval.filters import MemoryTimeRange
 from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
@@ -594,14 +595,14 @@ class _VectorHits:
 
 def _engine(db: Database, tmp_path: Path, vector_ids: list[str]) -> SearchEngine:
     adapters = build_sqlite_adapters(db, _VectorHits(vector_ids))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=AppConfig(base_dir=tmp_path / "memforge").retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
     return engine
 
 
@@ -710,7 +711,7 @@ async def test_search_reports_outdated_only_for_a_newer_memory_the_caller_sees(d
     engine = _engine(db, tmp_path, [older.id, private_newer.id])
 
     as_caller = await engine.search("Payroll closes", top_k=2)
-    as_owner = await engine.search("Payroll closes", top_k=2, request_scope=_scope(OTHER_USER_ID))
+    as_owner = await engine.search("Payroll closes", scope=_scope(OTHER_USER_ID), top_k=2)
 
     [seen] = as_caller["results"]
     assert (seen.memory_id, seen.freshness, seen.relation_notice) == (older.id, "current", None)
@@ -725,7 +726,7 @@ async def test_recent_listing_reports_the_updated_memory_as_outdated(db, tmp_pat
     engine = _engine(db, tmp_path, [])
     now = datetime.now(timezone.utc)
 
-    listing = await engine.list_recent_memories(
+    listing = await engine.memories.list_recent_memories(
         source_filter=None,
         time_range=MemoryTimeRange(
             after=now - timedelta(days=1),

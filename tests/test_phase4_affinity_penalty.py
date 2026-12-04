@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from memforge.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
-from memforge.retrieval.search import (
+from memforge.memory.search import (
     CROSS_PROJECT_PENALTY,
     W_RECENCY_DEFAULT,
     W_RRF_DEFAULT,

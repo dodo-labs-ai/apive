@@ -424,3 +424,35 @@ def _ordinary_terms(query: str) -> list[str]:
             flush()
     flush()
     return terms
+
+
+# A token's searchable core runs from its first to its last letter or digit.
+_FTS_TOKEN_CORE_RE = re.compile(r"[^\W_](?:.*[^\W_])?", re.DOTALL)
+# Characters an FTS5 string cannot carry: NUL ends it and lone surrogates cannot be encoded.
+_FTS_UNSAFE_CHARS_RE = re.compile(r"[\x00\ud800-\udfff]")
+
+
+def sanitize_fts_query(text: str) -> str:
+    """Quote each whitespace-separated token as a literal FTS5 phrase.
+
+    Inside a quoted string FTS5 treats every character literally and leaves
+    word splitting to the table's tokenizer, so a token is tokenized exactly as
+    indexed content is: ``server.service.name`` becomes the phrase
+    ``server service name`` and matches that identifier in a Memory. Leading
+    and trailing punctuation is trimmed so ``name,`` and ``name`` are the same
+    phrase, embedded double quotes are escaped by doubling, characters a
+    string cannot carry are removed, and a token with no letter or digit is
+    skipped. The result is always a flat AND of literal phrases.
+
+    This sanitizer is for unstructured plain text only. Engine-built FTS5 fragments
+    (parenthesized OR groups, quoted phrases produced by the alias expander,
+    etc.) MUST NOT be passed through this function: it is structure-blind and
+    will demote operators to literal tokens, destroying the query.
+    """
+    safe: list[str] = []
+    for word in _FTS_UNSAFE_CHARS_RE.sub("", text).split():
+        core = _FTS_TOKEN_CORE_RE.search(word)
+        if core:
+            literal = core.group().replace('"', '""')
+            safe.append(f'"{literal}"')
+    return " ".join(safe)

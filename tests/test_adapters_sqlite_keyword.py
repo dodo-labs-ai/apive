@@ -9,7 +9,7 @@ import pytest
 from memforge.models import DocumentRecord, Memory, content_hash
 from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_plan import build_lexical_query_plan
-from memforge.retrieval.search import sanitize_fts_query
+from memforge.retrieval.query_plan import sanitize_fts_query
 from memforge.storage.database import Database
 from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 from memforge.storage.adapters.protocols import KeywordSearch

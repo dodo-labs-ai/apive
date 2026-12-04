@@ -30,14 +30,14 @@ import pytest
 from memforge.config import RetrievalConfig
 from memforge.models import Memory, content_hash
 from memforge.retrieval.query_analyzer import QueryAnalysis
-from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.context import (
     LOCAL_DEV_USER_ID,
     AccessScope,
 )
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.database import Database
-from memforge.memory.lifecycle import allowed_search_statuses
+from memforge.storage.adapters.context import allowed_search_statuses
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -106,7 +106,7 @@ async def test_bm25_with_alias_expansion_still_matches(db):
         await db.insert_alias(alias, alias.lower(), cutoff_id, source="manual")
 
     adapters = build_sqlite_adapters(db, FakeCollection())
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -114,7 +114,7 @@ async def test_bm25_with_alias_expansion_still_matches(db):
         config=RetrievalConfig(),
     )
 
-    hits = await engine._bm25_search(
+    hits = await engine.memories._bm25_search(
         query="payroll cutoff",
         analysis=QueryAnalysis(detected_entity_ids=[cutoff_id]),
         memory_types=None,
@@ -137,7 +137,7 @@ async def test_build_alias_clause_emits_fts5_or_group(db):
         await db.insert_alias(alias, alias.lower(), cutoff_id, source="manual")
 
     adapters = build_sqlite_adapters(db, FakeCollection())
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -145,7 +145,7 @@ async def test_build_alias_clause_emits_fts5_or_group(db):
         config=RetrievalConfig(),
     )
 
-    clause = await engine._build_alias_clause([cutoff_id], "payroll cutoff")
+    clause = await engine.memories._build_alias_clause([cutoff_id], "payroll cutoff")
     assert clause == '("reverse cutoff" OR "cut off" OR "reverse cut off")'
 
 
@@ -161,7 +161,7 @@ async def test_build_alias_clause_returns_empty_when_no_new_terms(db):
     await db.insert_alias("payroll", "payroll", entity_id, source="manual")
 
     adapters = build_sqlite_adapters(db, FakeCollection())
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
@@ -169,5 +169,5 @@ async def test_build_alias_clause_returns_empty_when_no_new_terms(db):
         config=RetrievalConfig(),
     )
 
-    clause = await engine._build_alias_clause([entity_id], "payroll cutoff")
+    clause = await engine.memories._build_alias_clause([entity_id], "payroll cutoff")
     assert clause == ""

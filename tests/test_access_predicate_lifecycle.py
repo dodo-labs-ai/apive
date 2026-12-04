@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.lifecycle import allowed_search_statuses
+from memforge.storage.adapters.context import allowed_search_statuses
 from memforge.models import (
     Memory,
     SHARED_PROJECT_KEY,
