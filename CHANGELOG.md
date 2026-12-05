@@ -23,6 +23,15 @@
   it by its words. A vector index rebuild now embeds Memories and passages
   together.
 
+- Embedding calls send their requests in parallel. How many are in flight to
+  one embedding endpoint adapts to its rate limit: it starts at one, grows by
+  about one each round the endpoint answers, halves when the endpoint answers
+  429 or 503, and never exceeds `max_concurrent_requests` (8). A
+  `Retry-After` holds every new request to that endpoint until it passes, and
+  retry pauses are jittered so throttled requests do not return together. The
+  passage vector backlog embeds a slice of passages in one call, so it clears
+  many times faster than one request per passage.
+
 - Passage keyword search splits a query into words as the passage index
   does, so `foo_bar` finds passages with `foo` or `bar`, and every word of the
   query counts, a repeated word too.

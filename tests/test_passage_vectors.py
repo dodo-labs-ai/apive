@@ -100,8 +100,8 @@ async def test_a_queued_passage_gets_a_vector_with_the_metadata_a_query_filters_
 
     items = await _items(db)
     assert (result.attempted_tasks, result.delivered_tasks, result.failed_tasks) == (2, 2, 0)
-    # One text per call.
-    assert sorted(provider.requests) == sorted([item.text] for item in items)
+    # One request carries the slice's texts.
+    assert [sorted(request) for request in provider.requests] == [sorted(item.text for item in items)]
     stored = _stored(collection)
     assert set(stored) == {item.passage_id for item in items}
     for item in items:
@@ -144,7 +144,9 @@ async def test_a_new_unit_title_embeds_the_passages_again(db, collection, provid
 
     await _delivery(db, collection, provider).deliver_once()
 
-    assert len(provider.requests) == requests + 2
+    assert [sorted(request) for request in provider.requests[requests:]] == [
+        sorted(item.text for item in await _items(db))
+    ]
     items = await _items(db)
     assert {
         passage_id: metadata["embedding_text_hash"] for passage_id, (_vector, metadata) in _stored(collection).items()

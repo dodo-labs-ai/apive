@@ -3,8 +3,8 @@
 One runtime stands for one embedding model, named by the invocation it is
 built from. It owns everything between "embed these texts" and a list of
 usable vectors: the attempt loop, the logical deadline, the per-request item
-limit, validation of what the provider returned, and the cache of vectors it
-has produced.
+limit, the requests it keeps in flight at once, validation of what the
+provider returned, and the cache of vectors it has produced.
 
 A runtime built with the identity of its model also knows the vector space it
 embeds in: once the model has answered, the runtime has the fingerprint of its
@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import random
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ import litellm
 
 from memforge.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
 from memforge.llm.providers import ResolvedInvocation
+from memforge.llm.request_concurrency import AdaptiveConcurrency, concurrency_for, is_throttling_status
 from memforge.llm.transport import (
     is_connection_failure,
     is_retryable_provider_error,
@@ -125,14 +127,20 @@ class EmbeddingSettings:
     timeout_s: float = 60.0
     # One budget of retries for a whole embed call, spent on transient failures.
     num_retries: int = 3
-    # The pause before each retry in turn; the last one serves every later
-    # retry. Long enough for a short rate limit or a restarting model server
-    # to clear within the retry budget.
+    # The longest pause before each retry in turn; the last one serves every
+    # later retry. Each pause is drawn between half of it and all of it, so
+    # requests throttled together do not come back together. Long enough for
+    # a short rate limit or a restarting model server to clear within the
+    # retry budget.
     retry_pauses_s: tuple[float, ...] = (2.0, 4.0, 8.0)
     # The most inputs one provider request may carry. The provider client
     # decodes a response on the event loop, one number at a time, so this
     # bounds how long a single response keeps the loop from other work.
     max_inputs_per_request: int = 32
+    # The most requests in flight at once to the model's endpoint, across
+    # every runtime of this process. Below it the limit adapts to the
+    # provider's rate limit (``memforge.llm.request_concurrency``).
+    max_concurrent_requests: int = 8
     cache_size: int = 256
 
 
@@ -240,22 +248,33 @@ class EmbeddingRuntime:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_s
         attempts = _AttemptBudget(retries_left=max(0, self.settings.num_retries))
-        produced: list[tuple[float, ...]] = []
+        concurrency = concurrency_for(invocation, ceiling=self.settings.max_concurrent_requests)
+        slices = [texts[start : start + limit] for start in range(0, len(texts), limit)]
         try:
             async with asyncio.timeout_at(deadline):
-                for start in range(0, len(texts), limit):
-                    produced.extend(
-                        await self._request_slice(
-                            invocation,
-                            texts[start : start + limit],
-                            deadline=deadline,
-                            attempts=attempts,
-                        )
-                    )
+                # Slices are requested side by side under the endpoint's
+                # in-flight limit; the first failure cancels the others.
+                try:
+                    async with asyncio.TaskGroup() as group:
+                        requests = [
+                            group.create_task(
+                                self._request_slice(
+                                    invocation,
+                                    slice_texts,
+                                    deadline=deadline,
+                                    attempts=attempts,
+                                    concurrency=concurrency,
+                                )
+                            )
+                            for slice_texts in slices
+                        ]
+                except BaseExceptionGroup as group_error:
+                    raise _first_failure(group_error)  # noqa: B904 - the slice's own failure, with its own cause
         except TimeoutError as exc:
             raise EmbeddingDeadlineExceeded(
                 f"Embedding deadline exceeded after {timeout_s:g}s"
             ) from exc
+        produced = [vector for request in requests for vector in request.result()]
         dimension = _single_dimension(produced, expected=self._dimension)
         first_answer = self._dimension is None
         self._dimension = dimension
@@ -279,55 +298,75 @@ class EmbeddingRuntime:
         *,
         deadline: float,
         attempts: _AttemptBudget,
+        concurrency: AdaptiveConcurrency,
     ) -> list[tuple[float, ...]]:
         loop = asyncio.get_running_loop()
         transport = litellm.aembedding if self._transport is None else self._transport
         while True:
-            remaining_s = deadline - loop.time()
-            if remaining_s <= 0:
-                raise TimeoutError
-            try:
-                response = await transport(
-                    model=invocation.route,
-                    input=texts,
-                    timeout=remaining_s,
-                    # This loop owns the retry budget, so that every attempt
-                    # counts against the one deadline.
-                    max_retries=0,
-                    **invocation.request_kwargs(),
-                )
-            except Exception as exc:
-                if not is_retryable_provider_error(exc) or attempts.retries_left <= 0:
-                    raise _provider_error(exc) from exc
+            failure: Exception | None = None
+            # The slot is held for the request alone, not for a pause before
+            # its retry, so a waiting retry leaves room for other requests.
+            async with concurrency.slot() as slot:
                 remaining_s = deadline - loop.time()
-                # An attempt that would be retried but ended after the deadline
-                # ends the call at its deadline.
                 if remaining_s <= 0:
-                    raise TimeoutError from exc
-                pause_s = self._retry_pause_s(exc, retries_used=attempts.retries_used)
-                # A pause that outlasts the deadline leaves no attempt to wait for.
-                if pause_s >= remaining_s:
-                    raise _provider_error(exc) from exc
-                attempts.retries_left -= 1
-                attempts.retries_used += 1
-                logger.warning(
-                    "Embedding request failed (%s, status=%s); retry %d in %.2fs",
-                    type(exc).__name__,
-                    provider_status_code(exc),
-                    attempts.retries_used,
-                    pause_s,
-                )
-                await asyncio.sleep(pause_s)
-                continue
-            vectors = _response_vectors(response, expected_count=len(texts))
-            self._provider_model = _response_model(response)
-            return vectors
+                    raise TimeoutError
+                try:
+                    response = await transport(
+                        model=invocation.route,
+                        input=texts,
+                        timeout=remaining_s,
+                        # This loop owns the retry budget, so that every
+                        # attempt counts against the one deadline.
+                        max_retries=0,
+                        **invocation.request_kwargs(),
+                    )
+                except Exception as exc:
+                    failure = exc
+                    if is_throttling_status(provider_status_code(exc)):
+                        concurrency.throttled(slot, retry_after_s=provider_retry_after_seconds(exc))
+                else:
+                    concurrency.answered()
+            if failure is None:
+                vectors = _response_vectors(response, expected_count=len(texts))
+                self._provider_model = _response_model(response)
+                return vectors
+            if not is_retryable_provider_error(failure) or attempts.retries_left <= 0:
+                raise _provider_error(failure) from failure
+            remaining_s = deadline - loop.time()
+            # An attempt that would be retried but ended after the deadline
+            # ends the call at its deadline.
+            if remaining_s <= 0:
+                raise TimeoutError from failure
+            pause_s = self._retry_pause_s(failure, retries_used=attempts.retries_used)
+            # A pause that outlasts the deadline leaves no attempt to wait for.
+            if pause_s >= remaining_s:
+                raise _provider_error(failure) from failure
+            attempts.retries_left -= 1
+            attempts.retries_used += 1
+            logger.warning(
+                "Embedding request failed (%s, status=%s); retry %d in %.2fs",
+                type(failure).__name__,
+                provider_status_code(failure),
+                attempts.retries_used,
+                pause_s,
+            )
+            await asyncio.sleep(pause_s)
 
     def _retry_pause_s(self, exc: Exception, *, retries_used: int) -> float:
-        """Return the pause before the next retry: the scheduled one, or longer if the provider asks."""
+        """Return the pause before the next retry: the scheduled one with jitter, or longer if the provider asks."""
         pauses = self.settings.retry_pauses_s
         scheduled_s = pauses[min(retries_used, len(pauses) - 1)] if pauses else 0.0
-        return max(scheduled_s, provider_retry_after_seconds(exc) or 0.0)
+        return max(random.uniform(scheduled_s / 2.0, scheduled_s), provider_retry_after_seconds(exc) or 0.0)
+
+
+def _first_failure(group_error: BaseExceptionGroup) -> BaseException:
+    """The failure that ended a group of slice requests: the first one not caused by cancelling the rest."""
+    for error in group_error.exceptions:
+        if isinstance(error, BaseExceptionGroup):
+            return _first_failure(error)
+        if not isinstance(error, asyncio.CancelledError):
+            return error
+    return group_error.exceptions[0]
 
 
 class _FingerprintedIndex(Protocol):

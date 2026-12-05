@@ -8,7 +8,13 @@ what the write queued, and makes the passage's vector match it:
 - a passage that is no longer stored has its vector deleted;
 - a passage whose embedding text is the one its vector was made from keeps
   that vector, and only its metadata is rewritten;
-- any other passage is embedded, one text per call, and its vector written.
+- any other passage is embedded and its vector written.
+
+A slice embeds the texts of all its passages in one Embedding Runtime call,
+which sends them as parallel requests under the endpoint's adaptive
+in-flight limit, and writes their vectors together. When that fails the slice
+is delivered again one passage at a time, so a text the provider refuses
+fails only its own work.
 
 The work of a passage that a write queues again while the drain works on it
 stays pending, so the next slice delivers the newer state. While no index can
@@ -25,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from memforge.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
 from memforge.retrieval.vector_metadata import embedding_text_hash
-from memforge.storage.adapters.protocols import PassageVectorItem, PassageVectorOutbox
+from memforge.storage.adapters.protocols import PassageVectorItem, PassageVectorOutbox, PassageVectorTask
 from memforge.vector_index_errors import NoVectorIndex
 
 if TYPE_CHECKING:
@@ -86,15 +92,63 @@ class PassageVectorDelivery:
             return PassageVectorDeliveryResult()
         read_at = self._outbox.read_time()
         items = {item.passage_id: item for item in await self._outbox.vector_items([t.passage_id for t in tasks])}
+        try:
+            await self._deliver_together([task.passage_id for task in tasks], items)
+        except (EmbeddingIndexMismatch, NoVectorIndex) as exc:
+            # No index can take this model's vectors until one is rebuilt.
+            # The slice waits, with no attempt counted.
+            return PassageVectorDeliveryResult(error_types=(type(exc).__name__,))
+        except Exception as exc:
+            logger.warning(
+                "Passage vector slice failed as a whole error_type=%s; delivering its passages one at a time",
+                type(exc).__name__,
+            )
+            return await self._deliver_each(tasks, items, read_at=read_at)
+        await self._outbox.complete_vector_tasks([task.passage_id for task in tasks], read_at=read_at)
+        return PassageVectorDeliveryResult(attempted_tasks=len(tasks), delivered_tasks=len(tasks))
+
+    async def _deliver_together(self, passage_ids: list[str], items: dict[str, PassageVectorItem]) -> None:
+        """Bring every passage's vector in step, with one embed call and one write of each kind."""
+        removed = [passage_id for passage_id in passage_ids if passage_id not in items]
+        kept: list[tuple[str, dict[str, str], Any]] = []
+        to_embed: list[tuple[str, PassageVectorItem, dict[str, str]]] = []
+        for passage_id in passage_ids:
+            item = items.get(passage_id)
+            if item is None:
+                continue
+            metadata = passage_vector_metadata(item)
+            stored = _stored_embedding(await self._vector.get_record(passage_id), metadata["embedding_text_hash"])
+            if stored is None:
+                to_embed.append((passage_id, item, metadata))
+            else:
+                kept.append((passage_id, metadata, stored))
+        embedded = await embed_documents_for_index(
+            self._embedding, self._vector, [item.text for _, item, _ in to_embed],
+        ) if to_embed else []
+        written = kept + [
+            (passage_id, metadata, vector)
+            for (passage_id, _, metadata), vector in zip(to_embed, embedded, strict=True)
+        ]
+        if written:
+            await self._vector.upsert(
+                [passage_id for passage_id, _, _ in written],
+                [vector for _, _, vector in written],
+                [metadata for _, metadata, _ in written],
+            )
+        if removed:
+            await self._vector.delete(removed)
+
+    async def _deliver_each(
+        self, tasks: list[PassageVectorTask], items: dict[str, PassageVectorItem], *, read_at: str,
+    ) -> PassageVectorDeliveryResult:
+        """Deliver each passage on its own, failing only the work whose passage fails."""
         delivered: list[str] = []
         failed = 0
         error_types: list[str] = []
         for task in tasks:
             try:
-                await self._deliver(task.passage_id, items.get(task.passage_id))
+                await self._deliver_together([task.passage_id], items)
             except (EmbeddingIndexMismatch, NoVectorIndex) as exc:
-                # No index can take this model's vectors until one is rebuilt.
-                # The rest of the slice waits, with no attempt counted.
                 error_types.append(type(exc).__name__)
                 break
             except Exception as exc:
@@ -122,17 +176,6 @@ class PassageVectorDelivery:
             failed_tasks=failed,
             error_types=tuple(dict.fromkeys(error_types)),
         )
-
-    async def _deliver(self, passage_id: str, item: PassageVectorItem | None) -> None:
-        if item is None:
-            await self._vector.delete([passage_id])
-            return
-        metadata = passage_vector_metadata(item)
-        stored = await self._vector.get_record(passage_id)
-        embedding = _stored_embedding(stored, metadata["embedding_text_hash"])
-        if embedding is None:
-            embedding = (await embed_documents_for_index(self._embedding, self._vector, [item.text]))[0]
-        await self._vector.upsert([passage_id], [embedding], [metadata])
 
 
 def _stored_embedding(stored: dict[str, Any] | None, text_hash: str) -> Any | None:
