@@ -994,7 +994,9 @@ class PassageStore(Protocol):
         to it. BM25 weighs the three fields equally,
         with k1 1.2 and b 0.75, and reads its term and length statistics over
         every stored passage, whoever may read it, as SQLite FTS5's ``bm25()``
-        does. Scores compare only within one answer; ties go by passage id.
+        does. Scores compare only within one answer, to 9 decimal places, so
+        sums that differ only by floating-point rounding tie; ties go by
+        passage id.
         The Source and time facets apply before the limit, so fewer than
         ``limit`` passages come back only when no more match; a facet a
         passage does not carry (a repository, or the Memory update time)
