@@ -29,24 +29,33 @@ from tests.embedding_fixture import embedding_invocation, embedding_response
 ALICE = AccessScope(user_id="alice", include_private=False, allowed_statuses=("active",), active_project=None, scope_mode="project-first")
 
 
+class _Refused(Exception):
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 class Provider:
     """An embedding provider that records each request and can fail for chosen texts."""
 
     def __init__(self) -> None:
         self.requests: list[list[str]] = []
         self.failing: set[str] = set()
+        self.rate_limited = False
         self.before_answer: Any = None
 
     async def __call__(self, *, input: list[str], **_request: Any) -> dict[str, Any]:
         self.requests.append(list(input))
         if self.before_answer is not None:
             await self.before_answer()
+        if self.rate_limited:
+            raise _Refused("slow down", status_code=429)
         if any(text in self.failing for text in input):
-            raise RuntimeError("the provider refused the text")
+            raise _Refused("the provider refused the text")
         return embedding_response([[float(len(text) % 7 + 1), 1.0, 0.5] for text in input])
 
-    def runtime(self) -> EmbeddingRuntime:
-        return EmbeddingRuntime(EmbeddingSettings(invocation=embedding_invocation()), transport=self)
+    def runtime(self, **settings: Any) -> EmbeddingRuntime:
+        return EmbeddingRuntime(EmbeddingSettings(invocation=embedding_invocation(), **settings), transport=self)
 
 
 @pytest.fixture
@@ -293,3 +302,15 @@ async def test_a_vector_query_applies_project_mode_and_the_facets_before_its_lim
     assert await nearest(source_filter=by_repository, limit=10) == []
     memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
     assert await nearest(time_range=memory_time, limit=10) == []
+
+
+async def test_a_rate_limited_slice_fails_as_a_whole_without_a_request_per_passage(db, collection, provider) -> None:
+    provider.rate_limited = True
+    runtime = provider.runtime(timeout_s=0.3, retry_pauses_s=(0.05,))
+
+    result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
+
+    assert (result.attempted_tasks, result.delivered_tasks, result.failed_tasks) == (2, 0, 2)
+    # Every request carried the whole slice; none was sent for one passage.
+    assert {len(request) for request in provider.requests} == {2}
+    assert {status for status, _ in (await _attempts(db)).values()} == {"failed"}

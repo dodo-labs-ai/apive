@@ -122,10 +122,15 @@ class EmbeddingSettings:
     # them has no fingerprint, and only an index that records none takes its
     # vectors.
     identity: EmbeddingIdentity | None = None
-    # One budget of time for a whole embed call: every request, every retry and
-    # every pause between them.
+    # One budget of time for a whole embed call: every request, every retry,
+    # every pause between them, and the wait of background work for room under
+    # the endpoint's in-flight limit.
     timeout_s: float = 60.0
-    # One budget of retries for a whole embed call, spent on transient failures.
+    # One budget of retries for a whole embed call, spent on transient
+    # failures. A rate-limit answer (429) to background work spends none: the
+    # in-flight limit finds the provider's rate by meeting it, the limit has
+    # already been lowered for it, and the deadline bounds how long the work
+    # waits. A call someone waits for keeps the budget, to fail in time.
     num_retries: int = 3
     # The longest pause before each retry in turn; the last one serves every
     # later retry. Each pause is drawn between half of it and all of it, so
@@ -137,10 +142,6 @@ class EmbeddingSettings:
     # decodes a response on the event loop, one number at a time, so this
     # bounds how long a single response keeps the loop from other work.
     max_inputs_per_request: int = 32
-    # The most requests in flight at once to the model's endpoint, across
-    # every runtime of this process. Below it the limit adapts to the
-    # provider's rate limit (``memforge.llm.request_concurrency``).
-    max_concurrent_requests: int = 8
     cache_size: int = 256
 
 
@@ -211,17 +212,20 @@ class EmbeddingRuntime:
 
     async def embed_query(self, text: str) -> list[float]:
         """Return the vector for one search query."""
-        return (await self._embed((text,)))[0]
+        return (await self._embed((text,), background=False))[0]
 
-    async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+    async def embed_documents(self, texts: Sequence[str], *, background: bool = False) -> list[list[float]]:
         """Return one vector per document text, in the order given.
 
         The call succeeds for every text or fails as a whole: when any provider
-        request fails, nothing is returned and nothing is cached.
+        request fails, nothing is returned and nothing is cached. Work nobody
+        waits for, such as a backlog or an index rebuild, is ``background``:
+        its requests wait for room under the endpoint's in-flight limit. Other
+        requests are sent at once.
         """
-        return await self._embed(tuple(texts))
+        return await self._embed(tuple(texts), background=background)
 
-    async def _embed(self, texts: tuple[str, ...]) -> list[list[float]]:
+    async def _embed(self, texts: tuple[str, ...], *, background: bool) -> list[list[float]]:
         if not texts:
             return []
         vectors: dict[str, tuple[float, ...]] = {}
@@ -233,13 +237,13 @@ class EmbeddingRuntime:
             else:
                 vectors[text] = cached
         if uncached:
-            produced = await self._request_vectors(uncached)
+            produced = await self._request_vectors(uncached, background=background)
             for text, vector in zip(uncached, produced, strict=True):
                 self._cache.put(text, vector)
                 vectors[text] = vector
         return [list(vectors[text]) for text in texts]
 
-    async def _request_vectors(self, texts: list[str]) -> list[tuple[float, ...]]:
+    async def _request_vectors(self, texts: list[str], *, background: bool) -> list[tuple[float, ...]]:
         invocation = self.settings.invocation
         if invocation is None:
             raise EmbeddingNotConfigured("Embedding model is not configured")
@@ -248,7 +252,7 @@ class EmbeddingRuntime:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_s
         attempts = _AttemptBudget(retries_left=max(0, self.settings.num_retries))
-        concurrency = concurrency_for(invocation, ceiling=self.settings.max_concurrent_requests)
+        concurrency = concurrency_for(invocation)
         slices = [texts[start : start + limit] for start in range(0, len(texts), limit)]
         try:
             async with asyncio.timeout_at(deadline):
@@ -264,6 +268,7 @@ class EmbeddingRuntime:
                                     deadline=deadline,
                                     attempts=attempts,
                                     concurrency=concurrency,
+                                    background=background,
                                 )
                             )
                             for slice_texts in slices
@@ -299,14 +304,17 @@ class EmbeddingRuntime:
         deadline: float,
         attempts: _AttemptBudget,
         concurrency: AdaptiveConcurrency,
+        background: bool,
     ) -> list[tuple[float, ...]]:
         loop = asyncio.get_running_loop()
         transport = litellm.aembedding if self._transport is None else self._transport
+        rate_limited_answers = 0
         while True:
             failure: Exception | None = None
+            rate_limited = False
             # The slot is held for the request alone, not for a pause before
             # its retry, so a waiting retry leaves room for other requests.
-            async with concurrency.slot() as slot:
+            async with concurrency.slot(wait=background) as slot:
                 remaining_s = deadline - loop.time()
                 if remaining_s <= 0:
                     raise TimeoutError
@@ -322,32 +330,38 @@ class EmbeddingRuntime:
                     )
                 except Exception as exc:
                     failure = exc
-                    if is_throttling_status(provider_status_code(exc)):
+                    status = provider_status_code(exc)
+                    rate_limited = background and status == 429
+                    if is_throttling_status(status):
                         concurrency.throttled(slot, retry_after_s=provider_retry_after_seconds(exc))
                 else:
-                    concurrency.answered()
+                    concurrency.answered(slot)
             if failure is None:
                 vectors = _response_vectors(response, expected_count=len(texts))
                 self._provider_model = _response_model(response)
                 return vectors
-            if not is_retryable_provider_error(failure) or attempts.retries_left <= 0:
+            if not rate_limited and (not is_retryable_provider_error(failure) or attempts.retries_left <= 0):
                 raise _provider_error(failure) from failure
             remaining_s = deadline - loop.time()
             # An attempt that would be retried but ended after the deadline
             # ends the call at its deadline.
             if remaining_s <= 0:
                 raise TimeoutError from failure
-            pause_s = self._retry_pause_s(failure, retries_used=attempts.retries_used)
+            if rate_limited:
+                pause_s = self._retry_pause_s(failure, retries_used=rate_limited_answers)
+                rate_limited_answers += 1
+            else:
+                pause_s = self._retry_pause_s(failure, retries_used=attempts.retries_used)
             # A pause that outlasts the deadline leaves no attempt to wait for.
             if pause_s >= remaining_s:
                 raise _provider_error(failure) from failure
-            attempts.retries_left -= 1
-            attempts.retries_used += 1
+            if not rate_limited:
+                attempts.retries_left -= 1
+                attempts.retries_used += 1
             logger.warning(
-                "Embedding request failed (%s, status=%s); retry %d in %.2fs",
+                "Embedding request failed (%s, status=%s); retry in %.2fs",
                 type(failure).__name__,
                 provider_status_code(failure),
-                attempts.retries_used,
                 pause_s,
             )
             await asyncio.sleep(pause_s)
@@ -377,17 +391,20 @@ async def embed_documents_for_index(
     runtime: EmbeddingRuntime,
     index: _FingerprintedIndex,
     texts: Sequence[str],
+    *,
+    background: bool = False,
 ) -> list[list[float]]:
     """Embed document texts as vectors of ``index``.
 
     Raises ``EmbeddingIndexMismatch`` when the index was built with another
-    embedding model. When that is already known no request is made. An index
+    embedding model. When that is already known no request is made.
+    ``background`` is as ``EmbeddingRuntime.embed_documents`` takes it. An index
     that records no fingerprint is asked again after the request: the
     runtime's first answer can be what gives an installation its first index.
     """
     index_fingerprint = await index.index_fingerprint()
     _require_index(runtime, index_fingerprint, unknown_passes=True)
-    vectors = await runtime.embed_documents(texts)
+    vectors = await runtime.embed_documents(texts, background=background)
     if index_fingerprint is None:
         index_fingerprint = await index.index_fingerprint()
     _require_index(runtime, index_fingerprint, unknown_passes=not texts)

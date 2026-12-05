@@ -643,7 +643,7 @@ async def test_a_pause_is_drawn_between_half_and_all_of_its_scheduled_length(mon
         return low
 
     monkeypatch.setattr("memforge.llm.embedding.random.uniform", draw)
-    provider = ScriptedProvider(ProviderFailure(503), ProviderFailure(429, retry_after="3"))
+    provider = ScriptedProvider(ProviderFailure(503), ProviderFailure(503, retry_after="3"))
 
     await _runtime(provider).embed_documents(["alpha"])
 

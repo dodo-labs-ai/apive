@@ -10,11 +10,14 @@ what the write queued, and makes the passage's vector match it:
   that vector, and only its metadata is rewritten;
 - any other passage is embedded and its vector written.
 
-A slice embeds the texts of all its passages in one Embedding Runtime call,
-which sends them as parallel requests under the endpoint's adaptive
-in-flight limit, and writes their vectors together. When that fails the slice
-is delivered again one passage at a time, so a text the provider refuses
-fails only its own work.
+A slice embeds the texts of all its passages in one background Embedding
+Runtime call, which sends them as parallel requests under the endpoint's
+adaptive in-flight limit, and writes their vectors together. A failure one
+text can cause, such as the provider rejecting an input, or a deadline that
+fewer texts at a time would meet, delivers the slice again one passage at a
+time, so it fails only its own work. A failure of the provider itself
+(unreachable, throttling past the deadline, a server error) fails the
+slice's work as a whole, with no request per passage.
 
 The work of a passage that a write queues again while the drain works on it
 stays pending, so the next slice delivers the newer state. While no index can
@@ -29,7 +32,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from memforge.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
+from memforge.llm.embedding import (
+    EmbeddingDeadlineExceeded,
+    EmbeddingError,
+    EmbeddingIndexMismatch,
+    EmbeddingProviderError,
+    EmbeddingRuntime,
+    InvalidEmbeddingResponse,
+    embed_documents_for_index,
+)
 from memforge.retrieval.vector_metadata import embedding_text_hash
 from memforge.storage.adapters.protocols import PassageVectorItem, PassageVectorOutbox, PassageVectorTask
 from memforge.vector_index_errors import NoVectorIndex
@@ -99,11 +110,14 @@ class PassageVectorDelivery:
             # The slice waits, with no attempt counted.
             return PassageVectorDeliveryResult(error_types=(type(exc).__name__,))
         except Exception as exc:
-            logger.warning(
-                "Passage vector slice failed as a whole error_type=%s; delivering its passages one at a time",
-                type(exc).__name__,
+            if _one_text_can_cause(exc):
+                return await self._deliver_each(tasks, items, read_at=read_at)
+            logger.warning("Passage vector slice failed error_type=%s tasks=%d", type(exc).__name__, len(tasks))
+            for task in tasks:
+                await self._fail(task, exc, read_at=read_at)
+            return PassageVectorDeliveryResult(
+                attempted_tasks=len(tasks), failed_tasks=len(tasks), error_types=(type(exc).__name__,),
             )
-            return await self._deliver_each(tasks, items, read_at=read_at)
         await self._outbox.complete_vector_tasks([task.passage_id for task in tasks], read_at=read_at)
         return PassageVectorDeliveryResult(attempted_tasks=len(tasks), delivered_tasks=len(tasks))
 
@@ -123,7 +137,7 @@ class PassageVectorDelivery:
             else:
                 kept.append((passage_id, metadata, stored))
         embedded = await embed_documents_for_index(
-            self._embedding, self._vector, [item.text for _, item, _ in to_embed],
+            self._embedding, self._vector, [item.text for _, item, _ in to_embed], background=True,
         ) if to_embed else []
         written = kept + [
             (passage_id, metadata, vector)
@@ -137,6 +151,15 @@ class PassageVectorDelivery:
             )
         if removed:
             await self._vector.delete(removed)
+
+    async def _fail(self, task: PassageVectorTask, exc: Exception, *, read_at: str) -> None:
+        retry_delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * 2 ** task.attempts)
+        await self._outbox.fail_vector_task(
+            task.passage_id,
+            error=str(exc),
+            next_attempt_at=(datetime.now(timezone.utc) + timedelta(seconds=retry_delay)).isoformat(),
+            read_at=read_at,
+        )
 
     async def _deliver_each(
         self, tasks: list[PassageVectorTask], items: dict[str, PassageVectorItem], *, read_at: str,
@@ -159,13 +182,7 @@ class PassageVectorDelivery:
                     task.passage_id,
                     type(exc).__name__,
                 )
-                retry_delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * 2 ** task.attempts)
-                await self._outbox.fail_vector_task(
-                    task.passage_id,
-                    error=str(exc),
-                    next_attempt_at=(datetime.now(timezone.utc) + timedelta(seconds=retry_delay)).isoformat(),
-                    read_at=read_at,
-                )
+                await self._fail(task, exc, read_at=read_at)
             else:
                 delivered.append(task.passage_id)
         if delivered:
@@ -176,6 +193,24 @@ class PassageVectorDelivery:
             failed_tasks=failed,
             error_types=tuple(dict.fromkeys(error_types)),
         )
+
+
+def _one_text_can_cause(exc: Exception) -> bool:
+    """Whether a slice's failure may come from one of its texts, so that fewer texts at a time can succeed."""
+    if isinstance(exc, EmbeddingProviderError):
+        status = exc.status_code
+        return (
+            not exc.unreachable
+            and not exc.parameter_refused
+            and status is not None
+            and 400 <= status < 500
+            and status not in (408, 409, 429)
+        )
+    if isinstance(exc, (InvalidEmbeddingResponse, EmbeddingDeadlineExceeded)):
+        return True
+    # A failure outside the embedding model, such as writing a vector, may be
+    # one passage's too; no embedding model at all is none of them.
+    return not isinstance(exc, EmbeddingError)
 
 
 def _stored_embedding(stored: dict[str, Any] | None, text_hash: str) -> Any | None:

@@ -23,14 +23,17 @@
   it by its words. A vector index rebuild now embeds Memories and passages
   together.
 
-- Embedding calls send their requests in parallel. How many are in flight to
-  one embedding endpoint adapts to its rate limit: it starts at one, grows by
-  about one each round the endpoint answers, halves when the endpoint answers
-  429 or 503, and never exceeds `max_concurrent_requests` (8). A
-  `Retry-After` holds every new request to that endpoint until it passes, and
-  retry pauses are jittered so throttled requests do not return together. The
-  passage vector backlog embeds a slice of passages in one call, so it clears
-  many times faster than one request per passage.
+- Background embedding, such as the passage vector backlog, an index
+  rebuild or entity resolution, sends its requests in parallel, as many at
+  once as the embedding endpoint's rate limit allows. MemForge finds that
+  rate as it goes: it starts at one request in flight, adds about one each
+  round the endpoint keeps up, halves on a 429 or 503 answer, and never sends
+  more than 8 at once. A `Retry-After` holds background requests to that
+  endpoint until it passes, a 429 to background work no longer uses up its
+  retries, and retry pauses are jittered so throttled requests do not return
+  together. Search queries never wait behind background work. The passage
+  vector backlog embeds a slice of passages in one call, so it clears many
+  times faster than one request per passage.
 
 - Passage keyword search splits a query into words as the passage index
   does, so `foo_bar` finds passages with `foo` or `bar`, and every word of the
