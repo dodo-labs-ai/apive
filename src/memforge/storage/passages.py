@@ -33,6 +33,7 @@ from memforge.source_structure.source_passages import (
     compile_source_passages,
     passage_id,
 )
+from memforge.storage.passage_terms import PASSAGE_TOKENIZER
 from memforge.storage.revision_rows import revision_from_row
 
 # The passage tables: passages, their revision ranges, their full-text rows and
@@ -70,8 +71,8 @@ SOURCE_PASSAGE_STATEMENTS: tuple[str, ...] = (
 )""",
     """CREATE INDEX IF NOT EXISTS idx_source_passage_ranges_position
     ON source_passage_ranges(observation_revision_id, range_start)""",
-    """CREATE VIRTUAL TABLE IF NOT EXISTS source_passages_fts USING fts5(
-    passage_id UNINDEXED, title, heading_path, body, tokenize='porter unicode61'
+    f"""CREATE VIRTUAL TABLE IF NOT EXISTS source_passages_fts USING fts5(
+    passage_id UNINDEXED, title, heading_path, body, tokenize='{PASSAGE_TOKENIZER}'
 )""",
     """CREATE TABLE IF NOT EXISTS passage_vector_outbox (
     passage_id      TEXT PRIMARY KEY,

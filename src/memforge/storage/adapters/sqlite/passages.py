@@ -13,7 +13,6 @@ Passages are written only inside the database's own transactions
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -23,6 +22,7 @@ from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.storage.access_predicate import visible_passage_sql
 from memforge.storage.adapters.context import AccessScope
 from memforge.storage.adapters.protocols import PassageRecord, RangeRef
+from memforge.storage.passage_terms import query_words
 from memforge.storage.passages import HEADING_SEPARATOR, count_passages, unit_title_text
 
 if TYPE_CHECKING:
@@ -37,7 +37,6 @@ __all__ = [
     "passage_facet_chroma_where",
 ]
 
-_WORD = re.compile(r"\w+")
 # The vector metadata field the source time facet filters on: the document
 # time as UTC epoch seconds, since a vector index compares numbers, not times.
 DOCUMENT_EPOCH = "document_epoch"
@@ -80,9 +79,9 @@ class SqlitePassageStore:
         time_range: MemoryTimeRange | None,
         limit: int,
     ) -> list[tuple[str, float]]:
-        terms = sorted(set(_WORD.findall(query.lower())))
+        words = query_words(query)
         facets = _facet_sql(source_filter, time_range)
-        if not terms or facets is None or limit < 1:
+        if not words or facets is None or limit < 1:
             return []
         facet_sql, facet_params = facets
         visible, visible_params = visible_passage_sql(scope, "p")
@@ -94,7 +93,7 @@ class SqlitePassageStore:
                    AND {visible}{facet_sql}
                  ORDER BY rank, f.passage_id
                  LIMIT ?""",
-            (" OR ".join(f'"{term}"' for term in terms), *visible_params, *facet_params, limit),
+            (" OR ".join(f'"{word}"' for word in words), *visible_params, *facet_params, limit),
         ) as cursor:
             return [(str(row[0]), -float(row[1])) async for row in cursor]
 

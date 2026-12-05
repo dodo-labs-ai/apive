@@ -23,6 +23,10 @@
   it by its words. A vector index rebuild now embeds Memories and passages
   together.
 
+- Passage keyword search splits a query into words as the passage index
+  does, so `foo_bar` finds passages with `foo` or `bar`, and words that share
+  a stem, such as `deploy` and `deployments`, count once.
+
 - A Jira issue whose description or comment has crossing wiki formatting
   markers, such as `_a -b_ c-`, now syncs. Jira renders them as overlapping
   HTML elements, which MemForge now reads as browsers do instead of failing the
