@@ -17,6 +17,7 @@ from memforge.llm.embedding import (
 from memforge.llm.providers import ResolvedInvocation
 from memforge.llm.request_concurrency import (
     MAX_IN_FLIGHT,
+    EndpointHeld,
     AdaptiveConcurrency,
     RequestSlot,
     concurrency_for,
@@ -261,3 +262,39 @@ async def test_a_refused_slice_cancels_the_others_and_frees_their_places() -> No
 
     assert raised.value.status_code == 400
     assert concurrency_for(_ENDPOINT).in_flight == 0
+
+
+async def test_a_pause_past_the_waiting_requests_deadline_fails_at_once() -> None:
+    limit = AdaptiveConcurrency()
+    async with limit.slot() as slot:
+        limit.throttled(slot, retry_after_s=30.0)
+
+    started = time.monotonic()
+    with pytest.raises(EndpointHeld):
+        async with limit.slot(within_s=1.0):
+            pass
+
+    assert time.monotonic() - started < 0.1
+    assert limit.in_flight == 0
+
+
+async def test_background_work_meets_a_pause_past_its_deadline_as_a_rate_limit() -> None:
+    provider = CountingProvider()
+    limit = concurrency_for(_ENDPOINT)
+    async with limit.slot() as slot:
+        limit.throttled(slot, retry_after_s=30.0)
+
+    with pytest.raises(EmbeddingProviderError) as raised:
+        await _runtime(provider, timeout_s=0.5).embed_documents(["alpha"], background=True)
+
+    assert raised.value.status_code == 429
+    assert provider.requests == 0
+
+
+async def test_a_call_someone_waits_for_sends_at_most_the_cap_at_once() -> None:
+    provider = CountingProvider()
+
+    await _runtime(provider).embed_documents([f"text {n:03d}" for n in range(64)])
+
+    assert provider.requests == 32
+    assert provider.highest == MAX_IN_FLIGHT

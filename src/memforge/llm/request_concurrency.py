@@ -9,7 +9,7 @@ since its answers say nothing about a larger one. A throttling answer (429,
 or 503 for an overloaded server) halves it, once for the requests that were
 already in flight when it came, and never below one. A ``Retry-After`` on a
 throttling answer also holds every request that waits for room until it has
-passed. The limit never exceeds ``MAX_IN_FLIGHT``.
+passed; a request whose deadline comes first fails at once instead. The limit never exceeds ``MAX_IN_FLIGHT``.
 
 A request that someone is waiting for, such as the embedding of a search
 query, does not wait for room: it is sent at once and counts toward the
@@ -38,6 +38,14 @@ INITIAL_LIMIT = 1
 """The requests in flight before the endpoint has answered any; the limit then grows from it."""
 
 _THROTTLING_STATUSES = frozenset({429, 503})
+
+
+class EndpointHeld(Exception):
+    """The endpoint asked for a pause that lasts past the waiting request's deadline."""
+
+    def __init__(self, held_s: float) -> None:
+        super().__init__(f"The endpoint asked to wait {held_s:.1f}s, past the request's deadline")
+        self.held_s = held_s
 
 
 @dataclass(frozen=True)
@@ -74,16 +82,22 @@ class AdaptiveConcurrency:
         return self._in_flight
 
     @asynccontextmanager
-    async def slot(self, *, wait: bool = True) -> AsyncIterator[RequestSlot]:
+    async def slot(self, *, wait: bool = True, within_s: float | None = None) -> AsyncIterator[RequestSlot]:
         """Hold one place among the requests in flight while the request is made.
 
         With ``wait`` the request first waits for room under the limit and
-        for any requested pause to pass. Without it the request is sent at
-        once: someone is waiting for its answer.
+        for any requested pause to pass; a pause that lasts ``within_s`` or
+        longer raises ``EndpointHeld`` at once, since the request could not be
+        sent in time. Without ``wait`` the request is sent at once: someone is
+        waiting for its answer.
         """
+        give_up_at = None if within_s is None else self._clock() + within_s
         async with self._changed:
             while wait:
-                wait_s = self._resume_at - self._clock()
+                now = self._clock()
+                if give_up_at is not None and self._resume_at >= give_up_at:
+                    raise EndpointHeld(self._resume_at - now)
+                wait_s = self._resume_at - now
                 if wait_s <= 0 and self._in_flight < self.limit:
                     break
                 try:

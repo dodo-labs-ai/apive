@@ -28,7 +28,7 @@
   once as the embedding endpoint's rate limit allows. MemForge finds that
   rate as it goes: it starts at one request in flight, adds about one each
   round the endpoint keeps up, halves on a 429 or 503 answer, and never sends
-  more than 8 at once. A `Retry-After` holds background requests to that
+  more than 8 at once; one call never has more than 8 in flight either. A `Retry-After` holds background requests to that
   endpoint until it passes, a 429 to background work no longer uses up its
   retries, and retry pauses are jittered so throttled requests do not return
   together. Search queries never wait behind background work. The passage

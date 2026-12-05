@@ -17,7 +17,8 @@ text can cause, such as the provider rejecting an input, or a deadline that
 fewer texts at a time would meet, delivers the slice again one passage at a
 time, so it fails only its own work. A failure of the provider itself
 (unreachable, throttling past the deadline, a server error) fails the
-slice's work as a whole, with no request per passage.
+slice's work as a whole, with no request per passage; met while delivering
+one passage at a time, it fails the passages left the same way.
 
 The work of a passage that a write queues again while the drain works on it
 stays pending, so the next slice delivers the newer state. While no index can
@@ -168,21 +169,29 @@ class PassageVectorDelivery:
         delivered: list[str] = []
         failed = 0
         error_types: list[str] = []
-        for task in tasks:
+        for index, task in enumerate(tasks):
             try:
                 await self._deliver_together([task.passage_id], items)
             except (EmbeddingIndexMismatch, NoVectorIndex) as exc:
                 error_types.append(type(exc).__name__)
                 break
             except Exception as exc:
-                failed += 1
                 error_types.append(type(exc).__name__)
                 logger.warning(
                     "Passage vector work failed passage=%s error_type=%s",
                     task.passage_id,
                     type(exc).__name__,
                 )
-                await self._fail(task, exc, read_at=read_at)
+                if _one_text_can_cause(exc):
+                    failed += 1
+                    await self._fail(task, exc, read_at=read_at)
+                    continue
+                # The provider itself failed: the passages left would fail
+                # alike, so they fail without a request each.
+                for left in tasks[index:]:
+                    await self._fail(left, exc, read_at=read_at)
+                failed += len(tasks) - index
+                break
             else:
                 delivered.append(task.passage_id)
         if delivered:

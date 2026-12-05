@@ -314,3 +314,18 @@ async def test_a_rate_limited_slice_fails_as_a_whole_without_a_request_per_passa
     # Every request carried the whole slice; none was sent for one passage.
     assert {len(request) for request in provider.requests} == {2}
     assert {status for status, _ in (await _attempts(db)).values()} == {"failed"}
+
+
+async def test_a_rate_limit_pause_past_the_deadline_fails_the_slice_without_a_request(db, collection, provider) -> None:
+    from memforge.llm.request_concurrency import concurrency_for
+
+    runtime = provider.runtime(timeout_s=0.3)
+    limit = concurrency_for(runtime.settings.invocation)
+    async with limit.slot() as slot:
+        limit.throttled(slot, retry_after_s=30.0)
+
+    result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
+
+    assert (result.attempted_tasks, result.failed_tasks) == (2, 2)
+    assert provider.requests == []
+    assert {status for status, _ in (await _attempts(db)).values()} == {"failed"}

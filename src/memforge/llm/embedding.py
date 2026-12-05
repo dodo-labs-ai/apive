@@ -28,7 +28,13 @@ import litellm
 
 from memforge.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
 from memforge.llm.providers import ResolvedInvocation
-from memforge.llm.request_concurrency import AdaptiveConcurrency, concurrency_for, is_throttling_status
+from memforge.llm.request_concurrency import (
+    MAX_IN_FLIGHT,
+    AdaptiveConcurrency,
+    EndpointHeld,
+    concurrency_for,
+    is_throttling_status,
+)
 from memforge.llm.transport import (
     is_connection_failure,
     is_retryable_provider_error,
@@ -253,6 +259,10 @@ class EmbeddingRuntime:
         deadline = loop.time() + timeout_s
         attempts = _AttemptBudget(retries_left=max(0, self.settings.num_retries))
         concurrency = concurrency_for(invocation)
+        # A call someone waits for does not wait for room under the shared
+        # limit, but its own slices are still held to the most any endpoint
+        # gets at once.
+        own_requests = asyncio.Semaphore(MAX_IN_FLIGHT)
         slices = [texts[start : start + limit] for start in range(0, len(texts), limit)]
         try:
             async with asyncio.timeout_at(deadline):
@@ -269,6 +279,7 @@ class EmbeddingRuntime:
                                     attempts=attempts,
                                     concurrency=concurrency,
                                     background=background,
+                                    own_requests=own_requests,
                                 )
                             )
                             for slice_texts in slices
@@ -305,6 +316,7 @@ class EmbeddingRuntime:
         attempts: _AttemptBudget,
         concurrency: AdaptiveConcurrency,
         background: bool,
+        own_requests: asyncio.Semaphore,
     ) -> list[tuple[float, ...]]:
         loop = asyncio.get_running_loop()
         transport = litellm.aembedding if self._transport is None else self._transport
@@ -314,28 +326,35 @@ class EmbeddingRuntime:
             rate_limited = False
             # The slot is held for the request alone, not for a pause before
             # its retry, so a waiting retry leaves room for other requests.
-            async with concurrency.slot(wait=background) as slot:
-                remaining_s = deadline - loop.time()
-                if remaining_s <= 0:
-                    raise TimeoutError
-                try:
-                    response = await transport(
-                        model=invocation.route,
-                        input=texts,
-                        timeout=remaining_s,
-                        # This loop owns the retry budget, so that every
-                        # attempt counts against the one deadline.
-                        max_retries=0,
-                        **invocation.request_kwargs(),
-                    )
-                except Exception as exc:
-                    failure = exc
-                    status = provider_status_code(exc)
-                    rate_limited = background and status == 429
-                    if is_throttling_status(status):
-                        concurrency.throttled(slot, retry_after_s=provider_retry_after_seconds(exc))
-                else:
-                    concurrency.answered(slot)
+            try:
+                async with own_requests, concurrency.slot(wait=background, within_s=deadline - loop.time()) as slot:
+                    remaining_s = deadline - loop.time()
+                    if remaining_s <= 0:
+                        raise TimeoutError
+                    try:
+                        response = await transport(
+                            model=invocation.route,
+                            input=texts,
+                            timeout=remaining_s,
+                            # This loop owns the retry budget, so that every
+                            # attempt counts against the one deadline.
+                            max_retries=0,
+                            **invocation.request_kwargs(),
+                        )
+                    except Exception as exc:
+                        failure = exc
+                        status = provider_status_code(exc)
+                        rate_limited = background and status == 429
+                        if is_throttling_status(status):
+                            concurrency.throttled(slot, retry_after_s=provider_retry_after_seconds(exc))
+                    else:
+                        concurrency.answered(slot)
+            except EndpointHeld as exc:
+                # The endpoint's pause outlasts the deadline: a rate limit this
+                # call cannot wait out.
+                raise EmbeddingProviderError(
+                    f"Embedding provider request failed: {exc}", status_code=429,
+                ) from exc
             if failure is None:
                 vectors = _response_vectors(response, expected_count=len(texts))
                 self._provider_model = _response_model(response)
