@@ -75,7 +75,7 @@ def provider() -> Provider:
 
 
 def _delivery(db: Database, collection: Any, provider: Provider) -> PassageVectorDelivery:
-    return PassageVectorDelivery(db, SqlitePassageStore(db), SqliteVectorStore(collection), provider.runtime())
+    return PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), provider.runtime())
 
 
 def _stored(collection: Any) -> dict[str, tuple[list[float], dict[str, Any]]]:
@@ -189,7 +189,7 @@ async def test_the_work_waits_while_no_index_can_take_the_vectors(db, collection
     else:
         vector = SqliteVectorStore(collection, index_fingerprint="another-model")
 
-    result = await PassageVectorDelivery(db, SqlitePassageStore(db), vector, provider.runtime()).deliver_once()
+    result = await PassageVectorDelivery(SqlitePassageStore(db), vector, provider.runtime()).deliver_once()
 
     assert (result.delivered_tasks, result.failed_tasks) == (0, 0)
     assert result.error_types in {("NoVectorIndex",), ("EmbeddingIndexMismatch",)}

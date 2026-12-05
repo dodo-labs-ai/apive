@@ -8,7 +8,7 @@ import pytest
 
 from memforge.source_structure.source_passages import compile_source_passages, passage_id
 from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.protocols import PassageStore, RangeRef
+from memforge.storage.adapters.protocols import PassageStore, PassageVectorOutbox, RangeRef
 from memforge.storage.adapters.sqlite import SqlitePassageStore
 from memforge.storage.database import Database
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
@@ -61,8 +61,9 @@ async def _search(store, query: str, scope: AccessScope, *, source_filter=None, 
     return [identifier for identifier, _score in hits]
 
 
-def test_the_sqlite_store_is_a_passage_store(store) -> None:
+def test_the_sqlite_store_is_a_passage_store_and_keeps_the_vector_outbox(store) -> None:
     assert isinstance(store, PassageStore)
+    assert isinstance(store, PassageVectorOutbox)
 
 
 async def test_bm25_ranks_the_passages_that_match_any_word_best_first(store) -> None:

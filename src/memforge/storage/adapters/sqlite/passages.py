@@ -13,56 +13,29 @@ Passages are written only inside the database's own transactions
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.storage.access_predicate import visible_passage_sql
 from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.protocols import PassageRecord, RangeRef
-from memforge.storage.passages import HEADING_SEPARATOR, count_passages, unit_title_text
+from memforge.storage.adapters.protocols import PassageRecord, PassageVectorItem, PassageVectorTask, RangeRef
+from memforge.storage.passage_terms import query_words
+from memforge.storage.passages import count_passages, passage_at, passage_embedding_text, unit_title_text
 
 if TYPE_CHECKING:
     from memforge.storage.database import Database
 
 __all__ = [
     "DOCUMENT_EPOCH",
-    "PassageVectorItem",
-    "PassageVectorTask",
     "SqlitePassageStore",
-    "passage_embedding_text",
     "passage_facet_chroma_where",
 ]
 
-_WORD = re.compile(r"\w+")
 # The vector metadata field the source time facet filters on: the document
 # time as UTC epoch seconds, since a vector index compares numbers, not times.
 DOCUMENT_EPOCH = "document_epoch"
-
-
-@dataclass(frozen=True, slots=True)
-class PassageVectorItem:
-    """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""
-
-    passage_id: str
-    text: str
-    metadata: dict[str, str | float]
-
-
-@dataclass(frozen=True, slots=True)
-class PassageVectorTask:
-    """One passage's due vector work, and how many attempts at it have failed."""
-
-    passage_id: str
-    attempts: int
-
-
-def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
-    """The text a passage is embedded and indexed as: the Unit title, the heading path, then the body."""
-    return "\n".join(part for part in (title, HEADING_SEPARATOR.join(heading_path), body) if part)
 
 
 class SqlitePassageStore:
@@ -80,9 +53,9 @@ class SqlitePassageStore:
         time_range: MemoryTimeRange | None,
         limit: int,
     ) -> list[tuple[str, float]]:
-        terms = sorted(set(_WORD.findall(query.lower())))
+        words = query_words(query)
         facets = _facet_sql(source_filter, time_range)
-        if not terms or facets is None or limit < 1:
+        if not words or facets is None or limit < 1:
             return []
         facet_sql, facet_params = facets
         visible, visible_params = visible_passage_sql(scope, "p")
@@ -92,9 +65,9 @@ class SqlitePassageStore:
                   JOIN source_passages p ON p.id = f.passage_id
                  WHERE source_passages_fts MATCH ?
                    AND {visible}{facet_sql}
-                 ORDER BY rank, f.passage_id
+                 ORDER BY round(rank, 9), f.passage_id
                  LIMIT ?""",
-            (" OR ".join(f'"{term}"' for term in terms), *visible_params, *facet_params, limit),
+            (" OR ".join(f'"{word}"' for word in words), *visible_params, *facet_params, limit),
         ) as cursor:
             return [(str(row[0]), -float(row[1])) async for row in cursor]
 
@@ -151,7 +124,7 @@ class SqlitePassageStore:
                 continue
             found = None
             if ref.range_start is not None:
-                found = _passage_at(ranges.get(ref.observation_revision_id, []), ref.range_start)
+                found = passage_at(ranges.get(ref.observation_revision_id, []), ref.range_start)
             mapped[ref] = found or first[1]
         return mapped
 
@@ -194,6 +167,16 @@ class SqlitePassageStore:
     def read_time(self) -> str:
         """The time stamp the outbox's ``updated_at`` compares with, taken before passages are read."""
         return datetime.now(timezone.utc).isoformat()
+
+    async def complete_vector_tasks(self, passage_ids: Sequence[str], *, read_at: str) -> None:
+        """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``."""
+        await self._db.complete_passage_vector_tasks(passage_ids, read_at=read_at)
+
+    async def fail_vector_task(self, passage_id: str, *, error: str, next_attempt_at: str, read_at: str) -> None:
+        """Record a failed attempt at one passage's vector work, unless a write queued it again since ``read_at``."""
+        await self._db.fail_passage_vector_task(
+            passage_id, error=error, next_attempt_at=next_attempt_at, read_at=read_at,
+        )
 
 
 def _facet_sql(
@@ -249,18 +232,6 @@ def passage_facet_chroma_where(
 def _epoch(instant: datetime) -> float:
     """Epoch seconds of ``instant``; a time without a zone is UTC, as ``julianday`` reads it."""
     return (instant if instant.tzinfo is not None else instant.replace(tzinfo=timezone.utc)).timestamp()
-
-
-def _passage_at(ranges: Sequence[tuple[int, int, int, str]], position: int) -> str | None:
-    """The passage whose range contains ``position``, else the one whose range starts next after it.
-
-    Pieces of one unit share a range, so the lowest ordinal wins a tie.
-    """
-    containing = [(ordinal, identifier) for start, end, ordinal, identifier in ranges if start <= position < end]
-    if containing:
-        return min(containing)[1]
-    following = [(start, ordinal, identifier) for start, _end, ordinal, identifier in ranges if start > position]
-    return min(following)[2] if following else None
 
 
 def _record(row: Any) -> PassageRecord:

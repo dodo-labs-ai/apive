@@ -25,12 +25,11 @@ from typing import TYPE_CHECKING, Any
 
 from memforge.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
 from memforge.retrieval.vector_metadata import embedding_text_hash
-from memforge.storage.adapters.sqlite.passages import PassageVectorItem, SqlitePassageStore
+from memforge.storage.adapters.protocols import PassageVectorItem, PassageVectorOutbox
 from memforge.vector_index_errors import NoVectorIndex
 
 if TYPE_CHECKING:
     from memforge.storage.adapters.protocols import VectorStore
-    from memforge.storage.database import Database
 
 logger = logging.getLogger(__name__)
 
@@ -69,26 +68,24 @@ class PassageVectorDelivery:
 
     def __init__(
         self,
-        db: "Database",
-        passages: SqlitePassageStore,
+        outbox: PassageVectorOutbox,
         vector: "VectorStore",
         embedding: EmbeddingRuntime,
     ) -> None:
-        self._db = db
-        self._passages = passages
+        self._outbox = outbox
         self._vector = vector
         self._embedding = embedding
 
     async def deliver_once(self) -> PassageVectorDeliveryResult:
         """Deliver up to ``PASSAGE_VECTOR_BATCH_SIZE`` passages' due vector work."""
-        tasks = await self._passages.ready_vector_tasks(
+        tasks = await self._outbox.ready_vector_tasks(
             limit=PASSAGE_VECTOR_BATCH_SIZE,
             max_attempts=PASSAGE_VECTOR_MAX_ATTEMPTS,
         )
         if not tasks:
             return PassageVectorDeliveryResult()
-        read_at = self._passages.read_time()
-        items = {item.passage_id: item for item in await self._passages.vector_items([t.passage_id for t in tasks])}
+        read_at = self._outbox.read_time()
+        items = {item.passage_id: item for item in await self._outbox.vector_items([t.passage_id for t in tasks])}
         delivered: list[str] = []
         failed = 0
         error_types: list[str] = []
@@ -109,7 +106,7 @@ class PassageVectorDelivery:
                     type(exc).__name__,
                 )
                 retry_delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * 2 ** task.attempts)
-                await self._db.fail_passage_vector_task(
+                await self._outbox.fail_vector_task(
                     task.passage_id,
                     error=str(exc),
                     next_attempt_at=(datetime.now(timezone.utc) + timedelta(seconds=retry_delay)).isoformat(),
@@ -118,7 +115,7 @@ class PassageVectorDelivery:
             else:
                 delivered.append(task.passage_id)
         if delivered:
-            await self._db.complete_passage_vector_tasks(delivered, read_at=read_at)
+            await self._outbox.complete_vector_tasks(delivered, read_at=read_at)
         return PassageVectorDeliveryResult(
             attempted_tasks=len(delivered) + failed,
             delivered_tasks=len(delivered),
