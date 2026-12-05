@@ -22,7 +22,7 @@ from memforge.storage.access_predicate import visible_passage_sql
 from memforge.storage.adapters.context import AccessScope
 from memforge.storage.adapters.protocols import PassageRecord, PassageVectorItem, PassageVectorTask, RangeRef
 from memforge.storage.passage_terms import query_words
-from memforge.storage.passages import HEADING_SEPARATOR, count_passages, unit_title_text
+from memforge.storage.passages import count_passages, passage_at, passage_embedding_text, unit_title_text
 
 if TYPE_CHECKING:
     from memforge.storage.database import Database
@@ -30,18 +30,12 @@ if TYPE_CHECKING:
 __all__ = [
     "DOCUMENT_EPOCH",
     "SqlitePassageStore",
-    "passage_embedding_text",
     "passage_facet_chroma_where",
 ]
 
 # The vector metadata field the source time facet filters on: the document
 # time as UTC epoch seconds, since a vector index compares numbers, not times.
 DOCUMENT_EPOCH = "document_epoch"
-
-
-def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
-    """The text a passage is embedded and indexed as: the Unit title, the heading path, then the body."""
-    return "\n".join(part for part in (title, HEADING_SEPARATOR.join(heading_path), body) if part)
 
 
 class SqlitePassageStore:
@@ -130,7 +124,7 @@ class SqlitePassageStore:
                 continue
             found = None
             if ref.range_start is not None:
-                found = _passage_at(ranges.get(ref.observation_revision_id, []), ref.range_start)
+                found = passage_at(ranges.get(ref.observation_revision_id, []), ref.range_start)
             mapped[ref] = found or first[1]
         return mapped
 
@@ -238,18 +232,6 @@ def passage_facet_chroma_where(
 def _epoch(instant: datetime) -> float:
     """Epoch seconds of ``instant``; a time without a zone is UTC, as ``julianday`` reads it."""
     return (instant if instant.tzinfo is not None else instant.replace(tzinfo=timezone.utc)).timestamp()
-
-
-def _passage_at(ranges: Sequence[tuple[int, int, int, str]], position: int) -> str | None:
-    """The passage whose range contains ``position``, else the one whose range starts next after it.
-
-    Pieces of one unit share a range, so the lowest ordinal wins a tie.
-    """
-    containing = [(ordinal, identifier) for start, end, ordinal, identifier in ranges if start <= position < end]
-    if containing:
-        return min(containing)[1]
-    following = [(start, ordinal, identifier) for start, _end, ordinal, identifier in ranges if start > position]
-    return min(following)[2] if following else None
 
 
 def _record(row: Any) -> PassageRecord:

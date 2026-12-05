@@ -127,6 +127,32 @@ def unit_title_text(title_json: object) -> str:
     return render_unit_title(title) if title is not None else ""
 
 
+def unit_title_json(title: UnitTitle) -> str:
+    """How a Unit's title is stored: its kind and named values."""
+
+    return json.dumps({"kind": title.kind, "fields": [list(field) for field in title.fields]}, sort_keys=True)
+
+
+def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
+    """The text a passage is embedded and indexed as: the Unit title, the heading path, then the body."""
+
+    return "\n".join(part for part in (title, HEADING_SEPARATOR.join(heading_path), body) if part)
+
+
+def passage_at(ranges: Sequence[tuple[int, int, int, str]], position: int) -> str | None:
+    """Of ``(range_start, range_end, ordinal, passage_id)`` rows, the passage whose range contains ``position``.
+
+    Else the one whose range starts next after it. Pieces of one unit share a
+    range, so the lowest ordinal wins a tie.
+    """
+
+    containing = [(ordinal, identifier) for start, end, ordinal, identifier in ranges if start <= position < end]
+    if containing:
+        return min(containing)[1]
+    following = [(start, ordinal, identifier) for start, _end, ordinal, identifier in ranges if start > position]
+    return min(following)[2] if following else None
+
+
 async def complete_vector_tasks(conn: aiosqlite.Connection, passage_ids: Sequence[str], *, read_at: str) -> None:
     """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``."""
 
@@ -225,7 +251,7 @@ async def stale_unit_ids(conn: aiosqlite.Connection, *, after_unit_id: str | Non
 async def record_unit_title(conn: aiosqlite.Connection, source_unit_id: str, title: UnitTitle, now: str) -> None:
     """Record a Unit's current title, and index its passages under it when it changed."""
 
-    title_json = _unit_title_json(title)
+    title_json = unit_title_json(title)
     updated = await conn.execute(
         "UPDATE source_units SET title_json = ? WHERE id = ? AND title_json IS NOT ?",
         (title_json, source_unit_id, title_json),
@@ -255,7 +281,7 @@ async def record_unit_titles_from_projection_runs(conn: aiosqlite.Connection) ->
             if title is None:
                 continue
             for unit in json.loads(row["units_json"] or "[]"):
-                latest[str(unit["id"])] = _unit_title_json(title)
+                latest[str(unit["id"])] = unit_title_json(title)
     for source_unit_id, title_json in latest.items():
         await conn.execute("UPDATE source_units SET title_json = ? WHERE id = ?", (title_json, source_unit_id))
     return len(latest)
@@ -432,10 +458,6 @@ async def _unit_context(conn: aiosqlite.Connection, source_unit_id: str) -> _Uni
         visibility="private" if private else "workspace",
         owner_user_id=str(row["owner_user_id"]) if private else None,
     )
-
-
-def _unit_title_json(title: UnitTitle) -> str:
-    return json.dumps({"kind": title.kind, "fields": [list(field) for field in title.fields]}, sort_keys=True)
 
 
 def _unit_title_from_json(value: object) -> UnitTitle | None:
