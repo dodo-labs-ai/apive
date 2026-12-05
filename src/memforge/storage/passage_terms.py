@@ -14,12 +14,13 @@ postings agree on every term by construction.
 
 - ``passage_term_counts`` gives the terms a passage is indexed under, with how
   often each occurs across its title, heading path and body.
-- ``query_terms`` gives a query's distinct terms, for a store that matches
-  terms itself.
-- ``query_words`` gives one word per distinct query term, unstemmed, for an
-  index such as FTS5 that stems what it matches.
+- ``query_terms`` gives a query's terms, each with the number of query words
+  stemmed to it, for a store that matches terms itself.
+- ``query_words`` gives the query's words, unstemmed, for an index such as
+  FTS5 that stems what it matches.
 
-A query term counts once however many query words share its stem.
+Every query word counts, as in Lucene: a term weighs once for each query word
+stemmed to it, so ``deploy deployments`` weighs ``deploy`` twice.
 """
 
 from __future__ import annotations
@@ -55,21 +56,16 @@ def passage_term_counts(fields: Iterable[str]) -> dict[str, int]:
     return dict(counts)
 
 
-def query_terms(query: str) -> list[str]:
-    """The distinct terms of ``query``, in the order they first occur."""
+def query_terms(query: str) -> dict[str, int]:
+    """The terms of ``query`` in the order they first occur, each with the number of query words stemmed to it."""
 
-    return list(dict.fromkeys(_tokens(_TERMS, query)))
+    return dict(Counter(_tokens(_TERMS, query)))
 
 
 def query_words(query: str) -> list[str]:
-    """One word of ``query`` for each distinct term, unstemmed, in the order the terms first occur."""
+    """The words of ``query``, unstemmed, in order."""
 
-    words = _tokens(_WORDS, query)
-    terms = _tokens(_TERMS, query)
-    first_word: dict[str, str] = {}
-    for word, term in zip(words, terms, strict=True):
-        first_word.setdefault(term, word)
-    return list(first_word.values())
+    return _tokens(_WORDS, query)
 
 
 def _tokens(kind: str, text: str) -> list[str]:

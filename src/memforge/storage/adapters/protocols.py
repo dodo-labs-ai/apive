@@ -989,8 +989,9 @@ class PassageStore(Protocol):
     ) -> list[tuple[str, float]]:
         """The ``limit`` passages the caller may read that rank best by BM25 over title, heading path and body.
 
-        Terms are those of ``memforge.storage.passage_terms``, and the query's
-        distinct terms match any-of. BM25 weighs the three fields equally,
+        Terms are those of ``memforge.storage.passage_terms``: the query's
+        terms match any-of, each weighing once for every query word stemmed
+        to it. BM25 weighs the three fields equally,
         with k1 1.2 and b 0.75, and reads its term and length statistics over
         every stored passage, whoever may read it, as SQLite FTS5's ``bm25()``
         does. Scores compare only within one answer; ties go by passage id.

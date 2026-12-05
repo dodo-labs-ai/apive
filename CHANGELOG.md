@@ -24,8 +24,8 @@
   together.
 
 - Passage keyword search splits a query into words as the passage index
-  does, so `foo_bar` finds passages with `foo` or `bar`, and words that share
-  a stem, such as `deploy` and `deployments`, count once.
+  does, so `foo_bar` finds passages with `foo` or `bar`, and every word of the
+  query counts, a repeated word too.
 
 - A Jira issue whose description or comment has crossing wiki formatting
   markers, such as `_a -b_ c-`, now syncs. Jira renders them as overlapping

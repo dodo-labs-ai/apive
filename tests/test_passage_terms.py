@@ -84,35 +84,35 @@ def test_terms_are_folded_split_and_stemmed() -> None:
 
 def test_a_stem_cut_inside_a_character_reads_with_a_replacement_character() -> None:
     # Porter drops one of two equal trailing bytes, here the last byte of 充.
-    assert query_terms("demo充ing") == ["demo\ufffd"]
+    assert query_terms("demo充ing") == {"demo\ufffd": 1}
     assert passage_term_counts(["demo充ing"]) == {"demo\ufffd": 1}
     assert query_words("demo充ing") == ["demo充ing"]
 
 
 def test_words_longer_than_porter_stems_and_invalid_text_still_tokenize() -> None:
     long_word = "deployments" * 7
-    assert query_terms(f"{long_word} ab") == [long_word, "ab"]
+    assert query_terms(f"{long_word} ab") == {long_word: 1, "ab": 1}
     assert query_words("\ud800abc") == ["abc"]
 
 
-def test_a_query_term_counts_once_however_many_words_share_its_stem() -> None:
-    assert query_terms("running run Runs ran") == ["run", "ran"]
-    assert query_words("running run Runs ran") == ["running", "ran"]
+def test_a_query_term_counts_once_for_each_word_stemmed_to_it() -> None:
+    assert query_terms("running run Runs ran") == {"run": 3, "ran": 1}
+    assert query_words("running run Runs ran") == ["running", "run", "runs", "ran"]
 
 
 def test_an_underscore_separates_query_words() -> None:
     assert query_words("foo_bar") == ["foo", "bar"]
-    assert query_terms("") == [] and query_words("  ;; ") == []
+    assert query_terms("") == {} and query_words("  ;; ") == []
 
 
 def test_each_thread_tokenizes_on_its_own_connection() -> None:
-    results: list[list[str]] = []
+    results: list[dict[str, int]] = []
     threads = [threading.Thread(target=lambda: results.append(query_terms("deployments failed"))) for _ in range(4)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    assert results == [["deploy", "fail"]] * 4
+    assert results == [{"deploy": 1, "fail": 1}] * 4
 
 
 async def test_bm25_matches_any_part_of_an_underscored_query_word(db) -> None:
@@ -121,13 +121,12 @@ async def test_bm25_matches_any_part_of_an_underscored_query_word(db) -> None:
     assert [identifier for identifier, _ in hits] == [passage_id("rev-1", 0)]
 
 
-async def test_bm25_scores_words_with_one_stem_as_that_term_once(db) -> None:
+async def test_bm25_weighs_a_term_once_for_each_query_word_stemmed_to_it(db) -> None:
     store = SqlitePassageStore(db)
     once = await store.search_bm25("deployment", _scope("alice"), source_filter=None, time_range=None, limit=10)
-    repeated = await store.search_bm25(
-        "deployment deployments deploy", _scope("alice"), source_filter=None, time_range=None, limit=10,
-    )
-    assert once == repeated
+    twice = await store.search_bm25("deployment deployments", _scope("alice"), source_filter=None, time_range=None, limit=10)
+    assert [identifier for identifier, _ in twice] == [identifier for identifier, _ in once]
+    assert [round(score, 9) for _, score in twice] == [round(2 * score, 9) for _, score in once]
 
 
 async def test_bm25_over_the_term_counts_is_the_score_fts5_gives(db) -> None:
@@ -144,16 +143,16 @@ async def test_bm25_over_the_term_counts_is_the_score_fts5_gives(db) -> None:
     }
     rows = len(counts)
     average_length = sum(sum(terms.values()) for terms in counts.values()) / rows
-    query = "deployment approvals edge naive"
+    query = "deployment approvals approve edge naive"
 
     def score(terms: dict[str, int]) -> float:
         total = 0.0
         length = sum(terms.values())
-        for term in query_terms(query):
+        for term, occurrences in query_terms(query).items():
             hits = sum(1 for other in counts.values() if term in other)
             idf = max(math.log((rows - hits + 0.5) / (hits + 0.5)), 1e-6)
             frequency = terms.get(term, 0)
-            total += idf * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / average_length))
+            total += occurrences * idf * frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / average_length))
         return total
 
     expected = sorted(
