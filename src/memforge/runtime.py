@@ -1334,7 +1334,6 @@ class SourceSyncWorker:
                 # Without an embedding model the work waits for one.
                 return False
             delivery = PassageVectorDelivery(
-                self.db,
                 passages,
                 _vector_store_in_use(self.db, self.config.storage.chroma_path, PASSAGE_CORPUS),
                 embedding,

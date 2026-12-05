@@ -987,11 +987,17 @@ class PassageStore(Protocol):
         time_range: MemoryTimeRange | None,
         limit: int,
     ) -> list[tuple[str, float]]:
-        """Rank the passages the caller may read by BM25 over title, heading path and body, best first.
+        """The ``limit`` passages the caller may read that rank best by BM25 over title, heading path and body.
 
-        The query's words are matched any-of. The Source and time facets apply
-        before the limit; a facet a passage does not carry (a repository, or
-        the Memory update time) admits no passage.
+        Terms are those of ``memforge.storage.passage_terms``, and the query's
+        distinct terms match any-of. BM25 weighs the three fields equally,
+        with k1 1.2 and b 0.75, and reads its term and length statistics over
+        every stored passage, whoever may read it, as SQLite FTS5's ``bm25()``
+        does. Scores compare only within one answer; ties go by passage id.
+        The Source and time facets apply before the limit, so fewer than
+        ``limit`` passages come back only when no more match; a facet a
+        passage does not carry (a repository, or the Memory update time)
+        admits no passage.
         """
         ...
 
@@ -1015,6 +1021,53 @@ class PassageStore(Protocol):
         with no range maps to the first passage. A revision with no stored
         passages, because it is not current, maps nothing.
         """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PassageVectorItem:
+    """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""
+
+    passage_id: str
+    text: str
+    metadata: dict[str, str | float]
+
+
+@dataclass(frozen=True, slots=True)
+class PassageVectorTask:
+    """One passage's due vector work, and how many attempts at it have failed."""
+
+    passage_id: str
+    attempts: int
+
+
+@runtime_checkable
+class PassageVectorOutbox(Protocol):
+    """The passage vector work a store keeps, as the passage vector drain reads and settles it.
+
+    Every write that changes what a passage's vector is made from queues the
+    passage. Settling a task leaves it pending when a write queued it again
+    after ``read_at``, so the next slice delivers the newer state.
+    """
+
+    async def ready_vector_tasks(self, *, limit: int, max_attempts: int) -> list[PassageVectorTask]:
+        """The passages whose vector work is due, oldest first: pending, or failed with attempts left and its backoff over."""
+        ...
+
+    def read_time(self) -> str:
+        """The time stamp the outbox compares with, taken before passages are read."""
+        ...
+
+    async def vector_items(self, passage_ids: Sequence[str]) -> list[PassageVectorItem]:
+        """The vector input of each stored passage of ``passage_ids``; a deleted passage has none."""
+        ...
+
+    async def complete_vector_tasks(self, passage_ids: Sequence[str], *, read_at: str) -> None:
+        """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``."""
+        ...
+
+    async def fail_vector_task(self, passage_id: str, *, error: str, next_attempt_at: str, read_at: str) -> None:
+        """Record a failed attempt at one passage's vector work, unless a write queued it again since ``read_at``."""
         ...
 
 

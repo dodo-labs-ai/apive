@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.storage.access_predicate import visible_passage_sql
 from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.protocols import PassageRecord, RangeRef
+from memforge.storage.adapters.protocols import PassageRecord, PassageVectorItem, PassageVectorTask, RangeRef
 from memforge.storage.passage_terms import query_words
 from memforge.storage.passages import HEADING_SEPARATOR, count_passages, unit_title_text
 
@@ -30,8 +29,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DOCUMENT_EPOCH",
-    "PassageVectorItem",
-    "PassageVectorTask",
     "SqlitePassageStore",
     "passage_embedding_text",
     "passage_facet_chroma_where",
@@ -40,23 +37,6 @@ __all__ = [
 # The vector metadata field the source time facet filters on: the document
 # time as UTC epoch seconds, since a vector index compares numbers, not times.
 DOCUMENT_EPOCH = "document_epoch"
-
-
-@dataclass(frozen=True, slots=True)
-class PassageVectorItem:
-    """What one passage's vector is made from: its embedding text, and the metadata a vector query filters on."""
-
-    passage_id: str
-    text: str
-    metadata: dict[str, str | float]
-
-
-@dataclass(frozen=True, slots=True)
-class PassageVectorTask:
-    """One passage's due vector work, and how many attempts at it have failed."""
-
-    passage_id: str
-    attempts: int
 
 
 def passage_embedding_text(title: str, heading_path: Sequence[str], body: str) -> str:
@@ -193,6 +173,16 @@ class SqlitePassageStore:
     def read_time(self) -> str:
         """The time stamp the outbox's ``updated_at`` compares with, taken before passages are read."""
         return datetime.now(timezone.utc).isoformat()
+
+    async def complete_vector_tasks(self, passage_ids: Sequence[str], *, read_at: str) -> None:
+        """Record the vector work of ``passage_ids`` as done, unless a write queued it again since ``read_at``."""
+        await self._db.complete_passage_vector_tasks(passage_ids, read_at=read_at)
+
+    async def fail_vector_task(self, passage_id: str, *, error: str, next_attempt_at: str, read_at: str) -> None:
+        """Record a failed attempt at one passage's vector work, unless a write queued it again since ``read_at``."""
+        await self._db.fail_passage_vector_task(
+            passage_id, error=error, next_attempt_at=next_attempt_at, read_at=read_at,
+        )
 
 
 def _facet_sql(
