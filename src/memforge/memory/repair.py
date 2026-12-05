@@ -6,12 +6,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from memforge.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
-from memforge.memory.index_payloads import (
-    embedding_text_hash,
-    embedding_vector_hash,
-    memory_embedding_text,
-)
-from memforge.memory.lifecycle import allowed_search_statuses
+from memforge.memory.index_payloads import memory_embedding_text
+from memforge.retrieval.vector_metadata import embedding_text_hash, embedding_vector_hash
+from memforge.storage.adapters.context import allowed_search_statuses
 from memforge.models import Memory
 from memforge.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from memforge.vector_index_errors import ReindexInProgress

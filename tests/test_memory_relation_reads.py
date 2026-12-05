@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
+from memforge.retrieval.hits import memories_in_item_order
 from memforge.config import AppConfig
 from memforge.memory.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
@@ -34,8 +35,9 @@ from memforge.memory.memory_relation_reader import (
     relation_role,
 )
 from memforge.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
-from memforge.retrieval.filters import MemoryTimeRange
+from memforge.storage.filters import MemoryTimeRange
 from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
 from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
@@ -594,14 +596,14 @@ class _VectorHits:
 
 def _engine(db: Database, tmp_path: Path, vector_ids: list[str]) -> SearchEngine:
     adapters = build_sqlite_adapters(db, _VectorHits(vector_ids))
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=AppConfig(base_dir=tmp_path / "memforge").retrieval,
     )
-    engine._embed_query = AsyncMock(return_value=[0.1])
+    engine._embedder.embed = AsyncMock(return_value=[0.1])
     return engine
 
 
@@ -613,7 +615,7 @@ async def test_search_attaches_a_conflict_to_both_memories(db, tmp_path):
 
     result = await engine.search("Payroll closes", top_k=2)
 
-    by_id = {item.memory_id: item for item in result["results"]}
+    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
     [context] = by_id[first.id].relations
     assert (context.label, context.role) == ("contradicts", "peer")
     assert context.counterpart.memory_id == second.id
@@ -638,8 +640,8 @@ async def test_search_ranks_the_newer_memory_ahead_and_notes_the_older(db, tmp_p
 
     result = await engine.search("Payroll closes", top_k=2)
 
-    assert [item.memory_id for item in result["results"]] == [newer.id, older.id]
-    newer_result, older_result = result["results"]
+    assert [item.memory_id for item in memories_in_item_order(result["results"])] == [newer.id, older.id]
+    newer_result, older_result = memories_in_item_order(result["results"])
     assert newer_result.relation_notice is None
     assert newer_result.relations[0].role == "newer"
     assert newer_result.freshness == "current"
@@ -670,7 +672,7 @@ async def test_search_reports_an_updated_memory_as_outdated_whatever_else_holds(
 
     result = await engine.search("Payroll", top_k=3)
 
-    by_id = {item.memory_id: item for item in result["results"]}
+    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
     assert by_id[without_source.id].freshness == "outdated"
     assert by_id[expired.id].freshness == "outdated"
 
@@ -692,7 +694,7 @@ async def test_search_reports_a_memory_as_current_once_its_update_is_dismissed(d
 
     result = await engine.search("Payroll closes", top_k=2)
 
-    by_id = {item.memory_id: item for item in result["results"]}
+    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
     assert by_id[older.id].freshness == "current"
     assert by_id[older.id].relation_notice is None
 
@@ -710,11 +712,11 @@ async def test_search_reports_outdated_only_for_a_newer_memory_the_caller_sees(d
     engine = _engine(db, tmp_path, [older.id, private_newer.id])
 
     as_caller = await engine.search("Payroll closes", top_k=2)
-    as_owner = await engine.search("Payroll closes", top_k=2, request_scope=_scope(OTHER_USER_ID))
+    as_owner = await engine.search("Payroll closes", scope=_scope(OTHER_USER_ID), top_k=2)
 
-    [seen] = as_caller["results"]
+    [seen] = memories_in_item_order(as_caller["results"])
     assert (seen.memory_id, seen.freshness, seen.relation_notice) == (older.id, "current", None)
-    assert {item.memory_id: item.freshness for item in as_owner["results"]}[older.id] == "outdated"
+    assert {item.memory_id: item.freshness for item in memories_in_item_order(as_owner["results"])}[older.id] == "outdated"
 
 
 @pytest.mark.asyncio
@@ -725,7 +727,7 @@ async def test_recent_listing_reports_the_updated_memory_as_outdated(db, tmp_pat
     engine = _engine(db, tmp_path, [])
     now = datetime.now(timezone.utc)
 
-    listing = await engine.list_recent_memories(
+    listing = await engine.memories.list_recent_memories(
         source_filter=None,
         time_range=MemoryTimeRange(
             after=now - timedelta(days=1),
@@ -753,7 +755,7 @@ async def test_search_returns_both_memories_of_an_equivalent_pair_each_naming_th
     first_page = await engine.search("Payroll", top_k=2)
     second_page = await engine.search("Payroll", top_k=2, offset=2)
 
-    results = [item for page in (first_page, second_page) for item in page["results"]]
+    results = [item for page in (first_page, second_page) for item in memories_in_item_order(page["results"])]
     assert sorted(item.memory_id for item in results) == sorted([first.id, same.id, other.id])
     assert first_page["has_more"] is True
     assert second_page["has_more"] is False

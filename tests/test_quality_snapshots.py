@@ -31,7 +31,7 @@ from memforge.evals.source_snapshots import (
 )
 from memforge.genes import create_gene, gene_exports_pdf
 from memforge.genes.family import CollectionFamilyKind
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
 from memforge.pipeline.source_projection_adapters import project_source_item
 from memforge.source_projection import SourceProjection
 from memforge.source_types import SourceTypeDescriptor, registered_source_types

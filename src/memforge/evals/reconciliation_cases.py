@@ -44,9 +44,10 @@ from memforge.evals.source_unit_derivation_cases import (
     DerivationCaseStore,
     find_case_document,
 )
-from memforge.memory.evidence import EvidencePartKind, EvidenceRole, ResolvedEvidencePart, ResolvedEvidenceSelection
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
 from memforge.models import MemoryExtractionResult, MemoryType, RawMemory
-from memforge.pipeline.evidence_fragments import COMPILER_CONTRACT_VERSION
+from memforge.source_structure.evidence_fragments import COMPILER_CONTRACT_VERSION
 from memforge.source_derivation import memory_extraction_output_payload
 from memforge.source_projection import AnchorKind, SourceAnchor
 

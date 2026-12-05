@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     ResolvedEvidenceSelection,
     evidence_part_set_digest,
@@ -17,7 +17,7 @@ from memforge.memory.evidence import (
     evidence_unit_id_v2,
 )
 from memforge.models import RawMemory, content_hash
-from memforge.pipeline.evidence_fragments import observation_presentation
+from memforge.source_structure.evidence_fragments import observation_presentation
 from memforge.pipeline.projection_context import (
     replied_to_observation_id,
 )

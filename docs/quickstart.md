@@ -604,7 +604,8 @@ If a memory points to a backing page or PDF, inspect it when the original contex
 could change your recommendation.
 ```
 
-Search returns compact memory cards. When a memory conflicts with or has been
+Search returns compact cards: a source passage with the memories it supports,
+or a memory alone. When a memory conflicts with or has been
 updated by another memory, the card carries a `relation_notice`, and a memory
 that a newer one updates reports `freshness: outdated`. Agents call `get_memory`
 for provenance. Revision-pinned Evidence carries readable citation `text`,

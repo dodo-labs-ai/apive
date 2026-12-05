@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from memforge.memory.health import MemoryIndexHealthChecker
-from memforge.memory.index_payloads import embedding_vector_hash
+from memforge.retrieval.vector_metadata import embedding_vector_hash
 from memforge.models import Memory, content_hash
 from memforge.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document

@@ -1,12 +1,12 @@
 import { dataColumns } from "@/patterns";
-import { AgeCell, MemoryCell, StatusCell, SupportCell, TypeCell } from "./MemoryCells";
-import type { MemoryRow } from "./model/memoryRows";
+import { AgeCell, ItemCell, StatusCell, SupportCell, TypeCell } from "./MemoryCells";
+import type { MemoryListRow } from "./model/memoryRows";
 
 /** Module-level so the table keeps row identity across renders; cells read the page through MemoryTableContext. */
-const column = dataColumns<MemoryRow>();
+const column = dataColumns<MemoryListRow>();
 
 export const MEMORY_COLUMNS = [
-  column.display({ id: "memory", header: "Memory", cell: ({ row }) => <MemoryCell row={row.original} /> }),
+  column.display({ id: "memory", header: "Memory", cell: ({ row }) => <ItemCell row={row.original} /> }),
   column.display({
     id: "type",
     header: "Type",

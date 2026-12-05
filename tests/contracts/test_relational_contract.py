@@ -42,7 +42,7 @@ from memforge.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.source_item_failures import SourceItemFailure
 from memforge.storage.adapters.protocols import (
     EntityResolutionScope,

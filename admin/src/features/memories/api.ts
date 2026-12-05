@@ -4,7 +4,7 @@ import { projectQueryKeys, unwrap, useApi, type components } from "@/api";
 import { reviewKeys } from "@/features/review";
 import { LIST_PAGE_SIZE } from "./constants";
 import { pageOffset, type MemoryListRequest } from "./model/listState";
-import { memoryRow, searchHitRow, type MemoryRow } from "./model/memoryRows";
+import { memoryRow, searchHitRow, type MemoryListRow } from "./model/memoryRows";
 import { RELATION_LABELS, type RelationCounts } from "./model/relations";
 import type { CorrectionKind, DismissedRelation, MemoryDetail, MemoryRelation, RelationLabel } from "./model/types";
 
@@ -36,7 +36,8 @@ export function useOpenReviewCount() {
 }
 
 export interface MemoryPage {
-  rows: MemoryRow[];
+  /** Memories for the listing; passages and Memories, best first, for a search. */
+  rows: MemoryListRow[];
   /** Every matching Memory for the listing; the ranked candidate count for a search. */
   total: number;
   ranked: boolean;

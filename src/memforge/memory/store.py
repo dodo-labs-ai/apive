@@ -28,11 +28,8 @@ from memforge.memory.evidence import (
     RelationType,
     relation_run_id_for,
 )
-from memforge.memory.index_payloads import (
-    embedding_text_hash,
-    memory_embedding_text,
-)
-from memforge.memory.lifecycle import allowed_search_statuses
+from memforge.memory.index_payloads import memory_embedding_text
+from memforge.retrieval.vector_metadata import embedding_text_hash
 from memforge.memory.lifecycle_plan import (
     LifecycleVectorDeliveryResult,
     LifecycleVectorDeliveryState,
@@ -47,7 +44,7 @@ from memforge.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID, allowed_search_statuses
 from memforge.storage.adapters.protocols import KeywordSearch, RelationalStore, VectorStore
 from memforge.source_activity import SourceActivityConflict, SourceActivityLease
 from memforge.vector_index_errors import NoVectorIndex

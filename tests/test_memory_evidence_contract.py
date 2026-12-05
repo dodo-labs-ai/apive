@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     AccessContext,
     AuthorityCase,
@@ -12,7 +13,6 @@ from memforge.memory.evidence import (
     CandidateMemory,
     EvidenceContentProvenance,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     LifecycleAction,
     LifecycleDecisionBlocked,

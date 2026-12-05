@@ -17,8 +17,8 @@ import pytest
 from memforge import source_representation
 from memforge.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
 from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.pipeline import evidence_fragments
-from memforge.pipeline.evidence_fragments import EvidenceFragmentKind
+from memforge.source_structure import evidence_fragments
+from memforge.source_structure.evidence_fragments import EvidenceFragmentKind
 from memforge.pipeline.projection_context import ExtractionAuthority
 from memforge.pipeline.revision_work import RevisionWorkExecutor
 from memforge.pipeline.source_projection_adapters import _stable_id, project_source_item

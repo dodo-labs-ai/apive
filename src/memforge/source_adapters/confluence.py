@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from memforge.source_adapters.contracts import CanonicalRecordField, CanonicalRecordSchema, canonical_record_profile
+from memforge.source_adapters.contracts import (
+    CanonicalRecordField,
+    CanonicalRecordSchema,
+    RecordSection,
+    canonical_record_profile,
+)
 from memforge.source_adapters.confluence_storage import STORAGE_FORMAT
 from memforge.source_projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
@@ -13,6 +18,7 @@ PAGE_SCHEMA = CanonicalRecordSchema(
         CanonicalRecordField("/title", contextual=True),
         CanonicalRecordField("/body", text_format=STORAGE_FORMAT),
     ),
+    sections=(RecordSection(("/body",)),),
 )
 CANONICAL_RECORD_SCHEMAS = {(PAGE_SCHEMA.name, PAGE_SCHEMA.version): PAGE_SCHEMA}
 CURRENT_OBSERVATION_PROFILES = {"page_body": canonical_record_profile(PAGE_SCHEMA.name, PAGE_SCHEMA.version)}

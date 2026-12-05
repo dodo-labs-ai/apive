@@ -1123,7 +1123,12 @@ export interface paths {
         put?: never;
         /**
          * Search Memories
-         * @description Service-owned memory search used by local agent MCP proxies.
+         * @description Rank the Source Passages and Memories the caller may see for one query.
+         *
+         *     Each result row is an item: a passage with the Memories whose
+         *     Evidence it holds, or a Memory alone. A query without words lists
+         *     Memories by the Source and time facets instead. Local agent MCP
+         *     proxies call this route.
          */
         post: operations["search_memories_api_v1_memories_search_post"];
         delete?: never;
@@ -1469,7 +1474,7 @@ export interface paths {
         };
         /**
          * Read Vector Index
-         * @description Read the Memory vector index in use and the latest rebuild of it.
+         * @description Read the vector index in use and the latest rebuild of it.
          */
         get: operations["read_vector_index_api_v1_model_settings_vector_index_get"];
         put?: never;
@@ -1578,6 +1583,32 @@ export interface paths {
          * @description List the models an endpoint offers, for choosing a candidate's model.
          */
         post: operations["discover_models_api_v1_model_settings__kind__discover_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passages/{passage_id}/resource": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Passage Resource
+         * @description Read one Source Passage the caller may read, with links to the passages before and after it.
+         *
+         *     The neighbours are the passages next to it in its Observation revision.
+         *     A revision still stored by an older passage compiler has no neighbours
+         *     to link until it is compiled again. A passage the caller cannot read,
+         *     or a datastore that keeps no passages, is indistinguishable from a
+         *     missing passage.
+         */
+        get: operations["get_passage_resource_api_v1_passages__passage_id__resource_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4115,6 +4146,22 @@ export interface components {
             /** Source Count */
             source_count: number;
         };
+        /**
+         * ItemContributionDetail
+         * @description One retrieval channel's share of an item's fusion score.
+         */
+        ItemContributionDetail: {
+            /** Channel */
+            channel: string;
+            /** Channel Weight */
+            channel_weight: number;
+            /** Multiplier */
+            multiplier: number;
+            /** Rank */
+            rank: number;
+            /** Weighted Score */
+            weighted_score: number;
+        };
         /** JiraSessionExpireRequest */
         JiraSessionExpireRequest: {
             /** Base Url */
@@ -4765,6 +4812,56 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * MemoryHitDetail
+         * @description A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence.
+         */
+        MemoryHitDetail: {
+            /**
+             * Contributions
+             * @description The retrieval channels that ranked the item, with what each added to its score.
+             */
+            contributions: components["schemas"]["ItemContributionDetail"][];
+            /** Corroborated By */
+            corroborated_by: number;
+            /** Freshness */
+            freshness: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "memory";
+            /** Last Observed At */
+            last_observed_at?: string | null;
+            /** Memory Id */
+            memory_id: string;
+            /** Memory Type */
+            memory_type: string;
+            /** Relation Notice */
+            relation_notice?: string | null;
+            /**
+             * Relations
+             * @default []
+             */
+            relations: components["schemas"]["MemoryRelationDetail"][];
+            /** Relevance Score */
+            relevance_score: number;
+            /** Repo Identifier */
+            repo_identifier?: string | null;
+            /** Retrieval Evidence */
+            retrieval_evidence?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Score
+             * @description Item-fusion score; sets the order.
+             */
+            score: number;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+        };
         /** MemoryLifecycleResponse */
         MemoryLifecycleResponse: {
             /** Memory Id */
@@ -5248,11 +5345,14 @@ export interface components {
         };
         /**
          * MemorySearchResponse
-         * @description The search engine's result page.
+         * @description The search engine's result page: one row per item, best first.
          *
-         *     The route leaves unset fields out, so a queryless listing and a ranked
-         *     search each keep their own shape: only a listing reports ``total_count``,
-         *     only a ranked search reports ``retrieval_intent``.
+         *     A row is a Source Passage with the Memories whose Evidence it holds
+         *     (``kind`` ``passage``) or a Memory alone (``kind`` ``memory``); a queryless
+         *     listing returns Memory rows only. The route leaves unset fields out, so a
+         *     queryless listing and a ranked search each keep their own shape: only a
+         *     listing reports ``total_count``, only a ranked search reports
+         *     ``retrieval_intent``.
          */
         MemorySearchResponse: {
             /**
@@ -5273,7 +5373,7 @@ export interface components {
             /** Ranking Window Size */
             ranking_window_size: number;
             /** Results */
-            results: components["schemas"]["MemorySearchResultDetail"][];
+            results: (components["schemas"]["MemoryHitDetail"] | components["schemas"]["PassageHitDetail"])[];
             /** Retrieval Intent */
             retrieval_intent?: {
                 [key: string]: string | null;
@@ -5288,6 +5388,9 @@ export interface components {
         /**
          * MemorySearchResultDetail
          * @description One ranked Memory, as ``SearchResult`` (memforge.models) carries it.
+         *
+         *     ``relevance_score`` is the Memory's own ranking score; the order of a
+         *     result page is set by the item's ``score``.
          */
         MemorySearchResultDetail: {
             /** Corroborated By */
@@ -5757,6 +5860,53 @@ export interface components {
         OkResponse: {
             /** Ok */
             ok: boolean;
+        };
+        /**
+         * PassageCardDetail
+         * @description A Source Passage as a search result shows it.
+         */
+        PassageCardDetail: {
+            /** Document Time */
+            document_time?: string | null;
+            /** Heading Path */
+            heading_path: string[];
+            /** Id */
+            id: string;
+            /**
+             * Resource Url
+             * @description Reads this passage with links to the passages before and after it.
+             */
+            resource_url: string;
+            /** Source Id */
+            source_id: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * PassageHitDetail
+         * @description A Source Passage, with the Memories whose Evidence it holds, best ranked first.
+         */
+        PassageHitDetail: {
+            /**
+             * Contributions
+             * @description The retrieval channels that ranked the item, with what each added to its score.
+             */
+            contributions: components["schemas"]["ItemContributionDetail"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "passage";
+            /** Memories */
+            memories: components["schemas"]["MemorySearchResultDetail"][];
+            passage: components["schemas"]["PassageCardDetail"];
+            /**
+             * Score
+             * @description Item-fusion score; sets the order.
+             */
+            score: number;
         };
         /** ProjectCreateRequest */
         ProjectCreateRequest: {
@@ -7475,7 +7625,7 @@ export interface components {
         };
         /**
          * VectorIndexRecordResponse
-         * @description One physical Memory vector index.
+         * @description One physical vector index, as its Memory collection shows it.
          */
         VectorIndexRecordResponse: {
             /**
@@ -7490,7 +7640,7 @@ export interface components {
             adopted: boolean;
             /**
              * Collection
-             * @description The name of the collection that holds its vectors.
+             * @description The name of the collection that holds its Memory vectors.
              */
             collection: string;
             /** Dimension */
@@ -7504,7 +7654,7 @@ export interface components {
             profile: components["schemas"]["EmbeddingProfileResponse"] | null;
             /**
              * Vector Count
-             * @description The vectors the index holds now.
+             * @description The Memory vectors the index holds now.
              */
             vector_count: number;
         };
@@ -10088,6 +10238,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelDiscoveryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_passage_resource_api_v1_passages__passage_id__resource_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

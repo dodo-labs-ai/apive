@@ -24,7 +24,7 @@ from memforge.memory.evidence import (
 from memforge.memory.relation_discovery_contract import resolve_relation_discovery_actor_user_id
 from memforge.models import Memory, MemoryStatus, Visibility
 from memforge.retrieval.rank_fusion import RankedChannelItem
-from memforge.retrieval.search import sanitize_fts_query
+from memforge.retrieval.query_plan import sanitize_fts_query
 from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 from memforge.storage.adapters.protocols import KeywordSearch, RelationalStore, VectorStore
 

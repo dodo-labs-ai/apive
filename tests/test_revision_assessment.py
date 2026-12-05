@@ -6,7 +6,8 @@ from dataclasses import replace
 import pytest
 
 from memforge.llm.structured import ChangeImpactWireResponse
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.models import Memory, content_hash
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.projection_fragments import SupportRevalidationLimitation
@@ -294,7 +295,7 @@ async def test_changed_artifact_bytes_are_supplied_in_the_first_part():
 
 def test_a_stored_document_artifact_without_recorded_eligibility_is_not_read():
     from types import SimpleNamespace
-    from memforge.pipeline.evidence_fragments import EvidenceFragmentKind
+    from memforge.source_structure.evidence_fragments import EvidenceFragmentKind
     from memforge.pipeline.projection_images import load_projection_images
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 

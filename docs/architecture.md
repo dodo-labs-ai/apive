@@ -14,7 +14,7 @@ MemForge or contribute to it.
 | Source connectors | One per source type, registered through a descriptor that shared code reads. The code calls a connector a *gene*. Each fetches documents and hands them over in one common form | `src/memforge/genes`, `src/memforge/source_types` |
 | Pipeline | Extracts memories from each document with an LLM, keeps the Evidence each memory rests on, and rechecks memories when their source changes | `src/memforge/pipeline` |
 | Storage | SQLite for documents, memories and sync state, with FTS5 for keyword search, and Chroma for vectors | `src/memforge/storage` |
-| Retrieval | Vector, keyword and entity channels run in parallel and are fused into one ranking | `src/memforge/retrieval` |
+| Retrieval | Source passages and memories are ranked in parallel, passages by vector and keyword channels and memories also by entity, then fused into one list: a passage with the memories it supports, or a memory alone | `src/memforge/retrieval` |
 | Agent plugins | Claude Code and Codex plugins. A `SessionStart` hook adds MemForge usage guidance, and a local MCP proxy forwards tool calls to the API | `integrations` |
 | Local daemon | Runs on your computer: reads the Sources that run there with their own connector (a local folder, or Jira, GitHub and wiki Sources set to run on My computer) and Teams chats, and hands what it read to the API | `src/memforge/local_agent` |
 | Admin UI | The web UI for sources, memories, reviews, projects and settings, served at `/` by `admin`. The previous UI, `admin-ui`, is served at `/v1/` for one release | `admin`, `admin-ui` |
@@ -24,17 +24,19 @@ MemForge or contribute to it.
 1. **Capture.** A connector syncs documents on demand or on a schedule. An
    agent saves a memory through the MCP `create_memory` tool when the user asks
    it to remember something and confirms the preview.
-2. **Extract.** The pipeline turns each document into memories: facts,
-   decisions, procedures and conventions. Each memory keeps Evidence that
-   points back to the text it came from.
+2. **Extract.** Each document's current text is split into source passages,
+   which search ranks directly. The pipeline also turns each document into
+   memories: facts, decisions, procedures and conventions. Each memory keeps
+   Evidence that points back to the text it came from.
 3. **Reconcile.** When a source changes, the memories built on it are rechecked
    against the new revision. A memory is kept, replaced or retired without
    waiting for a person; a source that states two incompatible claims keeps
    both. Two memories, from one document or from different ones, are related
    when they state the same thing, update one another or contradict one another.
-4. **Recall.** An agent calls `search` for memory cards, `get_memory` for a
-   memory's Evidence and relations, and `get_resource` for the backing
-   document. An agent can also propose creating, correcting or retiring a
+4. **Recall.** An agent calls `search` for source passages, each with the
+   memories it supports, and memories alone; `get_memory` for a
+   memory's Evidence and relations; and `get_resource` for the backing
+   document, or for a passage with links to the passages before and after it. An agent can also propose creating, correcting or retiring a
    memory, and confirms with the person first. A correction of a memory that a
    source backs waits in the review queue until someone who manages that source
    decides it.

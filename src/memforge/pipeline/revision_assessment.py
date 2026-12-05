@@ -14,7 +14,7 @@ from typing import Literal
 
 from memforge.llm.batch_runner import LlmRequest, RequestTooLarge
 from memforge.models import RawMemory
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     EvidenceFragment,
     EvidenceFragmentKind,
     RevisionFragmentIndex,
@@ -363,7 +363,7 @@ class RevisionAssessmentContext:
     def reading_index(self, revision):
         """Reuse one exact-revision structural reading index for this operation."""
         if revision.id not in self.reading_indexes:
-            from memforge.pipeline.revision_reading import build_revision_reading_index
+            from memforge.source_structure.revision_reading import build_revision_reading_index
 
             self.reading_indexes[revision.id] = build_revision_reading_index(
                 revision, self.index(revision).fragments

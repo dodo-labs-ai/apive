@@ -12,9 +12,12 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
+from memforge.models import SearchResult
+from memforge.retrieval.hits import MemoryHit
 from memforge.config import AppConfig
 from memforge.memory.store import MemoryStore
 from memforge.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
+from memforge.retrieval.contracts import MemoryQuery
 from memforge.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
 from memforge.storage.adapters.sqlite import build_sqlite_adapters
@@ -104,7 +107,7 @@ def _ranked_search_page(results: list) -> dict:
             "intent_source": "default",
             "fallback_reason": None,
         },
-        "results": results,
+        "results": [MemoryHit(memory=result, score=result.relevance_score) for result in results],
         "total_candidates": len(results),
         "candidate_count_kind": "windowed",
         "ranking_window_size": len(results),
@@ -526,7 +529,8 @@ async def test_memory_detail_represents_unprojected_legacy_provenance_without_re
 async def test_pinned_evidence_does_not_link_to_another_revisions_latest_input(
     db: Database, tmp_path: Path, monkeypatch, same_revision: bool,
 ) -> None:
-    from memforge.memory.evidence import EvidencePartKind, EvidenceRole, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
+    from memforge.evidence_role import EvidenceRole
+    from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
     from memforge.server.admin_api import create_admin_app
     from memforge.source_projection import AnchorKind, SourceAnchor
 
@@ -649,7 +653,8 @@ async def test_memory_detail_and_source_artifact_route_preserve_exact_image_evid
 ) -> None:
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.document_store import LocalDocumentStore
-    from memforge.memory.evidence import EvidenceReference, EvidenceRole, EvidencePartKind, evidence_part_set_digest
+    from memforge.evidence_role import EvidenceRole
+    from memforge.memory.evidence import EvidenceReference, EvidencePartKind, evidence_part_set_digest
     from memforge.source_projection import SourceAnchor, AnchorKind
 
     class StreamingOnlyLocalDocumentStore(LocalDocumentStore):
@@ -1477,7 +1482,7 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.memory.lifecycle import allowed_search_statuses
+    from memforge.storage.adapters.context import allowed_search_statuses
     from memforge.models import SearchResult
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
@@ -1527,15 +1532,12 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     assert calls == [
         {
             "query": "proxy search",
-            "memory_types": None,
-            "source_filter": None,
+            "scope": expected_scope,
+            "memory": MemoryQuery(),
             "time_range": None,
-            "entities": None,
-            "include_superseded": False,
             "top_k": 3,
-            "request_scope": expected_scope,
+            "source_filter": None,
             "offset": 0,
-            "intent": None,
         }
     ]
     assert payload["results"][0]["memory_id"] == "mem-proxy-search"
@@ -1550,13 +1552,13 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.retrieval.filters import MemoryTimeRange
+    from memforge.storage.filters import MemoryTimeRange
     from memforge.server.admin_api import create_admin_app
     from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 
     calls = []
 
-    class FakeSearchEngine:
+    class FakeMemorySearch:
         async def list_recent_memories(self, **kwargs):
             calls.append(kwargs)
             return {
@@ -1565,6 +1567,9 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
                 "is_changelog": False,
                 "next_cursor": None,
             }
+
+    class FakeSearchEngine:
+        memories = FakeMemorySearch()
 
     class FakeRuntimeProvider:
         async def build_search_engine(self, _db, _config, *, audit_logger=None):
@@ -1603,7 +1608,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
             "memory_types": ["decision"],
             "page_size": 25,
             "cursor": None,
-            "request_scope": AccessScope(
+            "scope": AccessScope(
                 user_id=LOCAL_DEV_USER_ID,
                 include_private=True,
                 allowed_statuses=("active",),
@@ -1702,20 +1707,20 @@ async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, 
     listing_page = {
         "query_analysis": {"detected_entities": [], "strategies_used": ["source_time_listing"]},
         "results": [
-            {
-                "memory_id": "mem-listed",
-                "memory_type": "procedure",
-                "summary": "Run cut-off after release.",
-                "relevance_score": 3.0,
-                "corroborated_by": 2,
-                "last_observed_at": "2026-09-22T09:14:00+00:00",
-                "freshness": "current",
-                "relation_notice": None,
-                "relations": [],
-                "status": "active",
-                "repo_identifier": None,
-                "retrieval_evidence": {"channels": ["source_time_listing"]},
-            }
+            MemoryHit(
+                memory=SearchResult(
+                    memory_id="mem-listed",
+                    memory_type="procedure",
+                    summary="Run cut-off after release.",
+                    relevance_score=3.0,
+                    corroborated_by=2,
+                    last_observed_at="2026-09-22T09:14:00+00:00",
+                    freshness="current",
+                    status="active",
+                    retrieval_evidence={"channels": ["source_time_listing"]},
+                ),
+                score=3.0,
+            )
         ],
         "total_candidates": 1,
         "total_count": 1,
@@ -1746,7 +1751,28 @@ async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, 
         )
 
     assert response.status_code == 200, response.text
-    assert response.json() == listing_page
+    assert response.json() == {
+        **listing_page,
+        "results": [
+            {
+                "kind": "memory",
+                "score": 3.0,
+                "contributions": [],
+                "memory_id": "mem-listed",
+                "memory_type": "procedure",
+                "summary": "Run cut-off after release.",
+                "relevance_score": 3.0,
+                "corroborated_by": 2,
+                "last_observed_at": "2026-09-22T09:14:00+00:00",
+                "freshness": "current",
+                "relation_notice": None,
+                "relations": [],
+                "status": "active",
+                "repo_identifier": None,
+                "retrieval_evidence": {"channels": ["source_time_listing"]},
+            }
+        ],
+    }
 
 
 @pytest.mark.asyncio

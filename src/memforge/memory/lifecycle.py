@@ -24,6 +24,3 @@ def normalize_memory_status(status: str | MemoryStatus) -> str:
     return "retired" if raw == "decayed" else raw
 
 
-def allowed_search_statuses(include_superseded: bool = False) -> tuple[str, ...]:
-    """Statuses visible to normal agent retrieval."""
-    return ("active", "superseded") if include_superseded else ("active",)

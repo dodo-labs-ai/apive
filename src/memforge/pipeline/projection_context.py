@@ -9,7 +9,7 @@ from typing import Mapping, TYPE_CHECKING
 if TYPE_CHECKING:
     from memforge.pipeline.projection_fragments import ProjectionFragmentCatalog
 
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     EvidenceFragment,
     canonical_record_is_tombstoned,
 )

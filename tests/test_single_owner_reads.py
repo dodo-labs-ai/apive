@@ -1,11 +1,14 @@
-"""Every OSS read surface returns all of the single owner's Memories.
+"""Every OSS read surface returns all of the single owner's Memories and Source Passages.
 
 The OSS edition has one principal, ``LOCAL_DEV_USER_ID``. Hand-made
 Memories and Memories from a private configured Source are private to that
 owner; each read surface returns them alongside
-workspace Memories and never returns another user's private Memory.
+workspace Memories and never returns another user's private Memory. The
+passages of the owner's private Source and of a workspace Source are read
+the same way, and never the passages of another user's private Source.
 
-A new read surface is one more row in ``SURFACES``.
+A new read surface is one more row in ``SURFACES``, or in
+``PASSAGE_SURFACES`` when it returns passages.
 """
 
 from __future__ import annotations
@@ -24,6 +27,9 @@ import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
+from memforge.retrieval.hits import PassageHit, memories_in_item_order
+from memforge.retrieval.passage_ranking import PassageRanking
+from memforge.retrieval.vector_index import VectorCollection
 from memforge import plugin_mcp_proxy, tool_client
 from memforge.api_target import build_target
 from memforge.config import AppConfig, RetrievalConfig
@@ -37,10 +43,13 @@ from memforge.models import (
     content_hash,
 )
 from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.runtime import DefaultRuntimeProvider
 from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from memforge.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, build_sqlite_adapters
+from memforge.source_structure.source_passages import passage_id
 from memforge.storage.database import Database
+from tests.source_passage_fixture import page_projection
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -53,6 +62,17 @@ WORKSPACE_VISIBLE = "m-workspace"
 OTHER_USERS_PRIVATE = "m-other-private"
 
 OWNER_READABLE = {OWNER_HAND_MADE, OWNER_PRIVATE_SOURCE, WORKSPACE_VISIBLE}
+
+# The one passage of each configured Source, by the Source it lies in.
+PASSAGE_TEXTS = {
+    source_id: f"The {QUERY} in {source_id} names the deploy gates."
+    for source_id in ("src-owner-notes", "src-team-wiki", "src-other-notes")
+}
+OWNER_READABLE_PASSAGES = {PASSAGE_TEXTS["src-owner-notes"], PASSAGE_TEXTS["src-team-wiki"]}
+# Each Source's passage is the first of its one revision, named as _seed_passages stores it.
+PASSAGE_RESOURCES = [
+    f"/api/v1/passages/{passage_id(f'rev-{index}', 0)}/resource" for index in range(len(PASSAGE_TEXTS))
+]
 
 
 def _config(tmp_path: Path) -> AppConfig:
@@ -169,29 +189,47 @@ def _matches(metadata: dict[str, Any], clause: dict[str, Any]) -> bool:
     return True
 
 
-def _search_engine(db: Database, collection: _VectorCollection) -> SearchEngine:
-    adapters = build_sqlite_adapters(db, collection)
-    return SearchEngine(
+async def _seed_passages(db: Database, collection: _VectorCollection) -> None:
+    """Store one passage in each configured Source, and its vector as the passage vector drain writes it."""
+    for index, (source_id, text) in enumerate(PASSAGE_TEXTS.items()):
+        await db.record_source_projection(page_projection(
+            f"run-{index}", f"rev-{index}", f"# Release\n\n{text}\n", unit=f"unit-{index}", source_id=source_id,
+        ))
+    store = SqlitePassageStore(db)
+    for item in await store.vector_items(await store.list_ids(limit=len(PASSAGE_TEXTS))):
+        collection.add(item.passage_id, item.metadata)
+
+
+def _search_engine(db: Database, memories: _VectorCollection, passages: _VectorCollection) -> SearchEngine:
+    adapters = build_sqlite_adapters(db, memories)
+
+    async def open_passage_index() -> VectorCollection:
+        return VectorCollection(collection=passages)
+
+    return assemble_search_engine(
         relational=adapters.relational,
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
         embedding_provider=lambda _query: [0.1, 0.1, 0.1],
+        passages=PassageRanking(adapters.passages, SqlitePassageVectorStore(open_passage_index)),
     )
 
 
 class _SingleOwnerRuntime(DefaultRuntimeProvider):
-    def __init__(self, collection: _VectorCollection) -> None:
-        self._collection = collection
+    def __init__(self, memories: _VectorCollection, passages: _VectorCollection) -> None:
+        self._memories = memories
+        self._passages = passages
 
     async def build_search_engine(self, db, config, *, audit_logger=None):
-        return _search_engine(db, self._collection)
+        return _search_engine(db, self._memories, self._passages)
 
 
 class _Response:
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, headers: Any) -> None:
         self._body = body
+        self.headers = headers
 
     def __enter__(self) -> _Response:
         return self
@@ -226,7 +264,7 @@ class _AppOpener:
                 response.headers,
                 io.BytesIO(response.content),
             )
-        return _Response(response.content)
+        return _Response(response.content, response.headers)
 
 
 @dataclass
@@ -237,7 +275,7 @@ class _OwnerDeployment:
 
 @pytest.fixture
 async def owner_deployment(tmp_path, monkeypatch):
-    """A standalone OSS deployment holding the owner's Memories and another user's."""
+    """A standalone OSS deployment holding the owner's Memories and passages, and another user's."""
     from memforge.server.admin_api import create_admin_app
 
     for name in ("MEMFORGE_API_URL", "MEMFORGE_EDITION", "MEMFORGE_WORKSPACE_ID", "MEMFORGE_API_TOKEN"):
@@ -251,17 +289,18 @@ async def owner_deployment(tmp_path, monkeypatch):
     database = Database(str(tmp_path / "single-owner.db"))
     await database.connect()
     collection = _VectorCollection()
+    passage_collection = _VectorCollection()
     try:
         await database.upsert_source(
-            "src-other-notes", "local_markdown", "Other user's notes", "{}",
+            "src-other-notes", "notion", "Other user's notes", "{}",
             access_policy="private", owner_user_id=OTHER_USER_ID,
         )
         await database.upsert_source(
-            "src-owner-notes", "local_markdown", "Owner notes", "{}",
+            "src-owner-notes", "notion", "Owner notes", "{}",
             access_policy="private", owner_user_id=LOCAL_DEV_USER_ID,
         )
         await database.upsert_source(
-            "src-team-wiki", "local_markdown", "Team wiki", "{}",
+            "src-team-wiki", "notion", "Team wiki", "{}",
             access_policy="workspace", owner_user_id=LOCAL_DEV_USER_ID,
         )
 
@@ -270,20 +309,22 @@ async def owner_deployment(tmp_path, monkeypatch):
             (_memory(OWNER_HAND_MADE, visibility=private, owner=LOCAL_DEV_USER_ID),
              "user_memory", "user_memory"),
             (_memory(OWNER_PRIVATE_SOURCE, visibility=private, owner=LOCAL_DEV_USER_ID),
-             "src-owner-notes", "local_markdown"),
+             "src-owner-notes", "notion"),
             (_memory(WORKSPACE_VISIBLE, visibility=workspace, owner=None),
-             "src-team-wiki", "local_markdown"),
+             "src-team-wiki", "notion"),
             (_memory(OTHER_USERS_PRIVATE, visibility=private, owner=OTHER_USER_ID),
-             "src-other-notes", "local_markdown"),
+             "src-other-notes", "notion"),
         ):
             await _seed_memory(database, memory, source_id=source_id, source_type=source_type, collection=collection)
+        await _seed_passages(database, passage_collection)
 
-        app = create_admin_app(db=database, config=_config(tmp_path), runtime_provider=_SingleOwnerRuntime(collection))
+        runtime_provider = _SingleOwnerRuntime(collection, passage_collection)
+        app = create_admin_app(db=database, config=_config(tmp_path), runtime_provider=runtime_provider)
         with TestClient(app) as client:
             opener = _AppOpener(client)
             monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: opener)
             monkeypatch.setattr(plugin_mcp_proxy, "build_opener", lambda *_handlers: opener)
-            yield _OwnerDeployment(client=client, engine=_search_engine(database, collection))
+            yield _OwnerDeployment(client=client, engine=_search_engine(database, collection, passage_collection))
     finally:
         await database.close()
 
@@ -294,8 +335,25 @@ def _ok(response) -> dict[str, Any]:
 
 
 def _result_ids(payload: dict[str, Any], *, key: str = "results", id_field: str = "memory_id") -> set[str]:
+    """The Memories of a result page: a Memory row's own, and those a passage row holds."""
     assert "error" not in payload, payload
-    return {row[id_field] for row in payload[key]}
+    ids: set[str] = set()
+    for row in payload[key]:
+        if row.get("kind") == "passage":
+            ids.update(memory[id_field] for memory in row["memories"])
+        else:
+            ids.add(row[id_field])
+    return ids
+
+
+def _passage_texts(payload: dict[str, Any]) -> set[str]:
+    """The passages of a search page, by their text: a full row's passage, or a compact card's own text."""
+    assert "error" not in payload, payload
+    return {
+        row["passage"]["text"] if "passage" in row else row["text"]
+        for row in payload["results"]
+        if row.get("kind") == "passage"
+    }
 
 
 def _recent_window() -> dict[str, str]:
@@ -306,14 +364,26 @@ def _recent_window() -> dict[str, str]:
     }
 
 
-def _cli_search(*args: str) -> set[str]:
+def _cli_search(*args: str) -> dict[str, Any]:
     result = CliRunner().invoke(cli, [*args, QUERY, "--top-k", "10"])
     assert result.exit_code == 0, result.output
-    return _result_ids(json.loads(result.stdout))
+    return json.loads(result.stdout)
+
+
+def _search_api_page(deployment: _OwnerDeployment) -> dict[str, Any]:
+    return _ok(deployment.client.post("/api/v1/memories/search", json={"query": QUERY, "top_k": 10}))
+
+
+def _tool_client_page() -> dict[str, Any]:
+    return tool_client.ToolClient(target=build_target(origin=None), api_token=None).search(query=QUERY, top_k=10)
+
+
+def _mcp_search_page() -> dict[str, Any]:
+    return plugin_mcp_proxy._call_tool("search", {"query": QUERY, "top_k": 10})
 
 
 async def _search_api(deployment: _OwnerDeployment) -> set[str]:
-    return _result_ids(_ok(deployment.client.post("/api/v1/memories/search", json={"query": QUERY, "top_k": 10})))
+    return _result_ids(_search_api_page(deployment))
 
 
 async def _time_range_search_api(deployment: _OwnerDeployment) -> set[str]:
@@ -333,20 +403,19 @@ async def _memory_list_api(deployment: _OwnerDeployment) -> set[str]:
 
 
 async def _tool_client_search(_deployment: _OwnerDeployment) -> set[str]:
-    client = tool_client.ToolClient(target=build_target(origin=None), api_token=None)
-    return _result_ids(client.search(query=QUERY, top_k=10))
+    return _result_ids(_tool_client_page())
 
 
 async def _cli_search_command(_deployment: _OwnerDeployment) -> set[str]:
-    return _cli_search("search")
+    return _result_ids(_cli_search("search"))
 
 
 async def _cli_memory_search_command(_deployment: _OwnerDeployment) -> set[str]:
-    return _cli_search("memory", "search")
+    return _result_ids(_cli_search("memory", "search"))
 
 
 async def _mcp_search_tool(_deployment: _OwnerDeployment) -> set[str]:
-    return _result_ids(plugin_mcp_proxy._call_tool("search", {"query": QUERY, "top_k": 10}))
+    return _result_ids(_mcp_search_page())
 
 
 async def _mcp_recent_memories_tool(_deployment: _OwnerDeployment) -> set[str]:
@@ -369,7 +438,7 @@ async def _hook_context_search(deployment: _OwnerDeployment) -> set[str]:
 
 
 async def _search_engine_without_request_scope(deployment: _OwnerDeployment) -> set[str]:
-    return {row.memory_id for row in (await deployment.engine.search(QUERY, top_k=10))["results"]}
+    return {row.memory_id for row in memories_in_item_order((await deployment.engine.search(QUERY, top_k=10))["results"])}
 
 
 SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] = (
@@ -387,7 +456,71 @@ SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] = (
 )
 
 
+async def _search_api_passages(deployment: _OwnerDeployment) -> set[str]:
+    return _passage_texts(_search_api_page(deployment))
+
+
+async def _tool_client_search_passages(_deployment: _OwnerDeployment) -> set[str]:
+    return _passage_texts(_tool_client_page())
+
+
+async def _cli_search_command_passages(_deployment: _OwnerDeployment) -> set[str]:
+    return _passage_texts(_cli_search("search"))
+
+
+async def _cli_memory_search_command_passages(_deployment: _OwnerDeployment) -> set[str]:
+    return _passage_texts(_cli_search("memory", "search"))
+
+
+async def _mcp_search_tool_passages(_deployment: _OwnerDeployment) -> set[str]:
+    return _passage_texts(_mcp_search_page())
+
+
+async def _search_engine_without_request_scope_passages(deployment: _OwnerDeployment) -> set[str]:
+    hits = (await deployment.engine.search(QUERY, top_k=10))["results"]
+    return {hit.passage.text for hit in hits if isinstance(hit, PassageHit)}
+
+
+async def _passage_resource_route_passages(deployment: _OwnerDeployment) -> set[str]:
+    texts = set()
+    for url in PASSAGE_RESOURCES:
+        response = deployment.client.get(url)
+        if response.status_code == 404:
+            continue
+        texts.add(_ok(response)["passage"]["text"])
+    return texts
+
+
+async def _mcp_get_resource_passages(_deployment: _OwnerDeployment) -> set[str]:
+    texts = set()
+    for url in PASSAGE_RESOURCES:
+        read = plugin_mcp_proxy._call_tool("get_resource", {"url": url})
+        if read.get("status_code") == 404:
+            continue
+        assert "error" not in read, read
+        texts.add(json.loads(read["text"])["passage"]["text"])
+    return texts
+
+
+PASSAGE_SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] = (
+    _search_api_passages,
+    _tool_client_search_passages,
+    _cli_search_command_passages,
+    _cli_memory_search_command_passages,
+    _mcp_search_tool_passages,
+    _search_engine_without_request_scope_passages,
+    _passage_resource_route_passages,
+    _mcp_get_resource_passages,
+)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read_surface", SURFACES, ids=lambda surface: surface.__name__.lstrip("_"))
 async def test_read_surface_returns_every_owner_memory_and_no_other_users_private(owner_deployment, read_surface):
     assert await read_surface(owner_deployment) == OWNER_READABLE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_surface", PASSAGE_SURFACES, ids=lambda surface: surface.__name__.lstrip("_"))
+async def test_read_surface_returns_every_owner_passage_and_no_other_users_private(owner_deployment, read_surface):
+    assert await read_surface(owner_deployment) == OWNER_READABLE_PASSAGES

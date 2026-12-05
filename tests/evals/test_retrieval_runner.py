@@ -132,12 +132,12 @@ async def test_sqlite_runner_reports_requested_and_fallback_intent_resolution(tm
 @pytest.mark.asyncio
 async def test_search_engine_embedding_provider_degrades_on_exception() -> None:
     from memforge.config import RetrievalConfig
-    from memforge.retrieval.search import SearchEngine
+    from memforge.search_assembly import assemble_search_engine
 
     def broken_provider(_query: str) -> list[float]:
         raise RuntimeError("boom")
 
-    engine = SearchEngine(
+    engine = assemble_search_engine(
         relational=object(),
         keyword=object(),
         vector=object(),
@@ -146,7 +146,7 @@ async def test_search_engine_embedding_provider_degrades_on_exception() -> None:
         embedding_provider=broken_provider,
     )
 
-    assert await engine._embed_query("query") is None
+    assert await engine._embedder.embed("query") is None
 
 
 @pytest.mark.asyncio

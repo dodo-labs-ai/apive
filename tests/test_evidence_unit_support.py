@@ -13,11 +13,11 @@ from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     evidence_part_set_digest,
     evidence_unit_id_v2,

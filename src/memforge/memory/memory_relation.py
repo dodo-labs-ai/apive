@@ -18,15 +18,11 @@ from typing import Any, Protocol
 from memforge.llm.batch_runner import ItemTask, LlmBatchRunner, LlmRequest, RejectedRow
 from memforge.llm.decision_model import DecisionTask, decision_task_model
 from memforge.llm.structured import RelationCandidateResponse
-from memforge.memory.evidence import (
-    EvidencePartKind,
-    EvidenceRole,
-    MemoryEvidenceItemProjection,
-    MemoryEvidenceUnitProjection,
-)
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
 from memforge.memory.relation_classifier import run_pair_items
 from memforge.models import Memory
-from memforge.pipeline.evidence_fragments import (
+from memforge.source_structure.evidence_fragments import (
     CanonicalFieldRange,
     EvidenceCandidateRange,
     EvidenceFragment,

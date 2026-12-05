@@ -20,9 +20,9 @@ from typing import Callable, Literal, Mapping, Sequence
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline.html_inline import html_inline as _markdown_it_html_inline
 
-from memforge.memory.evidence import EvidenceRole
-from memforge.memory.text_view import TextEvidenceView, TextViewOrigin
-from memforge.pipeline.rst_titles import enable_rst_titles
+from memforge.evidence_role import EvidenceRole
+from memforge.text_view import TextEvidenceView, TextViewOrigin
+from memforge.source_structure.rst_titles import enable_rst_titles
 from memforge.source_artifacts import source_artifact_content_sha256, source_artifact_inference_eligibility
 from memforge.source_projection import (
     AnchorKind,

@@ -26,6 +26,7 @@ from memforge.models import Memory, content_hash
 from memforge.runtime import DefaultRuntimeProvider, SourceSyncWorker, resolve_models
 from memforge.server import model_settings_api
 from memforge.server.admin_api import create_admin_app
+from memforge.vector_corpora import MEMORY_CORPUS
 from memforge.storage.database import Database
 from tests.stalling_endpoint_fixture import GIVES_UP_AFTER_S, STALL_MODES, stalling_endpoint
 from tests.test_model_bindings import _database_with_llm_config
@@ -823,7 +824,7 @@ async def test_a_first_embedding_model_waits_for_a_rebuild_that_embeds_the_memor
 
     assert (outcome.promoted, outcome.reindex_required) == (False, True)
     assert (waiting.status, waiting.reindex_target) == ("not_configured", "candidate")
-    assert (finished["state"], finished["vector_count"]) == ("active", 1)
+    assert (finished["state"], finished["collections"][MEMORY_CORPUS]["vector_count"]) == ("active", 1)
     assert (view.active is not None, view.candidate) == (True, None)
 
 

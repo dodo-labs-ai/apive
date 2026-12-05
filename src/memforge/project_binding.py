@@ -1,11 +1,13 @@
-"""Single decision point for the `project_key` written on a memory.
+"""Single decision point for the `project_key` a Source's content is filed under.
 
 Sources declare a `project_binding` (top-level JSON column on `sources`,
-two modes: `fixed` or `by_field`). At extraction, sync.py and the agent-
-session intake call `resolve_project_key` rather than reading raw fields,
+two modes: `fixed` or `by_field`). Whatever writes a Source's Memories or
+Source Passages calls `resolve_project_key` rather than reading raw fields,
 so the rule lives in one place: a hit maps to its key, a miss resolves
 to the binding `default` (which is `UNSORTED` unless the admin set it
-to a specific key). Unmapped values never mint a new project row.
+to a specific key). Unmapped values never mint a new project row. The key is
+resolved when the content is written, so a binding change applies to what is
+written after it.
 
 Deleting a project releases every binding that names it
 (`released_project_bindings`), so no Source keeps writing to a key that no
@@ -21,6 +23,7 @@ from typing import Any, Iterable, Mapping
 from memforge.models import UNSORTED_PROJECT_KEY
 
 __all__ = [
+    "normalize_project_key",
     "binding_names_project",
     "binding_without_project",
     "released_project_bindings",
@@ -28,6 +31,16 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_project_key(project_key: str | None) -> str:
+    """The stored form of a project key: an unsupplied key files the content as ``UNSORTED``.
+
+    Every stored Memory and Source Passage carries a non-NULL key, so the
+    access predicate can use simple IN semantics without SQL's three-valued
+    NULL traps.
+    """
+    return project_key or UNSORTED_PROJECT_KEY
 
 
 def resolve_project_key(

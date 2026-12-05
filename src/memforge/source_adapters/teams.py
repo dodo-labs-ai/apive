@@ -9,7 +9,12 @@ from typing import Mapping
 
 from memforge.conversations.units import UnitKind
 from memforge.source_projection import provider_item_key
-from memforge.source_adapters.contracts import CanonicalRecordField, CanonicalRecordSchema, canonical_record_profile
+from memforge.source_adapters.contracts import (
+    CanonicalRecordField,
+    CanonicalRecordSchema,
+    RecordSection,
+    canonical_record_profile,
+)
 
 
 CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
@@ -17,6 +22,7 @@ CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
         name="teams-message",
         version=1,
         fields=(CanonicalRecordField("/content", nested_profile="markdown-structural"),),
+        sections=(RecordSection(("/content",)),),
         tombstone_pointer="/deleted",
     ),
 }

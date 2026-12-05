@@ -123,19 +123,78 @@ class CanonicalRecordField:
 
 
 @dataclass(frozen=True, slots=True)
+class RecordSection:
+    """Selectable fields of a record that a reader reads together.
+
+    A record's sections are its reading structure, as headings are a
+    document's: a Source Passage never crosses a section, and a long section is
+    cut into balanced passages. ``fields`` names declared selectable fields by
+    their declared pointers; a pointer with a ``*`` segment covers every array
+    element, so one section holds all of them. ``name``, when given, heads the
+    section's passages; a section that holds the record's whole text needs none.
+    """
+
+    fields: tuple[str, ...]
+    name: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.fields:
+            raise ValueError("a record section must name at least one field")
+        if self.name is not None and not self.name.strip():
+            raise ValueError("a record section name must not be blank")
+
+
+@dataclass(frozen=True, slots=True)
 class CanonicalRecordSchema:
+    """A versioned record shape: its fields, how a reader is shown them, and its sections.
+
+    ``sections`` partition the selectable fields: every selectable field is in
+    exactly one section, and a section names only selectable fields. Every
+    framing pointer, of the schema or of a field, names a declared field. A
+    schema that breaks either rule cannot be built.
+    """
+
     name: str
     version: int
     fields: tuple[CanonicalRecordField, ...]
+    sections: tuple[RecordSection, ...]
     tombstone_pointer: str | None = None
     model_interpretation: str | None = None
     framing_fields: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        selectable = [field.json_pointer for field in self.fields if not field.contextual]
+        sectioned = [pointer for section in self.sections for pointer in section.fields]
+        if sorted(sectioned) != sorted(selectable):
+            raise ValueError(
+                f"{self.qualified_name} sections must name each selectable field exactly once: "
+                f"selectable {sorted(selectable)}, sectioned {sorted(sectioned)}"
+            )
+        framing = [pointer for pointer, _label in self.framing_fields] + [
+            pointer for field in self.fields for pointer, _label in field.framing_fields
+        ]
+        undeclared = sorted({pointer for pointer in framing if self.field_of(pointer) is None})
+        if undeclared:
+            raise ValueError(f"{self.qualified_name} frames with undeclared fields: {undeclared}")
 
     @property
     def qualified_name(self) -> str:
         """The schema as records and manifests name it: ``name:version``."""
 
         return f"{self.name}:{self.version}"
+
+    def field_of(self, pointer: str) -> CanonicalRecordField | None:
+        """The declared field ``pointer`` names, as itself or one array occurrence of it."""
+
+        return next((field for field in self.fields if field.names(pointer)), None)
+
+    def section_of(self, pointer: str) -> int | None:
+        """The index of the section holding the field ``pointer`` names, or ``None`` for a contextual field."""
+
+        field = self.field_of(pointer)
+        if field is None:
+            return None
+        return next((index for index, section in enumerate(self.sections) if field.json_pointer in section.fields), None)
 
 
 @dataclass(frozen=True, slots=True)

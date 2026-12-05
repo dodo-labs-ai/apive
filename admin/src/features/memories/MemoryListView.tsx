@@ -19,7 +19,7 @@ import {
   type MemoriesPageState,
 } from "./model/listState";
 import { isHistorical, memoryStatusLabel, memoryTypeLabel } from "./model/memoryPresentation";
-import type { MemoryRow } from "./model/memoryRows";
+import type { MemoryListRow } from "./model/memoryRows";
 import { projectFilterOptions, projectName } from "./model/projects";
 import type { Project, SourceOption } from "./model/types";
 
@@ -31,7 +31,9 @@ function rankedSearchNotice(state: MemoriesPageState, project: string): string {
   return `${scope} Showing the top ${SEARCH_RESULT_LIMIT} matches, so pages are not shown.`;
 }
 
-function dimHistorical(row: MemoryRow): string | undefined {
+/** Historical Memories are dimmed. A passage row opens nothing itself: its Memories are links. */
+function rowClassName(row: MemoryListRow): string | undefined {
+  if (row.kind === "passage") return "cursor-default hover:bg-transparent";
   return isHistorical(row.status) ? "opacity-60" : undefined;
 }
 
@@ -109,8 +111,10 @@ export function MemoryListView({ state, onStateChange, viewSwitch, projects, sou
           columns={MEMORY_COLUMNS}
           data={page?.rows ?? []}
           getRowId={(row) => row.id}
-          onRowClick={(row) => navigate(row.target)}
-          rowClassName={dimHistorical}
+          onRowClick={(row) => {
+            if (row.kind === "memory") navigate(row.target);
+          }}
+          rowClassName={rowClassName}
           loading={list.isPending}
           empty={
             <EmptyState

@@ -122,6 +122,7 @@ SOURCE_FILTER_ALLOWED_KEYS = frozenset(
     }
 )
 TIME_RANGE_ALLOWED_KEYS = frozenset({"date_type", "start_date", "end_date"})
+PASSAGE_MEMORY_CARD_KEYS = ("memory_id", "summary", "freshness", "relation_notice")
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SEARCH_TOP_K_MIN = 1
 SEARCH_TOP_K_MAX = 50
@@ -271,13 +272,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search",
         "description": (
-            "Search visible Memories. For source-specific requests, call list_sources first and pass "
-            "exact source_ids. For broad or cross-source requests, omit source_filter; use time_range only "
-            "when explicitly requested. Use list_recent_memories for deterministic source/time listings. "
-            "Send a self-contained query in the user's language; preserve identifiers and domain terms, "
-            "without retrieval-only translation or keyword stuffing. Use total_candidates and offset only "
-            "within the ranked window; ranked queries are not exhaustive. relation_notice flags a "
-            "conflicting or newer Memory (see relations[]); freshness outdated marks the older one: "
+            "Results are source passages with the Memories they support, or Memories alone. For named "
+            "sources, call list_sources first and pass exact source_ids; otherwise omit source_filter. "
+            "Use time_range only when explicitly requested, and list_recent_memories for deterministic "
+            "source/time listings. Send a self-contained query in the user's language; preserve "
+            "identifiers and domain terms, without translation or keyword stuffing. Use total_candidates "
+            "and offset only in the ranked window; ranked queries are not exhaustive. relation_notice flags a "
+            "conflicting or newer Memory (get_memory lists it); freshness outdated marks the older one: "
             "where they differ, prefer the newer. "
             "Call get_memory for provenance."
         ),
@@ -338,7 +339,8 @@ TOOLS: list[dict[str, Any]] = [
                             "enum": ["source_updated_at", "memory_updated_at"],
                             "description": (
                                 "source_updated_at filters by source/provenance update date; "
-                                "memory_updated_at filters by MemForge memory lifecycle update date."
+                                "memory_updated_at filters by MemForge memory lifecycle update date "
+                                "and returns Memories alone, no passages."
                             ),
                         },
                         "start_date": {
@@ -506,7 +508,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_resource",
         "description": (
-            "Read pinned citation material from get_memory.evidence[].resource_url. "
+            "Read a source passage, with links to the passages before and after it, from "
+            "search results[].resource_url, or pinned citation material from "
+            "get_memory.evidence[].resource_url. "
             "Fetch a MemForge source artifact from get_memory.evidence[].items[].artifact.url, "
             "get_memory.evidence[].document.content_url, or "
             "get_memory.evidence[].document.pdf_url. "
@@ -521,8 +525,10 @@ TOOLS: list[dict[str, Any]] = [
                 "url": {
                     "type": "string",
                     "description": (
-                        "A MemForge URL from get_memory.evidence[].document or "
+                        "A MemForge URL from search results[].resource_url, "
+                        "get_memory.evidence[].document or "
                         "get_memory.evidence[].items[].artifact.url, such as "
+                        "/api/v1/passages/{passage_id}/resource, "
                         "/api/v1/source-units/{source_unit_id}/content, "
                         "/api/v1/source-units/{source_unit_id}/pdf, "
                         "/api/v1/source-units/{source_unit_id}/artifacts/{kind}, the same "
@@ -1797,7 +1803,7 @@ def _compact_recent_memories_response(payload: dict[str, Any]) -> dict[str, Any]
 
 
 def _compact_recent_memory_result(result: dict[str, Any]) -> dict[str, Any]:
-    compact = _compact_search_result(result)
+    compact = _compact_memory_card(result)
     compact.pop("relevance_score", None)
     if "matched_at" in result:
         compact["matched_at"] = result["matched_at"]
@@ -1805,6 +1811,28 @@ def _compact_recent_memory_result(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _compact_search_result(result: dict[str, Any]) -> dict[str, Any]:
+    if result.get("kind") == "passage":
+        return _compact_passage_hit(result)
+    return {"kind": "memory", **_compact_memory_card(result)}
+
+
+def _compact_passage_hit(result: dict[str, Any]) -> dict[str, Any]:
+    compact: dict[str, Any] = {"kind": "passage"}
+    passage = result.get("passage")
+    if isinstance(passage, dict):
+        for key in ("title", "heading_path", "text", "document_time", "resource_url"):
+            if key in passage:
+                compact[key] = passage[key]
+    memories = result.get("memories")
+    compact["memories"] = [
+        {key: memory[key] for key in PASSAGE_MEMORY_CARD_KEYS if key in memory}
+        for memory in (memories if isinstance(memories, list) else [])
+        if isinstance(memory, dict)
+    ]
+    return compact
+
+
+def _compact_memory_card(result: dict[str, Any]) -> dict[str, Any]:
     compact: dict[str, Any] = {}
     for key in (
         "memory_id",
@@ -1995,7 +2023,8 @@ def _handle_get_resource(
         return {
             "error": "unsupported resource URL",
             "hint": (
-                "Use a relative MemForge /api/v1/source-units/{source_unit_id} or "
+                "Use a relative MemForge /api/v1/passages/{passage_id}/resource, "
+                "/api/v1/source-units/{source_unit_id} or "
                 "/api/v1/documents/{doc_id} URL ending in /content, /pdf or "
                 "/artifacts/{kind}, or /api/v1/source-artifacts/{observation_revision_id} "
                 "URL, /api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource, "
@@ -2026,6 +2055,10 @@ def _handle_get_resource(
             "url": resource_target.relative_url,
             "detail": str(exc),
         }
+
+
+# JSON resources are returned whole or not at all: a cut document does not parse.
+_JSON_RESOURCE_NAMES = {"evidence_unit": "pinned Evidence", "passage": "the passage"}
 
 
 def _fetch_resource_inline(
@@ -2060,9 +2093,10 @@ def _fetch_resource_inline(
                 "hint": "Use mode=file or mode=base64 for binary artifacts.",
             }
         text = data.decode("utf-8", errors="replace")
-        if target.kind == "evidence_unit" and len(text) > max_chars:
+        json_resource = _JSON_RESOURCE_NAMES.get(target.kind)
+        if json_resource is not None and len(text) > max_chars:
             return {
-                **metadata, "error": "pinned Evidence exceeds max_chars", "truncated": True,
+                **metadata, "error": f"{json_resource} exceeds max_chars", "truncated": True,
                 "hint": "Use mode=file or increase max_chars for the complete JSON resource.",
             }
         return {**metadata, "text": text[:max_chars], "truncated": len(text) > max_chars}
@@ -2217,6 +2251,12 @@ def _parse_resource_url(
             parts[7], "evidence_unit", relative_url,
             _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
             identity_key="evidence_reference_id",
+        )
+    if len(parts) == 5 and parts[:3] == ["api", "v1", "passages"] and parts[4] == "resource":
+        return ResourceTarget(
+            parts[3], "passage", relative_url,
+            _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
+            identity_key="passage_id",
         )
     if (len(parts) == 7 and parts[:3] == ["api", "v1", "memories"]
             and parts[4] == "evidence" and parts[6] == "resource"):

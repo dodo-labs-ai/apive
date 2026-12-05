@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Search now finds the passages of synced sources beside Memories. Each
+  result is one item: a source passage with the Memories it holds evidence
+  for, or a Memory alone. `POST /api/v1/memories/search` returns each result
+  with a `kind` of `passage` or `memory`, an item `score` and the
+  `contributions` of the channels that ranked it. A passage result carries
+  `passage` (its title, heading path, text, document time and
+  `resource_url`) and `memories`; a Memory result keeps its fields as before.
+  A client that reads every result as a Memory needs to read `kind` first.
+  The MCP search tool returns passage cards beside memory cards, and
+  `get_resource` reads a passage and the passages before and after it through
+  `GET /api/v1/passages/{passage_id}/resource`. A filter that passages do not
+  carry, such as a repository, the Memory update time, Memory types or a
+  status set without `active`, searches Memories alone.
+
+- Upgrading: after the upgrade the background worker compiles the passages
+  of every source's current content and embeds each passage once with the
+  configured embedding model, so its first passes make embedding calls in
+  proportion to the synced content. Until a passage is embedded, search finds
+  it by its words. A vector index rebuild now embeds Memories and passages
+  together.
+
 - A Jira issue whose description or comment has crossing wiki formatting
   markers, such as `_a -b_ c-`, now syncs. Jira renders them as overlapping
   HTML elements, which MemForge now reads as browsers do instead of failing the

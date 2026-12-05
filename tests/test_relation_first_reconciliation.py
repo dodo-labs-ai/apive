@@ -18,9 +18,9 @@ from tests.revision_client_fixture import (
 import pytest
 
 from memforge.llm.structured import StructuredLlmError
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     EvidencePartKind,
-    EvidenceRole,
     RelationDirection,
     ResolvedEvidencePart,
     ResolvedEvidenceSelection,

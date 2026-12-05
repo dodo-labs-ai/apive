@@ -20,9 +20,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
-from memforge.memory.lifecycle import allowed_search_statuses
-from memforge.retrieval.filters import MemoryTimeRange
-from memforge.storage.adapters.context import AccessScope
+from memforge.retrieval.hits import memories_in_item_order
+from memforge.storage.filters import MemoryTimeRange
+from memforge.storage.adapters.context import AccessScope, allowed_search_statuses
 from memforge.storage.database import Database
 
 if TYPE_CHECKING:
@@ -210,9 +210,10 @@ async def _search_memories(
     if not terms:
         return []
     query = " ".join(terms)
-    result = await engine.search(query, top_k=limit, request_scope=scope)
+    result = await engine.search(query, scope=scope, top_k=limit)
     rows: list[dict[str, Any]] = []
-    for row in result.get("results", []):
+    # A passage item holds every Memory it supports, so the items can hold more Memories than the cap.
+    for row in memories_in_item_order(result["results"])[:limit]:
         if row.memory_id is None:
             continue
         rows.append({
@@ -231,11 +232,11 @@ async def _recent_memory_changes(
 ) -> list[dict[str, Any]]:
     """List the active Memories updated in the last week, newest first, under the request scope."""
     now = datetime.now(timezone.utc)
-    page = await engine.list_recent_memories(
+    page = await engine.memories.list_recent_memories(
         source_filter=None,
         time_range=MemoryTimeRange(after=now - timedelta(days=7), before=now, date_type="memory_updated_at"),
         page_size=limit,
-        request_scope=scope,
+        scope=scope,
     )
     return [
         {

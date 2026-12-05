@@ -7,7 +7,8 @@ from pydantic import ValidationError
 
 from memforge.llm.structured import ProjectionFragmentMemoryCandidate
 from memforge.memory.evidence import EvidenceReference, evidence_part_set_digest
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.models import Memory, content_hash
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.support_reading import SupportWorkItem, plan_support_revision

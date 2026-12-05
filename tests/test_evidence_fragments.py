@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.memory.evidence import EvidenceRole
-from memforge.pipeline.evidence_fragments import (
+from memforge.evidence_role import EvidenceRole
+from memforge.source_structure.evidence_fragments import (
     EvidenceCandidateRange,
     EvidenceFragmentKind,
     FragmentCompilationError,
@@ -946,7 +946,7 @@ def test_complete_structural_units_keep_interpretation(content, kind):
 
 def test_changelog_descriptions_reuse_text_parser_without_splitting_tables():
     import json
-    from memforge.pipeline.evidence_fragments import canonical_record_field_ranges
+    from memforge.source_structure.evidence_fragments import canonical_record_field_ranges
     before = "Earlier summary.\n\n| Country | Approval |\n| --- | --- |\n| US | Two |"
     after = "Updated summary.\n\n| Country | Approval |\n| --- | --- |\n| US | One |"
     content = json.dumps({"created": "2026-09-08", "items": [

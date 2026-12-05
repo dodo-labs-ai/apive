@@ -1,5 +1,9 @@
 """The single default-deny access predicate, shared across every retrieval channel.
 
+Source Passages take the same predicate without the status list: a passage
+has its Source's visibility, owner and project, and is readable only from a
+Source the caller may read (``visible_passage_sql``).
+
 One definition, three projections: a SQL WHERE fragment for the relational and
 keyword channels, a Chroma where dict for the vector channel, and an in-process
 predicate for the post-fusion re-check and tests. A row is visible iff its
@@ -40,6 +44,8 @@ __all__ = [
     "readable_source_sql",
     "visible_chroma_where",
     "visible_entity_sql",
+    "visible_passage_chroma_where",
+    "visible_passage_sql",
     "visible_sql",
 ]
 
@@ -69,6 +75,63 @@ def visible_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
     parts.append(f"{alias}.status IN ({status_placeholders})")
     params.extend(statuses)
 
+    visibility, visibility_params = _visibility_sql(scope, alias)
+    parts.append(visibility)
+    params.extend(visibility_params)
+
+    readable_source, readable_source_params = readable_source_sql(scope, "source_access_source")
+    virtual_source_placeholders = ",".join("?" for _ in VIRTUAL_DOCUMENT_SOURCE_IDS)
+    parts.append(
+        f"""(
+            NOT EXISTS (
+                SELECT 1
+                FROM memory_sources source_access_support
+                WHERE source_access_support.memory_id = {alias}.id
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM memory_sources virtual_support
+                WHERE virtual_support.memory_id = {alias}.id
+                  AND virtual_support.source_id IN ({virtual_source_placeholders})
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM memory_sources source_access_support
+                JOIN sources source_access_source
+                  ON source_access_source.id = source_access_support.source_id
+                WHERE source_access_support.memory_id = {alias}.id
+                  AND {readable_source}
+            )
+        )"""
+    )
+    params.extend(sorted(VIRTUAL_DOCUMENT_SOURCE_IDS))
+    params.extend(readable_source_params)
+    return "(" + " AND ".join(parts) + ")", params
+
+
+def visible_passage_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
+    """Return (sql_fragment, params) admitting a Source Passage row the caller may read.
+
+    A passage has the access of its Source: the workspace and private branches
+    of ``visible_sql``, project narrowing included, and a Source the caller may
+    read. Passages have no lifecycle status, so ``allowed_statuses`` is not read.
+    """
+    visibility, params = _visibility_sql(scope, alias)
+    readable_source, readable_source_params = readable_source_sql(scope, "passage_source")
+    return (
+        f"""({visibility} AND EXISTS (
+            SELECT 1
+            FROM sources passage_source
+            WHERE passage_source.id = {alias}.source_id
+              AND {readable_source}
+        ))""",
+        [*params, *readable_source_params],
+    )
+
+
+def _visibility_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
+    """The workspace branch, narrowed in ``project`` mode, OR the caller's private branch when allowed."""
+    params: list[Any] = []
     if scope.scope_mode == "project":
         # Hard narrowing in project mode: the workspace branch admits a
         # candidate only when its project_key is the active project or
@@ -99,35 +162,7 @@ def visible_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
         params.append(Visibility.PRIVATE.value)
         params.append(scope.user_id)
 
-    parts.append("(" + " OR ".join(branches) + ")")
-    readable_source, readable_source_params = readable_source_sql(scope, "source_access_source")
-    virtual_source_placeholders = ",".join("?" for _ in VIRTUAL_DOCUMENT_SOURCE_IDS)
-    parts.append(
-        f"""(
-            NOT EXISTS (
-                SELECT 1
-                FROM memory_sources source_access_support
-                WHERE source_access_support.memory_id = {alias}.id
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM memory_sources virtual_support
-                WHERE virtual_support.memory_id = {alias}.id
-                  AND virtual_support.source_id IN ({virtual_source_placeholders})
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM memory_sources source_access_support
-                JOIN sources source_access_source
-                  ON source_access_source.id = source_access_support.source_id
-                WHERE source_access_support.memory_id = {alias}.id
-                  AND {readable_source}
-            )
-        )"""
-    )
-    params.extend(sorted(VIRTUAL_DOCUMENT_SOURCE_IDS))
-    params.extend(readable_source_params)
-    return "(" + " AND ".join(parts) + ")", params
+    return "(" + " OR ".join(branches) + ")", params
 
 
 def visible_entity_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
@@ -199,20 +234,39 @@ def visible_chroma_where(
     clauses.append({"status": {"$in": statuses}} if len(statuses) > 1
                    else {"status": statuses[0]})
 
-    workspace_branch: Mapping[str, Any] = {"visibility": Visibility.WORKSPACE.value}
-
-    if scope.include_private:
-        private_branch: Mapping[str, Any] = {
-            "$and": [
-                {"visibility": Visibility.PRIVATE.value},
-                {"owner_user_id": scope.user_id},
-            ]
-        }
-        clauses.append({"$or": [workspace_branch, private_branch]})
-    else:
-        clauses.append(workspace_branch)
-
+    clauses.append(_visibility_chroma_where(scope))
     return {"$and": clauses} if len(clauses) > 1 else clauses[0]
+
+
+def visible_passage_chroma_where(scope: AccessScope) -> Mapping[str, Any]:
+    """Return a Chroma where dict for passage vectors: visibility, narrowed to the projects of ``project`` mode.
+
+    Source readability lives only in relational storage, so the vector
+    channel re-checks every candidate it returns with ``visible_passage_sql``.
+    """
+    if scope.scope_mode != "project":
+        return _visibility_chroma_where(scope)
+    workspace: Mapping[str, Any] = {
+        "$and": [
+            {"visibility": Visibility.WORKSPACE.value},
+            {"project_key": {"$in": list(_project_mode_keys(scope))}},
+        ]
+    }
+    if not scope.include_private:
+        return workspace
+    return {"$or": [workspace, _private_chroma_branch(scope)]}
+
+
+def _visibility_chroma_where(scope: AccessScope) -> Mapping[str, Any]:
+    workspace_branch: Mapping[str, Any] = {"visibility": Visibility.WORKSPACE.value}
+    if not scope.include_private:
+        return workspace_branch
+    return {"$or": [workspace_branch, _private_chroma_branch(scope)]}
+
+
+def _private_chroma_branch(scope: AccessScope) -> Mapping[str, Any]:
+    """The caller's own private rows."""
+    return {"$and": [{"visibility": Visibility.PRIVATE.value}, {"owner_user_id": scope.user_id}]}
 
 
 def is_visible(

@@ -55,6 +55,7 @@ from memforge.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
 )
 from memforge.tool_client import API_UNAVAILABLE_ERROR, ToolClient
+from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, VECTOR_CORPORA
 from memforge.workspace_bindings import (
     WORKSPACE_SELECTION_REQUIRED_CODE,
     WorkspaceBindingError,
@@ -2152,7 +2153,7 @@ def memory_search(
     include_superseded: bool,
     workspace_id: str | None,
 ):
-    """Search MemForge memories."""
+    """Search MemForge source passages and memories."""
     time_range = (
         {k: v for k, v in {"date_type": date_type, "start_date": start_date, "end_date": end_date}.items() if v}
         if start_date or end_date
@@ -4104,7 +4105,7 @@ def maintenance_repair_indexes(ctx):
         from memforge.runtime import (
             DefaultRuntimeProvider,
             build_active_embedding_runtime,
-            memory_vector_indexes,
+            vector_indexes,
         )
         from memforge.vector_index_errors import ReindexInProgress
 
@@ -4115,7 +4116,7 @@ def maintenance_repair_indexes(ctx):
             # An installation with no index in use gets its first one here,
             # when its embedding model is known to answer.
             await ModelSettings(config, provider).vector_index(db)
-            indexes = memory_vector_indexes(provider, db, config)
+            indexes = vector_indexes(provider, db, config)
             index = None if indexes is None else await indexes.in_use()
             memory_collection = None if index is None else index.collection
             try:
@@ -4201,6 +4202,8 @@ _VECTOR_INDEX_STATUS_TEXT = {
     "awaiting_validation": "[yellow]waiting[/]: the embedding model has not passed a check yet",
     "not_configured": "[dim]no embedding model is configured[/]",
 }
+# What each corpus of the vector index holds, as the reindex command names it.
+_CORPUS_ITEMS = {MEMORY_CORPUS: "memories", PASSAGE_CORPUS: "passages"}
 
 
 @maintenance.command("reindex")
@@ -4208,14 +4211,14 @@ _VECTOR_INDEX_STATUS_TEXT = {
 @click.option("--apply", "mode", flag_value="apply", help="Rebuild the index and switch to it.")
 @click.pass_context
 def maintenance_reindex(ctx, mode: str):
-    """Rebuild the Memory vector index for the embedding model.
+    """Rebuild the vector index for the embedding model.
 
-    A rebuild embeds every searchable Memory into a new index, verifies it and
-    switches to it; the previous index is deleted afterwards. It is for an
-    embedding candidate that passed its check and waits for the index, or for
-    the embedding model in use when the index was built with another one.
-    While it runs no Source syncs and no Memory is changed; search keeps
-    answering from the previous index.
+    A rebuild embeds every searchable Memory and every Source Passage into a
+    new index, verifies it and switches to it; the previous index is deleted
+    afterwards. It is for an embedding candidate that passed its check and
+    waits for the index, or for the embedding model in use when the index was
+    built with another one. While it runs no Source syncs and no Memory or
+    passage is changed; search keeps answering from the previous index.
 
     --check, the default, changes nothing and asks no model. --apply checks
     an embedding model in use that has not passed a check yet before it
@@ -4227,6 +4230,7 @@ def maintenance_reindex(ctx, mode: str):
         from memforge.llm.providers import ModelConfigError
         from memforge.model_settings import ModelSettings
         from memforge.runtime import DefaultRuntimeProvider
+        from memforge.storage.adapters.sqlite import SqlitePassageStore
 
         config: AppConfig = ctx.obj["config"]
         settings = ModelSettings(config, DefaultRuntimeProvider())
@@ -4234,8 +4238,9 @@ def maintenance_reindex(ctx, mode: str):
         try:
             view = await settings.vector_index(db)
             searchable = await db.count_searchable_memories()
+            passages = await SqlitePassageStore(db).count()
             in_use = view.in_use
-            table = Table(title="Memory vector index", show_header=False)
+            table = Table(title="Vector index", show_header=False)
             table.add_column("Setting", style="bold")
             table.add_column("Value")
             table.add_row("Status", _VECTOR_INDEX_STATUS_TEXT[view.status])
@@ -4245,11 +4250,13 @@ def maintenance_reindex(ctx, mode: str):
                 model = (in_use["profile"] or {}).get("model_id", "unknown")
                 table.add_row(
                     "Index in use",
-                    f"{in_use['collection_name']} ({model}, {in_use['dimension']} dimensions"
+                    f"{in_use['collections'][MEMORY_CORPUS]['collection_name']} "
+                    f"({model}, {in_use['dimension']} dimensions"
                     + (", adopted" if in_use["adopted"] else "")
                     + ")",
                 )
             table.add_row("Searchable memories", str(searchable))
+            table.add_row("Source passages", str(passages))
             table.add_row(
                 "A rebuild would be for",
                 {
@@ -4274,8 +4281,8 @@ def maintenance_reindex(ctx, mode: str):
                     )
                 return 0
 
-            def progress(indexed: int, total: int) -> None:
-                console.print(f"  [dim]{indexed}/{total} memories embedded[/]")
+            def progress(corpus: str, indexed: int, total: int) -> None:
+                console.print(f"  [dim]{indexed}/{total} {_CORPUS_ITEMS[corpus]} embedded[/]")
 
             with _cancelling_on_sigterm() as termination:
                 try:
@@ -4297,9 +4304,15 @@ def maintenance_reindex(ctx, mode: str):
                     "The index in use is unchanged; run the command again.[/]"
                 )
                 return 1
+            collections = finished["collections"]
             console.print(
-                f"[green]The index was rebuilt: {finished['vector_count']} vectors "
-                f"in {finished['collection_name']}.[/]"
+                "[green]The index was rebuilt: "
+                + " and ".join(
+                    f"{collections[corpus]['vector_count']} {_CORPUS_ITEMS[corpus]} "
+                    f"in {collections[corpus]['collection_name']}"
+                    for corpus in VECTOR_CORPORA
+                )
+                + ".[/]"
             )
             return 0
         finally:

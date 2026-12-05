@@ -36,7 +36,7 @@ from memforge.models import (
 )
 from memforge.pipeline.source_projection_adapters import project_source_item
 from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.retrieval.search import SearchEngine
+from memforge.search_assembly import assemble_search_engine
 from memforge.server.source_admin_service import can_manage_source
 from memforge.storage.adapters.protocols import ActiveMemorySupportState
 from memforge.storage.database import Database
@@ -920,7 +920,7 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
                 RecordingCollection(),
                 audit_logger=audit_logger,
             )
-            return SearchEngine(
+            return assemble_search_engine(
                 relational=adapters.relational,
                 keyword=adapters.keyword,
                 vector=adapters.vector,

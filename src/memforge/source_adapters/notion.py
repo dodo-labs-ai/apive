@@ -20,6 +20,7 @@ from memforge.source_adapters.contracts import (
     MARKDOWN_STRUCTURAL_PROFILE,
     CanonicalRecordField,
     CanonicalRecordSchema,
+    RecordSection,
     canonical_record_profile,
 )
 
@@ -30,6 +31,7 @@ PROPERTIES_SCHEMA = CanonicalRecordSchema(
         CanonicalRecordField("/properties/*/name", contextual=True),
         CanonicalRecordField("/properties/*/value", nested_profile="plain-text"),
     ),
+    sections=(RecordSection(("/properties/*/value",), name="Properties"),),
 )
 CANONICAL_RECORD_SCHEMAS = {(PROPERTIES_SCHEMA.name, PROPERTIES_SCHEMA.version): PROPERTIES_SCHEMA}
 CURRENT_OBSERVATION_PROFILES = {

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from memforge.pipeline.evidence_fragments import build_revision_fragment_index
+from memforge.source_structure.evidence_fragments import build_revision_fragment_index
 from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext
 from memforge.pipeline.support_reading import EvidenceCorrespondence
@@ -40,7 +40,7 @@ def test_persisted_v1_evidence_is_readable_under_compatible_extension(case):
 @pytest.mark.parametrize('profile', ['markdown', 'plain'])
 def test_standard_text_duplicate_growth_authorizes_only_unique_material(profile):
     from tests.test_evidence_fragments import _revision, MARKDOWN_PROFILE, PLAIN_PROFILE
-    from memforge.pipeline.evidence_fragments import revision_changed_structural_ranges
+    from memforge.source_structure.evidence_fragments import revision_changed_structural_ranges
     fmt = MARKDOWN_PROFILE if profile == 'markdown' else PLAIN_PROFILE
     base = _revision('TBD\n\nRule A.\n', fmt)
     target = _revision('TBD\n\nRule A.\n\nTBD\n\nRule B.\n', fmt)

@@ -12,6 +12,7 @@ from pathlib import Path
 import chromadb
 import pytest
 
+from memforge.retrieval.hits import memories_in_item_order
 from memforge import runtime
 from memforge.config import AppConfig
 from memforge.llm.bindings import (
@@ -35,14 +36,15 @@ from memforge.model_settings import ModelSettings
 from memforge.models import DocumentRecord, Memory, content_hash
 from memforge.retrieval.vector_index import (
     STORED_VECTORS_COLLECTION,
-    collection_name_for,
     create_index_collection,
     delete_index_collection,
-    open_memory_vector_index,
+    index_collections,
+    open_vector_index,
     settle_memory_vector_index,
 )
 from memforge.runtime import DefaultRuntimeProvider
 from memforge.storage.adapters.sqlite import SqliteVectorStore
+from memforge.vector_corpora import MEMORY_CORPUS, collection_name_for
 from memforge.storage.database import Database
 from memforge.vector_index_errors import NoVectorIndex
 from tests.embedding_fixture import embedding_invocation, texts_transport
@@ -138,7 +140,7 @@ async def _vector_hits(db: Database, config: AppConfig, query: str = "unrelated 
     """Search with a query no keyword matches, so that every hit comes from the vector channel."""
     engine = await runtime.build_search_engine(db, config)
     result = await engine.search(query, top_k=5)
-    return [hit.memory_id for hit in result["results"]]
+    return [hit.memory_id for hit in memories_in_item_order(result["results"])]
 
 
 # -- The profile and its fingerprint ------------------------------------------------
@@ -250,15 +252,14 @@ def test_a_profile_says_whether_the_similarity_thresholds_were_tuned_on_its_mode
 # -- Storage: each index once, one in use -------------------------------------------
 
 
-def _record(profile: EmbeddingProfile, name: str, *, index_id: str, adopted: bool = False) -> dict:
+def _record(profile: EmbeddingProfile, *, index_id: str, adopted: bool = False) -> dict:
     return {
         "id": index_id,
         "fingerprint": profile.fingerprint,
-        "collection_name": name,
         "adopted": adopted,
         "dimension": profile.dimension,
         "profile": profile.fields(),
-        "vector_count": 0,
+        "collections": index_collections(profile.fingerprint, adopted=adopted),
     }
 
 
@@ -266,18 +267,18 @@ async def test_an_installation_has_at_most_one_index_in_use(db) -> None:
     first = IDENTITY_A.profile(3)
 
     assert await db.get_active_vector_index() is None
-    assert await db.record_active_vector_index(_record(first, "memories-first", index_id="first")) is True
-    assert await db.record_active_vector_index(_record(IDENTITY_B.profile(4), "memories-second", index_id="second")) is False
+    assert await db.record_active_vector_index(_record(first, index_id="first")) is True
+    assert await db.record_active_vector_index(_record(IDENTITY_B.profile(4), index_id="second")) is False
 
     in_use = await db.get_active_vector_index()
-    assert (in_use["id"], in_use["fingerprint"], in_use["collection_name"]) == ("first", first.fingerprint, "memories-first")
+    assert (in_use["id"], in_use["fingerprint"], in_use["collections"][MEMORY_CORPUS]["collection_name"]) == ("first", first.fingerprint, collection_name_for(MEMORY_CORPUS, first.fingerprint))
     assert (in_use["state"], in_use["adopted"], in_use["dimension"]) == ("active", False, 3)
     assert in_use["profile"] == first.fields()
     assert in_use["activated_at"] is not None
     with sqlite3.connect(db.db_path) as raw, pytest.raises(sqlite3.IntegrityError):
         raw.execute(
-            """INSERT INTO vector_indexes (id, fingerprint, collection_name, state, dimension, created_at)
-               VALUES ('forced', 'f', 'c', 'active', 3, '2026-10-14T00:00:00+00:00')"""
+            """INSERT INTO vector_indexes (id, fingerprint, state, dimension, created_at)
+               VALUES ('forced', 'f', 'active', 3, '2026-10-14T00:00:00+00:00')"""
         )
 
 
@@ -355,16 +356,16 @@ async def test_opening_returns_the_index_in_use_with_its_fingerprint(db, tmp_pat
     chroma_path = str(tmp_path / "chroma")
     profile = IDENTITY_A.profile(3)
 
-    assert await open_memory_vector_index(db, chroma_path) is None
+    assert await open_vector_index(db, chroma_path, MEMORY_CORPUS) is None
     assert not Path(chroma_path).exists()
     await settle_memory_vector_index(db, chroma_path, profile)
 
-    index = await open_memory_vector_index(db, chroma_path)
+    index = await open_vector_index(db, chroma_path, MEMORY_CORPUS)
     assert index.fingerprint == profile.fingerprint
-    assert index.name == collection_name_for(profile.fingerprint) == f"memories-{profile.fingerprint[:32]}"
+    assert index.name == collection_name_for(MEMORY_CORPUS, profile.fingerprint) == f"memories-{profile.fingerprint[:32]}"
     assert (index.dimension, index.adopted) == (3, False)
     assert index.collection.name == index.name
-    assert (await open_memory_vector_index(db, chroma_path)).collection is index.collection
+    assert (await open_vector_index(db, chroma_path, MEMORY_CORPUS)).collection is index.collection
 
 
 async def test_every_default_reader_and_writer_opens_the_index_through_the_one_function(
@@ -373,13 +374,13 @@ async def test_every_default_reader_and_writer_opens_the_index_through_the_one_f
     from memforge.retrieval import vector_index
 
     opened: list[str] = []
-    open_index = vector_index.open_memory_vector_index
+    open_index = vector_index.open_vector_index
 
-    async def recording(database, chroma_path):
+    async def recording(database, chroma_path, corpus):
         opened.append(chroma_path)
-        return await open_index(database, chroma_path)
+        return await open_index(database, chroma_path, corpus)
 
-    monkeypatch.setattr(vector_index, "open_memory_vector_index", recording)
+    monkeypatch.setattr(vector_index, "open_vector_index", recording)
     config = _config(tmp_path)
 
     await _write_memory(db, config, "mem-opened", "Deploy through the release pipeline")
@@ -411,10 +412,10 @@ async def test_an_installation_with_no_vectors_gets_a_new_index_directly(db, tmp
     profile = IDENTITY_A.profile(3)
     in_use = await db.get_active_vector_index()
     assert in_use["fingerprint"] == profile.fingerprint
-    assert in_use["collection_name"] == collection_name_for(profile.fingerprint)
+    assert in_use["collections"][MEMORY_CORPUS]["collection_name"] == collection_name_for(MEMORY_CORPUS, profile.fingerprint)
     assert in_use["adopted"] is False
-    assert _collection_names(config.storage.chroma_path) == [in_use["collection_name"]]
-    assert list(_stored_vectors(config.storage.chroma_path, in_use["collection_name"])) == ["mem-first"]
+    assert _collection_names(config.storage.chroma_path) == [in_use["collections"][MEMORY_CORPUS]["collection_name"]]
+    assert list(_stored_vectors(config.storage.chroma_path, in_use["collections"][MEMORY_CORPUS]["collection_name"])) == ["mem-first"]
     assert await _vector_hits(db, config) == ["mem-first"]
 
 
@@ -439,11 +440,14 @@ async def test_stored_vectors_of_the_models_length_are_adopted_where_they_are(db
     hits = await _vector_hits(db, config)
 
     in_use = await db.get_active_vector_index()
-    assert in_use["collection_name"] == STORED_VECTORS_COLLECTION
+    assert in_use["collections"][MEMORY_CORPUS]["collection_name"] == STORED_VECTORS_COLLECTION
     assert in_use["adopted"] is True
     assert in_use["fingerprint"] == IDENTITY_A.profile(3).fingerprint
-    assert in_use["vector_count"] == 1
-    assert _collection_names(config.storage.chroma_path) == [STORED_VECTORS_COLLECTION]
+    assert in_use["collections"][MEMORY_CORPUS]["vector_count"] == 1
+    # The search opened the adopted index's passage collection, which is created on first use.
+    assert _collection_names(config.storage.chroma_path) == sorted(
+        collection["collection_name"] for collection in in_use["collections"].values()
+    ) == [STORED_VECTORS_COLLECTION, "passages"]
     assert _stored_vectors(config.storage.chroma_path, STORED_VECTORS_COLLECTION) == {"mem-stored": [1.0, 1.0, 1.0]}
     assert hits == ["mem-stored"]
     assert models.texts == ["unrelated words only"]
@@ -508,7 +512,7 @@ async def test_a_memory_kept_before_any_embedding_model_is_embedded_by_the_first
         )
     kept_index = await db.get_active_vector_index()
     keyword_engine = await runtime.build_search_engine(db, config)
-    keyword_hits = [hit.memory_id for hit in (await keyword_engine.search("release pipeline", top_k=5))["results"]]
+    keyword_hits = [hit.memory_id for hit in memories_in_item_order((await keyword_engine.search("release pipeline", top_k=5))["results"])]
 
     config.llm.embedding_model = "embed-a"
     settings = ModelSettings(config, DefaultRuntimeProvider())
@@ -523,7 +527,7 @@ async def test_a_memory_kept_before_any_embedding_model_is_embedded_by_the_first
     assert keyword_hits == [memory_id]
     # An empty first index would leave the kept Memory without a vector for good.
     assert (waiting.status, waiting.reindex_target, waiting.in_use) == ("reindex_required", "active", None)
-    assert (finished["state"], finished["vector_count"]) == ("active", 1)
+    assert (finished["state"], finished["collections"][MEMORY_CORPUS]["vector_count"]) == ("active", 1)
     assert await _vector_hits(db, config) == [memory_id]
 
 
@@ -574,7 +578,7 @@ async def test_stored_vectors_can_be_rebuilt_for_a_model_that_has_not_been_check
 
     assert (before.status, before.reindex_target, before.in_use) == ("awaiting_validation", "active", None)
     assert asked_by_the_view == []
-    assert (finished["state"], finished["adopted"], finished["vector_count"]) == ("active", False, 1)
+    assert (finished["state"], finished["adopted"], finished["collections"][MEMORY_CORPUS]["vector_count"]) == ("active", False, 1)
     assert await _vector_hits(db, config) == ["mem-stored"]
 
 
@@ -614,8 +618,8 @@ async def test_search_answers_from_its_other_channels_while_the_index_belongs_to
         by_vector = await engine.search("unrelated words only", top_k=5)
         by_keyword = await engine.search("release pipeline", top_k=5)
 
-    assert by_vector["results"] == []
-    assert [hit.memory_id for hit in by_keyword["results"]] == ["mem-kept"]
+    assert memories_in_item_order(by_vector["results"]) == []
+    assert [hit.memory_id for hit in memories_in_item_order(by_keyword["results"])] == ["mem-kept"]
     assert engine.serves_another_index is True
     assert [record for record in caplog.records if record.levelname == "ERROR"] == []
     # An engine says once that its vector channel is off, however many searches it answers.
@@ -655,10 +659,10 @@ async def test_a_vector_write_for_another_model_is_refused_and_leaves_nothing_be
         await _write_memory(db, config, "mem-other-space", "A fact embedded by another model")
 
     assert await db.get_memory("mem-other-space") is None
-    assert list(_stored_vectors(config.storage.chroma_path, in_use["collection_name"])) == ["mem-kept"]
+    assert list(_stored_vectors(config.storage.chroma_path, in_use["collections"][MEMORY_CORPUS]["collection_name"])) == ["mem-kept"]
     config.llm.embedding_model = "embed-a"
     await _write_memory(db, config, "mem-other-space", "A fact embedded by another model")
-    assert sorted(_stored_vectors(config.storage.chroma_path, in_use["collection_name"])) == ["mem-kept", "mem-other-space"]
+    assert sorted(_stored_vectors(config.storage.chroma_path, in_use["collections"][MEMORY_CORPUS]["collection_name"])) == ["mem-kept", "mem-other-space"]
 
 
 @pytest.mark.parametrize(
@@ -738,7 +742,7 @@ async def test_index_repair_leaves_a_memory_unrepaired_when_the_model_is_not_the
     config = _config(tmp_path)
     await _write_memory(db, config, "mem-kept", "Deploy through the release pipeline")
     await db.insert_memory(_memory("mem-no-vector", "A fact that lost its vector"))
-    index = await open_memory_vector_index(db, config.storage.chroma_path)
+    index = await open_vector_index(db, config.storage.chroma_path, MEMORY_CORPUS)
     config.llm.embedding_model = "embed-c"
 
     result = await MemoryIndexRepairer(
@@ -854,9 +858,9 @@ async def test_the_search_engine_built_after_a_model_change_has_an_empty_cache(d
     second = await runtime.build_search_engine(db, config)
     await second.search("unrelated words only", top_k=5)
 
-    assert first._embedding is not second._embedding
+    assert first._embedder._embedding is not second._embedder._embedding
     assert models.models()[-2:] == ["openai/embed-a", "openai/embed-c"]
-    assert first._embedding.fingerprint != second._embedding.fingerprint
+    assert first._embedder._embedding.fingerprint != second._embedder._embedding.fingerprint
 
 
 async def test_a_store_with_no_index_in_use_reads_nothing_and_refuses_a_vector(db, tmp_path) -> None:
@@ -886,7 +890,7 @@ async def test_a_database_opened_read_only_without_an_index_record_has_no_index_
     try:
         assert await read_only.get_active_vector_index() is None
         assert await read_only.vector_reindex_running() is False
-        assert await open_memory_vector_index(read_only, str(tmp_path / "chroma")) is None
+        assert await open_vector_index(read_only, str(tmp_path / "chroma"), MEMORY_CORPUS) is None
     finally:
         await read_only.close()
 
@@ -912,7 +916,7 @@ def _embedding_health_once_checked(config: AppConfig, db: Database) -> dict:
 @pytest.mark.parametrize(
     ("stored_dimension", "vector_index", "collection", "adopted"),
     [
-        (None, "ready", collection_name_for(IDENTITY_A.profile(3).fingerprint), False),
+        (None, "ready", collection_name_for(MEMORY_CORPUS, IDENTITY_A.profile(3).fingerprint), False),
         (3, "ready", STORED_VECTORS_COLLECTION, True),
         (8, "reindex_required", None, None),
     ],
@@ -946,5 +950,5 @@ def test_a_starting_server_settles_the_index_of_an_installation_that_recorded_no
         assert in_use is None
         assert _collection_names(config.storage.chroma_path) == [STORED_VECTORS_COLLECTION]
     else:
-        assert (in_use["collection_name"], in_use["adopted"]) == (collection, adopted)
+        assert (in_use["collections"][MEMORY_CORPUS]["collection_name"], in_use["adopted"]) == (collection, adopted)
         assert in_use["fingerprint"] == IDENTITY_A.profile(3).fingerprint

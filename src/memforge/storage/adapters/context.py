@@ -52,3 +52,23 @@ class AccessScope:
                 f"AccessScope.scope_mode must be one of {sorted(_VALID_SCOPE_MODES)}, "
                 f"got {self.scope_mode!r}"
             )
+
+
+def allowed_search_statuses(include_superseded: bool = False) -> tuple[str, ...]:
+    """Memory statuses that ranked retrieval and listing show."""
+    return ("active", "superseded") if include_superseded else ("active",)
+
+
+def local_owner_scope(*, include_superseded: bool = False) -> AccessScope:
+    """The scope of the edition's fixed principal, for a read that names no caller.
+
+    The local owner sees workspace Memories and its own private ones; other
+    users' private Memories stay hidden (OSS ADR 0054).
+    """
+    return AccessScope(
+        user_id=LOCAL_DEV_USER_ID,
+        include_private=True,
+        allowed_statuses=allowed_search_statuses(include_superseded),
+        active_project=None,
+        scope_mode="project-first",
+    )

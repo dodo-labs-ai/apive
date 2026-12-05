@@ -7,11 +7,11 @@ import json
 from collections.abc import Sequence
 from dataclasses import replace
 
+from memforge.evidence_role import EvidenceRole
 from memforge.memory.evidence import (
     ActiveSupportEvidence,
     EvidencePartKind,
     EvidenceReference,
-    EvidenceRole,
     EvidenceUnit,
     MemoryUnitSupportAssertion,
     evidence_context_association_id,

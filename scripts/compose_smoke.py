@@ -371,17 +371,34 @@ def _read_memory(session: McpSession, state: State) -> str:
     if marker not in str(memory.get("content", "")):
         raise CheckFailed(f"get_memory {memory_id} does not hold the smoke record")
     found = session.tool("search", {"query": f"compose smoke record {marker}"})
-    if memory_id not in [result.get("memory_id") for result in found.get("results", [])]:
+    if memory_id not in _memory_ids(found.get("results", [])):
         raise CheckFailed(f"search does not find the smoke record {memory_id}")
     return memory_id
 
 
+def _memory_ids(results: list[dict]) -> list[str]:
+    """The Memories of search results in item order: a memory card's own, and those a passage card holds."""
+    memory_ids: list[str] = []
+    for result in results:
+        memories = result.get("memories", []) if result.get("kind") == "passage" else [result]
+        memory_ids.extend(str(memory.get("memory_id")) for memory in memories)
+    return memory_ids
+
+
 def _find_source_memory(session: McpSession) -> str:
+    """Find a synced memory, and read on from the first passage the search returns, as an agent does."""
     found = session.tool("search", {"query": SOURCE_QUERY})
     results = found.get("results", [])
-    if not results:
+    memory_ids = _memory_ids(results)
+    if not memory_ids:
         raise CheckFailed(f"MCP search for {SOURCE_QUERY!r} returned no memory")
-    return str(results[0].get("memory_id"))
+    passage = next((result for result in results if result.get("kind") == "passage"), None)
+    if passage is None:
+        raise CheckFailed(f"MCP search for {SOURCE_QUERY!r} returned no source passage")
+    read = session.tool("get_resource", {"url": passage.get("resource_url", "")})
+    if "error" in read or json.loads(read.get("text", "{}")).get("passage", {}).get("text") != passage.get("text"):
+        raise CheckFailed(f"get_resource does not read the passage {passage.get('resource_url')}: {read}")
+    return f"{memory_ids[0]}, and reads its first passage"
 
 
 def _list_source(session: McpSession, source_id: str) -> None:
@@ -770,7 +787,7 @@ def wait_for_sync(api: str, state: State, *, timeout: float, new_run: bool = Fal
 
 
 def search_source(api: str, state: State) -> str:
-    """A search limited to the source returns at least one of its memories."""
+    """A search limited to the source returns at least one of its passages or memories."""
     found = api_json(
         api,
         "POST",
@@ -779,8 +796,10 @@ def search_source(api: str, state: State) -> str:
     )
     results = found.get("results", [])
     if not results:
-        raise CheckFailed(f"searching the source for {SOURCE_QUERY!r} returned no memory")
-    return f"{len(results)} memories for {SOURCE_QUERY!r}; first: {_excerpt(str(results[0].get('summary') or results[0].get('content') or '').encode(), 90)}"
+        raise CheckFailed(f"searching the source for {SOURCE_QUERY!r} returned nothing")
+    first = results[0]
+    text = first["passage"]["text"] if first["kind"] == "passage" else first["summary"]
+    return f"{len(results)} results for {SOURCE_QUERY!r}; first {first['kind']}: {_excerpt(text.encode(), 90)}"
 
 
 # -- Quality snapshots --------------------------------------------------------------------------

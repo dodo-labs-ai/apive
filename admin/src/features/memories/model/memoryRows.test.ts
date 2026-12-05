@@ -38,27 +38,69 @@ describe("memory rows", () => {
   });
 
   test("from ranked search have no context and open the memory", () => {
-    const row = searchHitRow(
-      {
-        memory_id: "mem-hit",
-        memory_type: "procedure",
-        summary: "Clear the blocker hint first.",
-        relevance_score: 0.9,
-        corroborated_by: 1,
-        last_observed_at: "2026-09-29T08:00:00Z",
-        freshness: "current",
-        status: "pending_review",
-        relations: [makeRelation()],
-      },
-    );
+    const row = searchHitRow({
+      kind: "memory",
+      memory_id: "mem-hit",
+      memory_type: "procedure",
+      summary: "Clear the blocker hint first.",
+      relevance_score: 0.9,
+      corroborated_by: 1,
+      last_observed_at: "2026-09-29T08:00:00Z",
+      freshness: "current",
+      status: "pending_review",
+      relations: [makeRelation()],
+      score: 0.05,
+      contributions: [],
+    });
     expect(row).toMatchObject({
+      kind: "memory",
       id: "mem-hit",
       context: null,
       supportCount: 1,
       seenAt: "2026-09-29T08:00:00Z",
       target: "/memories/mem-hit",
+      relationHints: [{ kind: "conflicts", count: 1, target: "/memories/mem-hit" }],
     });
-    expect(row.relationHints).toEqual([{ kind: "conflicts", count: 1, target: "/memories/mem-hit" }]);
+  });
+});
+
+describe("passage rows", () => {
+  test("carry the passage and open each memory it holds", () => {
+    const row = searchHitRow({
+      kind: "passage",
+      passage: {
+        id: "psg-approvals",
+        source_id: "src-handbook",
+        title: "Confluence page\nTitle: Payroll handbook",
+        heading_path: ["Payroll", "Approvals"],
+        text: "A7 needs two approvers.",
+        document_time: "2026-11-28T09:12:00Z",
+        resource_url: "/api/v1/passages/psg-approvals/resource",
+      },
+      memories: [
+        {
+          memory_id: "mem-approvers",
+          memory_type: "convention",
+          summary: "A7 needs two approvers.",
+          relevance_score: 0.8,
+          corroborated_by: 1,
+          freshness: "current",
+          status: "active",
+          relations: [],
+        },
+      ],
+      score: 0.09,
+      contributions: [],
+    });
+    expect(row).toEqual({
+      kind: "passage",
+      id: "psg-approvals",
+      title: "Confluence page\nTitle: Payroll handbook",
+      headingPath: ["Payroll", "Approvals"],
+      text: "A7 needs two approvers.",
+      documentTime: "2026-11-28T09:12:00Z",
+      memories: [{ id: "mem-approvers", summary: "A7 needs two approvers.", target: "/memories/mem-approvers" }],
+    });
   });
 });
 

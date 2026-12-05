@@ -163,7 +163,7 @@ async def test_default_runtime_provider_uses_one_structured_client_seam_for_sear
     search_engine = await provider.build_search_engine(db, config)
     sync_runtime = await provider.build_sync_runtime(db, config)
 
-    assert search_engine._structured_llm_client is structured_client
+    assert search_engine.memories._reranker._client is structured_client
     assert sync_runtime.structured_llm_client is structured_client
     assert sync_runtime.memory_extractor.structured_llm_client is structured_client
     assert sync_runtime.memory_engine.structured_llm_client is structured_client

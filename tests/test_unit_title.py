@@ -16,7 +16,8 @@ import pytest
 
 from memforge.llm.structured import ChangeImpactWireResponse
 from memforge.memory.candidate_admission import admit_candidates
-from memforge.memory.evidence import ActiveSupportEvidence, EvidenceRole
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import ActiveSupportEvidence
 from memforge.models import ContentItem, NormalizedContent, RawContent, RawMemory
 from memforge.pipeline.extraction_requests import plan_extraction_requests
 from memforge.pipeline.memory_extractor import MemoryExtractor
@@ -35,7 +36,8 @@ from memforge.pipeline.support_reading import (
     plan_support_revision,
 )
 from memforge.pipeline.stored_document import reprocess_preview
-from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, render_unit_title, unit_title_block
+from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, unit_title_block
+from memforge.source_projection import render_unit_title
 from memforge.source_projection import (
     AnchorKind,
     DeltaAxis,

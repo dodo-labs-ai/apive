@@ -19,10 +19,8 @@ from memforge.llm.structured import (
     ProjectionFragmentMemoryExtractionResponse,
     StructuredLlmImage,
 )
-from memforge.memory.evidence import (
-    EvidencePartKind,
-    EvidenceRole,
-)
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind
 from memforge.models import DocumentRecord
 from memforge.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
 from memforge.pipeline.revision_assessment import RevisionAssessmentContext

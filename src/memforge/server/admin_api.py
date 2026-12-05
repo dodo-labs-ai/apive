@@ -209,7 +209,9 @@ from memforge.provenance import (
     source_unit_resource_path,
 )
 from memforge.release import installed_version
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.retrieval.contracts import MemoryQuery
+from memforge.retrieval.hits import PassageHit, SearchHit
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.intents import RankedRetrievalIntent
 from memforge.runtime import (
     DefaultRuntimeProvider,
@@ -287,6 +289,7 @@ from memforge.source_runs import (
 from memforge.storage.document_store import LocalDocumentStore
 from memforge.storage.recovery_points import RecoveryPoints, UpgradeError
 from memforge.storage.source_cleanup import SourceArtifactCleanupService
+from memforge.server.passage_api import PassageCardDetail, build_passage_router, passage_card_detail
 from memforge.server.review_admin_service import (
     QueuedMemoryReview, QueuedLifecycleReview, ReviewQueue,
     is_memory_review_stale, read_open_review_ids, read_review_queue, review_access_scope, review_is_visible,
@@ -1702,7 +1705,11 @@ class MemorySearchRequest(BaseModel):
 
 
 class MemorySearchResultDetail(BaseModel):
-    """One ranked Memory, as ``SearchResult`` (memforge.models) carries it."""
+    """One ranked Memory, as ``SearchResult`` (memforge.models) carries it.
+
+    ``relevance_score`` is the Memory's own ranking score; the order of a
+    result page is set by the item's ``score``.
+    """
 
     memory_id: str
     memory_type: str
@@ -1718,17 +1725,74 @@ class MemorySearchResultDetail(BaseModel):
     retrieval_evidence: dict[str, Any] | None = None
 
 
-class MemorySearchResponse(BaseModel):
-    """The search engine's result page.
+class ItemContributionDetail(BaseModel):
+    """One retrieval channel's share of an item's fusion score."""
 
-    The route leaves unset fields out, so a queryless listing and a ranked
-    search each keep their own shape: only a listing reports ``total_count``,
-    only a ranked search reports ``retrieval_intent``.
+    channel: str
+    rank: int
+    channel_weight: float
+    multiplier: float
+    weighted_score: float
+
+
+_ITEM_SCORE_DESCRIPTION = "Item-fusion score; sets the order."
+_ITEM_CONTRIBUTIONS_DESCRIPTION = "The retrieval channels that ranked the item, with what each added to its score."
+
+
+class MemoryHitDetail(MemorySearchResultDetail):
+    """A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence."""
+
+    kind: Literal["memory"]
+    score: float = Field(description=_ITEM_SCORE_DESCRIPTION)
+    contributions: list[ItemContributionDetail] = Field(description=_ITEM_CONTRIBUTIONS_DESCRIPTION)
+
+
+class PassageHitDetail(BaseModel):
+    """A Source Passage, with the Memories whose Evidence it holds, best ranked first."""
+
+    kind: Literal["passage"]
+    passage: PassageCardDetail
+    memories: list[MemorySearchResultDetail]
+    score: float = Field(description=_ITEM_SCORE_DESCRIPTION)
+    contributions: list[ItemContributionDetail] = Field(description=_ITEM_CONTRIBUTIONS_DESCRIPTION)
+
+
+SearchHitDetail = Annotated[MemoryHitDetail | PassageHitDetail, Field(discriminator="kind")]
+
+
+def _search_hit_detail(hit: SearchHit) -> MemoryHitDetail | PassageHitDetail:
+    """The response row of one search hit."""
+    contributions = _json_ready(hit.contributions)
+    if isinstance(hit, PassageHit):
+        return PassageHitDetail.model_validate({
+            "kind": "passage",
+            "passage": passage_card_detail(hit.passage),
+            "memories": _json_ready(hit.memories),
+            "score": hit.score,
+            "contributions": contributions,
+        })
+    return MemoryHitDetail.model_validate({
+        **_json_ready(hit.memory),
+        "kind": "memory",
+        "score": hit.score,
+        "contributions": contributions,
+    })
+
+
+class MemorySearchResponse(BaseModel):
+    """The search engine's result page: one row per item, best first.
+
+    A row is a Source Passage with the Memories whose Evidence it holds
+    (``kind`` ``passage``) or a Memory alone (``kind`` ``memory``); a queryless
+    listing returns Memory rows only. The route leaves unset fields out, so a
+    queryless listing and a ranked search each keep their own shape: only a
+    listing reports ``total_count``, only a ranked search reports
+    ``retrieval_intent``.
     """
 
     query_analysis: dict[str, Any]
     retrieval_intent: dict[str, str | None] | None = None
-    results: list[MemorySearchResultDetail]
+    results: list[SearchHitDetail]
     total_candidates: int
     total_count: int | None = None
     candidate_count_kind: Literal["exact", "windowed"]
@@ -5578,6 +5642,7 @@ def create_admin_app(
     document_router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
     source_artifact_router = APIRouter(prefix="/api/v1/source-artifacts", tags=["source-artifacts"])
     source_unit_router = APIRouter(prefix="/api/v1/source-units", tags=["source-units"])
+    passage_router = build_passage_router(get_db=get_db, get_config=get_config)
     memory_router = APIRouter(prefix="/api/v1/memories", tags=["memories"])
     relation_discovery_router = APIRouter(prefix="/api/v1/relation-discovery", tags=["relation-discovery"])
     review_router = APIRouter(prefix="/api/v1/memory-reviews", tags=["memory-reviews"])
@@ -6023,13 +6088,13 @@ def create_admin_app(
                 available = await db.list_searchable_source_ids_for_user(req.source_ids, user_id)
                 if any(source_id not in available for source_id in req.source_ids):
                     raise HTTPException(status_code=400, detail="unknown_or_unavailable_source_id")
-            result = await engine.list_recent_memories(
+            result = await engine.memories.list_recent_memories(
                 source_filter=(MemorySourceFilter(source_ids=tuple(req.source_ids)) if req.source_ids else None),
                 time_range=req.time_range.to_time_range(),
                 memory_types=req.memory_types,
                 page_size=req.page_size,
                 cursor=req.cursor,
-                request_scope=AccessScope(
+                scope=AccessScope(
                     user_id=user_id,
                     include_private=req.include_private,
                     allowed_statuses=("active",),
@@ -6054,8 +6119,14 @@ def create_admin_app(
         config: AppConfig = Depends(get_config),
         sync_service: SyncService = Depends(get_sync_service),
     ):
-        """Service-owned memory search used by local agent MCP proxies."""
-        from memforge.memory.lifecycle import allowed_search_statuses
+        """Rank the Source Passages and Memories the caller may see for one query.
+
+        Each result row is an item: a passage with the Memories whose
+        Evidence it holds, or a Memory alone. A query without words lists
+        Memories by the Source and time facets instead. Local agent MCP
+        proxies call this route.
+        """
+        from memforge.storage.adapters.context import allowed_search_statuses
         from memforge.storage.adapters.context import AccessScope
 
         try:
@@ -6087,17 +6158,21 @@ def create_admin_app(
             )
             result = await engine.search(
                 query=req.query,
-                memory_types=req.memory_types,
+                scope=scope,
+                memory=MemoryQuery(
+                    memory_types=tuple(req.memory_types or ()),
+                    entities=tuple(req.entities or ()),
+                    intent=req.intent,
+                ),
                 time_range=req.time_range.to_time_range() if req.time_range is not None else None,
-                entities=req.entities,
-                include_superseded=req.include_superseded,
                 top_k=req.top_k,
                 source_filter=(req.source_filter.to_source_filter() if req.source_filter is not None else None),
-                request_scope=scope,
                 offset=req.offset,
-                intent=req.intent,
             )
-            return _json_ready(result)
+            return {
+                **_json_ready({key: value for key, value in result.items() if key != "results"}),
+                "results": [_search_hit_detail(hit) for hit in result["results"]],
+            }
         except HTTPException:
             raise
         except Exception as e:
@@ -11109,6 +11184,7 @@ def create_admin_app(
     app.include_router(document_router)
     app.include_router(source_artifact_router)
     app.include_router(source_unit_router)
+    app.include_router(passage_router)
     app.include_router(memory_router)
     app.include_router(relation_discovery_router)
     app.include_router(review_router)

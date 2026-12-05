@@ -3432,6 +3432,40 @@
         "title": "ImageDocumentsResponse",
         "type": "object"
       },
+      "ItemContributionDetail": {
+        "description": "One retrieval channel's share of an item's fusion score.",
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "channel_weight": {
+            "title": "Channel Weight",
+            "type": "number"
+          },
+          "multiplier": {
+            "title": "Multiplier",
+            "type": "number"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "weighted_score": {
+            "title": "Weighted Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "channel",
+          "rank",
+          "channel_weight",
+          "multiplier",
+          "weighted_score"
+        ],
+        "title": "ItemContributionDetail",
+        "type": "object"
+      },
       "JiraSessionExpireRequest": {
         "properties": {
           "base_url": {
@@ -5177,6 +5211,124 @@
         "title": "MemoryEvidenceItemDetail",
         "type": "object"
       },
+      "MemoryHitDetail": {
+        "description": "A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence.",
+        "properties": {
+          "contributions": {
+            "description": "The retrieval channels that ranked the item, with what each added to its score.",
+            "items": {
+              "$ref": "#/components/schemas/ItemContributionDetail"
+            },
+            "title": "Contributions",
+            "type": "array"
+          },
+          "corroborated_by": {
+            "title": "Corroborated By",
+            "type": "integer"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "kind": {
+            "const": "memory",
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_observed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Observed At"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "memory_type": {
+            "title": "Memory Type",
+            "type": "string"
+          },
+          "relation_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relation Notice"
+          },
+          "relations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MemoryRelationDetail"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "relevance_score": {
+            "title": "Relevance Score",
+            "type": "number"
+          },
+          "repo_identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Identifier"
+          },
+          "retrieval_evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval Evidence"
+          },
+          "score": {
+            "description": "Item-fusion score; sets the order.",
+            "title": "Score",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "memory_type",
+          "summary",
+          "relevance_score",
+          "corroborated_by",
+          "freshness",
+          "status",
+          "kind",
+          "score",
+          "contributions"
+        ],
+        "title": "MemoryHitDetail",
+        "type": "object"
+      },
       "MemoryLifecycleResponse": {
         "properties": {
           "memory_id": {
@@ -6639,7 +6791,7 @@
         "type": "object"
       },
       "MemorySearchResponse": {
-        "description": "The search engine's result page.\n\nThe route leaves unset fields out, so a queryless listing and a ranked\nsearch each keep their own shape: only a listing reports ``total_count``,\nonly a ranked search reports ``retrieval_intent``.",
+        "description": "The search engine's result page: one row per item, best first.\n\nA row is a Source Passage with the Memories whose Evidence it holds\n(``kind`` ``passage``) or a Memory alone (``kind`` ``memory``); a queryless\nlisting returns Memory rows only. The route leaves unset fields out, so a\nqueryless listing and a ranked search each keep their own shape: only a\nlisting reports ``total_count``, only a ranked search reports\n``retrieval_intent``.",
         "properties": {
           "candidate_count_kind": {
             "enum": [
@@ -6672,7 +6824,21 @@
           },
           "results": {
             "items": {
-              "$ref": "#/components/schemas/MemorySearchResultDetail"
+              "discriminator": {
+                "mapping": {
+                  "memory": "#/components/schemas/MemoryHitDetail",
+                  "passage": "#/components/schemas/PassageHitDetail"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MemoryHitDetail"
+                },
+                {
+                  "$ref": "#/components/schemas/PassageHitDetail"
+                }
+              ]
             },
             "title": "Results",
             "type": "array"
@@ -6733,7 +6899,7 @@
         "type": "object"
       },
       "MemorySearchResultDetail": {
-        "description": "One ranked Memory, as ``SearchResult`` (memforge.models) carries it.",
+        "description": "One ranked Memory, as ``SearchResult`` (memforge.models) carries it.\n\n``relevance_score`` is the Memory's own ranking score; the order of a\nresult page is set by the item's ``score``.",
         "properties": {
           "corroborated_by": {
             "title": "Corroborated By",
@@ -7885,6 +8051,102 @@
           "ok"
         ],
         "title": "OkResponse",
+        "type": "object"
+      },
+      "PassageCardDetail": {
+        "description": "A Source Passage as a search result shows it.",
+        "properties": {
+          "document_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Time"
+          },
+          "heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Heading Path",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "resource_url": {
+            "description": "Reads this passage with links to the passages before and after it.",
+            "title": "Resource Url",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "title",
+          "heading_path",
+          "text",
+          "resource_url"
+        ],
+        "title": "PassageCardDetail",
+        "type": "object"
+      },
+      "PassageHitDetail": {
+        "description": "A Source Passage, with the Memories whose Evidence it holds, best ranked first.",
+        "properties": {
+          "contributions": {
+            "description": "The retrieval channels that ranked the item, with what each added to its score.",
+            "items": {
+              "$ref": "#/components/schemas/ItemContributionDetail"
+            },
+            "title": "Contributions",
+            "type": "array"
+          },
+          "kind": {
+            "const": "passage",
+            "title": "Kind",
+            "type": "string"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/MemorySearchResultDetail"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "passage": {
+            "$ref": "#/components/schemas/PassageCardDetail"
+          },
+          "score": {
+            "description": "Item-fusion score; sets the order.",
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "passage",
+          "memories",
+          "score",
+          "contributions"
+        ],
+        "title": "PassageHitDetail",
         "type": "object"
       },
       "ProjectCreateRequest": {
@@ -12131,7 +12393,7 @@
         "type": "object"
       },
       "VectorIndexRecordResponse": {
-        "description": "One physical Memory vector index.",
+        "description": "One physical vector index, as its Memory collection shows it.",
         "properties": {
           "activated_at": {
             "anyOf": [
@@ -12151,7 +12413,7 @@
             "type": "boolean"
           },
           "collection": {
-            "description": "The name of the collection that holds its vectors.",
+            "description": "The name of the collection that holds its Memory vectors.",
             "title": "Collection",
             "type": "string"
           },
@@ -12176,7 +12438,7 @@
             "description": "The Embedding Profile the index was built with."
           },
           "vector_count": {
-            "description": "The vectors the index holds now.",
+            "description": "The Memory vectors the index holds now.",
             "title": "Vector Count",
             "type": "integer"
           }
@@ -14834,7 +15096,7 @@
     },
     "/api/v1/memories/search": {
       "post": {
-        "description": "Service-owned memory search used by local agent MCP proxies.",
+        "description": "Rank the Source Passages and Memories the caller may see for one query.\n\nEach result row is an item: a passage with the Memories whose\nEvidence it holds, or a Memory alone. A query without words lists\nMemories by the Source and time facets instead. Local agent MCP\nproxies call this route.",
         "operationId": "search_memories_api_v1_memories_search_post",
         "requestBody": {
           "content": {
@@ -15761,7 +16023,7 @@
     },
     "/api/v1/model-settings/vector-index": {
       "get": {
-        "description": "Read the Memory vector index in use and the latest rebuild of it.",
+        "description": "Read the vector index in use and the latest rebuild of it.",
         "operationId": "read_vector_index_api_v1_model_settings_vector_index_get",
         "responses": {
           "200": {
@@ -16053,6 +16315,47 @@
         "summary": "Discover Models",
         "tags": [
           "model-settings"
+        ]
+      }
+    },
+    "/api/v1/passages/{passage_id}/resource": {
+      "get": {
+        "description": "Read one Source Passage the caller may read, with links to the passages before and after it.\n\nThe neighbours are the passages next to it in its Observation revision.\nA revision still stored by an older passage compiler has no neighbours\nto link until it is compiled again. A passage the caller cannot read,\nor a datastore that keeps no passages, is indistinguishable from a\nmissing passage.",
+        "operationId": "get_passage_resource_api_v1_passages__passage_id__resource_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "passage_id",
+            "required": true,
+            "schema": {
+              "title": "Passage Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Passage Resource",
+        "tags": [
+          "passages"
         ]
       }
     },

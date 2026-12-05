@@ -2,7 +2,7 @@ from memforge.models import (
     SHARED_PROJECT_KEY,
     Visibility,
 )
-from memforge.retrieval.access_predicate import (
+from memforge.storage.access_predicate import (
     is_visible,
     visible_chroma_where,
     visible_sql,

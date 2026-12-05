@@ -1,37 +1,41 @@
-"""Stand-ins for the Memory vector index the default runtime opens."""
+"""Stand-ins for the vector index the default runtime opens."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from memforge.retrieval import vector_index
-from memforge.retrieval.vector_index import MemoryVectorIndex
+from memforge.retrieval.vector_index import VectorCollection
+from memforge.vector_corpora import MEMORY_CORPUS
 
 
 def use_collection_as_index(monkeypatch, collection: Any, *, fingerprint: str | None = None) -> list[str]:
-    """Make ``collection`` the Memory vector index in use for every database.
+    """Make ``collection`` the Memory collection of the vector index in use for every database.
 
-    Whoever opens the index gets this collection, bound to ``fingerprint``;
-    without one it is bound to no embedding model and takes any vector.
-    Returns the list the Chroma path of every opening is recorded in.
+    Whoever opens the Memory collection gets this collection, bound to
+    ``fingerprint``; without one it is bound to no embedding model and takes
+    any vector. No other corpus has an index. Returns the list the Chroma path
+    of every opening of the Memory collection is recorded in.
     """
     opened: list[str] = []
 
-    async def open_index(_db: Any, chroma_path: str) -> MemoryVectorIndex:
+    async def open_index(_db: Any, chroma_path: str, corpus: str) -> VectorCollection | None:
+        if corpus != MEMORY_CORPUS:
+            return None
         opened.append(chroma_path)
-        return MemoryVectorIndex(collection=collection, fingerprint=fingerprint)
+        return VectorCollection(collection=collection, fingerprint=fingerprint)
 
-    monkeypatch.setattr(vector_index, "open_memory_vector_index", open_index)
+    monkeypatch.setattr(vector_index, "open_vector_index", open_index)
     return opened
 
 
 def use_no_index(monkeypatch) -> None:
-    """Leave every database without a Memory vector index in use, whatever it records."""
+    """Leave every database without a vector index in use, whatever it records."""
 
-    async def open_index(_db: Any, _chroma_path: str) -> None:
+    async def open_index(_db: Any, _chroma_path: str, _corpus: str) -> None:
         return None
 
-    monkeypatch.setattr(vector_index, "open_memory_vector_index", open_index)
+    monkeypatch.setattr(vector_index, "open_vector_index", open_index)
 
 
 class EmbeddingModels:

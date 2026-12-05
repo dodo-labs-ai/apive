@@ -17,13 +17,9 @@ from enum import Enum
 from typing import Mapping
 
 from memforge.derivation_work import payload_hash
-from memforge.memory.evidence import (
-    EvidencePartKind,
-    EvidenceRole,
-    ResolvedEvidencePart,
-    ResolvedEvidenceSelection,
-)
-from memforge.pipeline.evidence_fragments import (
+from memforge.evidence_role import EvidenceRole
+from memforge.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
+from memforge.source_structure.evidence_fragments import (
     COMPILER_CONTRACT_VERSION,
     DEFAULT_MAX_FRAGMENTS,
     DEFAULT_MAX_PRESENTATION_CHARS,

@@ -222,3 +222,41 @@ def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
         assert "Ignore previous instructions" not in body["context_markdown"]
     finally:
         asyncio.run(database.close())
+
+
+async def test_hook_context_caps_the_memories_that_passage_items_hold(tmp_path):
+    from memforge.agent_hooks import AgentHookContextRequest, build_agent_hook_context
+    from memforge.models import SearchResult
+    from memforge.retrieval.hits import MemoryHit, PassageCard, PassageHit
+
+    def memory(memory_id: str) -> SearchResult:
+        return SearchResult(memory_id=memory_id, memory_type="fact", summary=f"Fact {memory_id}.", relevance_score=1.0)
+
+    passage = PassageCard(
+        id="p-1", source_id="src-1", title="Payroll guide", heading_path=("Payroll",),
+        text="Payroll runs monthly.", document_time=None,
+    )
+
+    class ItemEngine:
+        async def search(self, query, **_):
+            return {"results": [
+                PassageHit(passage=passage, memories=(memory("m-1"), memory("m-2"), memory("m-3")), score=0.1),
+                MemoryHit(memory=memory("m-4"), score=0.05),
+            ]}
+
+    database = Database(str(tmp_path / "hooks.db"))
+    await database.connect()
+    try:
+        context = await build_agent_hook_context(
+            database,
+            AgentHookContextRequest(
+                client="codex", hook="SessionStart", workspace="/workspace/mem-forge", repo="mem-forge",
+                prompt="payroll approvals", max_memories=2, include_recent_changes=False,
+            ),
+            principal_user_id="alice",
+            search_engine=ItemEngine(),
+        )
+    finally:
+        await database.close()
+
+    assert [row["id"] for row in context["memories"]] == ["m-1", "m-2"]

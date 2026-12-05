@@ -58,7 +58,7 @@ from memforge.source_projection import (
     SourceUnitRevision,
 )
 from memforge.source_artifacts import SourceArtifactRevision
-from memforge.retrieval.filters import MemorySourceFilter, MemoryTimeRange
+from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
 from memforge.retrieval.query_plan import MetadataLexicalQueryPlan
 from memforge.source_activity import SourceActivityLease
 from memforge.storage.adapters.context import AccessScope
@@ -937,6 +937,110 @@ class RelationalStore(Protocol):
         released Sources. Reserved keys (SHARED, UNSORTED) raise
         `ValueError`.
         """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class RangeRef:
+    """A position in one Observation revision: the start of an Evidence reference's range.
+
+    ``range_start`` is ``None`` for a reference with no range.
+    """
+
+    observation_revision_id: str
+    range_start: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PassageRecord:
+    """One stored Source Passage, with the Unit title it is indexed under."""
+
+    id: str
+    source_id: str
+    source_unit_id: str
+    observation_id: str
+    observation_revision_id: str
+    ordinal: int
+    title: str
+    heading_path: tuple[str, ...]
+    body: str
+    document_time: str | None
+    visibility: str
+    owner_user_id: str | None
+    project_key: str
+
+
+@runtime_checkable
+class PassageStore(Protocol):
+    """The reads of Source Passages that search makes, each under the caller's scope.
+
+    Only each adapter's own transactions write passages; no write is part of
+    this protocol.
+    """
+
+    async def search_bm25(
+        self,
+        query: str,
+        scope: AccessScope,
+        *,
+        source_filter: MemorySourceFilter | None,
+        time_range: MemoryTimeRange | None,
+        limit: int,
+    ) -> list[tuple[str, float]]:
+        """Rank the passages the caller may read by BM25 over title, heading path and body, best first.
+
+        The query's words are matched any-of. The Source and time facets apply
+        before the limit; a facet a passage does not carry (a repository, or
+        the Memory update time) admits no passage.
+        """
+        ...
+
+    async def get_many(
+        self,
+        passage_ids: Sequence[str],
+        scope: AccessScope,
+        *,
+        source_filter: MemorySourceFilter | None = None,
+        time_range: MemoryTimeRange | None = None,
+    ) -> dict[str, PassageRecord]:
+        """The passages of ``passage_ids`` the caller may read and the facets admit, by id."""
+        ...
+
+    async def passages_for_ranges(self, refs: Sequence[RangeRef], scope: AccessScope) -> dict[RangeRef, str]:
+        """The passage each position falls in, among the passages the caller may read.
+
+        A position maps to the passage whose range contains it, the first piece
+        where pieces of one unit share a range; else to the passage whose range
+        starts next after it; else to the revision's first passage. A reference
+        with no range maps to the first passage. A revision with no stored
+        passages, because it is not current, maps nothing.
+        """
+        ...
+
+
+@runtime_checkable
+class PassageVectorStore(Protocol):
+    """The passage collection of the vector index in use, as search reads it."""
+
+    async def query(
+        self,
+        embedding: Sequence[float],
+        scope: AccessScope,
+        limit: int,
+        *,
+        source_filter: MemorySourceFilter | None,
+        time_range: MemoryTimeRange | None,
+    ) -> list[tuple[str, float]]:
+        """The passages nearest ``embedding`` that the caller's visibility, project mode and facets admit, best first.
+
+        Every bound applies before ``limit``, by the rules of ``PassageStore.search_bm25``.
+        Source readability is not applied here; the caller checks every
+        candidate against relational truth.
+        """
+        ...
+
+    async def get_embeddings(self, passage_ids: Sequence[str]) -> dict[str, list[float]]:
+        """The stored vectors of ``passage_ids``; a passage without a vector is left out."""
         ...
 
 
