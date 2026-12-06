@@ -12,13 +12,23 @@ what the write queued, and makes the passage's vector match it:
 
 A slice embeds the texts of all its passages in one background Embedding
 Runtime call, which sends them as parallel requests under the endpoint's
-adaptive in-flight limit, and writes their vectors together. A failure one
-text can cause, such as the provider rejecting an input, or a deadline that
-fewer texts at a time would meet, delivers the slice again one passage at a
-time, so it fails only its own work. A failure of the provider itself
-(unreachable, throttling past the deadline, a server error) fails the
-slice's work as a whole, with no request per passage; met while delivering
-one passage at a time, it fails the passages left the same way.
+adaptive in-flight limit, and writes their vectors together. A failure
+then falls in one of three kinds:
+
+- one text can cause it, such as the provider refusing an input, or the
+  slice's deadline, which fewer texts at a time may meet: the slice is
+  delivered again one passage at a time, so each passage fails only its own
+  work;
+- the endpoint takes no request now: it is unreachable, throttling, or
+  refuses the credential or the model. The work waits, with no attempt
+  counted against it, since no passage is at fault;
+- any other failure of the provider, such as a server error, fails the
+  slice's work as a whole, with no request per passage.
+
+Met while delivering one passage at a time, a failure of either of the last
+two kinds ends the slice the same way for the passages left. A single
+passage's deadline counts as the last kind there: one text cannot be split
+further.
 
 The work of a passage that a write queues again while the drain works on it
 stays pending, so the next slice delivers the newer state. While no index can
@@ -31,7 +41,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from memforge.llm.embedding import (
     EmbeddingDeadlineExceeded,
@@ -63,6 +73,12 @@ PASSAGE_VECTOR_BATCH_SIZE = 100
 PASSAGE_VECTOR_MAX_ATTEMPTS = 5
 _RETRY_BASE_SECONDS = 5
 _RETRY_MAX_SECONDS = 300
+# Statuses with which a provider refuses one input: a malformed, too large or
+# unprocessable text.
+_TEXT_REFUSED_STATUSES = frozenset({400, 413, 422})
+# Statuses with which an endpoint takes no request now, whatever its texts:
+# the credential or the model is refused, or the endpoint is throttling.
+_ENDPOINT_REFUSED_STATUSES = frozenset({401, 403, 404, 429, 503})
 
 
 def passage_vector_metadata(item: PassageVectorItem) -> dict[str, str]:
@@ -111,7 +127,13 @@ class PassageVectorDelivery:
             # The slice waits, with no attempt counted.
             return PassageVectorDeliveryResult(error_types=(type(exc).__name__,))
         except Exception as exc:
-            if _one_text_can_cause(exc):
+            if _endpoint_takes_no_request(exc):
+                logger.warning(
+                    "Passage vector slice waits for the embedding endpoint error_type=%s status=%s tasks=%d",
+                    type(exc).__name__, exc.status_code, len(tasks),
+                )
+                return PassageVectorDeliveryResult(error_types=(type(exc).__name__,))
+            if _one_text_can_cause(exc) or isinstance(exc, EmbeddingDeadlineExceeded):
                 return await self._deliver_each(tasks, items, read_at=read_at)
             logger.warning("Passage vector slice failed error_type=%s tasks=%d", type(exc).__name__, len(tasks))
             for task in tasks:
@@ -186,8 +208,11 @@ class PassageVectorDelivery:
                     failed += 1
                     await self._fail(task, exc, read_at=read_at)
                     continue
-                # The provider itself failed: the passages left would fail
-                # alike, so they fail without a request each.
+                if _endpoint_takes_no_request(exc):
+                    # The passages left wait for the endpoint, as a slice does.
+                    break
+                # The provider itself failed, for one text too: the passages
+                # left would fail alike, so they fail without a request each.
                 for left in tasks[index:]:
                     await self._fail(left, exc, read_at=read_at)
                 failed += len(tasks) - index
@@ -205,21 +230,21 @@ class PassageVectorDelivery:
 
 
 def _one_text_can_cause(exc: Exception) -> bool:
-    """Whether a slice's failure may come from one of its texts, so that fewer texts at a time can succeed."""
+    """Whether a failure may come from one passage's text or write, so that the other passages can succeed."""
     if isinstance(exc, EmbeddingProviderError):
-        status = exc.status_code
-        return (
-            not exc.unreachable
-            and not exc.parameter_refused
-            and status is not None
-            and 400 <= status < 500
-            and status not in (408, 409, 429)
-        )
-    if isinstance(exc, (InvalidEmbeddingResponse, EmbeddingDeadlineExceeded)):
+        return exc.status_code in _TEXT_REFUSED_STATUSES
+    if isinstance(exc, InvalidEmbeddingResponse):
         return True
     # A failure outside the embedding model, such as writing a vector, may be
     # one passage's too; no embedding model at all is none of them.
     return not isinstance(exc, EmbeddingError)
+
+
+def _endpoint_takes_no_request(exc: Exception) -> TypeGuard[EmbeddingProviderError]:
+    """Whether the embedding endpoint refuses every request now, so that no passage is at fault."""
+    return isinstance(exc, EmbeddingProviderError) and (
+        exc.unreachable or exc.status_code in _ENDPOINT_REFUSED_STATUSES
+    )
 
 
 def _stored_embedding(stored: dict[str, Any] | None, text_hash: str) -> Any | None:

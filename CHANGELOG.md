@@ -34,6 +34,8 @@
   throttled requests do not return together. Search queries never wait behind
   background work. The passage vector backlog embeds a slice of passages in
   one call, so it clears many times faster than one request per passage.
+  While the endpoint takes no request (unreachable, throttling, or refusing
+  the key or the model), the backlog waits without using up its attempts.
 
 - Passage keyword search splits a query into words as the passage index
   does, so `foo_bar` finds passages with `foo` or `bar`, and every word of the
