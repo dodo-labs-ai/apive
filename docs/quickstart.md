@@ -474,6 +474,29 @@ place: the environment when it sets `APIVE_API_URL`, otherwise the `[apive]`
 table of Codex's `config.toml`. A token set in one place never goes to the
 other place's URL.
 
+### Other MCP clients
+
+Any MCP client that starts a stdio server can use the same memory tools
+through [`apive-mcp`](https://pypi.org/project/apive-mcp/), the plugins' MCP
+server packaged alone with no dependencies beyond Python:
+
+```json
+{
+  "mcpServers": {
+    "apive": {
+      "command": "uvx",
+      "args": ["apive-mcp"],
+      "env": { "APIVE_API_URL": "http://127.0.0.1:8765" }
+    }
+  }
+}
+```
+
+It reads `APIVE_API_URL`, `APIVE_API_TOKEN` and `APIVE_EDITION` as the plugins
+do, and records what it saves as written by `mcp`. It adds no usage guidance at
+session start; that comes with the Codex and Claude Code plugins only. Workspace
+selection works as below when the client offers MCP roots.
+
 MCP offers `list_workspaces`; every other tool accepts an optional
 `workspace_id`. Installed clients resolve a user-confirmed local project
 binding and send it as an explicit selector. Omission is safe only when exactly

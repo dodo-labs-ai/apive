@@ -1464,7 +1464,7 @@ class MemoryCreateRequest(BaseModel):
     content: str = Field(min_length=1)
     provenance: str = Field(min_length=1)
     memory_type: Literal["fact", "decision", "convention", "procedure"] = "fact"
-    client: Literal["codex", "claude-code"] = "codex"
+    client: Literal["codex", "claude-code", "mcp"] = "codex"
     repo_identifier: str | None = None
     idempotency_key: str | None = None
 

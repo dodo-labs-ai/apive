@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "apive-mcp"
+version = "0.3.0b1"
+description = "Apive's memory tools for any MCP client, over stdio"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+apive-mcp = "apive_mcp:main"
+
+[project.urls]
+Homepage = "https://apive.dev"
+Repository = "https://github.com/dodo-labs-ai/apive"
+Issues = "https://github.com/dodo-labs-ai/apive/issues"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]
+only-include = ["src"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md"]

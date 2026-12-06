@@ -4454,7 +4454,8 @@
             "default": "codex",
             "enum": [
               "codex",
-              "claude-code"
+              "claude-code",
+              "mcp"
             ],
             "title": "Client",
             "type": "string"

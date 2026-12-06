@@ -4592,7 +4592,7 @@ export interface components {
              * @default codex
              * @enum {string}
              */
-            client: "codex" | "claude-code";
+            client: "codex" | "claude-code" | "mcp";
             /** Content */
             content: string;
             /** Idempotency Key */

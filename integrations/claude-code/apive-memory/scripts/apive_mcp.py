@@ -98,7 +98,7 @@ SERVER_INSTRUCTIONS = (
     "to the service. Workspace selection is request-scoped through the optional workspace_id "
     "tool parameter or a user-confirmed local project binding."
 )
-AGENT_CLIENT_VALUES = ["claude-code", "codex"]
+AGENT_CLIENT_VALUES = ["claude-code", "codex", "mcp"]
 RANKED_RETRIEVAL_INTENTS = ["general_hybrid", "known_item", "relationship"]
 ROOTS_LIST_REQUEST_ID = "apive-roots-list-1"
 CURRENT_REPO_ONLY_DISABLED_ERROR = (
@@ -1649,7 +1649,7 @@ def _mcp_client() -> str:
     value = os.getenv("APIVE_MCP_CLIENT", "").strip()
     if value in AGENT_CLIENT_VALUES:
         return value
-    return "codex"
+    return "mcp"
 
 
 def _record_client_capabilities(message: dict[str, Any]) -> None:
