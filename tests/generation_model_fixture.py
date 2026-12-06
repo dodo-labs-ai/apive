@@ -33,4 +33,4 @@ def assume_generation_model(monkeypatch: Any) -> None:
     async def available(self: SyncService) -> bool:
         return True
 
-    monkeypatch.setattr(SyncService, "generation_model_available", available)
+    monkeypatch.setattr(SyncService, "sync_model_available", available)

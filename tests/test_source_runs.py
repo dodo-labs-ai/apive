@@ -22,7 +22,7 @@ from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, RE
 from apive.models import SyncState
 from apive.pipeline.collection_family import collection_family_class
 from apive.release import current_release
-from apive.runtime import SourceSyncBoundaryError, SyncService
+from apive.runtime import DefaultRuntimeProvider, SourceSyncBoundaryError, SyncService
 from apive.source_activity import SourceCollectionJobActive, SourceSyncRunActive
 from apive.source_item_failures import SourceItemFailure
 from apive.source_runs import (
@@ -448,14 +448,21 @@ async def test_the_job_route_starts_a_sync_job_as_the_sync_route_does(db, tmp_pa
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "execution_device_required")
 
 
+class _DerivingProvider(DefaultRuntimeProvider):
+    """A runtime provider whose derivation needs a generation model, as the Memory module's does."""
+
+    def sync_needs_generation_model(self) -> bool:
+        return True
+
+
 async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_model(db) -> None:
     # Refusing it would only send the device to acquire again; the worker ends the run instead.
     from apive.local_agent.source_contract import local_agent_source_config_revision
 
     source = await _device_wiki(db)
     await _synced(db, source["id"])
-    service = SyncService(db, AppConfig())
-    assert not await service.generation_model_available()
+    service = SyncService(db, AppConfig(), runtime_provider=_DerivingProvider())
+    assert not await service.sync_model_available()
 
     run = await service.enqueue_reprocess(
         source["id"],

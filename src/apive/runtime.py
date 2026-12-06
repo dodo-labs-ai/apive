@@ -142,12 +142,14 @@ LOCAL_AGENT_TRIGGER = "local_agent"
 
 
 class GenerationModelUnavailable(RuntimeError):
-    """Raised when a sync would run while no generation model can be called.
+    """Raised when a sync would run while its derivation needs a generation model and none can be called.
 
-    A run writes Memories with the generation model, so without one it would
-    read every Document and keep nothing. A run is therefore not started, and
-    one that has started, including the processing of what a local agent has
-    already collected, ends at once for this one reason.
+    A derivation that writes with the generation model would read every
+    Document and keep nothing without one. Such a run is therefore not
+    started, and one that has started, including the processing of what a
+    local agent has already collected, ends at once for this one reason. A
+    runtime provider whose sync derives nothing (the open-source edition)
+    never raises it (:func:`sync_needs_generation_model`).
     """
 
     code = GENERATION_MODEL_UNAVAILABLE
@@ -393,6 +395,26 @@ def passage_store(provider: object, db: "Database", config: AppConfig) -> Passag
     if isinstance(provider, PassageStoreProvider):
         return provider.passage_store(db, config)
     return None
+
+
+@runtime_checkable
+class GenerationModelSyncProvider(Protocol):
+    """A runtime provider whose sync derives with the generation model (OSS ADR 0062).
+
+    A sync of the open-source edition records Source Projections and Source
+    Passages, which need no generation model. A provider whose derivation
+    consumer calls one says so, and its runs then start only while one can
+    be called.
+    """
+
+    def sync_needs_generation_model(self) -> bool: ...
+
+
+def sync_needs_generation_model(provider: object) -> bool:
+    """Whether ``provider``'s sync runs need a generation model; none without the method."""
+    if isinstance(provider, GenerationModelSyncProvider):
+        return provider.sync_needs_generation_model()
+    return False
 
 
 @runtime_checkable
@@ -1623,7 +1645,7 @@ class SourceSyncWorker:
                 raise SourceSyncBoundaryError("local-agent sync run is missing its input generation boundary")
 
             runtime = await self._build_runtime()
-            if runtime.structured_llm_client is None:
+            if runtime.structured_llm_client is None and sync_needs_generation_model(self.runtime_provider):
                 return await self._end_run_without_generation_model(run, source)
             self._module_runtime = runtime
             if run.source_activity is None:
@@ -1902,13 +1924,19 @@ class SyncService:
         task = self.tasks.get(source_id)
         return bool(task and not task.done())
 
-    async def generation_model_available(self) -> bool:
-        """Whether a run started now could call a generation model: one is set up with a usable credential."""
+    async def sync_model_available(self) -> bool:
+        """Whether a run started now has the models it needs.
+
+        A run needs a generation model, set up with a usable credential, only
+        where the runtime provider's derivation calls one.
+        """
+        if not sync_needs_generation_model(self.runtime_provider):
+            return True
         return await resolve_active_invocation(self.db, self.config, "generation") is not None
 
-    async def require_generation_model(self) -> None:
-        """Refuse to start a run while no generation model can be called (:class:`GenerationModelUnavailable`)."""
-        if not await self.generation_model_available():
+    async def require_sync_model(self) -> None:
+        """Refuse to start a run that lacks the generation model it needs (:class:`GenerationModelUnavailable`)."""
+        if not await self.sync_model_available():
             raise GenerationModelUnavailable()
 
     async def ensure_source_can_sync(self, source_id: str) -> dict:
@@ -1950,7 +1978,8 @@ class SyncService:
         retries every failed Document of the Source; a local agent's sync
         carries that intent from the job a person requested.
 
-        A run starts only while a generation model can be called. A
+        Where the provider's derivation needs a generation model, a run starts
+        only while one can be called (:meth:`require_sync_model`). A
         ``local_agent`` run processes what its job already collected, so it is
         queued regardless and the worker ends it if there is still no model:
         refusing it would only send the agent to collect again.
@@ -1959,7 +1988,7 @@ class SyncService:
         if input_snapshot_id is None and retry_run_id is None and source_collection_operation(source) is not None:
             raise SourceSyncBoundaryError(f"Source {source_id} is collected on a device; its job starts its run")
         if trigger != LOCAL_AGENT_TRIGGER:
-            await self.require_generation_model()
+            await self.require_sync_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
             raise ValueError("source config revision changed before sync enqueue")
         effective_config_revision = source_config_revision or (
@@ -1997,8 +2026,8 @@ class SyncService:
         is refused while another run of the Source is pending or running
         (:class:`~apive.source_activity.SourceSyncRunActive`).
 
-        A reprocess starts only while a generation model can be called. One a
-        device acquired processes what its job already acquired, so it is
+        Where the provider's derivation needs a generation model, a reprocess
+        starts only while one can be called. One a device acquired processes what its job already acquired, so it is
         queued regardless and the worker ends it if there is still no model:
         refusing it would only send the device to acquire again.
         """
@@ -2006,7 +2035,7 @@ class SyncService:
         if input_snapshot_id is None:
             if source_runs_on_device(source):
                 raise SourceSyncBoundaryError(f"device Source {source_id} is reprocessed by its device's job")
-            await self.require_generation_model()
+            await self.require_sync_model()
         if source_config_revision is not None and source_config_revision != local_agent_source_config_revision(source):
             raise ValueError("source config revision changed before sync enqueue")
         return await self.db.enqueue_source_sync_run(
