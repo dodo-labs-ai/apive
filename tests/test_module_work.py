@@ -88,3 +88,37 @@ async def test_a_failed_slice_leaves_the_next_modules_slice_to_run(caplog) -> No
 
     assert after.runtimes == ["runtime-1"]
     assert "broken worker slice failed" in caplog.text
+
+
+class Delivery:
+    attempted_tasks = 0
+    delivered_tasks = 0
+    failed_tasks = 0
+    pending = True
+
+    def __init__(self, *error_types: str) -> None:
+        self.error_types = error_types
+
+
+class Store:
+    def __init__(self, delivery: Delivery) -> None:
+        self.delivery = delivery
+
+    async def attempt_lifecycle_vector_delivery(self):
+        return self.delivery
+
+    async def attempt_review_vector_delivery(self):
+        return self.delivery
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_types", [(), ("EmbeddingIndexMismatch",)])
+async def test_a_memory_delivery_asks_for_a_new_runtime_once_the_index_holds_another_model(error_types) -> None:
+    from types import SimpleNamespace
+
+    from apive.memory.workers import LifecycleVectorDeliveryWorker, ReviewVectorDeliveryWorker
+
+    runtime = SimpleNamespace(memory_store=Store(Delivery(*error_types)))
+    for worker in (LifecycleVectorDeliveryWorker(), ReviewVectorDeliveryWorker()):
+        result = await worker.process_slice(runtime, worker_id="w")
+        assert result == SliceResult(attempted=False, runtime_stale=bool(error_types))

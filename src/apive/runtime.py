@@ -1715,7 +1715,7 @@ class SourceSyncWorker:
             runtime = await self._build_runtime()
             if runtime.structured_llm_client is None:
                 return await self._end_run_without_generation_model(run, source)
-            self._relation_runtime = runtime
+            self._module_runtime = runtime
             if run.source_activity is None:
                 raise SourceSyncLeaseLost(
                     f"source sync claim is missing Source authority for run {run.run_id}"
