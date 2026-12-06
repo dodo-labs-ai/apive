@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b1 - 2026-12-07
+
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.1.
 
 - **Memory moved to Apive Cloud.** The open-source edition syncs Sources and
   searches their passages, and needs only an embedding model; it no longer
