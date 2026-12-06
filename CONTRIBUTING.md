@@ -58,30 +58,23 @@ under image names of its own, and only a release commit names a published tag.
 keys, and a local Ollama when it answers, and reports the rest as skipped. Add
 any other LiteLLM route with `--litellm-route`, with `--endpoint` when it needs
 one and `--kind embedding` for an embedding model.
-`compose_smoke.sh` configures the generation and the embedding model each
-through its own provider, as Settings does. By default both use OpenRouter
-when `OPENROUTER_API_KEY` is set, or a local Ollama with `--ollama`. Name a
-kind's provider with `--generation-provider` or `--embedding-provider`, and
-its model, base URL and key variable with `--KIND-model`, `--KIND-endpoint`
-and `--KIND-key-env`; a key is read from `<PROVIDER>_API_KEY` unless you name
-another variable. A kind you leave unnamed keeps the default, so a generation
-key alone needs an embedding provider beside it. For example, a generation
-model behind an OpenAI-compatible endpoint, with OpenRouter for embedding:
+`compose_smoke.sh` configures the embedding model through its provider, as
+Settings does; the open-source edition uses no other model. By default it uses
+OpenRouter when `OPENROUTER_API_KEY` is set, or a local Ollama with
+`--ollama`. Name another provider with `--embedding-provider`, and its model,
+base URL and key variable with `--embedding-model`, `--embedding-endpoint` and
+`--embedding-key-env`; a key is read from `<PROVIDER>_API_KEY` unless you name
+another variable. For example, an embedding model behind an OpenAI-compatible
+endpoint:
 
 ```bash
-scripts/compose_smoke.sh --generation-provider openai_compatible \
-  --generation-endpoint https://llm.example.com/v1 --generation-model my-model \
-  --generation-key-env MY_LLM_API_KEY --embedding-provider openrouter
+scripts/compose_smoke.sh --embedding-provider openai_compatible \
+  --embedding-endpoint https://llm.example.com/v1 --embedding-model my-model \
+  --embedding-key-env MY_LLM_API_KEY
 ```
 
-Or Claude Haiku 5.5 with an Anthropic key, and OpenAI for embedding:
-
-```bash
-scripts/compose_smoke.sh --generation-provider anthropic --embedding-provider openai
-```
-
-Without a provider for either kind, the smoke skips the model, sync and search
-steps, and your pull request should say so. `scripts/compose_smoke.sh --help`
+Without a provider, the smoke skips the model step and syncs and searches by
+keywords, and your pull request should say so. `scripts/compose_smoke.sh --help`
 lists each provider's default model. Keep your keys in one file instead of
 exporting them in every terminal:
 
@@ -93,7 +86,7 @@ Then fill in the keys you have. Git ignores `.env.test`, and both scripts read
 it on start; a variable exported in your shell takes precedence. Keep these
 keys out of `.env`, which configures the Apive you run.
 
-For memory plugin changes, also run the focused Python tests:
+For agent plugin changes, also run the focused Python tests:
 
 ```bash
 uv run pytest tests/test_hook_adapter.py tests/test_workspace_bindings.py tests/test_mcp_workspace_contract.py -q

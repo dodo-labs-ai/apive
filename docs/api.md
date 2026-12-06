@@ -18,22 +18,21 @@ Default base URL: `http://127.0.0.1:8765`.
 | Sources | `POST /api/sources/{source_id}/sync` | Queue or run a source sync |
 | Source types | `GET /api/v1/genes/{type}/config-schema` | A source type's form: fields, labelled choices, the conditions that show them, widgets, step purposes, and the fields that cannot change after create |
 | Source types | `POST /api/v1/genes/{type}/config-check` | What saving a configuration would store and refuse, without saving it: derived values, facts, field issues and a suggested name |
-| Memories | `GET /api/memories` | Search and filter memories |
-| Memories | `POST /api/memories/search` | Ranked search over Source Passages and Memories for agent MCP proxies: one row per item, a passage with the Memories it supports or a Memory alone |
-| Memories | `GET /api/memories/{memory_id}` | Inspect memory detail and provenance |
+| Search | `POST /api/v1/memories/search` | Ranked search over Source Passages for agent MCP proxies, best first. The path keeps its earlier name; on Apive Cloud the results also carry Memories |
 | Source Passages | `GET /api/v1/passages/{passage_id}/resource` | Read one source passage the caller may read, with the resource URLs of the passages before and after it |
 | Source Units | `GET /api/source-units/{source_unit_id}/artifacts` | List the artifacts one Source stored for its Unit's current revision |
 | Source Units | `GET /api/source-units/{source_unit_id}/artifacts/{kind}` | Fetch an explicit artifact such as `normalized_markdown`, `raw_source`, or `pdf` |
 | Source Units | `GET /api/source-units/{source_unit_id}/content` | Fetch the Unit's normalized source content from service storage |
 | Source Units | `GET /api/source-units/{source_unit_id}/pdf` | Fetch the Unit's stored PDF rendition when available |
 | Documents | `GET /api/documents/{doc_id}/artifacts`, `.../artifacts/{kind}`, `.../content`, `.../pdf` | The same reads for the newest copy of the Document stored by a Source the caller can read |
-| Reviews | `GET /api/v1/memory-reviews`, `GET /api/v1/memory-reviews/{review_id}` | The review queue and one Review: a proposed correction waiting for a source manager, or a Review an earlier version opened |
-| Reviews | `POST /api/v1/memory-reviews/{review_id}/approve`, `.../reject` | Decide a pending Review |
-| Model settings | `GET /api/v1/model-settings` | The generation and embedding models in use and being edited; never a key |
+| Model settings | `GET /api/v1/model-settings` | The generation and embedding models in use and being edited; never a key. The open-source edition uses only the embedding model |
 | Model settings | `PUT /api/v1/model-settings/{kind}/candidate` | Save an edit to a model without putting it to use |
 | Model settings | `POST /api/v1/model-settings/{kind}/candidate/validate` | Check the edit with one real request and put it to use when it passes; an embedding model of another vector space waits for a reindex |
-| Model settings | `GET /api/v1/model-settings/vector-index` | The Memory vector index in use, whether it fits the embedding model, and the latest reindex |
+| Model settings | `GET /api/v1/model-settings/vector-index` | The vector index in use, whether it fits the embedding model, and the latest reindex |
 | Model settings | `POST /api/v1/model-settings/vector-index/reindex` | Start a rebuild of the vector index for the embedding model |
+
+Memory, Review and Entity routes belong to the Memory module of Apive Cloud;
+an open-source server does not serve them.
 
 A refused source configuration answers 400 with `detail`
 `{"code": "config_invalid", "message", "fields": [{"key", "message"}]}`, where

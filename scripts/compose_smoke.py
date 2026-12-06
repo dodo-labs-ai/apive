@@ -40,10 +40,6 @@ EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "list_sources", "ge
 # Environment variables that would send the MCP proxy's loopback requests to a proxy.
 PROXY_VARIABLES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy")
 LOOPBACK = "127.0.0.1"
-# Token limits for a generation model whose listing gives none, as the
-# quickstart suggests for a local model.
-DEFAULT_CONTEXT_WINDOW_TOKENS = 32768
-DEFAULT_MAX_OUTPUT_TOKENS = 4096
 SOURCE_NAME = "Compose smoke notes"
 SOURCE_QUERY = "Which storage does the Kestrel job queue use?"
 FINISHED_SYNC_STATES = frozenset({"success", "partial"})
@@ -372,19 +368,18 @@ def mcp_check(plugin_dir: Path, api: str, state: State, home: Path, *, phase: st
 
 # -- Models -----------------------------------------------------------------------------
 
-MODEL_KINDS = ("generation", "embedding")
+# The open-source edition uses the embedding model alone.
+MODEL_KINDS = ("embedding",)
 DEFAULT_OLLAMA_URL = "http://host.docker.internal:11434"
-# The model a kind uses when only its provider is named: the default
-# generation model, Claude Haiku 5.5, wherever the provider serves it; the same
-# small embedding model on the hosted providers that serve it; and for Ollama
-# the small local pair the quickstart suggests. ``scripts/provider_smoke.py``
+# The model a kind uses when only its provider is named: the same small
+# embedding model on the hosted providers that serve it, and for Ollama the
+# small local one the quickstart suggests. ``scripts/provider_smoke.py``
 # states its own defaults in ``PROVIDERS``; this helper runs without the
 # checkout environment and cannot import them.
 DEFAULT_MODELS: dict[str, dict[str, str]] = {
-    "openrouter": {"generation": "anthropic/claude-haiku-5.5", "embedding": "openai/text-embedding-3-small"},
-    "anthropic": {"generation": "claude-haiku-5-5"},
+    "openrouter": {"embedding": "openai/text-embedding-3-small"},
     "openai": {"embedding": "text-embedding-3-small"},
-    "ollama": {"generation": "qwen3:0.6b", "embedding": "nomic-embed-text"},
+    "ollama": {"embedding": "nomic-embed-text"},
 }
 
 
@@ -512,10 +507,10 @@ def _binding(kind: str, plan: KindPlan, descriptors: dict[str, dict[str, Any]], 
     return Binding(kind, plan, auth_strategy, api_key)
 
 
-def _listed_model(api: str, binding: Binding) -> dict[str, Any]:
-    """The listing's entry for the planned model; an endpoint that lists no models gives none.
+def _check_listed(api: str, binding: Binding) -> None:
+    """Check that the provider lists the planned model, as Load models in Settings shows it.
 
-    Where nothing is listed, the model is entered by hand, as Settings then asks.
+    An endpoint that lists no models passes: Settings then asks for the model by hand.
     """
     kind, plan = binding.kind, binding.plan
     discovery = api_json(
@@ -529,17 +524,16 @@ def _listed_model(api: str, binding: Binding) -> dict[str, Any]:
     if not discovery.get("ok"):
         raise CheckFailed(f"listing the {kind} models of {plan.provider} failed: {discovery.get('message')}")
     if discovery.get("models_supported") is False:
-        return {}
+        return
     # Ollama lists a model pulled without a tag under its ``latest`` tag.
     wanted = {plan.model, f"{plan.model}:latest"}
-    for option in discovery.get("models", []):
-        if option.get("id") in wanted:
-            return option
+    if any(option.get("id") in wanted for option in discovery.get("models", [])):
+        return
     listed = ", ".join(option.get("id", "?") for option in discovery.get("models", [])[:10])
     raise CheckFailed(f"{plan.provider} does not list the {kind} model {plan.model} (it lists {listed})")
 
 
-def _candidate(binding: Binding, listed: dict[str, Any]) -> dict[str, Any]:
+def _candidate(binding: Binding) -> dict[str, Any]:
     plan = binding.plan
     body: dict[str, Any] = {
         "provider": plan.provider,
@@ -547,16 +541,6 @@ def _candidate(binding: Binding, listed: dict[str, Any]) -> dict[str, Any]:
         "endpoint": plan.endpoint,
         "auth_strategy": binding.auth_strategy,
     }
-    if binding.kind == "generation":
-        # Validation needs the model's token limits; a model whose listing
-        # gives none, or that is not listed, takes the ones the quickstart
-        # suggests for a local model.
-        body["token_limits"] = {
-            "context_window_tokens": listed.get("context_window_tokens") or DEFAULT_CONTEXT_WINDOW_TOKENS,
-            "max_output_tokens": listed.get("max_output_tokens") or DEFAULT_MAX_OUTPUT_TOKENS,
-        }
-        if listed.get("native_schema") is not None:
-            body["native_schema"] = listed["native_schema"]
     return binding.with_key(body)
 
 
@@ -585,8 +569,8 @@ def configure_models(api: str, plan: ModelPlan, environ: dict[str, str], state: 
     notes = []
     for binding in bindings:
         kind, label = binding.kind, binding.plan.label
-        listed = _listed_model(api, binding)
-        api_json(api, "PUT", f"/api/v1/model-settings/{kind}/candidate", _candidate(binding, listed))
+        _check_listed(api, binding)
+        api_json(api, "PUT", f"/api/v1/model-settings/{kind}/candidate", _candidate(binding))
         outcome = api_json(api, "POST", f"/api/v1/model-settings/{kind}/candidate/validate")
         if not outcome.get("passed"):
             raise CheckFailed(f"{kind} model {label} failed validation: {outcome.get('error_code')}")
@@ -820,7 +804,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     mcp.add_argument("--home", type=Path, required=True, help="the HOME the proxy runs with")
     mcp.add_argument("--phase", choices=("tools", "passages", "verify"), required=True)
 
-    models = api_command("models", "configure and validate the generation and embedding models")
+    models = api_command("models", "configure and validate the embedding model")
     model_options(models)
     models.add_argument("--timeout", type=float, default=600)
 

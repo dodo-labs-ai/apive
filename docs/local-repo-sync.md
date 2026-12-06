@@ -4,7 +4,7 @@ A Local Repository Source reads the files of a folder on one of your
 computers, its execution device. The Apive daemon on that computer walks the
 folder with the Source's include and exclude patterns, reads each file and
 hands what it read to the server; the server owns conversion, normalization,
-memory extraction, deduplication and document lifecycle reconciliation.
+source passages and document lifecycle reconciliation.
 
 ## Setup
 
@@ -33,7 +33,7 @@ same URL can be supplied non-interactively, after which Cloud setup prompts for
 the token:
 
 ```bash
-apive setup --api-url https://memory.example.com
+apive setup --api-url https://apive.example.com
 ```
 
 `apive setup` registers a macOS LaunchAgent or Linux systemd user service,
@@ -147,7 +147,7 @@ sync.
 
 Rename, pause, rescope, force-resync, schedule, and delete sources in the UI.
 Connection paths and execution ownership remain attached to the saved source,
-while project binding controls where extracted memories land.
+while project binding controls which project the Source's content belongs to.
 
 The user whose computer runs a Source is its execution owner, because the
 Source depends on that computer's files and credentials. Workspace admins can

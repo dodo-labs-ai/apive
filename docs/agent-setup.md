@@ -85,25 +85,26 @@ codex plugin add memory@apive
 ```
 
 Ask the person whether they also use the other agent, and install it there
-only if they say so. The plugin's memory tools load when a new session starts,
+only if they say so. The plugin's tools load when a new session starts,
 so they are not available in this one.
 
-## 4. The person chooses models
+## 4. The person chooses an embedding model
 
 Tell the person:
 
-> Open http://localhost:5174/settings. Choose a generation model from
-> OpenRouter, OpenAI or Anthropic and paste its API key, then choose **Save
-> and validate**. An embedding model is optional and makes search semantic.
-> Each model shows **Ready** when its test request succeeds.
+> Open http://localhost:5174/settings. Choose an embedding model, for example
+> from OpenAI or OpenRouter, paste its API key, then choose **Save and
+> validate**. It shows **Ready** when its test request succeeds. The embedding
+> model is optional: without one, search ranks by keywords only. Leave the
+> generation model empty; the open-source edition does not use it.
 
-When they say it is done, confirm it:
+If they set one up, confirm it when they say it is done:
 
 ```bash
 curl -fsS http://127.0.0.1:8765/api/v1/health
 ```
 
-The generation model is ready when `models.generation.state` is `ready`. If it
+The embedding model is ready when `models.embedding.state` is `ready`. If it
 is not, ask the person to read the error that Settings shows for the model.
 
 ## 5. The person connects a first source
@@ -122,7 +123,7 @@ sources:
 curl -fsS http://127.0.0.1:8765/api/v1/sources
 ```
 
-Each source's `memory_count` grows as the sync runs.
+Each source's `doc_count` grows as the sync runs.
 
 ## 6. Hand over
 
@@ -132,6 +133,6 @@ Apive again later. Then ask them to start a new agent session in their
 project and try:
 
 ```text
-Before you change this, check Apive for decisions and conventions that
+Before you change this, search Apive for decisions and conventions that
 apply, and show the source for each one you rely on.
 ```

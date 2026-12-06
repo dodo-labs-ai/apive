@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Memory moved to Apive Cloud.** The open-source edition syncs Sources and
+  searches their passages, and needs only an embedding model; it no longer
+  extracts, searches or serves Memories. Existing Memories stay on disk,
+  `apive memory export --out DIR` writes them out, and 0.3.0b1 stays the last
+  release with Memory. [Upgrading to 0.4](docs/upgrading-to-0.4.md) says
+  what stops, what stays and how to export. The README, quickstart,
+  architecture, API and comparison pages describe the open-source edition,
+  `.env.example` names only the embedding model, and `compose_smoke.sh`
+  configures the embedding model alone and syncs and searches without one.
+
 - The command line follows the edition in two more places: `apive sources
   list` and `apive sources searchable` count Memories only against Apive
   Cloud, and `apive maintenance reindex`, which works on the open-source

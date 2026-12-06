@@ -1,15 +1,16 @@
 # Quickstart
 
 This guide starts Apive on your machine, connects Codex or Claude Code, adds
-a first source, and shows how agents read memory and its evidence.
+a first source, and shows how agents search it and open the sources behind
+the results.
 
 ## 1. Start The Stack
 
 Requirements:
 
 - Docker with a current Compose v2
-- An API key for the generation model that writes memories (Anthropic by
-  default) and, for vector search, an embedding endpoint (OpenAI by default)
+- For semantic search, an embedding endpoint and its API key (OpenAI by
+  default). Without one, search ranks by keywords only
 
 ```bash
 git clone https://github.com/dodo-labs-ai/apive.git
@@ -19,7 +20,7 @@ cp .env.example .env
 ```
 
 The `git checkout` line moves to the latest release. Leave the model settings
-in `.env` empty: you choose the models and enter their keys in the admin UI
+in `.env` empty: you choose the model and enter its key in the admin UI
 (step 2). To name them in `.env` instead, see
 [Configuring models in `.env`](#configuring-models-in-env).
 
@@ -139,20 +140,20 @@ HTML layout for source evidence PDFs.
 
 ## 2. Configure Models
 
-Apive uses two models:
+The open-source edition uses one model:
 
-- A **generation model** reads your sources and writes memories. Without one,
-  a sync stores source content but produces no memories.
-- An **embedding model** turns memories into vectors for semantic search. It
-  is optional: without one, search falls back to full-text ranking.
+- An **embedding model** turns source passages into vectors for semantic
+  search. It is optional: without one, search falls back to full-text ranking.
 
-Open `http://localhost:5174/settings`. For each model, choose a provider
-and fill in what it asks for:
+Settings also lists a **generation model**. The open-source edition does not
+use it; it is there for a server that runs the Memory module of Apive Cloud.
+
+Open `http://localhost:5174/settings`. For the embedding model, choose a
+provider and fill in what it asks for:
 
 | Provider | Use it for | You enter |
 | --- | --- | --- |
 | OpenAI | OpenAI models | API key, model |
-| Anthropic | Claude models (generation only) | API key, model |
 | OpenRouter | Any model OpenRouter offers | API key, model |
 | Ollama | Models running on your machine | Model; the address if it is not `http://localhost:11434` |
 | OpenAI-compatible endpoint | A proxy or local server that speaks the OpenAI API, such as LM Studio, vLLM or a LiteLLM Proxy | Base URL, model, and an API key if the server wants one |
@@ -166,23 +167,20 @@ Fields you can leave blank are marked *(optional)*; the others are required,
 except that an API key already saved can be left blank to keep it. A provider
 with an address of its own uses it when the base URL is left as it is.
 
-Where the provider can list its models, **Load models** offers the models of
-the kind you are setting up: OpenRouter's embedding list for the embedding
-model, OpenAI's embedding models for the embedding model and its other text
-models for the generation model, and Ollama's models by what each one can do.
+Where the provider can list its models, **Load models** offers its embedding
+models: OpenRouter's embedding list, OpenAI's embedding models, and Ollama's
+models that can embed.
 An OpenAI-compatible endpoint does not say which of its models embed, so all of
-them are offered. When the endpoint lists no model of the kind, Settings says
+them are offered. When the endpoint lists no embedding model, Settings says
 so and you type the model id. Load models fills the model field only when the
-endpoint lists exactly one model of the kind; otherwise pick one, or type in
+endpoint lists exactly one embedding model; otherwise pick one, or type in
 the field to narrow the list.
 
 ### Save and validate
 
 **Save and validate** stores your edit without changing the model Apive is
-using, then sends one small real request to the model:
-
-- The generation model must return a short structured answer.
-- The embedding model must return two vectors of the same size, twice.
+using, then sends one small real request to the model: it must return two
+vectors of the same size, twice.
 
 When the request succeeds, your edit becomes the model in use, and the next
 sync and search use it. An embedding model that changes what the vectors mean
@@ -195,8 +193,7 @@ or choose **Discard changes**.
 
 Each card shows the model in use above the form. **Validate again** repeats
 the request for that model at any time; the model stays in use whatever the
-result. Until a generation model is ready, every other page of the admin UI
-shows a notice that links to Settings.
+result.
 
 Each model shows one of three states:
 
@@ -209,7 +206,7 @@ Each model shows one of three states:
 ### Changing the embedding model
 
 Vectors from two embedding models cannot be compared. Neither can vectors of
-one model at two output sizes. So the vectors of all memories form one index
+one model at two output sizes. So the vectors of all source passages form one index
 that belongs to one embedding model, and changing that model means building
 the index again.
 
@@ -220,16 +217,14 @@ the provider, the base URL, the model or its dimensions is different:
 1. **Save and validate** checks the new model. When it passes, Settings shows
    it as validated and waiting for a reindex. The previous model stays in use
    and search keeps working as before.
-2. **Rebuild search index** runs the reindex: it embeds every searchable
-   memory again with the new model into a new index, verifies that the new
+2. **Rebuild search index** runs the reindex: it embeds every source passage
+   again with the new model into a new index, verifies that the new
    index holds one valid vector for each of them, and then switches: the new
    model and the new index come into use together, and the previous index is
    deleted. Settings shows the progress.
 
-While a reindex runs, search keeps answering from the previous index. Sources
-do not sync, and memories cannot be created, corrected, retired or decided on
-in a review; such a request is refused with the code `reindex_in_progress`
-and can be repeated afterwards. A reindex does not start while a source is
+While a reindex runs, search keeps answering from the previous index, and
+Sources do not sync until it ends. A reindex does not start while a source is
 syncing. A reindex that fails, or is interrupted by a restart, changes
 nothing: the previous model and index stay in use, Settings shows the reason,
 and you can run it again. A reindex whose process was killed is ended when
@@ -245,15 +240,14 @@ apive maintenance reindex --apply   # rebuilds the index and switches to it
 
 **When a reindex is required.** If the embedding model in use is not the one
 the index was built with, Apive does not mix the two: search answers
-without its semantic channel, creating a memory is refused with the code
-`reindex_required` (`vector_index_missing` when the stored vectors fit no
-index) until the index is rebuilt, vector updates that were already queued
-wait, and the health endpoint and Settings say that a reindex is required.
+without its semantic channel until the index is rebuilt, vector updates that
+were already queued wait, and the health endpoint and Settings say that a
+reindex is required.
 Every other page of the admin UI shows a notice that vector search is off,
 with a link to Settings, also while the reindex that ends this state runs.
 This happens when you change `APIVE_EMBEDDING_MODEL` or
 `APIVE_EMBEDDING_BASE_URL` in `.env` for an installation that already has
-memories. Run the reindex with **Rebuild search index** on the card of the
+vectors. Run the reindex with **Rebuild search index** on the card of the
 embedding model, or put the previous values back.
 
 **Upgrading.** An installation that already has vectors keeps them. The first
@@ -261,12 +255,6 @@ time its embedding model answers, Apive checks that the stored vectors have
 the length the model returns and adopts them as the index in use, marked as
 adopted because the model they came from is assumed rather than known. If the
 lengths differ, a reindex is required.
-
-**Similarity thresholds.** The thresholds Apive uses to recognize
-duplicates and near matches were tuned on OpenAI `text-embedding-3-small`.
-They apply unchanged to every other model, and Settings marks such a model as
-*thresholds not calibrated*: expect duplicate detection to be somewhat more or
-less strict than with the tuned model.
 
 ### API keys
 
@@ -295,115 +283,21 @@ If Apive runs in Docker and your model server runs on your Mac, use
 `http://host.docker.internal:<port>` instead of `http://localhost:<port>`.
 Inside the container, `localhost` points back to the container itself.
 
-Apive sizes its requests to the token limits of the generation model: its
-context window and the most it can write in one answer. LiteLLM knows these
-limits for most hosted models, from the model table packaged with the LiteLLM
-version Apive installs; Apive never downloads a newer table. For a model
-it has no limits for, which is common for local models and for a hosted model
-released after that LiteLLM version, validation stops with the code
-`token_limits_required` and Settings shows one more step: enter the
-**context window** and the **maximum output**, in tokens, with the generation
-model, and validate again. Take the numbers from the model card or from your
-model server; a context window of 32768 and a maximum output of 4096 are
-typical for a local model. Ollama runs every request in the context window
-the request asks for, so for Ollama this step appears for every model, and Apive
-asks for the window you enter: set it no larger than the model supports and
-your machine can hold. A larger window takes more memory; while a request
-runs, `ollama ps` shows the window under CONTEXT and, under PROCESSOR, whether
-the model still fits on the GPU. For an OpenAI-compatible server such as vLLM or
-llama.cpp, the window is the one the server was started with; enter that
-number. A quarter of the window is kept for the answer, so a window of 8192
-leaves a request about 3,900 tokens of input; a window of 16384 or more suits
-most documents. When the
-model field names a model from **Load models**, picked from the list or typed,
-and the provider's list gives its limits, as OpenRouter's and Anthropic's do,
-Settings fills the empty limit fields with them and says they came from that
-list; you can still change them. For a provider whose list can give the limits, the token limits step
-also offers **Fill from the model list**, which loads the list and fills in
-the limits of the model.
-
-You can also set the limits in `.env`. A limit entered in Settings is the one
-used; the `.env` values apply to whatever Settings leaves empty:
-
-```bash
-APIVE_LLM_MAX_INPUT_TOKENS=32768
-APIVE_LLM_CONTEXT_WINDOW_TOKENS=32768
-APIVE_LLM_MAX_OUTPUT_TOKENS=4096
-```
-
-A route LiteLLM has no limits for, such as an alias on a hosted LiteLLM
-gateway, can instead take the limits of the model it serves. Name that model
-for each such route in `APIVE_LLM_METADATA_MODELS`, a JSON object from
-route to LiteLLM model:
-
-```bash
-APIVE_LLM_METADATA_MODELS='{"litellm_proxy/team-claude-sonnet": "anthropic/claude-sonnet-4-6"}'
-```
-
-The route is then sized and its requests counted as that model's, and a limit
-set in Settings or `.env` still lowers what LiteLLM gives. A value that is not
-such an object stops Apive at startup with an error naming the variable.
-
-Every request asks for the most the model can write, up to a quarter of the
-context window. A provider bills only what the model writes, but some, such as
-AWS Bedrock and Azure OpenAI, count the requested output against your rate
-quota while a request runs. If requests hit that quota, a lower maximum output
-lets more of them run at once.
-
-### Models that read text only
-
-Documents can hold images, such as screenshots in a Jira issue or a diagram on
-a Confluence page. Many generation models read them, and many, especially
-local ones, read text only. When you validate a generation model, Apive also
-sends it a small image of a number and asks for the number back, so it learns
-which kind of model it has. A model set in `.env` is checked the same way each
-time the server starts; `apive sync` run from the command line does not
-check it, so sync from the **Sources** page when that model reads text only.
-
-With a model that reads text only, Apive still stores every image and
-still reads the text of every document, but sends the model no images.
-Memories that an image-reading model drew from an image are kept as they are
-when such a document changes, instead of the model judging them without the
-image; re-reading the document with a model that reads images judges them
-again, as described below. If the check could not
-tell, because the provider did not answer or limited the request rate, the
-model is treated as one that reads images, and the check asks again the next
-time you validate the model. When you pick a model from **Load models**,
-Settings also says whether the provider's list declares that it takes images.
-
-A sync reads only the documents that changed, so the images in the others stay
-unread when you switch to a model that reads images. When such a model replaces
-one that read text only, Settings offers to re-read the documents that have
-images. You can also re-read every document of a source at any time with
-**Process again…** in its menu on the **Sources** page: choose **Process the
-documents again**, which says first how many model calls it takes. Or use the
-command line:
-
-```bash
-apive sources reprocess <source-id> --all --dry-run
-apive sources reprocess <source-id> --all
-```
-
 ### Configuring models in `.env`
 
-You can name the models in `.env` instead of Settings:
+You can name the embedding model in `.env` instead of Settings:
 
 ```bash
-APIVE_ENRICHMENT_MODEL=...
-APIVE_ENRICHMENT_BASE_URL=...
-APIVE_ENRICHMENT_API_KEY=...
 APIVE_EMBEDDING_MODEL=...
 APIVE_EMBEDDING_BASE_URL=...
 APIVE_EMBEDDING_API_KEY=...
 ```
 
-These values apply to a model until you save and validate one in Settings;
-from then on the saved model is used. A plain generation model name is an
-Anthropic model, and `provider/model` is a LiteLLM route. A plain embedding
-model name is sent to the OpenAI-compatible endpoint at the base URL, and a
-name that starts with a provider LiteLLM knows (`ollama/nomic-embed-text`) is a
-LiteLLM route. A base URL left unset is `https://api.anthropic.com` for
-generation and `https://api.openai.com/v1` for embedding.
+These values apply until you save and validate a model in Settings; from then
+on the saved model is used. A plain model name is sent to the
+OpenAI-compatible endpoint at the base URL, and a name that starts with a
+provider LiteLLM knows (`ollama/nomic-embed-text`) is a LiteLLM route. A base
+URL left unset is `https://api.openai.com/v1`.
 
 Restart the stack after editing `.env`:
 
@@ -447,15 +341,16 @@ Each plugin does two things:
 - **Usage guidance.** A `SessionStart` hook adds short Apive usage guidance
   to each new, resumed or compacted session. It makes no network call and
   stores nothing.
-- **Memory tools.** A plugin-local MCP proxy speaks stdio to the agent and
+- **Search tools.** A plugin-local MCP proxy speaks stdio to the agent and
   calls the Apive API over HTTP(S). Search and provenance logic stay in the
   service, while `get_resource(mode="file")` writes a real file on the agent
   machine under `~/.apive-agent/artifacts`. The proxy does not need the
   `apive` CLI.
 
-The plugins capture nothing on their own. To keep a decision or a correction,
-ask the agent to remember it: it shows a preview, and after you confirm it
-saves one private memory with the `create_memory` tool.
+The plugins capture nothing on their own. Against an open-source server they
+offer `search`, `get_resource`, `list_sources` and `list_workspaces`; against
+Apive Cloud they also offer the Memory tools. The plugin reads which one it
+talks to from the server.
 
 ### Plugin routing
 
@@ -476,7 +371,7 @@ other place's URL.
 
 ### Other MCP clients
 
-Any MCP client that starts a stdio server can use the same memory tools
+Any MCP client that starts a stdio server can use the same tools
 through [`apive-mcp`](https://pypi.org/project/apive-mcp/), the plugins' MCP
 server packaged alone with no dependencies beyond Python:
 
@@ -493,7 +388,7 @@ server packaged alone with no dependencies beyond Python:
 ```
 
 It reads `APIVE_API_URL`, `APIVE_API_TOKEN` and `APIVE_EDITION` as the plugins
-do, and records what it saves as written by `mcp`. It adds no usage guidance at
+do. It adds no usage guidance at
 session start; that comes with the Codex and Claude Code plugins only. Workspace
 selection works as below when the client offers MCP roots.
 
@@ -619,45 +514,29 @@ images that the repository holds become part of that file's evidence.
             "section_url": "https://docs.example.com/handbook/guides/"}}
 ```
 
-## 5. Query Memory From An Agent
+## 5. Search From An Agent
 
 After a source has synced, ask:
 
 ```text
 I'm about to change how Jira sources sync.
-Check Apive for the decisions, conventions, and source evidence that matter.
-If a memory points to a backing page or PDF, inspect it when the original context
-could change your recommendation.
+Search Apive for the decisions, conventions and documents that matter, and
+open the source of any passage that could change your recommendation.
 ```
 
-Search returns compact cards: a source passage with the memories it supports,
-or a memory alone. When a memory conflicts with or has been
-updated by another memory, the card carries a `relation_notice`, and a memory
-that a newer one updates reports `freshness: outdated`. Agents call `get_memory`
-for provenance. Revision-pinned Evidence carries readable citation `text`,
-which may be model-produced focused wording, and a `resource_url` for the pinned
-citation material. Manually created memories may instead return an `excerpt`
-without a resource link. Revision and range locators identify source-backed
-Evidence where available. Full source inspection
-retains the underlying excerpt; readable text need not be verbatim. Artifact
-evidence uses `evidence[].items[].artifact.url`. The Document `content_url` and
-`pdf_url` describe current stored content, which may differ from the cited
-revision.
-
-To fetch backing evidence:
+Search returns source passages, best first. Each names its document and
+Source and carries a `resource_url`. Agents call `get_resource` on it to read
+the passage with links to the passages before and after it, or on a
+document's `content_url` or `pdf_url` for the whole stored document:
 
 ```text
-Search Apive for "<topic>". Call get_memory for the relevant memory, then
-call get_resource with mode="file" on its resource_url or pinned artifact.url
-and show the local_path. Use content_url or pdf_url when you want current content.
+Search Apive for "<topic>". Call get_resource with mode="file" on the
+resource_url of the passage you rely on and show the local_path.
 ```
 
 These URLs are served by the API, so they work even when service storage lives
 inside a Docker volume. `local_path` is written by the local plugin under
 `~/.apive-agent/artifacts`, not by the Docker container.
-
-You can also ask the agent to create, correct or retire a memory; the plugin
-tells the agent to confirm with you before it writes.
 
 ## 6. Install The Host CLI
 
@@ -686,7 +565,7 @@ user service with one guided command:
 apive setup
 
 # Or configure a hosted target; the token is prompted and saved in the OS keyring
-apive setup --api-url https://memory.example.com
+apive setup --api-url https://apive.example.com
 ```
 
 With no active target, the guided command prompts for the API URL and offers
@@ -701,7 +580,7 @@ native service files or keep a terminal open. Status and check include the
 server-observed heartbeat, so you can prove connectivity before scheduling or
 triggering a source sync.
 
-## 7. Query Memory From The CLI
+## 7. Search From The CLI
 
 The CLI mirrors the MCP read flow for local debugging and scripted checks. It
 calls the Apive API instead of reading SQLite directly.
@@ -709,7 +588,6 @@ calls the Apive API instead of reading SQLite directly.
 ```bash
 apive
 apive search "docker artifact provenance"
-apive get-memory mem-123
 apive get-resource /api/v1/documents/doc-456/pdf --mode file
 ```
 
@@ -742,7 +620,9 @@ apive sync --source "Source name"
 ## Upgrading
 
 Check out the new release and start it. The `apive-data` volume, with your
-memories, sources and settings, is kept:
+sources and settings, is kept. Moving from 0.3 to 0.4, read
+[Upgrading to 0.4](upgrading-to-0.4.md) first: Memory moved to Apive Cloud.
+Then run:
 
 ```bash
 git fetch origin --tags
