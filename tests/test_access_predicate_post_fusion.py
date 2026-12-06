@@ -4,7 +4,7 @@ import pytest
 from apive.models import DocumentRecord, Memory, Visibility, content_hash, SHARED_PROJECT_KEY
 from apive.storage.database import Database
 from apive.storage.adapters.sqlite import build_sqlite_adapters
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 
 
 @pytest.mark.asyncio
@@ -35,7 +35,7 @@ async def test_filter_visible_ids_strips_other_users_private(tmp_path):
             )
         )
         adapters = build_sqlite_adapters(db, memory_collection=None)
-        scope = AccessScope(
+        scope = MemoryScope(
             user_id="u-1",
             include_private=True,  # PERSONALIZED
             allowed_statuses=("active",),
@@ -102,7 +102,7 @@ async def test_filter_visible_ids_admits_virtual_user_provenance_without_widenin
             source_updated_at=observed_at,
         )
         adapters = build_sqlite_adapters(db, memory_collection=None)
-        scope = AccessScope(
+        scope = MemoryScope(
             user_id="u-1",
             include_private=True,
             allowed_statuses=("active",),

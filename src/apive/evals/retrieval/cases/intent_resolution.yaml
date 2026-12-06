@@ -12,8 +12,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -41,8 +39,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -87,8 +83,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -118,8 +112,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -150,8 +142,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -186,8 +176,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -217,8 +205,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -251,8 +237,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -300,8 +284,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -335,8 +317,6 @@
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses:
-      - active
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null

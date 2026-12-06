@@ -8,7 +8,7 @@ import json
 from datetime import datetime, timezone
 
 from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.protocols import RecentMemoryItem
 
 
@@ -17,7 +17,7 @@ def recent_listing_fingerprint(
     source_filter: MemorySourceFilter,
     time_range: MemoryTimeRange,
     memory_types: tuple[str, ...],
-    scope: AccessScope,
+    scope: MemoryScope,
 ) -> str:
     payload = {
         "source_ids": sorted(source_filter.source_ids),

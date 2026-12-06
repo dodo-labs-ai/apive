@@ -48,7 +48,7 @@ from apive.models import (
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.release import current_release
 from apive.source_projection import SourceProjection
-from apive.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID, MemoryScope
 from apive.storage.adapters.protocols import (
     build_active_memory_unit_support_states,
 )
@@ -819,7 +819,7 @@ async def test_relation_discovery_orders_an_updates_pair_of_one_source_unit_by_e
     [pair] = classifier.pairs_of(newer.id)
     assert pair.candidate.memory_id == older.id
     assert (pair.challenger.evidence_time, pair.candidate.evidence_time) == (newer_evidence_time, older_evidence_time)
-    scope = AccessScope(
+    scope = MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=True,
         allowed_statuses=("active",),

@@ -6,13 +6,13 @@ from typing import Any
 
 import pytest
 
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import VectorStore
 from apive.storage.adapters.sqlite.vector import SqliteVectorStore
 
 
-def _scope() -> AccessScope:
-    return AccessScope(
+def _scope() -> MemoryScope:
+    return MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=False,
         allowed_statuses=("active",),

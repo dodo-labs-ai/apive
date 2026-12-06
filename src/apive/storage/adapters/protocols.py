@@ -61,7 +61,7 @@ from apive.source_artifacts import SourceArtifactRevision
 from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.retrieval.query_plan import MetadataLexicalQueryPlan
 from apive.source_activity import SourceActivityLease
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 
 
 @dataclass(frozen=True)
@@ -802,7 +802,7 @@ class RelationalStore(Protocol):
     async def get_aliases_for_entity(self, entity_id: int) -> list[EntityAlias]: ...
     async def get_all_entities(self) -> list[Entity]: ...
     async def get_all_aliases(self) -> list[tuple[str, int]]: ...
-    async def filter_visible_ids(self, ids: Sequence[str], scope: AccessScope) -> set[str]: ...
+    async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]: ...
     async def filter_ids_by_source_and_time(
         self,
         ids: Sequence[str],
@@ -813,7 +813,7 @@ class RelationalStore(Protocol):
         self,
         source_filter: MemorySourceFilter | None,
         time_range: MemoryTimeRange | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         *,
         limit: int,
         offset: int,
@@ -823,7 +823,7 @@ class RelationalStore(Protocol):
         self,
         source_filter: MemorySourceFilter,
         time_range: MemoryTimeRange,
-        scope: AccessScope,
+        scope: MemoryScope,
         *,
         memory_types: Sequence[str],
         listing_watermark: datetime,
@@ -834,7 +834,7 @@ class RelationalStore(Protocol):
     async def graph_search(
         self,
         entity_ids: Sequence[int],
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         *,
@@ -845,7 +845,7 @@ class RelationalStore(Protocol):
         self,
         query: str,
         *,
-        scope: AccessScope,
+        scope: MemoryScope,
         explicit_entities: Sequence[str] = (),
         source_filter: MemorySourceFilter | None = None,
         time_range: MemoryTimeRange | None = None,
@@ -1114,7 +1114,7 @@ class KeywordSearch(Protocol):
     async def search(
         self,
         fts_query: str,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
     ) -> list[tuple[str, float]]: ...
@@ -1122,7 +1122,7 @@ class KeywordSearch(Protocol):
     async def search_metadata(
         self,
         query_plan: MetadataLexicalQueryPlan,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         *,
@@ -1170,14 +1170,14 @@ class VectorStore(Protocol):
     async def query(
         self,
         embedding: Sequence[float],
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
     ) -> list[tuple[str, float]]: ...
     async def query_many(
         self,
         embeddings: Sequence[Sequence[float]],
-        scopes: Sequence[AccessScope],
+        scopes: Sequence[MemoryScope],
         memory_types: Sequence[list[str] | None],
         limit: int,
     ) -> list[list[tuple[str, float]]]: ...

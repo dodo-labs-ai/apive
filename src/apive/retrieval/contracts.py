@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from apive.models import SearchResult
 from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.retrieval.intents import RankedRetrievalIntent
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope
 from apive.storage.adapters.protocols import RangeRef
 
 
@@ -37,11 +37,16 @@ class RetrievalQuery:
 
 @dataclass(frozen=True, slots=True)
 class MemoryQuery:
-    """Search options that only Memories have."""
+    """Search options that only Memories have.
+
+    ``allowed_statuses`` are the Memory statuses the search shows; passages
+    take part only in a search that shows active Memories.
+    """
 
     memory_types: tuple[str, ...] = ()
     entities: tuple[str, ...] = ()
     intent: RankedRetrievalIntent | None = None
+    allowed_statuses: tuple[str, ...] = ACTIVE_ONLY
 
 
 class RankedMemories(Protocol):

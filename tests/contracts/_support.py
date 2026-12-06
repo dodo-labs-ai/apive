@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 from apive.models import DocumentRecord, Memory, Visibility, content_hash
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import (
     KeywordSearch,
     RelationalStore,
@@ -74,7 +74,7 @@ def make_scope(
     default here too; tests that need ``project`` or ``workspace`` opt in
     explicitly.
     """
-    return AccessScope(
+    return MemoryScope(
         user_id=user_id,
         include_private=include_private,
         allowed_statuses=statuses,

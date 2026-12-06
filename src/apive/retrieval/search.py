@@ -108,7 +108,7 @@ class SearchEngine:
             window=window,
             embedding=self._embedder.once(query),
         )
-        passages = self.passages if _admits_passages(memory, scope) else None
+        passages = self.passages if _admits_passages(memory) else None
         ranking, passage_channels = await asyncio.gather(
             self._memory_ranking(retrieval_query, scope, memory),
             _passage_channels(passages, retrieval_query, scope),
@@ -216,9 +216,9 @@ class SearchEngine:
         return hits
 
 
-def _admits_passages(memory: MemoryQuery, scope: AccessScope) -> bool:
-    """Whether passages take part: no Memory type narrows the search, and it admits active Memories."""
-    return not memory.memory_types and "active" in scope.allowed_statuses
+def _admits_passages(memory: MemoryQuery) -> bool:
+    """Whether passages take part: no Memory type narrows the search, and it shows active Memories."""
+    return not memory.memory_types and "active" in memory.allowed_statuses
 
 
 async def _passage_channels(

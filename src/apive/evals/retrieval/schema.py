@@ -64,7 +64,6 @@ class RetrievalScope:
         return AccessScope(
             user_id=str(self.raw["user_id"]),
             include_private=bool(self.raw["include_private"]),
-            allowed_statuses=tuple(str(value) for value in self.raw["allowed_statuses"]),
             active_project=self.raw["active_project"],
             scope_mode=self.raw["scope_mode"],
             active_repo_identifier=self.raw.get("active_repo_identifier"),
@@ -628,7 +627,6 @@ def _validate_fixture_entities(fixture_name: str, fixture: Mapping[str, Any]) ->
 def _validate_scope_shape(case_id: str, scope: Mapping[str, Any]) -> None:
     _require_str(f"case {case_id} scope.user_id", scope["user_id"])
     _require_bool(f"case {case_id} scope.include_private", scope["include_private"])
-    _require_sequence_of_str(f"case {case_id} scope.allowed_statuses", scope["allowed_statuses"])
     if scope["active_project"] is not None:
         _require_str(f"case {case_id} scope.active_project", scope["active_project"])
     _require_str(f"case {case_id} scope.scope_mode", scope["scope_mode"])

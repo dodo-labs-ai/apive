@@ -10,7 +10,7 @@ Invariants covered:
 
 * round-trip (insert, get, list-by-source) for the canonical row write/read
 * visibility filtering on the workspace branch and the private-owner branch
-* lifecycle status filtering via ``AccessScope.allowed_statuses``
+* lifecycle status filtering via ``MemoryScope.allowed_statuses``
 * scope-mode hard narrowing (``project`` vs ``project-first``)
 * bounded entity exact/alias/candidate lookup with learned-alias access fencing
 * project lifecycle (create/list/update + project deletion that rebuckets

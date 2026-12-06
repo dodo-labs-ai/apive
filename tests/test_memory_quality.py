@@ -1482,7 +1482,6 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from apive.storage.adapters.context import allowed_search_statuses
     from apive.models import SearchResult
     from apive.server.admin_api import create_admin_app
     from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
@@ -1523,7 +1522,6 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     expected_scope = AccessScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=True,
-        allowed_statuses=allowed_search_statuses(False),
         active_project=None,
         # The request omits active_project, so the project-aware default
         # falls back to flat workspace ranking.
@@ -1545,6 +1543,44 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     result = payload["results"][0]
     for field in ("source_doc_id", "source_doc_title", "source_url", "content_url", "pdf_url", "is_document_result"):
         assert field not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "statuses"),
+    [
+        ({}, ("active",)),
+        ({"include_superseded": True}, ("active", "superseded")),
+        ({"status": "retired"}, ("retired",)),
+    ],
+)
+async def test_the_search_route_names_memory_statuses_in_the_memory_query_not_the_scope(
+    db: Database,
+    tmp_path: Path,
+    body: dict,
+    statuses: tuple[str, ...],
+):
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import AccessScope
+
+    calls = []
+
+    class FakeSearchEngine:
+        async def search(self, **kwargs):
+            calls.append(kwargs)
+            return _ranked_search_page([])
+
+    class FakeRuntimeProvider:
+        async def build_search_engine(self, _db, _config, *, audit_logger=None):
+            return FakeSearchEngine()
+
+    app = create_admin_app(db=db, config=_config(tmp_path), runtime_provider=FakeRuntimeProvider())
+    with TestClient(app) as client:
+        response = client.post("/api/v1/memories/search", json={"query": "approvers", **body})
+
+    assert response.status_code == 200
+    assert calls[0]["memory"].allowed_statuses == statuses
+    assert type(calls[0]["scope"]) is AccessScope
 
 
 @pytest.mark.asyncio
@@ -1611,7 +1647,6 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
             "scope": AccessScope(
                 user_id=LOCAL_DEV_USER_ID,
                 include_private=True,
-                allowed_statuses=("active",),
                 active_project=None,
                 scope_mode="workspace",
             ),

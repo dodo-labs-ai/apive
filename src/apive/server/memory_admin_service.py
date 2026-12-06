@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from apive.memory.memory_relation_reader import RelationReadStore, read_memory_relations
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.server.review_admin_service import read_open_review_ids
 from apive.storage.admin_review import ReviewAdminReader
 from apive.storage.admin_memory import (
@@ -38,7 +38,7 @@ def pick_origin_source_type(
 async def list_memory_admin_page(
     reader: MemoryAdminListStore,
     *,
-    scope: AccessScope,
+    scope: MemoryScope,
     filters: MemoryAdminListFilters,
     limit: int,
     offset: int,
@@ -67,7 +67,7 @@ async def list_memory_admin_page(
 async def count_project_memories(
     reader: MemoryAdminPageReader,
     *,
-    scope: AccessScope,
+    scope: MemoryScope,
     project_keys: list[str],
 ) -> dict[str, int]:
     """Count the memories in each project that the caller can see.

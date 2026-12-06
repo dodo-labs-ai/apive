@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Literal
 
 # The implicit caller for the single local datastore. In a hosted deployment
@@ -18,11 +18,9 @@ _VALID_SCOPE_MODES: frozenset[str] = frozenset(("project", "project-first", "wor
 class AccessScope:
     """The filter a caller is allowed to see, built once per request.
 
-    Three concerns ride together, kept explicit:
+    Two concerns ride together, kept explicit:
       - ACCESS    : user_id and include_private gate what the caller may see
                     within the bound datastore.
-      - LIFECYCLE : allowed_statuses is the existing include_superseded knob,
-                    not an access dimension.
       - RELEVANCE : active_project and scope_mode shape ranking. ``scope_mode``
                     is a three-valued switch: ``project-first`` (default)
                     weights cross-project hits with a penalty but keeps them
@@ -34,12 +32,12 @@ class AccessScope:
 
     The store is bound to one datastore at construction; this object is the
     per-request caller context (who is asking, in which project), not a
-    storage-location identity.
+    storage-location identity. Which Memory statuses a read shows is not
+    access: a Memory read takes a ``MemoryScope``.
     """
 
     user_id: str
     include_private: bool
-    allowed_statuses: tuple[str, ...]
     active_project: str | None
     scope_mode: ScopeMode
     active_repo_identifier: str | None = None
@@ -54,21 +52,44 @@ class AccessScope:
             )
 
 
+@dataclass(frozen=True, kw_only=True)
+class MemoryScope(AccessScope):
+    """The scope of a Memory read: the caller's access, and the Memory statuses the read shows.
+
+    Statuses are Memory lifecycle, not access (OSS ADR 0062): a Source
+    Passage read takes the plain ``AccessScope``, and a Memory read names the
+    statuses it shows.
+    """
+
+    allowed_statuses: tuple[str, ...]
+
+
+ACTIVE_ONLY: tuple[str, ...] = ("active",)
+
+
 def allowed_search_statuses(include_superseded: bool = False) -> tuple[str, ...]:
     """Memory statuses that ranked retrieval and listing show."""
-    return ("active", "superseded") if include_superseded else ("active",)
+    return ("active", "superseded") if include_superseded else ACTIVE_ONLY
 
 
-def local_owner_scope(*, include_superseded: bool = False) -> AccessScope:
+def memory_scope(scope: AccessScope, allowed_statuses: tuple[str, ...]) -> MemoryScope:
+    """The Memory read scope of ``scope`` that shows ``allowed_statuses``.
+
+    The statuses replace any that ``scope`` already names.
+    """
+    access = {field.name: getattr(scope, field.name) for field in fields(AccessScope)}
+    return MemoryScope(**access, allowed_statuses=tuple(allowed_statuses))
+
+
+def local_owner_scope() -> AccessScope:
     """The scope of the edition's fixed principal, for a read that names no caller.
 
-    The local owner sees workspace Memories and its own private ones; other
-    users' private Memories stay hidden (OSS ADR 0054).
+    The local owner sees workspace rows and its own private ones; other
+    users' private rows stay hidden (OSS ADR 0054).
     """
     return AccessScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=True,
-        allowed_statuses=allowed_search_statuses(include_superseded),
         active_project=None,
         scope_mode="project-first",
     )

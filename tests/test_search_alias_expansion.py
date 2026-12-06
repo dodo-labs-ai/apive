@@ -33,7 +33,7 @@ from apive.retrieval.query_analyzer import QueryAnalysis
 from apive.search_assembly import assemble_search_engine
 from apive.storage.adapters.context import (
     LOCAL_DEV_USER_ID,
-    AccessScope,
+    MemoryScope,
 )
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
@@ -70,8 +70,8 @@ def _memory(mem_id: str, content: str) -> Memory:
     )
 
 
-def _scope() -> AccessScope:
-    return AccessScope(
+def _scope() -> MemoryScope:
+    return MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=False,
         allowed_statuses=allowed_search_statuses(False),

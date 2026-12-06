@@ -14,7 +14,7 @@ from apive.models import (
     Visibility,
     content_hash,
 )
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
@@ -91,7 +91,7 @@ async def test_project_first_visibility_after_projects_table_rename(db):
     await db.insert_memory(mem)
 
     adapters = build_sqlite_adapters(db, memory_collection=None)
-    scope = AccessScope(
+    scope = MemoryScope(
         user_id="dev",
         include_private=False,
         allowed_statuses=("active",),

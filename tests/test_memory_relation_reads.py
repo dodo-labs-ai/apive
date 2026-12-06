@@ -38,7 +38,7 @@ from apive.models import DocumentRecord, Memory, MemoryRelationContext, MemorySo
 from apive.storage.filters import MemoryTimeRange
 from apive.retrieval.search import SearchEngine
 from apive.search_assembly import assemble_search_engine
-from apive.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID, MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
 from apive.storage.database import Database
@@ -52,8 +52,8 @@ UPDATES = MemoryRelationLabel.UPDATES
 EQUIVALENT = MemoryRelationLabel.EQUIVALENT
 
 
-def _scope(user_id: str = LOCAL_DEV_USER_ID, *, include_private: bool = True) -> AccessScope:
-    return AccessScope(
+def _scope(user_id: str = LOCAL_DEV_USER_ID, *, include_private: bool = True) -> MemoryScope:
+    return MemoryScope(
         user_id=user_id,
         include_private=include_private,
         allowed_statuses=("active",),

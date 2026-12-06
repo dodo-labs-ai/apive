@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from apive.models import Memory, MemoryRelationContext, MemorySourceRef
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 
 
 @dataclass(frozen=True)
@@ -41,13 +41,13 @@ class MemoryAdminPageReader(Protocol):
     async def query_memory_admin_page(
         self,
         *,
-        scope: AccessScope,
+        scope: MemoryScope,
         filters: MemoryAdminListFilters,
         limit: int,
         offset: int,
     ) -> MemoryAdminQueryPage: ...
 
-    async def count_memory_admin_projects(self, *, scope: AccessScope) -> Mapping[str, int]:
+    async def count_memory_admin_projects(self, *, scope: MemoryScope) -> Mapping[str, int]:
         """Count the Memories under ``scope`` per project key, in one grouped read.
 
         Each count equals the ``total`` of ``query_memory_admin_page`` filtered

@@ -7,7 +7,7 @@ import pytest
 from apive.models import DocumentRecord, Memory, content_hash
 from apive.source_access import source_is_discoverable
 from apive.source_access_transition import SourceAccessTransitionService
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
@@ -213,7 +213,7 @@ async def test_failed_projection_stays_owner_only_and_retry_converges(db: Databa
     relational = build_sqlite_adapters(db, memory_collection=None).relational
     bob_visible = await relational.filter_visible_ids(
         ["mem-retry"],
-        AccessScope(
+        MemoryScope(
             user_id="bob",
             include_private=False,
             allowed_statuses=("active",),
@@ -223,7 +223,7 @@ async def test_failed_projection_stays_owner_only_and_retry_converges(db: Databa
     )
     alice_visible = await relational.filter_visible_ids(
         ["mem-retry"],
-        AccessScope(
+        MemoryScope(
             user_id="alice",
             include_private=True,
             allowed_statuses=("active",),

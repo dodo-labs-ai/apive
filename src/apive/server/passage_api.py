@@ -16,7 +16,7 @@ from apive.retrieval.hits import PassageCard, passage_card
 from apive.runtime import passage_store
 from apive.server.principal import resolve_request_principal
 from apive.source_structure.source_passages import passage_id as compiled_passage_id
-from apive.storage.adapters.context import AccessScope, allowed_search_statuses
+from apive.storage.adapters.context import AccessScope
 
 __all__ = ["PassageCardDetail", "build_passage_router", "passage_card_detail"]
 
@@ -68,11 +68,9 @@ def build_passage_router(*, get_db: Callable[..., Any], get_config: Callable[...
         missing passage.
         """
         store = passage_store(request.app.state.runtime_provider, db, config)
-        # The caller's own access; passages have no lifecycle status to filter.
         scope = AccessScope(
             user_id=resolve_request_principal(request),
             include_private=True,
-            allowed_statuses=allowed_search_statuses(),
             active_project=None,
             scope_mode="project-first",
         )

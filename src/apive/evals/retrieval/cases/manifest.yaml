@@ -1,6 +1,6 @@
 case_schema_version: 3
 case_set_id: retrieval-core-v1
-case_set_sha: sha256:f147cee63efbb92a4d4dd20a247e72cefc2d8e8ffbba567e761a866cfaf90a74
+case_set_sha: sha256:d869591a75b6c8c2c371764585169f234b80962e59f79fd131753e681dc5f810
 case_files:
   - metadata_lexical.yaml
   - hybrid_fusion.yaml
