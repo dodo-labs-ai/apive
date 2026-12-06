@@ -7,8 +7,10 @@ The packaged runtime and plugin version is `0.3.0-beta.1`.
 With no routing variables, the plugin targets local OSS at
 `http://127.0.0.1:8765/api/v1`. Otherwise set the origin in
 `~/.codex/config.toml`. `APIVE_API_URL` must be an HTTP(S) origin without an
-API path. Set `APIVE_API_TOKEN` separately when bearer authentication is
-required.
+API path. Put `APIVE_API_TOKEN` in the same table when bearer authentication
+is required: the plugin takes the URL and its token from one place, the
+environment when it sets `APIVE_API_URL` and this table otherwise, so a token
+never goes to another place's URL.
 
 ```toml
 [apive]

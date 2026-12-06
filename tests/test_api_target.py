@@ -314,14 +314,50 @@ def test_repository_config_does_not_override_credentials(
 
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text(
-        '[apive]\nAPIVE_API_TOKEN = "user-token"\n',
+        '[apive]\nAPIVE_API_URL = "https://configured.example"\nAPIVE_API_TOKEN = "user-token"\n',
         encoding="utf-8",
     )
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
     monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
     monkeypatch.setenv("APIVE_CODEX_CONFIG", str(user_config))
     monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
 
     assert configured_api_token() == "user-token"
+
+
+def test_environment_url_never_takes_the_token_of_the_codex_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from apive import plugin_config
+
+    user_config = tmp_path / "codex-config.toml"
+    user_config.write_text(
+        '[apive]\nAPIVE_API_URL = "https://configured.example"\nAPIVE_API_TOKEN = "codex-token"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("APIVE_API_URL", "https://environment.example")
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
+    monkeypatch.setenv("APIVE_CODEX_CONFIG", str(user_config))
+    monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
+
+    assert configured_api_token() == ""
+
+
+def test_codex_config_url_never_takes_the_environment_token(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from apive import plugin_config
+
+    user_config = tmp_path / "codex-config.toml"
+    user_config.write_text('[apive]\nAPIVE_API_URL = "https://configured.example"\n', encoding="utf-8")
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.setenv("APIVE_API_TOKEN", "environment-token")
+    monkeypatch.setenv("APIVE_CODEX_CONFIG", str(user_config))
+    monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
+
+    assert configured_api_token() == ""
 
 
 def test_plugin_config_package_import_does_not_hide_api_target_import_error(

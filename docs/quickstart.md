@@ -469,7 +469,10 @@ export APIVE_API_TOKEN=...
 ```
 
 For Claude Code, put these values in the top-level `env` object in
-`~/.claude/settings.json`.
+`~/.claude/settings.json`. The plugins take the URL and its token from one
+place: the environment when it sets `APIVE_API_URL`, otherwise the `[apive]`
+table of Codex's `config.toml`. A token set in one place never goes to the
+other place's URL.
 
 MCP offers `list_workspaces`; every other tool accepts an optional
 `workspace_id`. Installed clients resolve a user-confirmed local project

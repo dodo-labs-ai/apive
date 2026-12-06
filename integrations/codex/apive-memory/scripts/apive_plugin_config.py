@@ -29,17 +29,10 @@ _BASIC_TOML_STRING = re.compile(
 
 
 def configured_target() -> ApiveTarget:
-    environment_origin = os.getenv("APIVE_API_URL", "").strip()
-    if environment_origin:
-        return _target_for_configuration(
-            environment_origin,
-            os.getenv("APIVE_EDITION", "").strip(),
-        )
-
-    config = _codex_apive_config()
+    configuration = _configuration_source()
     return _target_for_configuration(
-        config.get("APIVE_API_URL", "").strip(),
-        config.get("APIVE_EDITION", "").strip(),
+        configuration.get("APIVE_API_URL", "").strip(),
+        configuration.get("APIVE_EDITION", "").strip(),
     )
 
 
@@ -51,14 +44,22 @@ def _target_for_configuration(origin: str, edition: str) -> ApiveTarget:
 
 
 def configured_api_token() -> str:
-    return _configured_value("APIVE_API_TOKEN", "").strip()
+    return _configuration_source().get("APIVE_API_TOKEN", "").strip()
 
 
-def _configured_value(name: str, default: str) -> str:
-    value = os.getenv(name)
-    if value:
-        return value
-    return _codex_apive_config().get(name, default)
+def _configuration_source() -> Mapping[str, str]:
+    """The one place the target and its token come from, so a token only goes to its own URL.
+
+    The environment wins when it sets ``APIVE_API_URL``; otherwise the
+    ``[apive]`` table of Codex's ``config.toml`` does when it names a URL;
+    otherwise the environment, which then reaches the local default target.
+    """
+    if os.getenv("APIVE_API_URL", "").strip():
+        return os.environ
+    config = _codex_apive_config()
+    if config.get("APIVE_API_URL", "").strip():
+        return config
+    return os.environ
 
 
 def _codex_apive_config() -> Mapping[str, str]:
