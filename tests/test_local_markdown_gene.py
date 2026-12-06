@@ -18,9 +18,6 @@ import pytest
 from apive.genes import local_markdown_gene
 from apive.genes.local_markdown_gene import LocalMarkdownGene
 from apive.local_agent.document_identity import build_local_markdown_doc_id
-from tests.generation_model_fixture import (
-    assume_generation_model,
-)
 SOURCE_ID = "src-notes"
 VAULT_ID = "notes"
 NOTES = {
@@ -31,12 +28,6 @@ NOTES = {
 _NO_PROVIDER = SimpleNamespace(
     _Provider=lambda listing: SimpleNamespace(http=SimpleNamespace(serving=lambda module: nullcontext()))
 )
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 def _doc_id(relative_path: str) -> str:
     return build_local_markdown_doc_id(source_id=SOURCE_ID, vault_id=VAULT_ID, relative_path=relative_path)
 

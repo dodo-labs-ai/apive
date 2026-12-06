@@ -22,7 +22,7 @@ from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, RE
 from apive.models import SyncState
 from apive.pipeline.collection_family import collection_family_class
 from apive.release import current_release
-from apive.runtime import DefaultRuntimeProvider, SourceSyncBoundaryError, SyncService
+from apive.runtime import SourceSyncBoundaryError, SyncService
 from apive.source_activity import SourceCollectionJobActive, SourceSyncRunActive
 from apive.source_item_failures import SourceItemFailure
 from apive.source_runs import (
@@ -34,8 +34,8 @@ from apive.source_runs import (
 )
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 from apive.storage.database import Database
+from tests.generation_model_fixture import DerivingProvider
 from apive.storage.document_store import LocalDocumentStore
-from tests.generation_model_fixture import assume_generation_model
 
 NOW = datetime(2026, 12, 2, tzinfo=timezone.utc)
 # The local user, so that the routes let them manage and run the Sources.
@@ -55,7 +55,6 @@ async def db(tmp_path):
 
 @pytest.fixture
 def source_runs(db, tmp_path, monkeypatch) -> SourceRuns:
-    assume_generation_model(monkeypatch)
     return SourceRuns(
         SyncService(db, AppConfig()),
         jobs=db,
@@ -191,7 +190,6 @@ async def test_a_device_source_without_an_execution_device_starts_nothing(db, so
 
 
 async def test_the_server_admits_no_run_of_a_device_source_that_its_device_did_not_collect(db, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     source = await _device_wiki(db)
     await _synced(db, source["id"])
     service = SyncService(db, AppConfig())
@@ -204,7 +202,6 @@ async def test_the_server_admits_no_run_of_a_device_source_that_its_device_did_n
 
 
 async def test_the_server_admits_no_run_of_a_teams_source_its_device_did_not_collect(db, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     source = await _teams(db)
 
     with pytest.raises(SourceSyncBoundaryError):
@@ -352,7 +349,6 @@ def _admin_client(db: Database, tmp_path) -> TestClient:
 
 
 async def test_the_reprocess_route_sends_a_device_sources_reprocess_to_its_device(db, tmp_path, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     source = await _device_wiki(db)
     await _synced(db, source["id"])
 
@@ -371,7 +367,6 @@ async def test_the_reprocess_route_sends_a_device_sources_reprocess_to_its_devic
 
 
 async def test_the_sync_routes_start_a_teams_source_with_one_collection_job(db, tmp_path, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     source = await _teams(db)
 
     with _admin_client(db, tmp_path) as client:
@@ -389,7 +384,6 @@ async def test_the_sync_routes_start_a_teams_source_with_one_collection_job(db, 
 
 
 async def test_the_sync_route_says_a_device_source_needs_its_device(db, tmp_path, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     source = await _device_wiki(db, device=None)
 
     with _admin_client(db, tmp_path) as client:
@@ -402,7 +396,6 @@ async def test_the_sync_route_says_a_device_source_needs_its_device(db, tmp_path
 async def test_the_image_re_read_sends_a_device_sources_documents_to_its_device(db, tmp_path, monkeypatch) -> None:
     import apive.server.admin_api as admin_api
 
-    assume_generation_model(monkeypatch)
     ready = await _device_wiki(db)
     await _synced(db, ready["id"])
     unset = await _source(
@@ -427,7 +420,6 @@ async def test_the_image_re_read_sends_a_device_sources_documents_to_its_device(
 
 
 async def test_the_job_route_starts_a_sync_job_as_the_sync_route_does(db, tmp_path, monkeypatch) -> None:
-    assume_generation_model(monkeypatch)
     teams = await _teams(db)
     unset = await _device_wiki(db, device=None)
     request = {"source_id": teams["id"], "source_type": "teams", "operation": "teams_sync"}
@@ -448,20 +440,13 @@ async def test_the_job_route_starts_a_sync_job_as_the_sync_route_does(db, tmp_pa
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "execution_device_required")
 
 
-class _DerivingProvider(DefaultRuntimeProvider):
-    """A runtime provider whose derivation needs a generation model, as the Memory module's does."""
-
-    def sync_needs_generation_model(self) -> bool:
-        return True
-
-
 async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_model(db) -> None:
     # Refusing it would only send the device to acquire again; the worker ends the run instead.
     from apive.local_agent.source_contract import local_agent_source_config_revision
 
     source = await _device_wiki(db)
     await _synced(db, source["id"])
-    service = SyncService(db, AppConfig(), runtime_provider=_DerivingProvider())
+    service = SyncService(db, AppConfig(), runtime_provider=DerivingProvider())
     assert not await service.sync_model_available()
 
     run = await service.enqueue_reprocess(

@@ -31,6 +31,7 @@ from apive.source_runs import SourceRuns
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
 from tests.device_report_fixture import DEVICE_ID, connect_device
+from tests.generation_model_fixture import DerivingProvider
 from tests.test_source_authority_api import _confluence_payload, _principal, _workspace_role
 
 SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
@@ -43,13 +44,6 @@ DEVICE_JIRA = {
     "jql": "project = PAY",
 }
 REFUSAL = {"detail": {"error": GENERATION_MODEL_UNAVAILABLE, "message": GENERATION_MODEL_UNAVAILABLE_MESSAGE}}
-
-
-class DerivingProvider(runtime.DefaultRuntimeProvider):
-    """A runtime provider whose derivation writes with the generation model, as the Memory module's does."""
-
-    def sync_needs_generation_model(self) -> bool:
-        return True
 
 
 @pytest.fixture(autouse=True)
@@ -296,3 +290,31 @@ async def test_an_open_source_run_without_a_generation_model_syncs(tmp_path, dat
     await worker.run_once()
 
     assert synced == ["src-wiki"]
+    assert (await database.get_latest_source_sync_run(source_id="src-wiki")).status == "success"
+
+
+def test_a_provider_without_the_method_needs_no_generation_model():
+    assert runtime.sync_needs_generation_model(object()) is False
+    assert runtime.sync_needs_generation_model(runtime.DefaultRuntimeProvider()) is False
+    assert runtime.sync_needs_generation_model(DerivingProvider()) is True
+
+
+async def test_a_due_open_source_source_starts_without_a_generation_model(tmp_path, database):
+    due = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    await database.upsert_source(
+        id="src-due",
+        type="confluence",
+        name="Due wiki",
+        config_json=json.dumps({key: value for key, value in WIKI.items() if key != "pat"}),
+        access_policy="workspace",
+        owner_user_id=OWNER,
+    )
+    await database.db.execute(
+        "UPDATE sources SET sync_schedule_enabled = 1, sync_schedule_next_at = ? WHERE id = 'src-due'", (due,)
+    )
+    await database.db.commit()
+
+    await SyncScheduler(database, SyncService(database, _config(tmp_path, model=False)))._sync_due_sources()
+
+    async with database.db.execute("SELECT COUNT(*) FROM source_sync_runs") as cursor:
+        assert (await cursor.fetchone())[0] == 1

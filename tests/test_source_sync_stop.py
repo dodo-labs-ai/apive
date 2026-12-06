@@ -28,15 +28,8 @@ from tests.test_source_authority_api import (
     _device_jira_payload,
 )
 from tests.generation_model_fixture import (
-    assume_generation_model,
     runtime_with_model,
 )
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 NOW = datetime(2026, 10, 23, 8, 0, tzinfo=timezone.utc)
 async def _source(db: Database, source_id: str = "src-stop") -> str:
     await db.upsert_source(

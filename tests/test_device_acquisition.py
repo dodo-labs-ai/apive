@@ -63,20 +63,11 @@ from tests.gene_fixture import (
 from tests.source_type_fixture import (
     register_test_source_type,
 )
-from tests.generation_model_fixture import (
-    assume_generation_model,
-)
 SOURCE_ID = "src-wiki"
 WORKSPACE = "local"
 PAGE_ROOT = "1f3c2a4b5d6e4f708a9b0c1d2e3f4a5b"
 CONFIG = {"token": "wiki-token-secret", "root_pages": [PAGE_ROOT]}
 FIRST_RUN = datetime(2026, 11, 24, 10, 0, tzinfo=timezone.utc)
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 @dataclass
 class Page:
     title: str
