@@ -547,7 +547,7 @@ def _build_local_agent_runner(
 )
 @click.pass_context
 def cli(ctx, verbose: bool, config_path: Path | None):
-    """Apive -- Auto-evolutionary agent memory layer for development teams."""
+    """Apive -- source search for coding agents and development teams."""
     setup_logging(verbose)
     ctx.ensure_object(dict)
     ctx.obj["config"] = load_config(config_path=config_path)
@@ -1947,7 +1947,7 @@ def search(
 @_workspace_id_option
 @click.pass_context
 def get_memory(ctx, memory_id: str, workspace_id: str | None):
-    """Fetch full memory detail and provenance by memory ID."""
+    """Fetch full memory detail and provenance by memory ID (Apive Cloud)."""
     payload = _project_tool_client(ctx, workspace_id).get_memory(memory_id)
     _emit_tool_payload(ctx, payload)
 
@@ -1960,7 +1960,7 @@ def get_memory(ctx, memory_id: str, workspace_id: str | None):
 @_workspace_id_option
 @click.pass_context
 def get_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by search or get-memory."""
+    """Fetch a source artifact URL returned by search."""
     payload = _project_tool_client(ctx, workspace_id).get_resource(
         url=url,
         mode=mode,
@@ -2004,7 +2004,7 @@ def memory_export(ctx, out_dir: Path):
     if result.hand_made:
         console.print(
             f"{result.hand_made} hand-made Memories are also in {result.out_dir / HAND_MADE_DIR}; "
-            "add that folder as a Local Markdown Source to search them as passages."
+            "add that folder as a Local Repository Source to search them as passages."
         )
 
 
@@ -2079,7 +2079,7 @@ def memory_search(
 @_workspace_id_option
 @click.pass_context
 def memory_get(ctx, memory_id: str, workspace_id: str | None):
-    """Fetch memory detail and provenance."""
+    """Fetch memory detail and provenance (Apive Cloud)."""
     payload = _project_tool_client(ctx, workspace_id).get_memory(memory_id)
     _emit_tool_payload(ctx, payload)
 
@@ -2092,7 +2092,7 @@ def memory_get(ctx, memory_id: str, workspace_id: str | None):
 @_workspace_id_option
 @click.pass_context
 def memory_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by search or get-memory."""
+    """Fetch a source artifact URL returned by search."""
     payload = _project_tool_client(ctx, workspace_id).get_resource(
         url=url,
         mode=mode,

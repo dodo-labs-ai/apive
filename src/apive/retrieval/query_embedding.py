@@ -6,7 +6,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from apive.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_query_for_index
+from apive.llm.embedding import (
+    EmbeddingIndexMismatch,
+    EmbeddingNotConfigured,
+    EmbeddingRuntime,
+    embed_query_for_index,
+)
 from apive.storage.adapters.protocols import VectorStore
 
 logger = logging.getLogger(__name__)
@@ -69,6 +74,9 @@ class QueryEmbedder:
                     "Searches answer from their other channels until the index is rebuilt."
                 )
             self.serves_another_index = True
+        except EmbeddingNotConfigured:
+            # Without an embedding model search is keyword-only by design.
+            pass
         except Exception:
             logger.exception("Embedding computation failed for query")
         return None

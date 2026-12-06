@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import subprocess
 import sys
@@ -95,40 +94,23 @@ def test_a_revision_sync_waits_past_the_run_that_finished_before(tmp_path: Path,
         smoke.wait_for_sync("http://api", smoke.State(tmp_path / "fresh.json"), timeout=5, new_run=True)
 
 
-def test_model_usage_totals_the_tokens_of_each_logged_call_per_model() -> None:
-    def call(operation: str, model: str, prompt: int | None, completion: int | None) -> str:
-        payload = {"event": "structured_llm_call", "operation": operation, "model": model}
-        if prompt is not None:
-            payload |= {"prompt_tokens": prompt, "completion_tokens": completion}
-        return f"api-1  | 2026-10-30 INFO apive.llm.structured structured_llm_call {json.dumps(payload)}"
-
-    haiku, luna = "openrouter/anthropic/claude-haiku-5.5", "openai/gpt-6-luna"
-    lines = [
-        call("derive", haiku, 1200, 300), "api-1  | unrelated", call("derive", haiku, 800, 200),
-        call("support", haiku, None, None), call("expectation_judgment", luna, 500, 50),
-    ]
-
-    assert smoke.model_usage(lines) == (
-        f"3 calls to {haiku}, 2000 input and 500 output tokens, 1 without reported usage (derive 2, support 1); "
-        f"1 call to {luna}, 500 input and 50 output tokens (expectation_judgment 1)"
-    )
-    with pytest.raises(smoke.CheckFailed, match="no model call"):
-        smoke.model_usage(["api-1  | unrelated"])
-
-
 # -- Model plan --------------------------------------------------------------------------------
 
-SPLIT_OPTIONS = [
-    "--generation-provider", "openai_compatible",
-    "--generation-endpoint", "https://llm.example.com/v1",
-    "--generation-model", "gpt-6-luna",
-    "--generation-key-env", "TEAM_LLM_KEY",
-    "--embedding-provider", "openrouter",
+NAMED_OPTIONS = [
+    "--embedding-provider", "openai_compatible",
+    "--embedding-endpoint", "https://llm.example.com/v1",
+    "--embedding-model", "luna-embed",
+    "--embedding-key-env", "TEAM_LLM_KEY",
 ]
 
 
 def _plan(*options: str, **environ: str):
     return smoke.plan_models(smoke.parse_args(["model-plan", *options]), environ)
+
+
+def test_the_open_source_edition_plans_the_embedding_model_alone() -> None:
+    assert smoke.MODEL_KINDS == ("embedding",)
+    assert all(set(models) == {"embedding"} for models in smoke.DEFAULT_MODELS.values())
 
 
 def test_without_model_options_the_plan_is_openrouter_with_its_key_or_none() -> None:
@@ -137,68 +119,47 @@ def test_without_model_options_the_plan_is_openrouter_with_its_key_or_none() -> 
 
     plan = _plan(OPENROUTER_API_KEY="sk-or")
 
-    assert plan.kinds == {
-        "generation": smoke.KindPlan("openrouter", "anthropic/claude-haiku-5.5", None),
-        "embedding": smoke.KindPlan("openrouter", "openai/text-embedding-3-small", None),
-    }
-    assert _plan("--generation-model", "openai/gpt-5-mini", OPENROUTER_API_KEY="sk-or").kinds[
-        "generation"
-    ] == smoke.KindPlan("openrouter", "openai/gpt-5-mini", None)
+    assert plan.kinds == {"embedding": smoke.KindPlan("openrouter", "openai/text-embedding-3-small", None)}
+    assert _plan("--embedding-model", "openai/text-embedding-3-large", OPENROUTER_API_KEY="sk-or").kinds[
+        "embedding"
+    ] == smoke.KindPlan("openrouter", "openai/text-embedding-3-large", None)
 
 
-def test_ollama_serves_both_kinds_at_the_ollama_url_even_with_an_openrouter_key() -> None:
+def test_ollama_serves_the_model_at_the_ollama_url_even_with_an_openrouter_key() -> None:
     plan = _plan("--ollama", OPENROUTER_API_KEY="sk-or")
 
     assert {kind: (item.provider, item.model, item.endpoint) for kind, item in plan.kinds.items()} == {
-        "generation": ("ollama", "qwen3:0.6b", smoke.DEFAULT_OLLAMA_URL),
         "embedding": ("ollama", "nomic-embed-text", smoke.DEFAULT_OLLAMA_URL),
     }
     moved = _plan("--ollama", "--ollama-url", "http://gpu-box:11434/")
     assert {item.endpoint for item in moved.kinds.values()} == {"http://gpu-box:11434"}
 
 
-def test_each_kind_takes_its_own_provider() -> None:
-    plan = _plan(*SPLIT_OPTIONS, TEAM_LLM_KEY="sk-team", OPENROUTER_API_KEY="sk-or")
+def test_a_named_provider_wins_over_the_default() -> None:
+    plan = _plan(*NAMED_OPTIONS, TEAM_LLM_KEY="sk-team", OPENROUTER_API_KEY="sk-or")
 
     assert plan.kinds == {
-        "generation": smoke.KindPlan("openai_compatible", "gpt-6-luna", "https://llm.example.com/v1", "TEAM_LLM_KEY"),
-        "embedding": smoke.KindPlan("openrouter", "openai/text-embedding-3-small", None),
+        "embedding": smoke.KindPlan("openai_compatible", "luna-embed", "https://llm.example.com/v1", "TEAM_LLM_KEY"),
     }
-    assert plan.label == (
-        "generation openai_compatible: gpt-6-luna; embedding openrouter: openai/text-embedding-3-small"
+    assert plan.label == "embedding openai_compatible: luna-embed"
+    assert smoke.provider_key_variable(_plan("--embedding-provider", "openai").kinds["embedding"].provider) == (
+        "OPENAI_API_KEY"
     )
-    # A kind left unnamed takes the default provider, here OpenRouter.
-    unnamed = _plan(*SPLIT_OPTIONS[:8], TEAM_LLM_KEY="sk-team", OPENROUTER_API_KEY="sk-or")
-    assert unnamed.kinds["embedding"].provider == "openrouter"
-
-
-def test_a_direct_anthropic_key_reaches_the_reference_model() -> None:
-    plan = _plan("--generation-provider", "anthropic", "--embedding-provider", "openai")
-
-    assert plan.kinds == {
-        "generation": smoke.KindPlan("anthropic", "claude-haiku-5-5", None),
-        "embedding": smoke.KindPlan("openai", "text-embedding-3-small", None),
-    }
-    assert [smoke.provider_key_variable(item.provider) for item in plan.kinds.values()] == [
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-    ]
 
 
 @pytest.mark.parametrize(
     ("options", "environ", "message"),
     [
-        (["--generation-provider", "anthropic"], {}, "no embedding provider"),
         (
-            ["--generation-provider", "openai_compatible"],
+            ["--embedding-provider", "openai_compatible"],
             {"OPENROUTER_API_KEY": "sk-or"},
-            "--generation-model is required",
+            "--embedding-model is required",
         ),
-        (SPLIT_OPTIONS, {}, "TEAM_LLM_KEY, named by --generation-key-env, is not set"),
+        (NAMED_OPTIONS, {}, "TEAM_LLM_KEY, named by --embedding-key-env, is not set"),
         (
-            [*SPLIT_OPTIONS[:6], "--generation-key-env", "sk-or-v1-0123"],
+            [*NAMED_OPTIONS[:6], "--embedding-key-env", "sk-or-v1-0123"],
             {},
-            "--generation-key-env takes the name of an environment variable, not a key",
+            "--embedding-key-env takes the name of an environment variable, not a key",
         ),
     ],
 )
@@ -210,27 +171,25 @@ def test_an_incomplete_plan_is_refused(options: list[str], environ: dict[str, st
 
 
 def test_a_refused_plan_exits_2_and_prints_its_reason_to_stderr(capsys) -> None:
-    assert smoke.main(["model-plan", "--generation-provider", "openai_compatible"]) == 2
+    assert smoke.main(["model-plan", "--embedding-provider", "openai_compatible"]) == 2
 
     printed = capsys.readouterr()
     assert printed.out == ""
-    assert "--generation-model is required" in printed.err
+    assert "--embedding-model is required" in printed.err
 
 
-def test_the_plan_names_each_ollama_server_once() -> None:
-    plan = _plan("--generation-provider", "anthropic", "--embedding-provider", "ollama")
+def test_the_plan_names_the_ollama_server() -> None:
+    plan = _plan("--embedding-provider", "ollama")
     assert smoke.shell_plan(plan).splitlines()[-1] == f"ollama_endpoints={smoke.DEFAULT_OLLAMA_URL}"
 
-    both = _plan("--ollama", "--embedding-endpoint", "http://gpu-box:11434")
-    assert smoke.shell_plan(both).splitlines()[-1] == (
-        f"ollama_endpoints='http://gpu-box:11434 {smoke.DEFAULT_OLLAMA_URL}'"
-    )
+    moved = _plan("--ollama", "--embedding-endpoint", "http://gpu-box:11434")
+    assert smoke.shell_plan(moved).splitlines()[-1] == "ollama_endpoints=http://gpu-box:11434"
 
 
 def test_the_shell_reads_the_plan_without_any_key(tmp_path: Path) -> None:
     environ = {"TEAM_LLM_KEY": "sk-team-secret", "OPENROUTER_API_KEY": "sk-or-secret", "PATH": "/usr/bin:/bin"}
     printed = subprocess.run(
-        [sys.executable, str(SCRIPT), "model-plan", *SPLIT_OPTIONS, "--generation-model", "it's-a-model"],
+        [sys.executable, str(SCRIPT), "model-plan", *NAMED_OPTIONS[:6], "--embedding-model", "it's-a-model"],
         env=environ, capture_output=True, text=True, check=True,
     ).stdout
     shell = subprocess.run(
@@ -240,10 +199,7 @@ def test_the_shell_reads_the_plan_without_any_key(tmp_path: Path) -> None:
     ).stdout
 
     assert "secret" not in printed and "llm.example.com" not in printed
-    assert shell == (
-        "generation openai_compatible: it's-a-model; embedding openrouter: openai/text-embedding-3-small"
-        "|"
-    )
+    assert shell == "embedding openai_compatible: it's-a-model|"
 
 
 def test_the_shell_script_passes_every_model_option_the_helper_takes() -> None:
@@ -278,7 +234,7 @@ class FakeSettingsApi:
         if path == "/api/v1/model-settings/providers":
             return {"providers": _provider_descriptors()}
         if path.endswith("/discover-models"):
-            models = [{"id": "gpt-6-luna"}, {"id": "openai/text-embedding-3-small"}]
+            models = [{"id": "luna-embed"}, {"id": "openai/text-embedding-3-small"}]
             return {"ok": True, "models": models}
         if method == "PUT":
             self.candidates[kind] = payload
@@ -293,52 +249,46 @@ class FakeSettingsApi:
         raise AssertionError(f"unexpected {method} {path}")
 
 
-def test_each_kind_is_saved_through_its_own_provider(tmp_path: Path, monkeypatch) -> None:
+def test_the_embedding_model_is_saved_through_its_provider(tmp_path: Path, monkeypatch) -> None:
     environ = {"TEAM_LLM_KEY": "sk-team-secret", "OPENROUTER_API_KEY": "sk-or-secret"}
     fake = FakeSettingsApi()
     monkeypatch.setattr(smoke, "api_json", fake)
     state = smoke.State(tmp_path / "state.json")
 
-    detail = smoke.configure_models("http://api", _plan(*SPLIT_OPTIONS, **environ), environ, state, timeout=5)
+    detail = smoke.configure_models("http://api", _plan(*NAMED_OPTIONS, **environ), environ, state, timeout=5)
 
-    assert fake.candidates["generation"] == {
-        "provider": "openai_compatible",
-        "model_id": "gpt-6-luna",
-        "endpoint": "https://llm.example.com/v1",
-        "auth_strategy": "api_key",
-        "api_key": "sk-team-secret",
-        "token_limits": {
-            "context_window_tokens": smoke.DEFAULT_CONTEXT_WINDOW_TOKENS,
-            "max_output_tokens": smoke.DEFAULT_MAX_OUTPUT_TOKENS,
-        },
-    }
-    assert fake.candidates["embedding"] == {
-        "provider": "openrouter",
-        "model_id": "openai/text-embedding-3-small",
-        "endpoint": None,
-        "auth_strategy": "api_key",
-        "api_key": "sk-or-secret",
+    assert fake.candidates == {
+        "embedding": {
+            "provider": "openai_compatible",
+            "model_id": "luna-embed",
+            "endpoint": "https://llm.example.com/v1",
+            "auth_strategy": "api_key",
+            "api_key": "sk-team-secret",
+        }
     }
     discovered = [payload for method, path, payload in fake.calls if path.endswith("/discover-models")]
-    assert [body["api_key"] for body in discovered] == ["sk-team-secret", "sk-or-secret"]
-    assert detail == (
-        "generation openai_compatible: gpt-6-luna validated in 42 ms; "
-        "embedding openrouter: openai/text-embedding-3-small validated in 42 ms"
-    )
+    assert [body["api_key"] for body in discovered] == ["sk-team-secret"]
+    assert detail == "embedding openai_compatible: luna-embed validated in 42 ms"
     assert "secret" not in detail and "secret" not in state.path.read_text()
-    assert state.get("models") == {
-        "generation": {"provider": "openai_compatible", "model": "gpt-6-luna"},
-        "embedding": {"provider": "openrouter", "model": "openai/text-embedding-3-small"},
-    }
+    assert state.get("models") == {"embedding": {"provider": "openai_compatible", "model": "luna-embed"}}
+
+
+def test_a_model_the_provider_does_not_list_is_refused(tmp_path: Path, monkeypatch) -> None:
+    environ = {"OPENROUTER_API_KEY": "sk-or-secret"}
+    monkeypatch.setattr(smoke, "api_json", FakeSettingsApi())
+    plan = _plan("--embedding-model", "openai/unlisted-embed", **environ)
+
+    with pytest.raises(smoke.CheckFailed, match="does not list the embedding model openai/unlisted-embed"):
+        smoke.configure_models("http://api", plan, environ, smoke.State(tmp_path / "state.json"), timeout=5)
 
 
 @pytest.mark.parametrize(
     ("kind", "plan", "message"),
     [
-        ("generation", smoke.KindPlan("openai_compatible", "m", None), "pass --generation-endpoint"),
+        ("embedding", smoke.KindPlan("openai_compatible", "m", None), "pass --embedding-endpoint"),
         ("embedding", smoke.KindPlan("anthropic", "m", None), "Anthropic serves no embedding models"),
-        ("generation", smoke.KindPlan("openrouter", "m", None), "set OPENROUTER_API_KEY"),
-        ("generation", smoke.KindPlan("bedrock", "m", None), "bedrock is not a provider Settings offers"),
+        ("embedding", smoke.KindPlan("openrouter", "m", None), "set OPENROUTER_API_KEY"),
+        ("embedding", smoke.KindPlan("bedrock", "m", None), "bedrock is not a provider Settings offers"),
     ],
 )
 def test_a_model_settings_would_refuse_is_refused_before_it_is_saved(kind: str, plan, message: str) -> None:
@@ -351,13 +301,13 @@ def test_a_model_settings_would_refuse_is_refused_before_it_is_saved(kind: str, 
 def test_a_local_ollama_is_sent_a_key_only_when_one_is_named() -> None:
     descriptors = {descriptor["id"]: descriptor for descriptor in _provider_descriptors()}
     environ = {"OLLAMA_API_KEY": "ollama-cloud-secret", "GPU_BOX_KEY": "gpu-secret"}
-    plan = _plan("--ollama", **environ).kinds["generation"]
+    plan = _plan("--ollama", **environ).kinds["embedding"]
 
-    binding = smoke._binding("generation", plan, descriptors, environ)
+    binding = smoke._binding("embedding", plan, descriptors, environ)
 
     assert (binding.auth_strategy, binding.api_key) == ("none", None)
-    assert "api_key" not in smoke._candidate(binding, {})
-    named = smoke._binding("generation", replace(plan, key_variable="GPU_BOX_KEY"), descriptors, environ)
+    assert "api_key" not in smoke._candidate(binding)
+    named = smoke._binding("embedding", replace(plan, key_variable="GPU_BOX_KEY"), descriptors, environ)
     assert (named.auth_strategy, named.api_key) == ("api_key", "gpu-secret")
 
 
@@ -366,27 +316,23 @@ def test_a_keyless_openai_compatible_server_and_a_litellm_route_with_a_named_key
     local = smoke.KindPlan("openai_compatible", "local-model", "http://host.docker.internal:8000/v1")
     route = smoke.KindPlan("litellm", "voyage/voyage-3", None, "VOYAGE_API_KEY")
 
-    assert smoke._binding("generation", local, descriptors, {}).auth_strategy == "none"
+    assert smoke._binding("embedding", local, descriptors, {}).auth_strategy == "none"
     assert smoke._binding("embedding", route, descriptors, {"VOYAGE_API_KEY": "pa-1"}).api_key == "pa-1"
 
 
 def test_a_model_the_endpoint_does_not_list_is_entered_by_hand(monkeypatch) -> None:
     plan = smoke.KindPlan("openai_compatible", "local-model", "http://host.docker.internal:8000/v1")
-    binding = smoke.Binding("generation", plan, "none")
+    binding = smoke.Binding("embedding", plan, "none")
     monkeypatch.setattr(
         smoke, "api_json", lambda *args, **kwargs: {"ok": True, "models_supported": False, "models": []}
     )
 
-    assert smoke._listed_model("http://api", binding) == {}
-    assert smoke._candidate(binding, {})["token_limits"] == {
-        "context_window_tokens": smoke.DEFAULT_CONTEXT_WINDOW_TOKENS,
-        "max_output_tokens": smoke.DEFAULT_MAX_OUTPUT_TOKENS,
-    }
+    assert smoke._check_listed("http://api", binding) is None
+    assert smoke._candidate(binding)["model_id"] == "local-model"
 
 
-def test_the_restart_check_compares_each_kind_with_its_own_provider(tmp_path: Path, monkeypatch) -> None:
+def test_the_restart_check_compares_the_model_with_its_provider(tmp_path: Path, monkeypatch) -> None:
     active = {
-        "generation": {"provider": "openai_compatible", "model_id": "gpt-6-luna", "state": "ready"},
         "embedding": {"provider": "openrouter", "model_id": "openai/text-embedding-3-small", "state": "ready"},
     }
     answers = {
@@ -395,13 +341,10 @@ def test_the_restart_check_compares_each_kind_with_its_own_provider(tmp_path: Pa
     }
     monkeypatch.setattr(smoke, "api_json", lambda api, method, path: answers[path])
     state = smoke.State(tmp_path / "state.json")
-    state.set(models={
-        "generation": {"provider": "openai_compatible", "model": "gpt-6-luna"},
-        "embedding": {"provider": "openrouter", "model": "openai/text-embedding-3-small"},
-    })
+    state.set(models={"embedding": {"provider": "openrouter", "model": "openai/text-embedding-3-small"}})
 
     assert smoke.check_persisted("http://api", state) == (
-        "models kept (openai_compatible: gpt-6-luna, openrouter: openai/text-embedding-3-small); vector store ok"
+        "models kept (openrouter: openai/text-embedding-3-small); vector store ok"
     )
     active["embedding"]["provider"] = "openai"
     with pytest.raises(smoke.CheckFailed, match="embedding model in use changed to openai"):

@@ -63,7 +63,7 @@ interface SearchIndexProps {
 
 /**
  * The search index of the embedding model: which model built it, how many
- * memories it holds, and whether vector search can use it. A rebuild shows
+ * items it holds, and whether vector search can use it. A rebuild shows
  * its progress here, and one that failed its reason. When the index does not
  * fit the model in use, or its origin is assumed, the rebuild for that model
  * starts here; the rebuild for a saved edit is the action of the form.
@@ -119,8 +119,8 @@ export function SearchIndex({ vectorIndex, embedding, providers }: SearchIndexPr
             {rebuild.isPending ? "Starting the rebuild…" : rebuildLabel(vectorIndex)}
           </Button>
           <p className="min-w-0 flex-1 text-xs text-muted-foreground">
-            A rebuild embeds every memory again with the model in use. While it runs, source syncs and changes to memories
-            wait.
+            A rebuild embeds everything the index holds again with the model in use. While it runs, source syncs and
+            other changes to the index wait.
           </p>
         </div>
       ) : null}

@@ -2,6 +2,8 @@
 
 MemForge is now Apive. This release renames the package, the command, the configuration, the images and the agent plugin. Your data carries over, but you move it once by hand, because Apive keeps nothing under the old names.
 
+From 0.4 the open-source edition no longer writes or searches Memories. Move your data as below, then read [Upgrading to 0.4](upgrading-to-0.4.md) to export the Memories it holds.
+
 ## What changes
 
 | Thing | Before | After |
@@ -53,7 +55,7 @@ docker compose up -d
 
 Step 3 matters. If `.env` sets `MEMFORGE_SECRET_KEY` and it is not renamed, Apive starts without its key and cannot read the source tokens it stored.
 
-When Apive shows your Sources and memories, remove the old volume with `docker volume rm memforge_memforge-data`.
+When Apive shows your Sources, remove the old volume with `docker volume rm memforge_memforge-data`.
 
 ## The command, server or daemon installed with pip or uv
 

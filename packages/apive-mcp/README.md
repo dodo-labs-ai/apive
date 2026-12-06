@@ -1,8 +1,9 @@
 # apive-mcp
 
-The memory tools of [Apive](https://apive.dev) for any MCP client: search team
-memory built from your docs, tickets and chat, read a memory's sources, and save
-what you confirm. It is the MCP server the Codex and Claude Code plugins bundle,
+The tools of [Apive](https://apive.dev) for any MCP client: search the
+passages of your team's docs, tickets and chat, and read their sources. Against
+Apive Cloud it adds the Memory tools: read a Memory's sources, and save what
+you confirm. It is the MCP server the Codex and Claude Code plugins bundle,
 packaged alone with no dependencies beyond Python, so it starts at once.
 
 It talks to an Apive service over HTTP(S). Run one first, as the

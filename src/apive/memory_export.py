@@ -14,7 +14,7 @@ reads them back out, read-only:
   ``create_memory`` (origin ``hand_made``) or as a correction (origin
   ``correction``), as Markdown with a front matter block. A replaced note is
   left out, and the correction that replaced it is written instead. Adding
-  the folder as a Local Markdown Source makes those notes searchable as
+  the folder as a Local Repository Source makes those notes searchable as
   passages.
 
 The database is opened read-only and never migrated, so the export refuses a

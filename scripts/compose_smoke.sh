@@ -25,18 +25,19 @@
 #   scripts/compose_smoke.sh [options]
 #
 # Options:
-#   --ollama                A kind without --KIND-provider uses Ollama on this
+#   --ollama                Without --embedding-provider, use Ollama on this
 #                           machine.
 #   --ollama-url URL        Ollama as the API container reaches it
 #                           (default http://host.docker.internal:11434).
-#   --KIND-provider ID      The provider of the generation or the embedding
-#                           model, as Settings names it: openrouter, openai,
-#                           anthropic (generation only), ollama,
+#   --embedding-provider ID The provider of the embedding model, as Settings
+#                           names it: openrouter, openai, ollama,
 #                           openai_compatible or litellm.
-#   --KIND-model ID         The model (defaults below).
-#   --KIND-endpoint URL     The provider's base URL; openai_compatible needs one,
-#                           ollama defaults to --ollama-url.
-#   --KIND-key-env NAME     The environment variable holding the provider's API
+#   --embedding-model ID    The model (defaults below).
+#   --embedding-endpoint URL
+#                           The provider's base URL; openai_compatible needs
+#                           one, ollama defaults to --ollama-url.
+#   --embedding-key-env NAME
+#                           The environment variable holding the provider's API
 #                           key (default <PROVIDER>_API_KEY, e.g.
 #                           OPENAI_COMPATIBLE_API_KEY; a local Ollama is sent
 #                           a key only when one is named).
@@ -45,24 +46,20 @@
 #   --report FILE           Also write the Markdown report to FILE.
 #   -h, --help              Show this help.
 #
-# Models: KIND is generation or embedding, and each kind is configured
-# through Settings with its own provider. A kind without --KIND-provider uses
-# a local Ollama that has the model pulled with --ollama, and otherwise
-# OpenRouter when OPENROUTER_API_KEY is set. Without --KIND-model a kind
-# takes its provider's default: Claude Haiku 5.5 for generation on openrouter
-# and anthropic, text-embedding-3-small for embedding on openrouter and
-# openai, qwen3:0.6b and nomic-embed-text on ollama; any other provider needs
-# --KIND-model. Keys are read from the environment or from .env.test at the
-# repository root (see scripts/smoke_env.py) and never printed: a model's key
-# is sent to the API in request bodies. With no provider for either kind the model, sync
-# and retrieval steps are reported as skipped, and the restart check looks for
-# the source added through the API, directly and through the MCP proxy.
+# Model: the open-source edition uses the embedding model alone, configured
+# through Settings. Without --embedding-provider it uses a local Ollama that
+# has the model pulled with --ollama, and otherwise OpenRouter when
+# OPENROUTER_API_KEY is set. Without --embedding-model it takes its provider's
+# default: text-embedding-3-small on openrouter and openai, nomic-embed-text on
+# ollama; any other provider needs --embedding-model. Keys are read from the
+# environment or from .env.test at the repository root (see
+# scripts/smoke_env.py) and never printed: a model's key is sent to the API in
+# request bodies. With no provider the model step is reported as skipped, and
+# sync and search run without vectors, by keywords.
 #
-# For example, generation through an OpenAI-compatible endpoint and embedding
-# through OpenRouter:
-#   scripts/compose_smoke.sh --generation-provider openai_compatible \
-#     --generation-endpoint https://llm.example.com/v1 --generation-model my-model \
-#     --embedding-provider openrouter
+# For example, embedding through an OpenAI-compatible endpoint:
+#   scripts/compose_smoke.sh --embedding-provider openai_compatible \
+#     --embedding-endpoint https://llm.example.com/v1 --embedding-model my-model
 #
 # Restricted networks: exported HTTPS_PROXY / HTTP_PROXY are passed to the
 # image build and to the API container, with NO_PROXY covering the stack and
@@ -85,7 +82,6 @@ DOCS_IN_CONTAINER=/smoke-docs
 SKIPPED=3
 
 no_models=0
-model_usage=
 model_args=()
 sync_timeout=900
 report_file=
@@ -97,8 +93,7 @@ usage() {
 while [ $# -gt 0 ]; do
   case $1 in
     --ollama) model_args+=("$1") ;;
-    --ollama-url | --generation-provider | --generation-model | --generation-endpoint | --generation-key-env | \
-    --embedding-provider | --embedding-model | --embedding-endpoint | --embedding-key-env)
+    --ollama-url | --embedding-provider | --embedding-model | --embedding-endpoint | --embedding-key-env)
       model_args+=("$1" "${2:?$1 needs a value}"); shift ;;
     --no-models) no_models=1 ;;
     --sync-timeout) sync_timeout=${2:?--sync-timeout needs seconds}; shift ;;
@@ -113,9 +108,9 @@ done
 smoke_env=$("$PYTHON" "$REPO_ROOT/scripts/smoke_env.py") || exit 2
 eval "$smoke_env"
 
-# Each kind's provider and model: models_label names both for the report, and
-# ollama_endpoints the Ollama servers the API container has to reach. An empty
-# models_label means no model.
+# The embedding provider and model: models_label names them for the report,
+# and ollama_endpoints the Ollama server the API container has to reach. An
+# empty models_label means no model.
 models_label= ollama_endpoints=
 if (( ! no_models )); then
   model_plan=$("$PYTHON" "$HELPER" model-plan ${model_args[@]+"${model_args[@]}"}) || exit 2
@@ -302,7 +297,7 @@ mcp_tools() {
 configure_models() {
   local endpoint
   if [ -z "$models_label" ]; then
-    say "no model provider: pass --ollama, export OPENROUTER_API_KEY, or name each kind's --KIND-provider"
+    say "no model provider: pass --ollama, export OPENROUTER_API_KEY, or name --embedding-provider"
     return "$SKIPPED"
   fi
   for endpoint in $ollama_endpoints; do
@@ -324,10 +319,6 @@ add_source() {
 
 sync_source() {
   local requested
-  if [ -z "$models_label" ]; then
-    say "needs a generation model"
-    return "$SKIPPED"
-  fi
   requested=$(helper sync) || { say "$requested"; return 1; }
   # The local daemon collects the folder: the CLI in the API image runs one
   # pass of it against the API, reading the folder mounted into the container.
@@ -342,23 +333,9 @@ sync_source() {
 
 retrieve_passages() {
   local searched
-  if [ -z "$models_label" ]; then
-    say "needs a synced source"
-    return "$SKIPPED"
-  fi
   searched=$(helper search) || { say "$searched"; return 1; }
   mcp passages >"$detail_file" || return 1
   say "API: $searched; MCP: $(tail -n 1 "$detail_file")"
-}
-
-# The model calls of the run so far, per model, and their tokens, for the
-# report: read from the API's log before the restart replaces its container,
-# whether or not an earlier step failed.
-read_model_usage() {
-  [ -z "$models_label" ] && return
-  model_usage=$(compose logs --no-color api 2>/dev/null |
-    "$PYTHON" "$HELPER" model-usage) ||
-    model_usage="not read: $model_usage"
 }
 
 restart_stack() {
@@ -432,14 +409,13 @@ print_report() {
   if [ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]; then
     commit="$commit with local changes"
   fi
-  models=${models_label:-none (model, sync and retrieval steps skipped)}
+  models=${models_label:-none (model step skipped; search by keywords)}
   echo "### Compose fresh-install smoke"
   echo
   echo "- Commit: $commit"
   echo "- Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- Docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null), Compose $(docker compose version --short 2>/dev/null)"
   echo "- Models: $models"
-  [ -n "$model_usage" ] && echo "- Model usage: $model_usage"
   echo "- Wall time: $(format_seconds $(( $(date +%s) - run_started )))"
   echo
   echo "| Step | Result | Time | Detail |"
@@ -493,6 +469,5 @@ run_step "Model configuration" configure_models
 run_step "Add local source" add_source
 run_step "Local source sync" sync_source
 run_step "Passage retrieval" retrieve_passages
-read_model_usage
 run_step "Restart on the same volume" restart_stack
 run_step "State survives restart" check_persisted

@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "apive"
 version = "0.3.0b1"
-description = "Evidence-based agent memory layer for Codex, Claude Code, and development teams"
+description = "Source search for coding agents: sync your team's docs, tickets and chat, and search them from Codex and Claude Code"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [
     { name = "Apive Contributors" },
 ]
-keywords = ["agent-memory", "mcp", "mcp-server", "codex", "claude-code", "coding-agents", "llm", "rag"]
+keywords = ["agent-context", "mcp", "mcp-server", "codex", "claude-code", "coding-agents", "llm", "rag"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

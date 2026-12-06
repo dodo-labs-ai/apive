@@ -1,0 +1,97 @@
+# Upgrading to 0.4
+
+Apive 0.4.0b1 is the first release of the open-source edition without Memory.
+Memory, the short source-cited facts that a model extracts from your sources
+and keeps current, is now a module of Apive Cloud. The open-source edition
+syncs your sources and searches their passages, as it did before, and needs
+no generation model.
+
+This page says what stops, what stays, and how to keep what you wrote.
+
+## What stops
+
+- **Memory extraction.** A sync no longer asks a model to write Memories, so
+  it needs no generation model. Settings still lists one, for a server that
+  runs the Memory module, and says the open-source edition does not use it.
+- **Memory search and reads.** Search returns source passages only. The MCP
+  tools `get_memory`, `create_memory`, `propose_memory_correction`,
+  `retire_memory` and the Review and Relation tools are gone from an
+  open-source server; the agent plugins stop offering them when they reach
+  one, and say so when a client calls one anyway.
+- **Relations, Review, corrections and the Memory evaluation.** The admin UI
+  no longer shows the Memories, Entities, Review and Evaluation pages, and the
+  CLI commands that read or change Memories answer that the server has no
+  Memory.
+
+## What stays
+
+Sources, sync and its schedules, source passages, keyword and semantic search
+over them, `get_resource`, projects, the local daemon, recovery points and
+the embedding model settings work as before. The agent plugins keep their
+names (`memory@apive`), so an installed plugin keeps working; update it to
+the 0.4 release.
+
+## Your data
+
+The upgrade runs no destructive migration. Memory tables keep their rows, and
+search no longer reads them. The Memory vectors stay in the vector index until
+0.4 rebuilds it, after you change the embedding model or start a rebuild in
+Settings: the new index holds source passages only, and the old one is deleted
+with its Memory vectors. The rows are what count; vectors can be computed again
+from them. When the database holds Memories, the server says so once when it starts,
+with the number it holds and the export command.
+
+Most Memories came from your sources, whose text is still searchable as
+passages, so nothing is lost by leaving them. What cannot be derived again is
+what you wrote or decided: Memories you or an agent created, corrections, and
+Review decisions. Export them to keep them.
+
+## Export your Memories
+
+Start 0.4 once, so that it upgrades the database, then export. The export
+reads the database and never changes it, and running it again writes the same
+files. With Docker Compose:
+
+```bash
+docker compose exec api apive memory export --out /data/memory-export
+docker compose cp api:/data/memory-export ./memory-export
+```
+
+With the host CLI, which reads the database of its own installation:
+
+```bash
+apive memory export --out ./memory-export
+```
+
+The folder holds:
+
+- `memories.jsonl`: one JSON object per Memory, oldest first, with its type,
+  content, status, visibility, owner, project, origin, Sources, Evidence
+  references, Relations and Review decisions. Each object names the export
+  format in its `schema` field, `apive.memory-export/1`.
+- `hand-made/<id>.md`: each active Memory that you or an agent wrote, or a
+  correction you made, as Markdown with a small front matter block.
+
+To search your hand-made notes again, add the `hand-made` folder as a
+[Local Repository](local-repo-sync.md) Source. Its files then become source
+passages like any other document.
+
+## Staying on Memory
+
+The last release with Memory, `0.3.0b1`, stays installable under Apache-2.0,
+and its tag `apive-v0.3.0b1` stays in this repository. It gets no further
+fixes. To stay on it, check out that tag instead of the latest release, or
+install it with `pipx install apive==0.3.0b1`.
+
+0.4.0b1 applies no schema migration, so 0.3.0b1 opens the data it leaves as
+long as 0.4 has not rebuilt the vector index. After a rebuild, 0.3.0b1 cannot
+open the index, which no longer holds Memory vectors. If you may go back, stop
+Apive and copy its data directory before you upgrade (with Docker Compose, the
+`apive-data` volume), and restore that copy to go back. A release refuses to start on data that a newer release has upgraded, so after
+a later release that migrates the data, going back means restoring the
+recovery point taken before that upgrade, as
+[Restoring a recovery point](quickstart.md#restoring-a-recovery-point)
+describes.
+
+For Memory with a team, hosted for you, join the
+[Team Cloud Edition waitlist](https://github.com/dodo-labs-ai/apive/discussions/13).

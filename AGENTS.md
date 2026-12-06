@@ -18,9 +18,8 @@
 
 Long procedures for specific tasks live in skills under `.agents/skills/`, linked from `.claude/skills/`; load the matching skill before starting such a task.
 
-- `plugin-release-validation`: before changing, cutting or testing the memory plugin for Codex or Claude Code.
+- `plugin-release-validation`: before changing, cutting or testing the agent plugin for Codex or Claude Code.
 - `self-hosted-release-validation`: before validating a self-hosted release or public-beta readiness through Docker Compose.
-- `lifecycle-canary-convergence`: before another lifecycle retry, canary or data repair.
 - `admin-ui-design`: before designing, changing or reviewing an admin UI page, form, panel, notice, button group or its copy.
 
 ## Refactor/Deploy Goal Workflow
@@ -40,7 +39,8 @@ Long procedures for specific tasks live in skills under `.agents/skills/`, linke
 
 ## Architecture Decision Ownership
 
-- Record shared Memory lifecycle, retrieval, and storage-contract decisions in an OSS ADR under the Cloud repository's `docs/oss/adr` as the canonical design source. This includes transaction boundaries and work/outbox semantics that every storage adapter must implement.
+- Record decisions about the core, including its sync, retrieval and storage contracts and the seams a module plugs into, in an OSS ADR under the Cloud repository's `docs/oss/adr` as the canonical design source. This includes transaction boundaries and work/outbox semantics that every storage adapter must implement.
+- Memory is a module of Apive Cloud (OSS ADR 0062), so this repository holds no Memory module: what remains of Memory here is the export command, the clients' edition gates and the Memory storage. A decision about Memory behaviour is a Cloud record under `docs/adr` in the Cloud repository; a decision about a seam it plugs into is an OSS record. The Memory storage that the core still holds until stage 2 of that move follows the shared storage contract.
 - Do not duplicate shared semantics in a Cloud ADR (`docs/adr` in the Cloud repository). Update a Cloud ADR only for a material HANA, Cloud Foundry, or other cloud-only consequence; link the canonical OSS ADR and describe only how Cloud implements or constrains that shared contract.
 - For a new design, write an ADR when it settles a durable decision and a design document when it needs execution detail; work that does both gets both, the ADR linking the design. Refining execution alone updates only the design document.
 - Before changing a subsystem's behaviour, find its owning ADR and design document through the design ownership table in the Cloud repository's `docs/oss/README.md`, and read the record's status first. An Accepted ADR is binding; a Proposed one is context, not settled design; a superseded one is history, so follow its replacement. Accepted design does not mean implemented: check the document's current-versus-target statement. When a task conflicts with an Accepted ADR, stop and raise it with the user instead of working around it.

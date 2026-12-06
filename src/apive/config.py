@@ -1,4 +1,4 @@
-"""Apive — Auto-evolutionary agent memory layer for development teams."""
+"""Apive configuration."""
 
 from __future__ import annotations
 

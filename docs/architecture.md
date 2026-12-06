@@ -1,45 +1,40 @@
 # Architecture overview
 
-Apive is a self-hosted service that turns a team's documents into short,
-source-cited memories and serves them to agents over MCP. Agents also save the
-memories a user asks them to keep, after the user confirms each one.
+Apive is a self-hosted service that syncs a team's documents, tickets and chat,
+splits them into source passages and serves passage search to agents over MCP.
 This page names the parts and follows the data between them, for people who run
 Apive or contribute to it.
+
+Memory, the short source-cited facts that a model writes and keeps current, is
+a module of Apive Cloud since 0.4. The open-source core declares the seams it
+plugs into (a derivation consumer of sync, a search corpus, module workers and
+routers); the open-source edition wires none of them.
+[Upgrading to 0.4](upgrading-to-0.4.md) says what that changed.
 
 ## Components
 
 | Component | What it does | Code |
 | --- | --- | --- |
-| API service | A FastAPI application that owns sources, sync, memories, reviews and settings | `src/apive/server` |
+| API service | A FastAPI application that owns sources, sync, search and settings | `src/apive/server` |
 | Source connectors | One per source type, registered through a descriptor that shared code reads. The code calls a connector a *gene*. Each fetches documents and hands them over in one common form | `src/apive/genes`, `src/apive/source_types` |
-| Pipeline | Extracts memories from each document with an LLM, keeps the Evidence each memory rests on, and rechecks memories when their source changes | `src/apive/pipeline` |
-| Storage | SQLite for documents, memories and sync state, with FTS5 for keyword search, and Chroma for vectors | `src/apive/storage` |
-| Retrieval | Source passages and memories are ranked in parallel, passages by vector and keyword channels and memories also by entity, then fused into one list: a passage with the memories it supports, or a memory alone | `src/apive/retrieval` |
+| Pipeline | Stores each document revision, splits its current text into source passages, and keeps them in line with the source as it changes | `src/apive/pipeline` |
+| Storage | SQLite for documents, passages and sync state, with FTS5 for keyword search, and Chroma for vectors | `src/apive/storage` |
+| Retrieval | Ranks source passages by a vector and a keyword channel and fuses them into one list | `src/apive/retrieval` |
 | Agent plugins | Claude Code and Codex plugins. A `SessionStart` hook adds Apive usage guidance, and a local MCP proxy forwards tool calls to the API | `integrations` |
 | Local daemon | Runs on your computer: reads the Sources that run there with their own connector (a local folder, or Jira, GitHub and wiki Sources set to run on My computer) and Teams chats, and hands what it read to the API | `src/apive/local_agent` |
-| Admin UI | The web UI for sources, memories, reviews, projects and settings, served at `/` by `admin`. The previous UI, `admin-ui`, is served at `/v1/` for one release | `admin`, `admin-ui` |
+| Admin UI | The web UI for sources, projects and settings, served at `/` by `admin`. The previous UI, `admin-ui`, is served at `/v1/` for one release | `admin`, `admin-ui` |
 
 ## How data moves
 
-1. **Capture.** A connector syncs documents on demand or on a schedule. An
-   agent saves a memory through the MCP `create_memory` tool when the user asks
-   it to remember something and confirms the preview.
-2. **Extract.** Each document's current text is split into source passages,
-   which search ranks directly. The pipeline also turns each document into
-   memories: facts, decisions, procedures and conventions. Each memory keeps
-   Evidence that points back to the text it came from.
-3. **Reconcile.** When a source changes, the memories built on it are rechecked
-   against the new revision. A memory is kept, replaced or retired without
-   waiting for a person; a source that states two incompatible claims keeps
-   both. Two memories, from one document or from different ones, are related
-   when they state the same thing, update one another or contradict one another.
-4. **Recall.** An agent calls `search` for source passages, each with the
-   memories it supports, and memories alone; `get_memory` for a
-   memory's Evidence and relations; and `get_resource` for the backing
-   document, or for a passage with links to the passages before and after it. An agent can also propose creating, correcting or retiring a
-   memory, and confirms with the person first. A correction of a memory that a
-   source backs waits in the review queue until someone who manages that source
-   decides it.
+1. **Capture.** A connector syncs documents on demand or on a schedule. Each
+   run fetches what changed since the last one and finds what is gone.
+2. **Index.** Each document's current text is split into source passages.
+   A changed document's passages are replaced, and a removed document's are
+   deleted. With an embedding model, each passage also gets a vector.
+3. **Recall.** An agent calls `search` for source passages, best first, and
+   `get_resource` for the backing document, or for a passage with links to the
+   passages before and after it. `list_sources` names the Sources a search can
+   be limited to.
 
 ## Deployment
 
@@ -47,14 +42,14 @@ Apive or contribute to it.
 data volume. The open-source build serves a single user in one workspace named
 `local`, has no authentication and binds to `127.0.0.1`.
 
-Model calls go to the endpoints you configure: a generation model, which
-extracts memories and makes semantic judgments, and an embedding model.
-Without a generation model a sync stores content and creates no memories.
+Model calls go to the embedding model you configure. The open-source edition
+uses no generation model; Settings still lists one, for a server that runs the
+Memory module.
 
-The vectors of all memories form one index, built with one embedding model and
+The vectors of all passages form one index, built with one embedding model and
 recorded with a fingerprint of that model's settings and vector length.
 Vectors are read and written only by the model the index was built with.
-Changing the embedding model rebuilds the index from the memories in SQLite
+Changing the embedding model rebuilds the index from the passages in SQLite
 and switches to it in one step; the [quickstart](quickstart.md#changing-the-embedding-model)
 describes the procedure.
 

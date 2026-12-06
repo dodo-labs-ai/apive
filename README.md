@@ -1,12 +1,17 @@
 <h1><img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/logo.svg" width="36" align="absmiddle" alt=""> Apive</h1>
 
-**Give every agent your team's brain on day one.**
+**Give every agent your team's knowledge on day one.**
 
-> MemForge is now Apive. If you ran MemForge, move your data once with
+> **Memory moved to Apive Cloud in 0.4.** The open-source edition now syncs
+> your sources and searches their passages; it no longer writes Memories.
+> Existing Memories stay on disk and can be exported. See
+> [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md).
+> If you ran MemForge, move your data once with
 > [Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md).
 
-The memory layer for AI agents. Everything your team knows. Cited, and always
-up to date. Built from your docs, tickets and chat.
+Search for AI agents over everything your team writes down. Your docs,
+tickets and chat, synced ahead of time, searchable over MCP, and cited back
+to the source.
 
 <p>
   <a href="https://github.com/dodo-labs-ai/apive/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dodo-labs-ai/apive/actions/workflows/ci.yml/badge.svg"></a>
@@ -15,48 +20,37 @@ up to date. Built from your docs, tickets and chat.
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/demo-dark.gif">
-    <img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/demo-light.gif" alt="On day one, a new hire asks a coding agent how to fix a ticket about a customer charged twice. Without team memory the agent starts patching the payment code. With Apive it checks team memory first: not a bug, a pending card hold, citing the support playbook and the team's decision log in Notion. The admin UI shows the connected sources syncing on their own, and a memory the decision log updated." width="100%">
-  </picture>
-</p>
-
-<p align="center">
   The open-source edition runs on your machine. The <b>Team Cloud Edition</b> is on the way:
-  we host it and provide the models, your team just subscribes.
+  we host it and provide the models, and it adds Memory, the short, cited facts
+  a model keeps current as your sources change.
   <a href="https://github.com/dodo-labs-ai/apive/discussions/13">Join the waitlist</a>.
 </p>
 
 ## Why Apive
 
-- **Turns your team's wiki, tickets and chat into memory your coding agents can
-  search.** On its own, a coding agent sees only the local checkout. Apive syncs
-  sources such as Confluence, Jira and Teams ahead of time and builds one memory
-  from them, so agents search that memory instead of querying each tool. New sources
-  plug into the same
+- **Brings your team's wiki, tickets and chat to your coding agents.** On its
+  own, a coding agent sees only the local checkout. Apive syncs sources such as
+  Confluence, Jira and Teams ahead of time and indexes them in one place, so
+  agents search that index instead of querying each tool. New sources plug into
+  the same
   [connector interface](https://github.com/dodo-labs-ai/apive/blob/main/docs/architecture.md#adding-a-source),
   so the list can keep growing.
-- **Continuously detects stale facts and conflicts as your docs change.** Each sync,
-  on demand or on a schedule, rechecks the facts taken from changed docs and keeps, replaces
-  or retires each one. New facts are also compared with what's already in memory.
-  When it finds two docs that disagree, the agent gets both, with a note saying they
-  conflict or which is newer.
-- **Gives agents precise facts, not documents that blow up their context.** At sync,
-  a model turns your sources into memories: precise facts and decisions that keep
-  their conditions and exceptions. Agents search them over MCP by keyword, and by
-  meaning if you add an embedding model. Search results carry no document text, so a
-  full document enters the context only when the agent asks for it.
-- **Always justifies each fact with its real source.** Every fact from a source cites
-  the passage behind it and, where one exists, links to the original page, ticket or
-  file. If no source supports a fact any more, it is retired. The citation can be a
-  paraphrase, so Apive also keeps the source text it read, and you or the agent
-  can open it to confirm.
-- **Runs on your machine, with team sharing on the way.** The open-source edition
-  is Apache-2.0 and single-user, with local storage and your own model keys. Source
-  text goes to the model providers you choose, and the agent plugins don't record
-  your sessions. The hosted
+- **Gives agents passages, not documents that blow up their context.** Each
+  document is split into source passages. Agents search them over MCP by
+  keyword, and by meaning if you add an embedding model, and get the best
+  passages with a link to the source. A whole document enters the context only
+  when the agent asks for it.
+- **Stays current with your sources.** Each sync, on demand or on a schedule,
+  reads only what changed, replaces the passages of a changed document and
+  removes those of a deleted one.
+- **Cites every result.** Each passage names the document it came from and,
+  where one exists, links to the original page, ticket or file. The agent can
+  open the text before and after a passage, or the whole document, to check it.
+- **Runs on your machine.** The open-source edition is Apache-2.0 and
+  single-user, with local storage and your own embedding key. It needs no
+  generation model. The agent plugins don't record your sessions. The hosted
   [Team Cloud Edition](https://github.com/dodo-labs-ai/apive/discussions/13)
-  will give the whole team one shared memory.
+  will give the whole team one shared workspace, with Memory.
 
 ## Quick start
 
@@ -64,8 +58,9 @@ up to date. Built from your docs, tickets and chat.
 > that migrates your data saves a recovery point first
 > ([Upgrading](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#upgrading)).
 
-You need Docker with Compose v2 and an API key for OpenRouter, OpenAI or
-Anthropic.
+You need Docker with Compose v2. For semantic search, also bring an API key
+for an embedding model, from OpenAI or OpenRouter for example, or run one
+locally with Ollama.
 
 **Let your agent set it up.** Paste this into Claude Code or Codex:
 
@@ -95,14 +90,14 @@ the agent.
    checkout, which takes several minutes. The admin UI is at
    http://localhost:5174.
 
-2. **Choose models.** In **Settings**, choose a generation model, which writes
-   the memories, and optionally an embedding model for semantic search. After
-   **Save and validate**, each one shows **Ready**.
+2. **Choose an embedding model.** In **Settings**, choose an embedding model
+   for semantic search. After **Save and validate**, it shows **Ready**.
+   Without one, search ranks by keywords only.
 
 3. **Connect a source.** In **Sources**, add a source, such as a Confluence
    space or a GitHub repository, and run a sync. Turn on
-   **Sync automatically** to keep it current. The source shows the memories it
-   made as the sync runs.
+   **Sync automatically** to keep it current. The source shows the documents
+   it read as the sync runs.
 
 4. **Install the agent plugin.**
 
@@ -121,11 +116,11 @@ the agent.
 5. **Ask.** Start a new agent session in your project and ask:
 
    ```text
-   Before you change this, check Apive for decisions and conventions that
+   Before you change this, search Apive for decisions and conventions that
    apply, and show the source for each one you rely on.
    ```
 
-   The agent answers with the memories that apply and names the source of each.
+   The agent answers from the passages that apply and names the source of each.
 
 </details>
 
@@ -140,26 +135,24 @@ flowchart LR
     CC["Claude Code / Codex"]
     Plugin["Apive plugin"]
     API["Apive"]
-    Extract["Write short memories,<br/>each citing its source"]
-    Recheck["Recheck when a source changes,<br/>link related memories"]
+    Split["Split each document<br/>into source passages"]
     Store[("Local storage")]
   end
   Docs["Your team's wikis, tickets,<br/>repositories and chat"]
 
   CC --> Plugin
   Docs -- "sync" --> API
-  API --> Extract --> Recheck --> Store
-  Plugin -- "search, read a memory,<br/>open its source" --> API
+  API --> Split --> Store
+  Plugin -- "search, open a source" --> API
   API -- "read" --> Store
 ```
 
 1. **Sync.** Connectors read your docs, tickets and chat, on a schedule or
-   when you ask.
-2. **Extract.** A model turns each source into short memories, each citing the
-   passage it came from.
-3. **Recheck.** When a source changes, the memories built on it are kept,
-   replaced or retired, and related memories are linked.
-4. **Recall.** Agents search memory and open its sources over MCP.
+   when you ask, and keep only what changed.
+2. **Index.** Each document is split into source passages, indexed for keyword
+   search and, with an embedding model, for semantic search.
+3. **Search.** Agents search the passages over MCP and open the document
+   behind any of them.
 
 More detail: [architecture overview](https://github.com/dodo-labs-ai/apive/blob/main/docs/architecture.md).
 
@@ -175,7 +168,7 @@ agents that do the work.
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-dark.svg"><img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-light.svg" width="18" height="18" align="absmiddle" alt=""></picture>&nbsp;Codex
 </p>
 
-**Memory sources**
+**Sources**
 
 <table>
   <tr>
@@ -212,15 +205,18 @@ how to scope it. Need one that is missing?
 
 - The open-source edition runs for one person on one machine. It has no
   accounts or authentication and listens on `127.0.0.1` only, so do not expose
-  it on a network. For memory your whole team shares, join the
+  it on a network. For a workspace your whole team shares, join the
   [Team Cloud Edition waitlist](https://github.com/dodo-labs-ai/apive/discussions/13).
-- Model extraction and semantic judgments can miss useful knowledge or make
-  mistakes. Check the cited Evidence before relying on a consequential claim.
+- Search finds the passages that match a question; it does not reconcile two
+  sources that disagree. Check the source before relying on a consequential
+  claim.
 
 ## Documentation
 
 - [Quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md): setup, models, plugins, sources, CLI,
   development from source
+- [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md): what changed when Memory
+  moved to Apive Cloud, and how to export your Memories
 - [Docs index](https://github.com/dodo-labs-ai/apive/blob/main/docs/README.md): quickstart, architecture, API and release guides
 - [How Apive compares](https://github.com/dodo-labs-ai/apive/blob/main/docs/comparison.md): when to choose Apive and when
   another tool fits better

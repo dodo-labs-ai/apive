@@ -1,7 +1,9 @@
 # Apive Memory for Codex
 
-This plugin connects Codex to an Apive API through a thin local MCP proxy
-for memory tools, and adds Apive usage guidance when a session starts.
+This plugin connects Codex to an Apive API through a thin local MCP proxy,
+and adds Apive usage guidance when a session starts. Against an open-source
+server it searches your synced sources and reads their artifacts; against Apive
+Cloud it adds the Memory tools.
 The packaged runtime and plugin version is `0.3.0-beta.1`.
 
 With no routing variables, the plugin targets local OSS at
@@ -34,8 +36,8 @@ registers the MCP server; duplicating it in `config.toml` can pin Codex to a
 stale plugin cache path after upgrades.
 
 The bundled MCP proxy does not need a local Apive CLI or local-DB MCP
-process. It forwards search, current recent-Memory listing, memory detail, memory write, and Review
-calls through the configured immutable target. `get_resource(mode="file")` is
+process. It forwards each tool call, and on Apive Cloud the Memory and Review calls,
+through the configured immutable target. `get_resource(mode="file")` is
 handled locally so returned `local_path` values point to the agent machine.
 
 ```text
@@ -75,10 +77,10 @@ Try a search:
 
 ```text
 Use Apive to search for "<topic>". If source evidence matters, call
-get_memory on the relevant result before citing source details.
+get_resource on the best result's content_url before citing source details.
 ```
 
-List current Memories observed from active sources during a resolved time
+On Apive Cloud, list current Memories observed from active sources during a resolved time
 window without inventing a topic query:
 
 ```text
@@ -87,7 +89,7 @@ Use Apive list_recent_memories for 2026-07-21T00:00:00+08:00 through
 changelog. Follow next_cursor with the same filters until has_more is false.
 ```
 
-Fetch backing evidence:
+On Apive Cloud, fetch a Memory's backing evidence:
 
 ```text
 Search Apive for "<topic>". Call get_memory for the relevant memory, then
@@ -111,9 +113,9 @@ the Memory tools against any server; update it.
 `APIVE_API_URL`; in `file` mode it writes the artifact to
 `~/.apive-agent/artifacts`.
 
-The plugin captures nothing on its own. To keep something, ask Codex to
-remember it: the agent shows a preview, and after you confirm it writes one
-private Memory with the MCP `create_memory` tool.
+The plugin captures nothing on its own. On Apive Cloud, to keep something,
+ask Codex to remember it: the agent shows a preview, and after you confirm
+it writes one private Memory with the MCP `create_memory` tool.
 
 ## Moving from the MemForge plugin
 
