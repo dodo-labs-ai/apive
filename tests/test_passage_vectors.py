@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -41,15 +42,16 @@ class Provider:
     def __init__(self) -> None:
         self.requests: list[list[str]] = []
         self.failing: set[str] = set()
-        self.rate_limited = False
+        # A status every request is answered with, as an endpoint that takes none.
+        self.answering_all: int | None = None
         self.before_answer: Any = None
 
     async def __call__(self, *, input: list[str], **_request: Any) -> dict[str, Any]:
         self.requests.append(list(input))
         if self.before_answer is not None:
             await self.before_answer()
-        if self.rate_limited:
-            raise _Refused("slow down", status_code=429)
+        if self.answering_all is not None:
+            raise _Refused("the endpoint takes no request", status_code=self.answering_all)
         if any(text in self.failing for text in input):
             raise _Refused("the provider refused the text")
         return embedding_response([[float(len(text) % 7 + 1), 1.0, 0.5] for text in input])
@@ -304,19 +306,21 @@ async def test_a_vector_query_applies_project_mode_and_the_facets_before_its_lim
     assert await nearest(time_range=memory_time, limit=10) == []
 
 
-async def test_a_rate_limited_slice_fails_as_a_whole_without_a_request_per_passage(db, collection, provider) -> None:
-    provider.rate_limited = True
-    runtime = provider.runtime(timeout_s=0.3, retry_pauses_s=(0.05,))
+@pytest.mark.parametrize("status_code", [401, 429, 503])
+async def test_the_work_waits_while_the_endpoint_takes_no_request(db, collection, provider, status_code) -> None:
+    provider.answering_all = status_code
+    # A pause past the deadline ends the call at its first answer.
+    runtime = provider.runtime(timeout_s=0.3, retry_pauses_s=(1.0,))
 
     result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
 
-    assert (result.attempted_tasks, result.delivered_tasks, result.failed_tasks) == (2, 0, 2)
+    assert (result.attempted_tasks, result.failed_tasks) == (0, 0)
     # Every request carried the whole slice; none was sent for one passage.
     assert {len(request) for request in provider.requests} == {2}
-    assert {status for status, _ in (await _attempts(db)).values()} == {"failed"}
+    assert set((await _attempts(db)).values()) == {("pending", 0)}
 
 
-async def test_a_rate_limit_pause_past_the_deadline_fails_the_slice_without_a_request(db, collection, provider) -> None:
+async def test_a_rate_limit_pause_past_the_deadline_waits_without_a_request(db, collection, provider) -> None:
     from memforge.llm.request_concurrency import concurrency_for
 
     runtime = provider.runtime(timeout_s=0.3)
@@ -326,6 +330,39 @@ async def test_a_rate_limit_pause_past_the_deadline_fails_the_slice_without_a_re
 
     result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
 
-    assert (result.attempted_tasks, result.failed_tasks) == (2, 2)
+    assert (result.attempted_tasks, result.failed_tasks) == (0, 0)
     assert provider.requests == []
-    assert {status for status, _ in (await _attempts(db)).values()} == {"failed"}
+    assert set((await _attempts(db)).values()) == {("pending", 0)}
+
+
+async def test_a_deadline_met_by_one_passage_fails_the_passages_left(db, collection, provider) -> None:
+    async def slow() -> None:
+        await asyncio.sleep(1.0)
+
+    provider.before_answer = slow
+    runtime = provider.runtime(timeout_s=0.2)
+
+    result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
+
+    assert (result.attempted_tasks, result.failed_tasks) == (2, 2)
+    # The slice's request, then one for the first passage; none for the second.
+    assert [len(request) for request in provider.requests] == [2, 1]
+    assert set((await _attempts(db)).values()) == {("failed", 1)}
+
+
+async def test_passages_left_wait_when_the_endpoint_stops_taking_requests_one_at_a_time(db, collection, provider) -> None:
+    refused, _ = await _items(db)
+    provider.failing = {refused.text}
+
+    async def throttle_from_the_first_single_request() -> None:
+        if len(provider.requests) == 2:
+            provider.answering_all = 429
+
+    provider.before_answer = throttle_from_the_first_single_request
+    runtime = provider.runtime(timeout_s=0.3, retry_pauses_s=(1.0,))
+
+    result = await PassageVectorDelivery(SqlitePassageStore(db), SqliteVectorStore(collection), runtime).deliver_once()
+
+    assert (result.attempted_tasks, result.failed_tasks) == (0, 0)
+    assert [len(request) for request in provider.requests] == [2, 1]
+    assert set((await _attempts(db)).values()) == {("pending", 0)}
