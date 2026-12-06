@@ -1,16 +1,23 @@
-"""Changing the embedding model rebuilds the Memory vector index, and nothing moves under a rebuild."""
+"""Changing the embedding model rebuilds the vector index, from the server or the command line."""
 from __future__ import annotations
+import asyncio
+
 import httpx
 import pytest
+from click.testing import CliRunner
+from rich.console import Console
 from apive import runtime
 from apive.config import AppConfig
+from apive.llm.bindings import resolve_active_binding
 from apive.retrieval import vector_indexes
 from apive.model_settings import CandidateDraft, ModelSettings
 from apive.runtime import DefaultRuntimeProvider
 from apive.server.admin_api import create_admin_app
 from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from apive.storage.adapters.sqlite import SqlitePassageStore
+from apive.source_activity import SourceActivityKind
 from apive.storage.database import Database
+from apive.retrieval.vector_index import collection_name_for
 from tests.source_passage_fixture import (
     page_projection,
 )
@@ -18,6 +25,8 @@ from tests.test_vector_index import (
     ENDPOINT,
     IDENTITY_A,
     IDENTITY_B,
+    _collection_names,
+    _config as _environment_config,
 )
 from tests.vector_index_fixture import (
     EmbeddingModels,
@@ -165,3 +174,126 @@ async def test_a_vector_index_takes_each_corpus_once(db, config) -> None:
         vector_indexes.VectorIndexes(db, config.storage.chroma_path, [passages, passages])
 
 
+# -- The command line ------------------------------------------------------------------
+
+
+async def _installation(db: Database, settings: ModelSettings) -> None:
+    """An installation whose embedding model is embed-a, with the two passages of a page in its index."""
+    await settings.save_candidate(db, "embedding", _draft("embed-a", KEY_A))
+    assert (await settings.validate_candidate(db, "embedding")).promoted is True
+    await _passages_of_a_page(db)
+
+
+async def _active_route(db: Database, config: AppConfig) -> str:
+    return (await resolve_active_binding(db, config, "embedding")).route
+
+
+def _cli(config: AppConfig, monkeypatch, *arguments: str, embedding_model: str = ""):
+    from apive.main import cli
+
+    monkeypatch.setenv("APIVE_BASE_DIR", str(config.base_dir))
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", embedding_model)
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", ENDPOINT if embedding_model else "")
+    monkeypatch.setenv("APIVE_EMBEDDING_API_KEY", "embedding-key" if embedding_model else "")
+    # A fixed width keeps tables and messages on one line whatever the terminal.
+    monkeypatch.setattr("apive.main.console", Console(width=200))
+    return CliRunner().invoke(cli, ["maintenance", "reindex", *arguments])
+
+
+async def test_the_reindex_command_offers_the_rebuild_for_a_changed_environment_model(
+    db, tmp_path, models, monkeypatch
+) -> None:
+    config = _environment_config(tmp_path)
+    unchecked = await asyncio.to_thread(_cli, config, monkeypatch, "--check", embedding_model="embed-a")
+    assert unchecked.exit_code == 0, unchecked.output
+    assert "the embedding model has not passed a check yet" in unchecked.output
+    # The first run checks embed-a, which settles the first index.
+    await asyncio.to_thread(_cli, config, monkeypatch, "--apply", embedding_model="embed-a")
+    assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
+    await _passages_of_a_page(db)
+    asked = len(models.requests)
+
+    check = await asyncio.to_thread(_cli, config, monkeypatch, "--check", embedding_model="embed-b")
+    asked_by_the_check = len(models.requests) - asked
+    applied = await asyncio.to_thread(_cli, config, monkeypatch, "--apply", embedding_model="embed-b")
+
+    assert check.exit_code == 0, check.output
+    assert "reindex required" in check.output
+    assert "the embedding model in use" in check.output
+    assert "no rebuild can start" not in check.output
+    assert "maintenance reindex --apply" in check.output
+    assert asked_by_the_check == 0
+    assert applied.exit_code == 0, applied.output
+    assert f"2 passages in {collection_name_for(PASSAGE_CORPUS, PROFILE_B.fingerprint)}" in applied.output
+
+
+async def test_the_reindex_command_checks_without_changing_anything(db, config, settings, models, monkeypatch) -> None:
+    await _installation(db, settings)
+    await _candidate_b(db, settings)
+
+    default = await asyncio.to_thread(_cli, config, monkeypatch)
+    check = await asyncio.to_thread(_cli, config, monkeypatch, "--check")
+
+    for result in (default, check):
+        assert result.exit_code == 0, result.output
+        assert "ready" in result.output
+        assert collection_name_for(PASSAGE_CORPUS, PROFILE_A.fingerprint) in result.output
+        assert "embed-a, 3 dimensions" in result.output
+        assert "Source passages        │ 2" in result.output
+        assert "memories" not in result.output.lower()
+        assert "the embedding candidate that waits for the index" in result.output
+        assert "maintenance reindex --apply" in result.output
+    assert await db.get_latest_vector_reindex() is None
+    assert await _active_route(db, config) == "openai/embed-a"
+    assert KEY_A not in default.output and KEY_B not in default.output
+
+
+async def test_the_reindex_command_applies_the_same_rebuild_as_the_server(db, config, settings, models, monkeypatch) -> None:
+    await _installation(db, settings)
+    await _candidate_b(db, settings)
+
+    applied = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+    again = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+
+    assert applied.exit_code == 0, applied.output
+    assert "2/2 passages embedded" in applied.output
+    assert f"2 passages in {collection_name_for(PASSAGE_CORPUS, PROFILE_B.fingerprint)}" in applied.output
+    assert await _active_route(db, config) == "openai/embed-b"
+    assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_B.fingerprint
+    assert _collection_names(config.storage.chroma_path) == [collection_name_for(PASSAGE_CORPUS, PROFILE_B.fingerprint)]
+    assert again.exit_code == 1, again.output
+    assert "reindex_not_required" in again.output
+
+
+async def test_the_reindex_command_reports_a_failed_rebuild_and_leaves_the_index_in_use(
+    db, config, settings, models, monkeypatch
+) -> None:
+    await _installation(db, settings)
+    await _candidate_b(db, settings)
+
+    async def fail_the_rebuild(request: dict) -> None:
+        if request["model"] == "openai/embed-b":
+            raise Rejection("the key was revoked")
+
+    models.before_answer = fail_the_rebuild
+
+    failed = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+
+    assert failed.exit_code == 1, failed.output
+    assert "The rebuild failed (authentication_failed)" in failed.output
+    assert "run the command again" in failed.output
+    assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
+
+
+async def test_the_reindex_command_does_not_start_while_a_source_is_syncing(
+    db, config, settings, models, monkeypatch
+) -> None:
+    await _installation(db, settings)
+    await _candidate_b(db, settings)
+    await db.acquire_source_activity(activity_id="running-sync", source_id="src-1", kind=SourceActivityKind.SYNC)
+
+    refused = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+
+    assert refused.exit_code == 1, refused.output
+    assert "sync_in_progress" in refused.output
+    assert await db.get_latest_vector_reindex() is None

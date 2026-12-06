@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The command line follows the edition in two more places: `apive sources
+  list` and `apive sources searchable` count Memories only against Apive
+  Cloud, and `apive maintenance reindex`, which works on the open-source
+  database, no longer reports searchable memories. `apive sync` reports no
+  extracted memories, and the health check's database detail counts Source
+  passages instead of memories.
+
 - `apive.pipeline.sync_memory` is now `apive.pipeline.process_memory`, since it
   observes process memory and has nothing to do with Memories. Its classes are
   `ProcessMemorySample` and `SyncProcessMemoryObserver`, the sync runtime and

@@ -676,6 +676,35 @@ def _bind_directory(tmp_path: Path, directory: Path, workspace_id: str) -> None:
     )
 
 
+@pytest.mark.parametrize(("edition", "counts_memories"), [("oss", False), ("cloud", True)])
+@pytest.mark.parametrize("command", ["list", "searchable"])
+def test_the_sources_tables_count_memories_only_for_a_server_that_has_them(
+    monkeypatch, command, edition, counts_memories
+):
+    source = {
+        "source_id": "src-alpha",
+        "name": "Alpha Defects",
+        "type": "jira",
+        "status": "active",
+        "doc_count": 68,
+        "memory_count": 199,
+        "last_synced_at": "2026-06-27T00:00:00Z",
+    }
+    FakeToolClient.reset({}, list_response={"data": [source]})
+    monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
+
+    result = CliRunner().invoke(
+        cli,
+        ["sources", command],
+        env={"APIVE_API_URL": "https://apive-dev.example.com", "APIVE_EDITION": edition, "APIVE_API_TOKEN": "token-1"},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "68" in result.output
+    assert ("Memories" in result.output) is counts_memories
+    assert ("199" in result.output) is counts_memories
+
+
 def _cloud_env() -> dict[str, str]:
     return {"APIVE_API_URL": CLOUD_TEST_ORIGIN, "APIVE_API_TOKEN": "token-1"}
 
