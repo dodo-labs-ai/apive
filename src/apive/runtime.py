@@ -254,7 +254,7 @@ class SyncRuntime:
     runtime_event_trace_sink: "RuntimeEventTraceSink | None" = None
     # Builds the derivation consumer of each sync run from this runtime; with
     # none, a run records Source Projections only (OSS ADR 0062).
-    derivation: Callable[["SyncRuntime"], DerivationConsumer] | None = None
+    derivation: Callable[[SyncRuntime], DerivationConsumer] | None = None
 
     def __post_init__(self) -> None:
         if self.extraction_pool is None:
@@ -279,7 +279,6 @@ class SyncRuntime:
             memory_observer=self.memory_observer,
             runtime_event_trace_sink=self.runtime_event_trace_sink,
         )
-
 
 
 def _publish_terminal_runtime_bundles(

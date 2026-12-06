@@ -276,7 +276,7 @@ async def test_a_memory_created_through_the_api_is_embedded_at_the_configured_en
     assert collection.embeddings[response.json()["memory_id"]] == _vector(embedded_text)
 
 
-async def test_the_sync_runtime_builds_each_runs_consumer_from_its_derivation_factory(
+async def test_the_sync_runtime_builds_a_consumer_for_each_run_from_its_derivation_factory(
     db, tmp_path, collection
 ) -> None:
     from dataclasses import replace
@@ -288,10 +288,12 @@ async def test_the_sync_runtime_builds_each_runs_consumer_from_its_derivation_fa
 
     def factory(owner):
         built.append(owner)
-        return "consumer"
+        return object()
 
-    assert isinstance(sync_runtime.orchestrator().derivation, MemoryDerivationConsumer)
-    assert replace(sync_runtime, derivation=factory).orchestrator().derivation == "consumer"
-    assert [type(owner) for owner in built] == [runtime.SyncRuntime]
+    first, second = sync_runtime.orchestrator().derivation, sync_runtime.orchestrator().derivation
+    assert isinstance(first, MemoryDerivationConsumer) and first is not second
+    custom = replace(sync_runtime, derivation=factory)
+    assert custom.orchestrator().derivation is not custom.orchestrator().derivation
+    assert built == [custom, custom]
     # Without a factory a run records Source Projections only.
     assert replace(sync_runtime, derivation=None).orchestrator().derivation is None
