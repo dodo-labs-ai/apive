@@ -5,16 +5,22 @@ ADR 0062), and the upgrade leaves their rows on disk untouched. This module
 reads them back out, read-only:
 
 - ``memories.jsonl``: one JSON object per Memory, oldest first, with its
-  type, content, status, visibility, owner, project, origin and client,
-  timestamps, Evidence references, replacement, Relations and Review
+  type, content, status, visibility, owner, project, origin and clients,
+  provenance, timestamps, Sources, Evidence references (primary, required and
+  context), replacement, Relations and dismissed Relations, and Review
   decisions. Each object carries ``schema``, the export format's version.
-- ``hand-made/<id>.md``: each Memory a person or an agent wrote with
-  ``create_memory``, as Markdown with a front matter block. Adding the folder
-  as a Local Markdown Source makes those notes searchable as passages.
+  Memories have no summary of their own, so the export has none.
+- ``hand-made/<id>.md``: each active Memory a person or an agent wrote, with
+  ``create_memory`` (origin ``hand_made``) or as a correction (origin
+  ``correction``), as Markdown with a front matter block. A replaced note is
+  left out, and the correction that replaced it is written instead. Adding
+  the folder as a Local Markdown Source makes those notes searchable as
+  passages.
 
 The database is opened read-only and never migrated, so the export refuses a
-database this release has not upgraded yet. Running it again writes the same
-files.
+database at any other schema version than this release's. Opening a closed
+database in WAL mode leaves its empty ``-wal`` and ``-shm`` files beside it;
+the database itself does not change. Running it again writes the same files.
 """
 
 from __future__ import annotations
@@ -34,15 +40,14 @@ __all__ = [
     "MEMORIES_FILE",
     "MemoryExportError",
     "MemoryExportResult",
-    "count_dormant_memories",
     "export_memories",
 ]
 
 EXPORT_SCHEMA = "apive.memory-export/1"
 MEMORIES_FILE = "memories.jsonl"
 HAND_MADE_DIR = "hand-made"
-# The source type a Memory written through ``create_memory`` is filed under.
-HAND_MADE_SOURCE_TYPE = "user_memory"
+# The source types a Memory a person or an agent wrote is filed under, and its origin in the export.
+WRITTEN_ORIGINS = {"user_memory": "hand_made", "user_correction": "correction"}
 EXPORT_COMMAND = "apive memory export --out DIR"
 
 
@@ -57,18 +62,6 @@ class MemoryExportResult:
     out_dir: Path
 
 
-def count_dormant_memories(db_path: str | Path) -> int:
-    """The Memories the database holds; 0 when it has no Memory table."""
-
-    path = Path(db_path)
-    if not path.exists():
-        return 0
-    with _read_only(path) as connection:
-        if not _has_table(connection, "memories"):
-            return 0
-        return int(connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0])
-
-
 def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportResult:
     """Write every Memory of the database at ``db_path`` into ``out_dir``."""
 
@@ -76,17 +69,28 @@ def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportRes
     if not path.exists():
         raise MemoryExportError(f"There is no database at {path}.")
     out = Path(out_dir)
-    with _read_only(path) as connection:
-        version = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-        if version != latest_schema_version():
-            raise MemoryExportError(
-                f"The database is at schema version {version} and this release reads version "
-                f"{latest_schema_version()}. Start Apive once so that it upgrades the database, then export."
-            )
-        records = _Reader(connection).memories()
+    try:
+        with _read_only(path) as connection:
+            if not _has_table(connection, "schema_migrations") or not _has_table(connection, "memories"):
+                raise MemoryExportError(f"{path} is not an Apive database.")
+            version = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+            readable = latest_schema_version()
+            if version is None or version < readable:
+                raise MemoryExportError(
+                    f"The database is at schema version {version} and this release reads version {readable}. "
+                    "Start Apive once so that it upgrades the database, then export."
+                )
+            if version > readable:
+                raise MemoryExportError(
+                    f"The database is at schema version {version}, which a newer release wrote; this release "
+                    f"reads version {readable}. Export with the release that last opened it."
+                )
+            records = _Reader(connection).memories()
+    except sqlite3.Error as exc:
+        raise MemoryExportError(f"{path} could not be read as an Apive database: {exc}") from exc
     out.mkdir(parents=True, exist_ok=True)
     _write(out / MEMORIES_FILE, "".join(json.dumps(record, sort_keys=True) + "\n" for record in records))
-    hand_made = [record for record in records if record["origin"] == "hand_made"]
+    hand_made = [record for record in records if record["origin"] != "source" and record["status"] == "active"]
     if hand_made:
         (out / HAND_MADE_DIR).mkdir(exist_ok=True)
     for record in hand_made:
@@ -153,13 +157,18 @@ class _Reader:
                 ORDER BY a.memory_id, u.observed_at, u.id"""
         )
         references: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
+        # A context reference belongs to no one unit; a unit takes it through an active association.
         for row in self.rows(
-            """SELECT evidence_unit_id, role, observation_id, observation_revision_id, fragment_id,
-                      range_start, range_end, COALESCE(display_text, excerpt) AS quoted_text
-                 FROM evidence_references
-                ORDER BY evidence_unit_id, role, observation_revision_id, range_start, id"""
+            """SELECT COALESCE(r.evidence_unit_id, c.evidence_unit_id) AS unit_id, r.id AS reference_id, r.role,
+                      r.observation_id, r.observation_revision_id, r.fragment_id, r.range_start, r.range_end,
+                      COALESCE(r.display_text, r.excerpt) AS quoted_text
+                 FROM evidence_references r
+                 LEFT JOIN evidence_context_associations c
+                   ON c.evidence_reference_id = r.id AND r.evidence_unit_id IS NULL AND c.active = 1
+                WHERE r.evidence_unit_id IS NOT NULL OR c.evidence_unit_id IS NOT NULL
+                ORDER BY unit_id, r.role, r.observation_revision_id, r.range_start, r.id"""
         ):
-            references[row.pop("evidence_unit_id")].append(row)
+            references[row.pop("unit_id")].append(row)
         for memory_units in units.values():
             for unit in memory_units:
                 unit["active"] = bool(unit["active"])
@@ -180,6 +189,7 @@ class _Reader:
                 # An ``updates`` Relation runs from the Memory with the later evidence to the earlier one.
                 relations[memory_id].append(
                     {
+                        "kind": "relation",
                         "memory_id": other,
                         "label": row["label"],
                         "evidence_time": evidence_time,
@@ -195,6 +205,7 @@ class _Reader:
             for memory_id, other in ((row["memory_low_id"], row["memory_high_id"]), (row["memory_high_id"], row["memory_low_id"])):
                 relations[memory_id].append(
                     {
+                        "kind": "dismissal",
                         "memory_id": other,
                         "label": row["label"],
                         "dismissed_by": row["dismissed_by"],
@@ -250,7 +261,7 @@ class _Reader:
         relations: list[dict[str, Any]],
         reviews: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        hand_made = [source for source in sources if source["source_type"] == HAND_MADE_SOURCE_TYPE]
+        written = [source for source in sources if source["source_type"] in WRITTEN_ORIGINS]
         clients = sorted(
             {source["doc_client"] for source in sources if source["doc_client"]}
             | {unit["client"] for unit in evidence if unit["client"]}
@@ -266,9 +277,9 @@ class _Reader:
             "owner_user_id": memory["owner_user_id"],
             "project_key": memory["project_key"],
             "repo_identifier": memory["repo_identifier"],
-            "origin": "hand_made" if hand_made else "source",
+            "origin": WRITTEN_ORIGINS[written[0]["source_type"]] if written else "source",
             "clients": clients,
-            "provenance": hand_made[0]["excerpt"] if hand_made else None,
+            "provenance": "\n\n".join(source["excerpt"] for source in written if source["excerpt"]) or None,
             "created_at": memory["created_at"],
             "updated_at": memory["updated_at"],
             "valid_from": memory["valid_from"],
@@ -296,6 +307,7 @@ class _Reader:
 def _markdown(record: dict[str, Any]) -> str:
     front = {
         "apive_memory_id": record["id"],
+        "origin": record["origin"],
         "type": record["type"],
         "status": record["status"],
         "visibility": record["visibility"],

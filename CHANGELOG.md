@@ -12,8 +12,8 @@
   database untouched; the server says so once at start when it holds any.
   `apive memory export --out DIR` writes them out read-only: every Memory to
   `memories.jsonl`, with its Evidence, Relations, replacement and Review
-  decisions, and each one a person or an agent wrote also to
-  `hand-made/<id>.md`. Add that folder as a Local Markdown Source to search
+  decisions, and each active note a person or an agent wrote or corrected
+  also to `hand-made/<id>.md`. Add that folder as a Local Markdown Source to search
   those notes as passages.
 
 - The agent plugins take the Apive URL and its API token from one place: the

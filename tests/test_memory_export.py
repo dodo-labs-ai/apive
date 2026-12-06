@@ -25,7 +25,6 @@ from apive.memory_export import (
     HAND_MADE_DIR,
     MEMORIES_FILE,
     MemoryExportError,
-    count_dormant_memories,
     export_memories,
 )
 from apive.models import DocumentRecord
@@ -54,7 +53,7 @@ def _document(doc_id: str, source: str, title: str, *, client: str | None = None
 
 
 async def _seed(path: Path) -> None:
-    """A database an earlier release left: Memories from a Source and from an agent, a Relation and a Review."""
+    """A database an earlier release left: Memories from a Source with Evidence, an agent's note and its correction, a Relation and a Review."""
 
     db = Database(str(path))
     await db.connect()
@@ -64,6 +63,7 @@ async def _seed(path: Path) -> None:
         )
         await db.upsert_document(_document("wiki-1", "src-wiki", "Release process"))
         await db.upsert_document(_document("user-memory-mem-c", "user_memory", "User memory mem-c", client="codex"))
+        await db.upsert_document(_document("correction-mem-d", "user_correction", "Correction mem-d"))
         statements = [
             (
                 """INSERT INTO memories (id, memory_type, content, content_hash, visibility, owner_user_id, project_key,
@@ -77,9 +77,12 @@ async def _seed(path: Path) -> None:
                     ("mem-a", "fact", "Releases ship on Tuesdays.", "hash-a", "workspace", None, "KES", "superseded",
                      "mem-b", "2026-11-03T10:00:00+00:00", "revision", "The release day moved.",
                      "2026-11-01T08:00:00+00:00", "2026-11-03T10:00:00+00:00"),
+                    ("mem-d", "convention", "Name branches after the ticket key in lower case.", "hash-d", "private",
+                     "dev", "UNSORTED", "active", None, None, None, None,
+                     "2026-11-05T08:00:00+00:00", "2026-11-05T08:00:00+00:00"),
                     ("mem-c", "convention", "Name branches after the ticket key.", "hash-c", "private", "dev",
-                     "UNSORTED", "active", None, None, None, None,
-                     "2026-11-04T12:00:00+00:00", "2026-11-04T12:00:00+00:00"),
+                     "UNSORTED", "superseded", "mem-d", "2026-11-05T08:00:00+00:00", "revision",
+                     "Branch names are lower case.", "2026-11-04T12:00:00+00:00", "2026-11-05T08:00:00+00:00"),
                 ],
             ),
             (
@@ -94,6 +97,71 @@ async def _seed(path: Path) -> None:
                     ("mem-c", "user-memory-mem-c", "user_memory", "user_memory",
                      "Agreed in the team chat on 4 November.", "extracted", "2026-11-04T12:00:00+00:00",
                      "2026-11-04T12:00:00+00:00"),
+                    ("mem-d", "correction-mem-d", "user_correction", "user_correction",
+                     "The release manager asked for lower case.", "extracted", "2026-11-05T08:00:00+00:00",
+                     "2026-11-05T08:00:00+00:00"),
+                ],
+            ),
+            (
+                """INSERT INTO source_units (id, source_id, unit_type, provider_key, updated_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                [("unit-wiki-1", "src-wiki", "document", "wiki-1", "2026-11-03T09:00:00+00:00")],
+            ),
+            (
+                """INSERT INTO source_observations (id, source_id, source_unit_id, observation_type, provider_key,
+                                                    updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                [("obs-body", "src-wiki", "unit-wiki-1", "body", "body", "2026-11-03T09:00:00+00:00")],
+            ),
+            (
+                """INSERT INTO source_observation_revisions (id, observation_id, semantic_hash, content, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                [
+                    ("rev-body-1", "obs-body", "sem-1", "We release on Tuesdays.", "2026-11-01T07:00:00+00:00"),
+                    ("rev-body-2", "obs-body", "sem-2", "We release on Wednesdays.", "2026-11-03T09:00:00+00:00"),
+                ],
+            ),
+            (
+                """INSERT INTO evidence_units (id, source_id, doc_id, doc_revision_id, source_type, observed_at,
+                                               content, excerpt, evidence_provenance, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    ("eu-1", "src-wiki", "wiki-1", "rev-body-1", "confluence", "2026-11-01T07:00:00+00:00",
+                     "We release on Tuesdays.", "We release on Tuesdays.", "projection", "2026-11-01T08:00:00+00:00",
+                     "2026-11-01T08:00:00+00:00"),
+                    ("eu-2", "src-wiki", "wiki-1", "rev-body-2", "confluence", "2026-11-03T09:00:00+00:00",
+                     "We release on Wednesdays.", "We release on Wednesdays.", "projection",
+                     "2026-11-03T10:00:00+00:00", "2026-11-03T10:00:00+00:00"),
+                ],
+            ),
+            (
+                """INSERT INTO evidence_references (id, evidence_unit_id, role, anchor_kind, observation_id,
+                                                    observation_revision_id, range_start, range_end, excerpt,
+                                                    display_text, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    ("ref-1", "eu-1", "primary", "text_range", "obs-body", "rev-body-1", 0, 23,
+                     "We release on Tuesdays.", None, "2026-11-01T08:00:00+00:00"),
+                    ("ref-2", "eu-2", "primary", "text_range", "obs-body", "rev-body-2", 0, 25,
+                     "We release on Wednesdays.", "We release on Wednesdays.", "2026-11-03T10:00:00+00:00"),
+                    ("ref-ctx", None, "context", "text_range", "obs-body", "rev-body-2", 0, 7, "We release",
+                     None, "2026-11-03T10:00:00+00:00"),
+                ],
+            ),
+            (
+                """INSERT INTO evidence_context_associations (id, evidence_unit_id, evidence_reference_id, active,
+                                                             created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                [("ctx-1", "eu-2", "ref-ctx", 1, "2026-11-03T10:00:00+00:00", "2026-11-03T10:00:00+00:00")],
+            ),
+            (
+                """INSERT INTO memory_unit_support_assertions (id, memory_id, evidence_unit_id, source_id,
+                                                               access_context_hash, active, created_at, removed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    ("sup-a", "mem-a", "eu-1", "src-wiki", "ctx", 0, "2026-11-01T08:00:00+00:00",
+                     "2026-11-03T10:00:00+00:00"),
+                    ("sup-b", "mem-b", "eu-2", "src-wiki", "ctx", 1, "2026-11-03T10:00:00+00:00", None),
                 ],
             ),
             (
@@ -136,9 +204,10 @@ def test_the_export_of_the_fixture_database_matches_the_stored_files(upgraded, t
     out = tmp_path / "export"
     result = export_memories(upgraded, out)
 
-    assert (result.memories, result.hand_made) == (3, 1)
+    assert (result.memories, result.hand_made) == (4, 1)
     exported = _files(out)
-    assert set(exported) == {MEMORIES_FILE, f"{HAND_MADE_DIR}/mem-c.md"}
+    # The replaced note mem-c is left out of hand-made/; the correction that replaced it is written.
+    assert set(exported) == {MEMORIES_FILE, f"{HAND_MADE_DIR}/mem-d.md"}
     assert exported == _files(EXPECTED)
     assert all(f'"schema": "{EXPORT_SCHEMA}"' in line for line in exported[MEMORIES_FILE].splitlines())
 
@@ -164,6 +233,28 @@ def test_a_database_this_release_has_not_upgraded_is_refused(upgraded, tmp_path)
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize("content", [b"not a database", b""], ids=["not_sqlite", "empty"])
+def test_a_file_that_is_not_an_apive_database_is_refused(tmp_path, content) -> None:
+    path = tmp_path / "apive.db"
+    path.write_bytes(content)
+
+    with pytest.raises(MemoryExportError):
+        export_memories(path, tmp_path / "out")
+
+
+def test_a_database_a_newer_release_wrote_is_refused(upgraded, tmp_path) -> None:
+    import sqlite3
+
+    with sqlite3.connect(upgraded) as connection:
+        connection.execute(
+            "INSERT INTO schema_migrations (version, description, applied_at)"
+            " SELECT MAX(version) + 1, 'newer', '2027-01-01T00:00:00+00:00' FROM schema_migrations"
+        )
+
+    with pytest.raises(MemoryExportError, match="newer release"):
+        export_memories(upgraded, tmp_path / "out")
+
+
 def test_the_command_exports_the_configured_database(upgraded, tmp_path, monkeypatch) -> None:
     from apive.main import cli
 
@@ -172,8 +263,8 @@ def test_the_command_exports_the_configured_database(upgraded, tmp_path, monkeyp
     outcome = CliRunner().invoke(cli, ["memory", "export", "--out", str(out)])
 
     assert outcome.exit_code == 0, outcome.output
-    assert "Exported 3 Memories" in outcome.output
-    assert (out / HAND_MADE_DIR / "mem-c.md").is_file()
+    assert "Exported 4 Memories" in outcome.output
+    assert (out / HAND_MADE_DIR / "mem-d.md").is_file()
 
 
 def test_an_upgraded_database_opens_searches_passages_and_says_it_holds_memories(upgraded, tmp_path, caplog) -> None:
@@ -183,7 +274,6 @@ def test_an_upgraded_database_opens_searches_passages_and_says_it_holds_memories
     config.storage.db_path = str(upgraded)
     config.sync.worker_enabled = False
     config.sync.scheduler_enabled = False
-    assert count_dormant_memories(upgraded) == 3
 
     with caplog.at_level(logging.WARNING, logger="apive.server.admin_api"):
         with TestClient(create_admin_app(config=config)) as client:
@@ -194,4 +284,4 @@ def test_an_upgraded_database_opens_searches_passages_and_says_it_holds_memories
     assert all(row["kind"] == "passage" for row in searched.json()["results"])
     assert memory_route.status_code == 404
     [notice] = [record.getMessage() for record in caplog.records if "Memories from an earlier release" in record.getMessage()]
-    assert "holds 3 Memories" in notice and "apive memory export --out DIR" in notice
+    assert "holds 4 Memories" in notice and "apive memory export --out DIR" in notice
