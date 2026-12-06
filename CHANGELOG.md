@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The admin UI follows the server's edition, which it reads from
+  `/.well-known/apive`. Against an open-source server it shows no Memories,
+  Entities, Review or Evaluation pages, sends a link to one of them to Sources,
+  counts no memories on Sources and Projects, and drops the generation model
+  notice; Apive Cloud shows them as before. The Compose admin UI and the
+  development server pass `/.well-known/apive` through to the API.
+
 - The agent plugins and the CLI follow the server's edition. Against an
   open-source server, which has no Memory, the MCP proxy lists `search`,
   `get_resource`, `list_sources` and `list_workspaces`, describes search as

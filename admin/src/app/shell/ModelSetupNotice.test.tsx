@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Outlet } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ModelSettings } from "@/api";
-import { errorResponse, type Route } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { NO_MODELS, makeModelSettings, makeVectorIndex } from "@/test/modelSettingsFixtures";
 import { renderRoutes } from "@/test/renderRoutes";
 import type { AdminExtension } from "../extension/contract";
@@ -25,7 +25,7 @@ function Shell({ extension }: { extension?: AdminExtension }) {
   );
 }
 
-function openApp(path: string, settings: ModelSettings | Route, extension?: AdminExtension) {
+function openApp(path: string, settings: ModelSettings | Route, extension?: AdminExtension, routes: Record<string, Route> = {}) {
   return renderRoutes(
     [
       {
@@ -37,7 +37,7 @@ function openApp(path: string, settings: ModelSettings | Route, extension?: Admi
         ],
       },
     ],
-    { path, api: { [SETTINGS_ROUTE]: typeof settings === "function" ? settings : () => settings } },
+    { path, api: { [SETTINGS_ROUTE]: typeof settings === "function" ? settings : () => settings, ...routes } },
   );
 }
 
@@ -51,6 +51,14 @@ test("a fresh installation is told, on the page it lands on, to set up a generat
   await userEvent.click(within(notice).getByRole("link", { name: "Open Settings" }));
 
   expect(await screen.findByRole("heading", { name: "Settings page" })).toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+
+test("an open-source server, which writes no memories, says nothing about the generation model", async () => {
+  const { calls } = openApp("/sources", makeModelSettings(NO_MODELS), undefined, OSS_EDITION_ROUTE);
+
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(await screen.findByRole("heading", { name: "Sources page" })).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
 
@@ -70,7 +78,8 @@ test("an installation whose search index has to be rebuilt is told that vector s
 test("nothing is shown while the generation model is ready and the search index fits", async () => {
   const { calls } = openApp("/sources", makeModelSettings());
 
-  await waitFor(() => expect(calls).toHaveLength(1));
+  // The settings and the capability document, which says whether the server has the Memory module.
+  await waitFor(() => expect(calls).toHaveLength(2));
   expect(await screen.findByRole("heading", { name: "Sources page" })).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
@@ -78,7 +87,7 @@ test("nothing is shown while the generation model is ready and the search index 
 test("nothing is shown when the settings cannot be read", async () => {
   const { calls } = openApp("/sources", () => errorResponse(500, "The database is locked."));
 
-  await waitFor(() => expect(calls).toHaveLength(1));
+  await waitFor(() => expect(calls).toHaveLength(2));
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
 

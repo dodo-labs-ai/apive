@@ -97,11 +97,13 @@ test("an installation with neither a generation model nor a usable search index 
     vector_index: makeVectorIndex({ status: "reindex_required", reindex_target: "active" }),
   });
 
-  expect(modelSetupMessages(settings).map((message) => message.title)).toEqual([
+  expect(modelSetupMessages(settings, true).map((message) => message.title)).toEqual([
     "No generation model is set up",
     "Vector search is off",
   ]);
-  expect(modelSetupMessages(makeModelSettings())).toEqual([]);
+  // Only the Memory module writes memories with the generation model.
+  expect(modelSetupMessages(settings, false).map((message) => message.title)).toEqual(["Vector search is off"]);
+  expect(modelSetupMessages(makeModelSettings(), true)).toEqual([]);
 });
 
 test("the notice belongs on every product page but Settings", () => {

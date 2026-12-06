@@ -32,6 +32,16 @@ const SHARED_WORKSPACE_COLUMNS = [
 /** A workspace of one has nobody to share a Source with, so it leaves out who can use each one. */
 const PERSONAL_WORKSPACE_COLUMNS = SHARED_WORKSPACE_COLUMNS.filter((sourceColumn) => sourceColumn.id !== "access");
 
-export function sourceColumns(sharedWorkspace: boolean) {
-  return sharedWorkspace ? SHARED_WORKSPACE_COLUMNS : PERSONAL_WORKSPACE_COLUMNS;
+/** A server without the Memory module has no memories to count. */
+function withoutMemories(columns: typeof SHARED_WORKSPACE_COLUMNS) {
+  return columns.filter((sourceColumn) => sourceColumn.id !== "memories");
+}
+
+const COLUMNS = {
+  shared: { memory: SHARED_WORKSPACE_COLUMNS, passages: withoutMemories(SHARED_WORKSPACE_COLUMNS) },
+  personal: { memory: PERSONAL_WORKSPACE_COLUMNS, passages: withoutMemories(PERSONAL_WORKSPACE_COLUMNS) },
+};
+
+export function sourceColumns(sharedWorkspace: boolean, hasMemory: boolean) {
+  return COLUMNS[sharedWorkspace ? "shared" : "personal"][hasMemory ? "memory" : "passages"];
 }

@@ -1,3 +1,4 @@
+import { useHasMemory } from "@/api";
 import { errorMessage } from "@/lib/errors";
 import { ConfirmDialog } from "@/patterns";
 import { useDeleteProject, useProjectDeletionImpact } from "./api";
@@ -20,8 +21,9 @@ interface DeleteProjectDialogProps {
 export function DeleteProjectDialog({ project, onOpenChange, onDeleted }: DeleteProjectDialogProps) {
   const deleteProject = useDeleteProject();
   const impact = useProjectDeletionImpact(project?.id ?? null);
+  const hasMemory = useHasMemory() === true;
   const description = impact.isSuccess
-    ? deleteProjectDescription(impact.data.memory_count, impact.data.source_count)
+    ? deleteProjectDescription(hasMemory ? impact.data.memory_count : null, impact.data.source_count)
     : impact.isError
       ? `Could not check what the delete changes. ${errorMessage(impact.error)}`
       : "Checking what the delete changes…";
@@ -39,7 +41,9 @@ export function DeleteProjectDialog({ project, onOpenChange, onDeleted }: Delete
       onConfirm={async () => {
         if (!project) return;
         const deletion = await deleteProject.mutateAsync(project.id);
-        onDeleted(deletedProjectNotice(project.name, deletion.rebucketed_count, deletion.released_source_count));
+        onDeleted(
+          deletedProjectNotice(project.name, hasMemory ? deletion.rebucketed_count : null, deletion.released_source_count),
+        );
       }}
     />
   );

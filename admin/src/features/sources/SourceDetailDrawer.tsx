@@ -1,5 +1,5 @@
 import { Info, MoreHorizontal, RefreshCw } from "lucide-react";
-import { useSharedWorkspace } from "@/api";
+import { useHasMemory, useSharedWorkspace } from "@/api";
 import { formatCount, formatDateTime, formatInterval, formatRelative, formatUntil } from "@/lib/format";
 import { ActionCard, DetailDrawer, DrawerSection, Notice, PropertyList, StatusBadge } from "@/patterns";
 import { Button } from "@/ui/button";
@@ -38,6 +38,7 @@ export function SourceDetailDrawer({
   onOpenChange,
 }: SourceDetailDrawerProps) {
   const sharedWorkspace = useSharedWorkspace();
+  const hasMemory = useHasMemory() === true;
   if (row === null) return <DetailDrawer open={false} onOpenChange={onOpenChange} title="" children={null} />;
   const { source, activity, attention } = row;
   const presentation = activity ? presentSourceSyncActivity(activity, source.name, "items") : null;
@@ -173,7 +174,7 @@ export function SourceDetailDrawer({
           layout="row"
           items={[
             { label: "Items synced", value: formatCount(source.doc_count) },
-            { label: "Memories", value: formatCount(source.memory_count ?? row.memoryCount) },
+            ...(hasMemory ? [{ label: "Memories", value: formatCount(source.memory_count ?? row.memoryCount) }] : []),
             { label: "Used in my searches", value: source.enabled_for_me ?? true ? "Yes" : "No" },
           ]}
         />

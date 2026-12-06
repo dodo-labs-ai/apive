@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
     proxy: {
       "/api": { target: DEV_API_TARGET, changeOrigin: true },
+      // The capability document, whose edition says whether the server has the Memory module.
+      "/.well-known/apive": { target: DEV_API_TARGET, changeOrigin: true },
       [V1_DEV_PATHS]: { target: V1_DEV_TARGET, changeOrigin: true, ws: true },
     },
   },

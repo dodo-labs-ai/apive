@@ -1,6 +1,7 @@
 import { FolderKanban, Info, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useHasMemory } from "@/api";
 import { useProjectSources } from "@/features/sources";
 import { errorMessage } from "@/lib/errors";
 import { projectPath } from "@/lib/paths";
@@ -11,7 +12,7 @@ import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { deletedNoticeFrom } from "./model/projectDeletion";
 import { splitProjects } from "./model/projectList";
 import type { Project } from "./model/types";
-import { PROJECT_COLUMNS } from "./projectColumns";
+import { projectColumns } from "./projectColumns";
 import { CreateProjectDialog, EditProjectDialog } from "./ProjectFormDialogs";
 import { ProjectTableContext } from "./projectTableContext";
 
@@ -20,6 +21,8 @@ const BUILT_IN_GROUP_ID = "built-in";
 
 export function ProjectListPage() {
   const navigate = useNavigate();
+  // Memory counts and wording show once the server says it has the Memory module.
+  const hasMemory = useHasMemory() === true;
   const location = useLocation();
   const projectsQuery = useProjectList();
   const sourcesQuery = useProjectSources();
@@ -58,7 +61,11 @@ export function ProjectListPage() {
     <div className="space-y-6">
       <PageHeader
         title="Projects"
-        description="Projects group memories by what they are about. Each source sends its memories to a project, and agents working in a matching repository see that project first."
+        description={
+          hasMemory
+            ? "Projects group memories by what they are about. Each source sends its memories to a project, and agents working in a matching repository see that project first."
+            : "Projects group sources by what they are about. Each source belongs to a project, and agents working in a matching repository see that project first."
+        }
         actions={newProjectButton}
       />
 
@@ -104,7 +111,7 @@ export function ProjectListPage() {
           <ProjectTableContext.Provider value={{ sourceCounts, canManage, onEdit: setEditing, onDelete: setDeleting }}>
             <DataTable
               aria-label="Projects"
-              columns={PROJECT_COLUMNS}
+              columns={projectColumns(hasMemory)}
               data={groups}
               getRowId={(project) => project.id}
               onRowClick={(project) => navigate(projectPath(project.key))}
@@ -113,7 +120,9 @@ export function ProjectListPage() {
           </ProjectTableContext.Provider>
           {builtIn.length > 0 ? (
             <p className="text-xs text-muted-foreground">
-              Shared memories rank with every project. Unsorted holds memories from sources without a project.
+              {hasMemory
+                ? "Shared memories rank with every project. Unsorted holds memories from sources without a project. "
+                : null}
               Built-in projects cannot be renamed or deleted.
             </p>
           ) : null}

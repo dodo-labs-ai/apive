@@ -1,11 +1,12 @@
 import { NavLink } from "react-router-dom";
+import { useHasMemory } from "@/api";
 import { cn } from "@/lib/cn";
 import { Separator } from "@/ui/separator";
 import { LocalSyncStatus } from "@/features/local-sync";
 import { BrandMark } from "@/patterns";
 import { findReservedRedirect, type ExtensionNavItem } from "../extension/contract";
 import { useExtension } from "../extension/ExtensionProvider";
-import { NAV_GROUPS, SETTINGS_NAV_ITEM, type NavItem } from "../navigation";
+import { SETTINGS_NAV_ITEM, visibleNavGroups, type NavItem } from "../navigation";
 import { APP_NAME } from "./pageTitle";
 
 const itemClass =
@@ -64,6 +65,8 @@ function groupExtensionItems(items: ExtensionNavItem[]): Array<[string, Extensio
 
 export function Sidebar() {
   const extension = useExtension();
+  // The Memory pages show once the server says it has them.
+  const navGroups = visibleNavGroups(useHasMemory() === true);
   const extensionGroups = groupExtensionItems(
     (extension?.navItems ?? []).filter((item) => item.visibleWhen?.() ?? true),
   );
@@ -75,7 +78,7 @@ export function Sidebar() {
         <span className="text-[15px] font-semibold tracking-tight text-foreground">{APP_NAME}</span>
       </div>
       <nav aria-label="Main" className="flex flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-3">
-        {NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.title} className="flex flex-col gap-px">
             <GroupTitle>{group.title}</GroupTitle>
             {group.items.map((item) => (
