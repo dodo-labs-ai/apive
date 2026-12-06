@@ -210,15 +210,16 @@ async def test_the_sync_runtime_writes_memories_through_the_configured_runtime(
     assert collection.embeddings["mem-wiring"] == _vector(embedded_text)
 
 
-async def test_the_sync_runtime_resolves_entities_with_the_memory_stores_runtime(
+async def test_the_sync_runtime_shares_one_embedding_runtime_with_the_memory_store(
     db, tmp_path, collection
 ) -> None:
     sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
 
-    embedding = sync_runtime.memory_store.embedding
+    embedding = sync_runtime.embedding
 
     assert isinstance(embedding, EmbeddingRuntime)
     assert embedding.configured is True
+    assert sync_runtime.memory_store.embedding is embedding
     assert sync_runtime.memory_engine.entity_resolver.embedding is embedding
 
 

@@ -1525,9 +1525,9 @@ async def test_the_workers_vector_runtime_is_built_again_after_another_process_r
     worker._discard_runtime_of_another_index(Waiting())
     rebuilt = await worker._build_runtime()
 
-    assert stale.memory_store.embedding.settings.invocation.route == "openai/embed-a"
+    assert stale.embedding.settings.invocation.route == "openai/embed-a"
     assert worker._vector_runtime is None
-    assert rebuilt.memory_store.embedding.settings.invocation.route == "openai/embed-b"
+    assert rebuilt.embedding.settings.invocation.route == "openai/embed-b"
 
 
 async def test_the_servers_search_engine_is_built_again_after_another_process_reindexed(

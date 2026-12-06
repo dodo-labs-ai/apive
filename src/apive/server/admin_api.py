@@ -161,6 +161,7 @@ from apive.runtime import (
     SourceSyncWorker,
     SourceSyncUnsupportedError,
     SyncService,
+    derivation_inspector,
     SourcePausedError,
 )
 from apive.pipeline.collection_family import collection_family
@@ -6894,6 +6895,7 @@ def create_admin_app(
                 projection_adapter=DEFAULT_SOURCE_PROJECTION_ADAPTER,
                 projection_scope=_sync_scope_config(source["type"], source_config),
                 access_context=source_access_context(source),
+                inspector=derivation_inspector(get_runtime_provider(request)),
             ))
         try:
             receipt = await source_runs.reprocess(
@@ -7271,7 +7273,13 @@ def create_admin_app(
             )
         except (AcquisitionManifestTooLarge, KeyError, TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        requests = await acquisition_requests(db, source, manifest, reprocess_document_ids=reprocess)
+        requests = await acquisition_requests(
+            db,
+            source,
+            manifest,
+            reprocess_document_ids=reprocess,
+            inspector=derivation_inspector(get_runtime_provider(request)),
+        )
         try:
             stored = await db.record_source_acquisition(
                 source_id=source_id,

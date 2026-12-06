@@ -563,8 +563,6 @@ def _answered_by_acquisition_record(exc: BaseException) -> bool:
     return False
 
 
-STAGED_DERIVATION_STATUSES = ("pending", "retryable_failure", "completed")
-"""The statuses of a staged Source derivation, which a run resumes before it reads the provider."""
 
 
 def select_failed_items(

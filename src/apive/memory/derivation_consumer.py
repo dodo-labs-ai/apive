@@ -39,11 +39,12 @@ from apive.pipeline.extraction_contract import CONTRACT_SUPERSEDED, PROJECTION_E
 from apive.pipeline.projection_context import CommittedSourceUnitSnapshot
 from apive.pipeline.projection_images import load_projection_images
 from apive.pipeline.stored_document import document_content_item
-from apive.pipeline.sync import STAGED_DERIVATION_STATUSES, ExtractionWorkPool
+from apive.pipeline.sync import ExtractionWorkPool
 from apive.release import current_release
 from apive.source_access import memory_visibility_for_source_id
 from apive.source_activity import SourceActivityLease
 from apive.source_derivation import (
+    STAGED_DERIVATION_STATUSES,
     DERIVATION_DETERMINISTIC_FAILURE,
     DERIVATION_INPUT_SUPERSEDED,
     DERIVATION_RELEASE_SUPERSEDED,

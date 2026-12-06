@@ -47,7 +47,9 @@ from apive.source_projection_config import (
 from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import MemoryEngine
 from apive.memory.derivation_consumer import MemoryDerivationConsumer
+from apive.memory.derivation_inspector import MemoryDerivationInspector
 from apive.memory.workers import memory_workers
+from apive.pipeline.derivation import DerivationInspector
 from apive.module_work import ModuleWorker, module_workers
 from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
@@ -243,12 +245,13 @@ class SyncRuntime:
     memory_engine: MemoryEngine
     structured_llm_client: LiteLlmStructuredClient | None
     llm_model: str
+    # The embedding model in use, which embeds what the core indexes (Source Passages).
+    embedding: EmbeddingRuntime
     relation_discovery: Any | None = None
     extraction_pool: ExtractionWorkPool | None = None
     document_lifecycle_admission: DocumentLifecycleAdmission | None = None
     memory_observer: SyncMemoryObserver | None = None
     runtime_event_trace_sink: "RuntimeEventTraceSink | None" = None
-    orchestrator_factory: Callable[["SyncRuntime"], GeneSyncOrchestrator] | None = None
 
     def __post_init__(self) -> None:
         if self.extraction_pool is None:
@@ -264,8 +267,6 @@ class SyncRuntime:
             )
 
     def orchestrator(self) -> GeneSyncOrchestrator:
-        if self.orchestrator_factory is not None:
-            return self.orchestrator_factory(self)
         return GeneSyncOrchestrator(
             db=self.db,
             doc_store=self.doc_store,
@@ -414,6 +415,20 @@ def passage_store(provider: object, db: "Database", config: AppConfig) -> Passag
     return None
 
 
+@runtime_checkable
+class DerivationInspectorProvider(Protocol):
+    """A runtime provider whose derivation consumer reports its derivation state to the core's plans."""
+
+    def derivation_inspector(self) -> DerivationInspector: ...
+
+
+def derivation_inspector(provider: object) -> DerivationInspector | None:
+    """The inspector of ``provider``'s derivation consumer; none when it derives nothing."""
+    if isinstance(provider, DerivationInspectorProvider):
+        return provider.derivation_inspector()
+    return None
+
+
 def first_index_settler(provider: object, db: "Database", config: AppConfig) -> ProfileObserver | None:
     """Return what an Embedding Runtime tells its profile to, so that ``db`` gets its first index.
 
@@ -440,6 +455,9 @@ class DefaultRuntimeProvider:
 
     def module_workers(self, db: "Database", config: AppConfig) -> Sequence[ModuleWorker]:
         return memory_workers()
+
+    def derivation_inspector(self) -> DerivationInspector:
+        return MemoryDerivationInspector()
 
     def passage_store(self, db: "Database", config: AppConfig) -> PassageStore:
         # The store holds no state beyond the database, so each read builds its own.
@@ -1032,6 +1050,7 @@ def _build_default_sync_runtime(
         memory_engine=memory_engine,
         structured_llm_client=structured_llm_client,
         llm_model=models.generation_route,
+        embedding=embedding,
         relation_discovery=relation_discovery,
         extraction_pool=extraction_pool,
         document_lifecycle_admission=document_lifecycle_admission,
@@ -1352,7 +1371,7 @@ class SourceSyncWorker:
                 return False
             if self._vector_runtime is None:
                 self._vector_runtime = await self._build_runtime()
-            embedding = self._vector_runtime.memory_store.embedding
+            embedding = self._vector_runtime.embedding
             if not embedding.configured:
                 # Without an embedding model the work waits for one.
                 return False

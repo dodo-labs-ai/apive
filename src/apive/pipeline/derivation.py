@@ -34,12 +34,14 @@ __all__ = [
     "DerivationDeferred",
     "DerivationError",
     "DerivationFailed",
+    "DerivationInspector",
     "DocumentDeletion",
     "RemovalOutcome",
     "ResumeOutcome",
     "StagedRevision",
     "SyncRunContext",
     "UnitDiagnostics",
+    "UnitEstimate",
     "UnitOutcome",
     "UnitSummary",
     "retained_error",
@@ -393,3 +395,37 @@ class DerivationConsumer(Protocol):
     async def finish_run(self, source_id: str) -> None:
         """Deliver what the run left in the consumer's outboxes; a failure leaves it for the next run."""
 
+
+@dataclass(frozen=True)
+class UnitEstimate:
+    """What reprocessing one Unit's committed revision would ask of the consumer: an estimate for approval, not a bound.
+
+    ``kept_count`` counts what the consumer keeps for the Unit, such as active
+    Memories; ``reading_count`` the readings of it that a reprocess repeats.
+    """
+
+    kept_count: int
+    reading_count: int
+    reading_group_count: int
+    extraction_item_count: int
+    reading_chars: int
+    estimated_model_calls: int
+
+
+class DerivationInspector(Protocol):
+    """Reads a consumer's derivation state for the core's plans, without writing anything.
+
+    The reprocess preview asks it to ``estimate`` a Unit's model work; device
+    acquisition asks which Documents have ``staged_documents`` whose recovery
+    the next run may end, so that the device collects them again.
+    """
+
+    async def estimate(self, db: Any, committed: SourceProjection, *, document_id: str) -> UnitEstimate:
+        """Estimate from the Unit's committed revision.
+
+        Raises :class:`~apive.pipeline.stored_document.StoredDocumentUnavailable`
+        when the revision cannot be read for derivation.
+        """
+
+    async def staged_documents(self, db: Any, source_id: str) -> Mapping[str, ContentItem]:
+        """The Documents with staged derivations an earlier run left, each by the item that asks for it again."""

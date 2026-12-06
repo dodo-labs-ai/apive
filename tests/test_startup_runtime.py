@@ -338,28 +338,6 @@ def test_extraction_client_bounds_request_timeout():
     assert extractor.structured_llm_client.config.timeout_s == 42.0
 
 
-def test_sync_runtime_uses_injected_orchestrator_factory():
-    from apive.runtime import SyncRuntime
-
-    class SentinelOrchestrator:
-        pass
-
-    sentinel = SentinelOrchestrator()
-    runtime = SyncRuntime(
-        db=object(),
-        config=AppConfig(),
-        doc_store=object(),
-        memory_extractor=object(),
-        memory_store=object(),
-        memory_engine=object(),
-        structured_llm_client=None,
-        llm_model="test-model",
-        orchestrator_factory=lambda _runtime: sentinel,
-    )
-
-    assert runtime.orchestrator() is sentinel
-
-
 def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
     """The API startup path should open/close DB resources through FastAPI lifespan."""
     from apive.server.admin_api import create_admin_app
