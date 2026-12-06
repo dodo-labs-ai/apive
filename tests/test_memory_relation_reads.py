@@ -1,17 +1,11 @@
 """Reading, ordering and dismissing Memory Relations."""
-
 from __future__ import annotations
-
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock
-
 import pytest
 from fastapi.testclient import TestClient
-
-from apive.retrieval.hits import memories_in_item_order
 from apive.config import AppConfig
 from apive.storage.memory_records.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
@@ -22,43 +16,21 @@ from apive.storage.memory_records.memory_relation import (
     pair_key,
     recorded_relation_label,
 )
-from apive.memory.memory_relation_reader import (
-    RelationGraph,
-    RelationRole,
-    dismiss_relation,
-    is_outdated,
-    list_relation_pairs,
-    load_relation_graph,
-    order_by_relations,
-    read_memory_relations,
-    relation_notice,
-    relation_role,
-)
 from apive.models import (
     DocumentRecord,
     Memory,
-    MemoryRelationContext,
     MemorySourceRef,
-    RelatedMemory,
     content_hash,
 )
-from apive.storage.filters import SearchTimeRange
-from apive.retrieval.search import SearchEngine
-from apive.search_assembly import assemble_search_engine
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID, MemoryScope
-from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
 from apive.storage.database import Database
-from tests.embedding_fixture import unconfigured_embedding
-
 OTHER_USER_ID = "someone-else"
 EARLIER = "2026-07-01"
 LATER = "2026-08-01"
 CONTRADICTS = MemoryRelationLabel.CONTRADICTS
 UPDATES = MemoryRelationLabel.UPDATES
 EQUIVALENT = MemoryRelationLabel.EQUIVALENT
-
-
 def _scope(user_id: str = LOCAL_DEV_USER_ID, *, include_private: bool = True) -> MemoryScope:
     return MemoryScope(
         user_id=user_id,
@@ -183,9 +155,6 @@ async def _pair(db: Database, label=CONTRADICTS) -> tuple[Memory, Memory]:
     return first, second
 
 
-# ---------------------------------------------------------------- storage
-
-
 @pytest.mark.asyncio
 async def test_relation_is_current_from_both_memories(db):
     first, second = await _pair(db)
@@ -263,40 +232,6 @@ async def test_relations_per_memory_are_bounded_most_consequential_first(db):
 
     assert len(relations) == MAX_RELATIONS_PER_MEMORY
     assert relations[0].label is CONTRADICTS
-
-
-@pytest.mark.asyncio
-async def test_relation_view_filters_by_label_and_pages(db):
-    center = _memory("mem-view-center")
-    await db.insert_memory(center)
-    others = []
-    for index, label in enumerate((CONTRADICTS, UPDATES, CONTRADICTS, EQUIVALENT)):
-        other = _memory(f"mem-view-{index}")
-        others.append(other)
-        await db.insert_memory(other)
-        await _relate(
-            db,
-            center,
-            other,
-            label,
-            times={center.id: EARLIER, other.id: LATER},
-            decided_at=f"2026-07-0{index + 1}T00:00:00+00:00",
-        )
-
-    conflicts, conflict_total = await list_relation_pairs(db, _scope(), label=CONTRADICTS, limit=1, offset=0)
-    next_conflicts, _ = await list_relation_pairs(db, _scope(), label=CONTRADICTS, limit=1, offset=1)
-    updates, update_total = await list_relation_pairs(db, _scope(), label=UPDATES, limit=10, offset=0)
-    _, total = await list_relation_pairs(db, _scope(), label=None, limit=10, offset=0)
-
-    assert (conflict_total, update_total, total) == (2, 1, 4)
-    assert [view.memories[0].memory_id for view in (*conflicts, *next_conflicts)] == ["mem-view-2", "mem-view-0"]
-    assert {view.label for view in (*conflicts, *next_conflicts)} == {CONTRADICTS.value}
-    [update] = updates
-    assert (update.label, update.newer_memory_id) == (UPDATES.value, others[1].id)
-    assert [(memory.memory_id, memory.evidence_time) for memory in update.memories] == [
-        (others[1].id, LATER),
-        (center.id, EARLIER),
-    ]
 
 
 @pytest.mark.asyncio
@@ -425,9 +360,6 @@ async def test_restore_undoes_the_dismissal_and_is_audited(db):
     assert event.payload["dismissal_id"] == dismissal.id
 
 
-# ---------------------------------------------------------------- reader
-
-
 def _stored(
     first: str,
     second: str,
@@ -449,27 +381,6 @@ def _stored(
     )
 
 
-def _graph(relations: list[CurrentMemoryRelation]) -> RelationGraph:
-    by_memory: dict[str, list] = {}
-    for relation in relations:
-        for memory_id in (relation.memory_low_id, relation.memory_high_id):
-            by_memory.setdefault(memory_id, []).append(relation)
-    return RelationGraph(relations={key: tuple(value) for key, value in by_memory.items()})
-
-
-def test_updates_is_ordered_by_evidence_time_and_otherwise_recorded_as_contradicts():
-    ordered = _stored("mem-a", "mem-b", UPDATES, {"mem-a": LATER, "mem-b": EARLIER})
-
-    assert ordered.newer_memory_id == "mem-a"
-    assert relation_role(ordered, "mem-b") is RelationRole.OLDER
-    assert _stored("mem-a", "mem-b", CONTRADICTS, {"mem-a": LATER, "mem-b": EARLIER}).newer_memory_id is None
-    for low_time, high_time in ((EARLIER, EARLIER), (LATER, None), ("Tue, 03 Jun 2025", EARLIER)):
-        assert recorded_relation_label(UPDATES, "mem-a", "mem-b", low_time, high_time) is CONTRADICTS
-        with pytest.raises(ValueError, match="order the pair"):
-            _stored("mem-a", "mem-b", UPDATES, {"mem-a": low_time, "mem-b": high_time})
-    assert recorded_relation_label(EQUIVALENT, "mem-a", "mem-b", None, None) is EQUIVALENT
-
-
 def test_updates_of_one_day_is_ordered_by_instant_and_a_date_orders_only_by_date():
     morning, evening = "2026-08-01T08:00:00+00:00", "2026-08-01T19:30:00+00:00"
 
@@ -479,181 +390,12 @@ def test_updates_of_one_day_is_ordered_by_instant_and_a_date_orders_only_by_date
         assert recorded_relation_label(UPDATES, "mem-a", "mem-b", low_time, high_time) is CONTRADICTS
 
 
-def test_window_order_puts_each_memory_after_every_newer_one_in_an_updates_chain():
-    times = {"mem-1": "2026-06-01", "mem-2": EARLIER, "mem-3": LATER}
-    graph = _graph(
-        [
-            _stored("mem-1", "mem-2", UPDATES, times),
-            _stored("mem-2", "mem-3", UPDATES, times),
-            _stored("mem-1", "mem-3", UPDATES, times),
-        ]
-    )
-
-    assert order_by_relations(["mem-1", "mem-0", "mem-2", "mem-3"], graph) == ["mem-3", "mem-2", "mem-1", "mem-0"]
-
-
-def test_window_order_ends_when_relations_decided_at_different_times_form_a_cycle():
-    graph = _graph(
-        [
-            _stored("mem-1", "mem-2", UPDATES, {"mem-1": EARLIER, "mem-2": LATER}),
-            _stored("mem-2", "mem-3", UPDATES, {"mem-2": EARLIER, "mem-3": LATER}),
-            _stored("mem-1", "mem-3", UPDATES, {"mem-3": EARLIER, "mem-1": LATER}),
-        ]
-    )
-
-    ordered = order_by_relations(["mem-1", "mem-2", "mem-3"], graph)
-
-    assert sorted(ordered) == ["mem-1", "mem-2", "mem-3"]
-
-
-def test_window_order_keeps_both_memories_of_an_equivalent_pair_and_puts_newer_first():
-    graph = _graph(
-        [
-            _stored("mem-1", "mem-2", EQUIVALENT),
-            _stored("mem-3", "mem-4", UPDATES, {"mem-3": EARLIER, "mem-4": LATER}),
-            _stored("mem-2", "mem-5", EQUIVALENT),
-        ]
-    )
-
-    assert order_by_relations(["mem-1", "mem-2", "mem-3", "mem-4", "mem-5"], graph) == [
-        "mem-1",
-        "mem-2",
-        "mem-4",
-        "mem-3",
-        "mem-5",
-    ]
-
-
-def test_notice_names_conflicts_and_newer_memories_only():
-    counterpart = RelatedMemory(
-        memory_id="mem-new",
-        summary="Payroll closes on the 25th.",
-        content_hash="hash",
-        sources=(MemorySourceRef("src-jira", "jira", "Payroll Jira"),),
-        evidence_time=LATER,
-    )
-
-    def context(label: str, role: str) -> MemoryRelationContext:
-        return MemoryRelationContext(label=label, role=role, counterpart=counterpart, decided_by="classifier")
-
-    assert relation_notice([context("equivalent", "peer"), context("updates", "newer")]) is None
-    assert relation_notice([context("updates", "older")]) == (
-        "Updated by the newer Memory mem-new from Payroll Jira (recorded 2026-08-01)."
-    )
-    assert relation_notice([context("contradicts", "peer")]) == (
-        "Conflicts with Memory mem-new from Payroll Jira (recorded 2026-08-01)."
-    )
-    assert is_outdated([context("contradicts", "peer"), context("updates", "older")])
-    assert not is_outdated([context("contradicts", "peer"), context("equivalent", "peer"), context("updates", "newer")])
-
-
-@pytest.mark.asyncio
-async def test_updates_reads_in_the_order_and_dates_it_was_decided_on(db):
-    first, second = await _pair(db, UPDATES)
-
-    graph = await load_relation_graph(SqliteRelationalStore(db), (first.id,), _scope())
-    contexts = await read_memory_relations(db, (second.id,), _scope())
-
-    assert graph.relations_of(first.id)[0].newer_memory_id == first.id
-    [context] = contexts[second.id]
-    assert (context.label, context.role) == (UPDATES.value, RelationRole.OLDER.value)
-    assert context.counterpart.evidence_time == LATER
-
-
-@pytest.mark.asyncio
-async def test_dismissal_names_the_label_the_reader_sees(db):
-    first, second = await _pair(db, UPDATES)
-
-    with pytest.raises(RelationDismissalConflict):
-        await dismiss_relation(
-            db,
-            memory_id=first.id,
-            counterpart_memory_id=second.id,
-            label=CONTRADICTS,
-            expected_content_hash=first.content_hash,
-            counterpart_expected_content_hash=second.content_hash,
-            actor="reader-1",
-            scope=_scope(),
-        )
-    dismissal = await dismiss_relation(
-        db,
-        memory_id=first.id,
-        counterpart_memory_id=second.id,
-        label=UPDATES,
-        expected_content_hash=first.content_hash,
-        counterpart_expected_content_hash=second.content_hash,
-        actor="reader-1",
-        scope=_scope(),
-    )
-
-    assert dismissal.label is UPDATES
-    assert await db.list_memory_relations((first.id,), _scope()) == {first.id: ()}
-
-
-# ---------------------------------------------------------------- search
-
-
 class _VectorHits:
     def __init__(self, ids: list[str]) -> None:
         self.ids = ids
 
     def query(self, **_kwargs):
         return {"ids": [self.ids], "distances": [[0.01 for _ in self.ids]]}
-
-
-def _engine(db: Database, tmp_path: Path, vector_ids: list[str]) -> SearchEngine:
-    adapters = build_sqlite_adapters(db, _VectorHits(vector_ids))
-    engine = assemble_search_engine(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=unconfigured_embedding(),
-        config=AppConfig(base_dir=tmp_path / "apive").retrieval,
-    )
-    engine._embedder.embed = AsyncMock(return_value=[0.1])
-    return engine
-
-
-@pytest.mark.asyncio
-async def test_search_attaches_a_conflict_to_both_memories(db, tmp_path):
-    first, second = await _pair(db)
-    await _attach_source(db, second.id, "src-jira", "jira")
-    engine = _engine(db, tmp_path, [first.id, second.id])
-
-    result = await engine.search("Payroll closes", top_k=2)
-
-    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
-    [context] = by_id[first.id].relations
-    assert (context.label, context.role) == ("contradicts", "peer")
-    assert context.counterpart.memory_id == second.id
-    assert context.counterpart.sources == (MemorySourceRef("src-jira", "jira", "Payroll Jira"),)
-    assert context.counterpart.evidence_time == EARLIER
-    assert by_id[second.id].relations[0].counterpart.evidence_time == LATER
-    assert by_id[first.id].relation_notice.startswith(f"Conflicts with Memory {second.id} from Payroll Jira")
-    assert by_id[second.id].relations[0].counterpart.memory_id == first.id
-    assert by_id[second.id].freshness == "current"
-
-
-@pytest.mark.asyncio
-async def test_search_ranks_the_newer_memory_ahead_and_notes_the_older(db, tmp_path):
-    older = _memory("mem-older", "Payroll closes on the 20th.")
-    newer = _memory("mem-newer", "Salary cutoff moved to the 25th.")
-    await db.insert_memory(older)
-    await db.insert_memory(newer)
-    await _relate(db, older, newer, UPDATES, times={older.id: EARLIER, newer.id: LATER})
-    for memory in (older, newer):
-        await _attach_source(db, memory.id, "src-wiki", "confluence")
-    engine = _engine(db, tmp_path, [older.id, newer.id])
-
-    result = await engine.search("Payroll closes", top_k=2)
-
-    assert [item.memory_id for item in memories_in_item_order(result["results"])] == [newer.id, older.id]
-    newer_result, older_result = memories_in_item_order(result["results"])
-    assert newer_result.relation_notice is None
-    assert newer_result.relations[0].role == "newer"
-    assert newer_result.freshness == "current"
-    assert older_result.relation_notice.startswith(f"Updated by the newer Memory {newer.id}")
-    assert older_result.freshness == "outdated"
 
 
 async def _updated_pair(db: Database, older: Memory, newer: Memory) -> None:
@@ -665,116 +407,6 @@ async def _updated_pair(db: Database, older: Memory, newer: Memory) -> None:
     await _attach_source(db, older.id, "src-wiki", "confluence")
 
 
-@pytest.mark.asyncio
-async def test_search_reports_an_updated_memory_as_outdated_whatever_else_holds(db, tmp_path):
-    without_source = _memory("mem-no-source", "Payroll closes on the 20th.")
-    expired = _memory("mem-expired", "Payroll approvals close on the 18th.", valid_until=date(2026, 1, 1))
-    newer = _memory("mem-newer", "Payroll closes and approvals end on the 25th.")
-    for memory in (without_source, expired, newer):
-        await db.insert_memory(memory)
-    for older in (without_source, expired):
-        await _relate(db, older, newer, UPDATES, times={older.id: EARLIER, newer.id: LATER})
-    await _attach_source(db, expired.id, "src-wiki", "confluence")
-    engine = _engine(db, tmp_path, [without_source.id, expired.id, newer.id])
-
-    result = await engine.search("Payroll", top_k=3)
-
-    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
-    assert by_id[without_source.id].freshness == "outdated"
-    assert by_id[expired.id].freshness == "outdated"
-
-
-@pytest.mark.asyncio
-async def test_search_reports_a_memory_as_current_once_its_update_is_dismissed(db, tmp_path):
-    older = _memory("mem-older", "Payroll closes on the 20th.")
-    newer = _memory("mem-newer", "Salary cutoff moved to the 25th.")
-    await _updated_pair(db, older, newer)
-    await db.record_memory_relation_dismissal(
-        memory_id=older.id,
-        counterpart_memory_id=newer.id,
-        label=UPDATES,
-        expected_content_hash=older.content_hash,
-        counterpart_expected_content_hash=newer.content_hash,
-        actor="reader-1",
-    )
-    engine = _engine(db, tmp_path, [older.id, newer.id])
-
-    result = await engine.search("Payroll closes", top_k=2)
-
-    by_id = {item.memory_id: item for item in memories_in_item_order(result["results"])}
-    assert by_id[older.id].freshness == "current"
-    assert by_id[older.id].relation_notice is None
-
-
-@pytest.mark.asyncio
-async def test_search_reports_outdated_only_for_a_newer_memory_the_caller_sees(db, tmp_path):
-    older = _memory("mem-older", "Payroll closes on the 20th.")
-    private_newer = _memory(
-        "mem-private-newer",
-        "Salary cutoff moved to the 25th.",
-        visibility="private",
-        owner_user_id=OTHER_USER_ID,
-    )
-    await _updated_pair(db, older, private_newer)
-    engine = _engine(db, tmp_path, [older.id, private_newer.id])
-
-    as_caller = await engine.search("Payroll closes", top_k=2)
-    as_owner = await engine.search("Payroll closes", scope=_scope(OTHER_USER_ID), top_k=2)
-
-    [seen] = memories_in_item_order(as_caller["results"])
-    assert (seen.memory_id, seen.freshness, seen.relation_notice) == (older.id, "current", None)
-    assert {item.memory_id: item.freshness for item in memories_in_item_order(as_owner["results"])}[older.id] == "outdated"
-
-
-@pytest.mark.asyncio
-async def test_recent_listing_reports_the_updated_memory_as_outdated(db, tmp_path):
-    older = _memory("mem-older", "Payroll closes on the 20th.")
-    newer = _memory("mem-newer", "Salary cutoff moved to the 25th.")
-    await _updated_pair(db, older, newer)
-    engine = _engine(db, tmp_path, [])
-    now = datetime.now(timezone.utc)
-
-    listing = await engine.memories.list_recent_memories(
-        source_filter=None,
-        time_range=SearchTimeRange(
-            after=now - timedelta(days=1),
-            before=now + timedelta(days=1),
-            date_type="memory_updated_at",
-        ),
-    )
-
-    by_id = {item["memory_id"]: item for item in listing["results"]}
-    assert by_id[older.id]["freshness"] == "outdated"
-    assert by_id[older.id]["relation_notice"].startswith(f"Updated by the newer Memory {newer.id}")
-    assert by_id[newer.id]["freshness"] != "outdated"
-
-
-@pytest.mark.asyncio
-async def test_search_returns_both_memories_of_an_equivalent_pair_each_naming_the_other(db, tmp_path):
-    first = _memory("mem-first", "Payroll closes on the 20th.")
-    same = _memory("mem-same", "Payroll closing day is the 20th.")
-    other = _memory("mem-other", "Payroll approvals close on the 18th.")
-    for memory in (first, same, other):
-        await db.insert_memory(memory)
-    await _relate(db, first, same, EQUIVALENT)
-    engine = _engine(db, tmp_path, [first.id, same.id, other.id])
-
-    first_page = await engine.search("Payroll", top_k=2)
-    second_page = await engine.search("Payroll", top_k=2, offset=2)
-
-    results = [item for page in (first_page, second_page) for item in memories_in_item_order(page["results"])]
-    assert sorted(item.memory_id for item in results) == sorted([first.id, same.id, other.id])
-    assert first_page["has_more"] is True
-    assert second_page["has_more"] is False
-    by_id = {item.memory_id: item for item in results}
-    assert [(item.label, item.counterpart.memory_id) for item in by_id[first.id].relations] == [("equivalent", same.id)]
-    assert [(item.label, item.counterpart.memory_id) for item in by_id[same.id].relations] == [("equivalent", first.id)]
-    assert by_id[first.id].relation_notice is None and by_id[same.id].relation_notice is None
-
-
-# ---------------------------------------------------------------- admin API
-
-
 def _config(tmp_path: Path) -> AppConfig:
     config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
@@ -783,102 +415,6 @@ def _config(tmp_path: Path) -> AppConfig:
 
 def _dismissal_path(memory_id: str, counterpart_id: str) -> str:
     return f"/api/v1/memories/{memory_id}/relations/{counterpart_id}/dismissal"
-
-
-@pytest.mark.asyncio
-async def test_admin_memory_detail_dismissal_and_restore(db, tmp_path):
-    from apive.server.admin_api import create_admin_app
-
-    first, second = await _pair(db)
-    body = {
-        "label": "contradicts",
-        "expected_content_hash": first.content_hash,
-        "counterpart_expected_content_hash": second.content_hash,
-        "note": "Different payroll areas.",
-    }
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        detail = client.get(f"/api/v1/memories/{first.id}").json()
-        stale = client.post(
-            _dismissal_path(first.id, second.id),
-            json={**body, "counterpart_expected_content_hash": "stale"},
-        )
-        wrong_label = client.post(_dismissal_path(first.id, second.id), json={**body, "label": "updates"})
-        dismissed = client.post(_dismissal_path(first.id, second.id), json=body)
-        hidden = client.get(f"/api/v1/memories/{first.id}").json()
-        restored = client.delete(_dismissal_path(second.id, first.id))
-        restored_again = client.delete(_dismissal_path(second.id, first.id))
-        shown = client.get(f"/api/v1/memories/{first.id}").json()
-
-    [relation] = detail["relations"]
-    assert relation["label"] == "contradicts"
-    assert relation["counterpart"]["memory_id"] == second.id
-    assert relation["counterpart"]["content_hash"] == second.content_hash
-    assert detail["relation_notice"].startswith(f"Conflicts with Memory {second.id}")
-    assert stale.status_code == 409
-    assert wrong_label.status_code == 409
-    assert dismissed.status_code == 200
-    assert dismissed.json()["label"] == "contradicts"
-    assert hidden["relations"] == [] and hidden["relation_notice"] is None
-    [undoable] = hidden["dismissed_relations"]
-    assert (undoable["labels"], undoable["note"]) == (["contradicts"], "Different payroll areas.")
-    assert undoable["counterpart"]["memory_id"] == second.id
-    assert detail["dismissed_relations"] == []
-    assert restored.json() == {"restored_dismissal_ids": [dismissed.json()["dismissal_id"]]}
-    assert restored_again.status_code == 404
-    assert len(shown["relations"]) == 1
-    assert shown["dismissed_relations"] == []
-
-
-@pytest.mark.asyncio
-async def test_admin_search_reports_the_updated_memory_as_outdated(db, tmp_path, monkeypatch):
-    from apive import runtime
-    from apive.server.admin_api import create_admin_app
-
-    older = _memory("mem-older", "Payroll closes on the 20th.")
-    newer = _memory("mem-newer", "Salary cutoff moved to the 25th.")
-    await _updated_pair(db, older, newer)
-
-    async def build_search_engine(_provider, _db, _config, *, audit_logger=None):
-        return _engine(db, tmp_path, [older.id, newer.id])
-
-    monkeypatch.setattr(runtime.DefaultRuntimeProvider, "build_search_engine", build_search_engine)
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        response = client.post("/api/v1/memories/search", json={"query": "Payroll closes", "top_k": 2})
-
-    assert response.status_code == 200, response.text
-    by_id = {item["memory_id"]: item for item in response.json()["results"]}
-    assert by_id[older.id]["freshness"] == "outdated"
-    assert by_id[older.id]["relation_notice"].startswith(f"Updated by the newer Memory {newer.id}")
-
-
-@pytest.mark.asyncio
-async def test_admin_detail_lists_dismissals_only_with_a_visible_other_memory(db, tmp_path):
-    from apive.server.admin_api import create_admin_app
-
-    visible = _memory("mem-dismissed-visible")
-    private = _memory("mem-dismissed-private", visibility="private", owner_user_id=OTHER_USER_ID)
-    await db.insert_memory(visible)
-    await db.insert_memory(private)
-    await _relate(db, visible, private, CONTRADICTS)
-    await db.record_memory_relation_dismissal(
-        memory_id=visible.id,
-        counterpart_memory_id=private.id,
-        label=CONTRADICTS,
-        expected_content_hash=visible.content_hash,
-        counterpart_expected_content_hash=private.content_hash,
-        actor=OTHER_USER_ID,
-    )
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        detail = client.get(f"/api/v1/memories/{visible.id}").json()
-
-    assert detail["dismissed_relations"] == []
-    assert await db.list_active_memory_relation_dismissals(visible.id, _scope(), limit=10) == ()
-    assert len(
-        await db.list_active_memory_relation_dismissals(visible.id, _scope(OTHER_USER_ID), limit=10)
-    ) == 1
 
 
 @pytest.mark.asyncio
@@ -905,22 +441,3 @@ async def test_admin_dismissal_needs_both_memories_visible(db, tmp_path):
     assert await db.db.execute_fetchall("SELECT 1 FROM cross_document_relation_dismissals") == []
 
 
-@pytest.mark.asyncio
-async def test_admin_relation_view_lists_current_pairs(db, tmp_path):
-    from apive.server.admin_api import create_admin_app
-
-    first, second = await _pair(db)
-    third = _memory("mem-rel-c")
-    await db.insert_memory(third)
-    await _relate(db, first, third, EQUIVALENT, decided_at=LATER)
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        everything = client.get("/api/v1/memories/relations", params={"limit": 1}).json()
-        conflicts = client.get("/api/v1/memories/relations", params={"label": "contradicts"}).json()
-
-    assert everything["total"] == 2
-    [newest] = everything["data"]
-    assert newest["label"] == "equivalent"
-    assert [item["memory_id"] for item in newest["memories"]] == [first.id, third.id]
-    assert conflicts["total"] == 1
-    assert [item["memory_id"] for item in conflicts["data"][0]["memories"]] == [first.id, second.id]

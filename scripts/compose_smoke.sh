@@ -4,8 +4,8 @@
 # Builds the current checkout and walks the newcomer path of
 # docs/quickstart.md against it: the stack starts, both ports are published on
 # loopback only, the API answers and the admin UI is served, the plugins'
-# packaged MCP proxy lists and uses the memory tools, models are configured
-# through Settings, a local source syncs into memories that search finds, and
+# packaged MCP proxy lists its tools and reads a passage, models are configured
+# through Settings, a local source syncs into passages that search finds, and
 # all of it survives a restart. Run it before a release and whenever the
 # Dockerfiles, compose.yaml, migrations, startup or configuration defaults
 # change, then paste the table it prints into the pull request or the release
@@ -43,27 +43,6 @@
 #   --no-models             Skip the model steps even when a provider is available.
 #   --sync-timeout SECONDS  How long the source sync may take (default 900).
 #   --report FILE           Also write the Markdown report to FILE.
-#   --quality               Also sync the synthetic documents of
-#                           evals/quality/quick, replace the ones it revises with
-#                           their second version and sync again, replay the
-#                           source-type snapshots of evals/quality/quick/snapshots
-#                           through one Source per type, revision 1 then
-#                           revision 2, then run the quick offline quality
-#                           evaluation of each case kind; the summaries follow
-#                           the table and name each case by its cohort title.
-#   --quality-outputs DIR   With --quality, also save each case kind's case
-#                           outputs (the pinned input, rubric and model output
-#                           of every case) as DIR/<kind>.json.
-#   --judge-provider ID     With --quality, the provider of the model that judges
-#                           each case against its expectations, one Settings
-#                           offers for generation (default openrouter when
-#                           OPENROUTER_API_KEY is set; without one, no case is
-#                           judged).
-#   --judge-model ID        The judge model (default: the provider's generation
-#                           default, Claude Haiku 5.5 on openrouter).
-#   --judge-endpoint URL    The judge provider's base URL.
-#   --judge-key-env NAME    The environment variable holding the judge's API
-#                           key (default <PROVIDER>_API_KEY).
 #   -h, --help              Show this help.
 #
 # Models: KIND is generation or embedding, and each kind is configured
@@ -75,8 +54,7 @@
 # openai, qwen3:0.6b and nomic-embed-text on ollama; any other provider needs
 # --KIND-model. Keys are read from the environment or from .env.test at the
 # repository root (see scripts/smoke_env.py) and never printed: a model's key
-# is sent to the API in request bodies, and the judge's is written to the API's
-# env file in the smoke's temporary folder. With no provider for either kind the model, sync
+# is sent to the API in request bodies. With no provider for either kind the model, sync
 # and retrieval steps are reported as skipped, and the restart check looks for
 # the source added through the API, directly and through the MCP proxy.
 #
@@ -104,18 +82,13 @@ HELPER="$REPO_ROOT/scripts/compose_smoke.py"
 PLUGIN_DIR="$REPO_ROOT/integrations/claude-code/apive-memory"
 PYTHON=${PYTHON:-python3}
 DOCS_IN_CONTAINER=/smoke-docs
-SNAPSHOTS_DIR="$REPO_ROOT/evals/quality/quick/snapshots"
-SNAPSHOTS_IN_CONTAINER=/evaluation-snapshots
 SKIPPED=3
 
 no_models=0
-run_quality=0
-quality_summary=
 model_usage=
 model_args=()
 sync_timeout=900
 report_file=
-outputs_dir=
 
 usage() {
   sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
@@ -125,14 +98,11 @@ while [ $# -gt 0 ]; do
   case $1 in
     --ollama) model_args+=("$1") ;;
     --ollama-url | --generation-provider | --generation-model | --generation-endpoint | --generation-key-env | \
-    --embedding-provider | --embedding-model | --embedding-endpoint | --embedding-key-env | \
-    --judge-provider | --judge-model | --judge-endpoint | --judge-key-env)
+    --embedding-provider | --embedding-model | --embedding-endpoint | --embedding-key-env)
       model_args+=("$1" "${2:?$1 needs a value}"); shift ;;
     --no-models) no_models=1 ;;
-    --quality) run_quality=1 ;;
     --sync-timeout) sync_timeout=${2:?--sync-timeout needs seconds}; shift ;;
     --report) report_file=${2:?--report needs a file}; shift ;;
-    --quality-outputs) outputs_dir=${2:?--quality-outputs needs a directory}; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
@@ -143,11 +113,10 @@ done
 smoke_env=$("$PYTHON" "$REPO_ROOT/scripts/smoke_env.py") || exit 2
 eval "$smoke_env"
 
-# Each kind's provider and model: models_label names both for the report,
-# judge_label the model that judges the quality cases, and ollama_endpoints the
-# Ollama servers the API container has to reach. An empty models_label means no
-# model.
-models_label= judge_label= ollama_endpoints=
+# Each kind's provider and model: models_label names both for the report, and
+# ollama_endpoints the Ollama servers the API container has to reach. An empty
+# models_label means no model.
+models_label= ollama_endpoints=
 if (( ! no_models )); then
   model_plan=$("$PYTHON" "$HELPER" model-plan ${model_args[@]+"${model_args[@]}"}) || exit 2
   eval "$model_plan"
@@ -239,10 +208,6 @@ write_inputs() {
   sed -e "s/^APIVE_API_HOST_PORT=.*/APIVE_API_HOST_PORT=$api_port/" \
       -e "s/^APIVE_ADMIN_UI_HOST_PORT=.*/APIVE_ADMIN_UI_HOST_PORT=$ui_port/" \
       "$REPO_ROOT/.env.example" >"$env_file"
-  # The judge is configured through the API's environment, apart from Settings.
-  if (( run_quality )) && [ -n "$judge_label" ]; then
-    "$PYTHON" "$HELPER" judge-env ${model_args[@]+"${model_args[@]}"} >>"$env_file" || exit 2
-  fi
 
   mkdir -p "$docs_dir"
   cat >"$docs_dir/job-queue-storage.md" <<'EOF'
@@ -262,38 +227,26 @@ Kestrel releases use calendar versions such as 2026.10.1. A release tag is
 always cut from the main branch, never from a feature branch, so that every
 release contains all reviewed changes.
 EOF
-  if (( run_quality )); then
-    cp "$REPO_ROOT"/evals/quality/quick/docs/*.md "$docs_dir"/
-  fi
   chmod 755 "$docs_dir"
   chmod 644 "$docs_dir"/*.md
 
-  # With --quality the API replays the source-type snapshots, mounted read-only;
-  # only this Compose project turns evaluation snapshots on.
   {
     echo "services:"
     echo "  api:"
     echo "    env_file: !override"
     echo "      - path: \"$env_file\""
-    if [ -n "$https_proxy_value$http_proxy_value" ] || (( run_quality )); then
+    if [ -n "$https_proxy_value$http_proxy_value" ]; then
       echo "    environment:"
       [ -n "$https_proxy_value" ] && echo "      HTTPS_PROXY: \${APIVE_SMOKE_HTTPS_PROXY}"
       [ -n "$http_proxy_value" ] && echo "      HTTP_PROXY: \${APIVE_SMOKE_HTTP_PROXY}"
       [ -n "$https_proxy_value$http_proxy_value" ] &&
         echo "      NO_PROXY: localhost,127.0.0.1,api,admin-ui,host.docker.internal"
-      (( run_quality )) && echo "      APIVE_EVALUATION_SNAPSHOT_ROOT: $SNAPSHOTS_IN_CONTAINER"
     fi
     echo "    volumes:"
     echo "      - type: bind"
     echo "        source: \"$docs_dir\""
     echo "        target: $DOCS_IN_CONTAINER"
     echo "        read_only: true"
-    if (( run_quality )); then
-      echo "      - type: bind"
-      echo "        source: \"$SNAPSHOTS_DIR\""
-      echo "        target: $SNAPSHOTS_IN_CONTAINER"
-      echo "        read_only: true"
-    fi
   } >"$override_file"
   export APIVE_SMOKE_HTTPS_PROXY=$https_proxy_value APIVE_SMOKE_HTTP_PROXY=$http_proxy_value
 }
@@ -387,140 +340,15 @@ sync_source() {
   say "$requested, collected by one daemon pass; $(tail -n 1 "$detail_file")"
 }
 
-# The quality cohort's revision pairs: replace each revised document with its
-# second version and sync again, so each is an applied update with recorded
-# Support work for the Support cases to pin.
-revise_source() {
-  if [ -z "$models_label" ]; then
-    say "needs a synced source"
-    return "$SKIPPED"
-  fi
-  cp "$REPO_ROOT"/evals/quality/quick/revisions/*.md "$docs_dir"/
-  chmod 644 "$docs_dir"/*.md
-  sync_source --new-run || return 1
-  say "$(ls "$REPO_ROOT"/evals/quality/quick/revisions/*.md | wc -l | tr -d ' ') documents revised; $(cat "$detail_file")"
-}
-
-# The source-type snapshots: one Source per snapshot set, each replaying its
-# revision 1 and then its revision 2, so every type's update has recorded
-# Support work for the Support cases to pin. A document Source syncs on the
-# server; a conversation Source is collected by the device executor, which one
-# daemon pass runs with the snapshot provider.
-add_snapshot_sources() {
-  if [ -z "$models_label" ]; then
-    say "needs a generation model"
-    return "$SKIPPED"
-  fi
-  helper snapshot-sources --snapshots "$SNAPSHOTS_DIR" >"$detail_file"
-}
-
-sync_snapshot_sources() {
-  local revision=$1 requested
-  if [ -z "$models_label" ]; then
-    say "needs a generation model"
-    return "$SKIPPED"
-  fi
-  requested=$(helper snapshot-sync --snapshots "$SNAPSHOTS_DIR" --revision "$revision") ||
-    { say "$requested"; return 1; }
-  if ! compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
-      apive adapter daemon once >&2; then
-    say "the local daemon pass failed; its report is above"
-    return 1
-  fi
-  helper snapshot-wait --timeout "$sync_timeout" >"$detail_file" || return 1
-  say "$requested; $(tail -n 1 "$detail_file")"
-}
-
-retrieve_memories() {
+retrieve_passages() {
   local searched
   if [ -z "$models_label" ]; then
     say "needs a synced source"
     return "$SKIPPED"
   fi
   searched=$(helper search) || { say "$searched"; return 1; }
-  mcp memories >"$detail_file" || return 1
+  mcp passages >"$detail_file" || return 1
   say "API: $searched; MCP: $(tail -n 1 "$detail_file")"
-}
-
-# The quick quality evaluation runs through the CLI in the API image: for each
-# case kind it pins the cohort's cases, then submits the run and waits for the
-# worker's verdict, which asks only whether the replay gave a valid result. The
-# step passes only when every kind's verdict is pass; the judge's decisions on
-# quality are reported below the table and never fail it.
-quality_checks() {
-  local cohort="$REPO_ROOT/evals/quality/quick/cohort.json" kind command seeded seeded_file run_spec summary status
-  local problems=() failed=0
-  if [ -z "$models_label" ]; then
-    say "needs a synced source"
-    return "$SKIPPED"
-  fi
-  quality_summary=
-  for kind in derivation support reconciliation; do
-    command=seed-$kind-cases
-    run_spec="$work_dir/quality-run-$kind.json"
-    seeded_file="$work_dir/quality-seeded-$kind.json"
-    if ! seeded=$(helper quality-seed-spec --cohort "$cohort" --kind "$kind" |
-        compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
-          apive eval "$command" --spec /dev/stdin); then
-      say "pinning the $kind cases failed: $(echo "$seeded" | tr '\n' ' ')"
-      return 1
-    fi
-    printf '%s' "$seeded" >"$seeded_file"
-    if ! helper quality-run-spec --cohort "$cohort" <"$seeded_file" >"$run_spec"; then
-      say "$kind: $(cat "$run_spec")"
-      return 1
-    fi
-    summary=$(compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
-      apive eval offline-run --spec /dev/stdin --timeout "$sync_timeout" --poll 5 <"$run_spec")
-    status=$?
-    [ -n "$quality_summary" ] ||
-      quality_summary="- Models: $models_label; judge ${judge_label:-none (expectations not judged)}"$'\n\n'
-    quality_summary+="### $kind cases"$'\n\n'"$(quality_details "$cohort" "$kind" "$seeded_file" "$summary")"$'\n\n'
-    [ -n "$outputs_dir" ] && save_quality_outputs "$kind" "$summary"
-    case $status in
-      0) ;;
-      2) problems+=("$kind timed out"); failed=1 ;;
-      *) problems+=("$kind $(echo "$summary" | sed -n 's/^- Verdict: \*\*\(.*\)\*\*$/\1/p' | head -n 1)"); failed=1 ;;
-    esac
-  done
-  if [ "$failed" -eq 0 ]; then
-    say "derivation, support and reconciliation replayed; quality below the table"
-  else
-    say "replay problems: $(IFS=,; echo "${problems[*]}" | sed 's/,/, /g'); summaries below the table"
-  fi
-  return "$failed"
-}
-
-# What one case kind's run reports: its summary and, with a judge, the expectations
-# not met, each case named by the cohort. A report whose cases cannot be named
-# still shows, by case ID.
-quality_details() {
-  local cohort=$1 kind=$2 seeded_file=$3 summary=$4 details named
-  details=$summary
-  [ -n "$judge_label" ] && details+=$'\n\n'"$(quality_expectations "$summary")"
-  if named=$(printf '%s' "$details" | helper quality-name-cases --cohort "$cohort" --kind "$kind" --seeded "$seeded_file"); then
-    details=$named
-  fi
-  printf '%s' "$details"
-}
-
-# The expectations of one case kind's run the judge did not find met, with
-# their sentences and the output items they rest on.
-quality_expectations() {
-  local run_id
-  run_id=$(echo "$1" | sed -n 's/^- Run: `\(aer-[^`]*\)`.*/\1/p' | head -n 1)
-  [ -n "$run_id" ] || return 0
-  helper quality-expectations --run "$run_id" || true
-}
-
-# The case outputs of one case kind's run, named by the run its summary reports.
-save_quality_outputs() {
-  local kind=$1 summary=$2 run_id
-  run_id=$(echo "$summary" | sed -n 's/^- Run: `\(aer-[^`]*\)`.*/\1/p' | head -n 1)
-  [ -n "$run_id" ] || return 0
-  mkdir -p "$outputs_dir" &&
-    helper quality-outputs --run "$run_id" >"$outputs_dir/$kind.json" ||
-    echo "the $kind case outputs were not saved: $(tail -n 1 "$outputs_dir/$kind.json" 2>/dev/null)" >&2
 }
 
 # The model calls of the run so far, per model, and their tokens, for the
@@ -620,10 +448,6 @@ print_report() {
     detail=${step_details[$i]//|/\\|}
     echo "| ${step_names[$i]} | ${step_results[$i]} | $(format_seconds "${step_times[$i]}") | $detail |"
   done
-  if [ -n "$quality_summary" ]; then
-    echo
-    echo "$quality_summary"
-  fi
 }
 
 finish() {
@@ -668,14 +492,7 @@ run_step "Packaged MCP proxy" mcp_tools
 run_step "Model configuration" configure_models
 run_step "Add local source" add_source
 run_step "Local source sync" sync_source
-run_step "Memory retrieval" retrieve_memories
-if (( run_quality )); then
-  run_step "Revised source sync" revise_source
-  run_step "Add snapshot sources" add_snapshot_sources
-  run_step "Snapshot sync, revision 1" sync_snapshot_sources 1
-  run_step "Snapshot sync, revision 2" sync_snapshot_sources 2
-  run_step "Quick quality evaluation" quality_checks
-fi
+run_step "Passage retrieval" retrieve_passages
 read_model_usage
 run_step "Restart on the same volume" restart_stack
 run_step "State survives restart" check_persisted

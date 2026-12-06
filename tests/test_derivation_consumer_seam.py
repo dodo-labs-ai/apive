@@ -4,80 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from apive.pipeline.derivation import (
-    DerivationDeferred,
-    DocumentDeletion,
-    RemovalOutcome,
-    ResumeOutcome,
-    StagedRevision,
-    SyncRunContext,
-    UnitOutcome,
-    UnitSummary,
-)
 from apive.pipeline.sync import GeneSyncOrchestrator
-from apive.source_projection import SourceProjection
-from apive.storage.database import Database
+from tests.recording_consumer_fixture import RecordingConsumer
 from tests.test_document_absence import SOURCE_ID, JiraProject, Workspace, _open_workspace
 from tests.test_sync_bookkeeping import StubDocumentStore, _skip_retry_delay
-
-
-class DerivationRefused(RuntimeError):
-    retryable = False
-
-
-class RecordingConsumer:
-    """Commits each revision with its projection alone, and refuses the Documents it is told to."""
-
-    def __init__(self, db: Database, *, refuse: set[str] = frozenset()) -> None:
-        self.db = db
-        self.refuse = set(refuse)
-        self.committed: list[str] = []
-        self.removed: list[str] = []
-        self.deleted: list[tuple[str, str]] = []
-        self.summaries: list[str] = []
-        self.finished: list[str] = []
-
-    async def resume(self, run: SyncRunContext) -> ResumeOutcome:
-        return ResumeOutcome()
-
-    async def commit_revision(self, staged: StagedRevision) -> UnitOutcome:
-        doc_id = staged.document.doc_id
-        staged.diagnostics.stage = "derivation"
-        if doc_id in self.refuse:
-            raise DerivationRefused(f"cannot derive {doc_id}")
-        await self.db.record_source_projection(
-            staged.projection,
-            unit_input=staged.unit_input,
-            source_activity=staged.run.source_activity,
-            scope_transition_id=staged.scope_transition_id,
-        )
-        await self.db.upsert_document(
-            staged.document, require_configured_source=True, source_activity=staged.run.source_activity
-        )
-        self.committed.append(doc_id)
-        return UnitOutcome(memories_extracted=1)
-
-    async def retry_deferred(self, deferred: DerivationDeferred, *, eligible_source_unit_ids: set[str]) -> UnitOutcome:
-        raise AssertionError("nothing defers")
-
-    async def supersede_resumed(self, derivation_id: str) -> None:
-        raise AssertionError("nothing was resumed")
-
-    async def remove_unit(self, tombstone: SourceProjection, *, doc_id, lifecycle_cycle_id, source_activity):
-        self.removed.append(doc_id)
-        return RemovalOutcome(can_delete_document=True)
-
-    async def delete_document(self, doc_id: str, deletion: DocumentDeletion) -> None:
-        self.deleted.append((doc_id, deletion.kind))
-        await self.db.delete_projected_document(
-            doc_id, source_id=deletion.source_id, source_activity=deletion.source_activity
-        )
-
-    async def record_unit_summary(self, summary: UnitSummary) -> None:
-        self.summaries.append(f"{summary.doc_id}:{summary.status}")
-
-    async def finish_run(self, source_id: str) -> None:
-        self.finished.append(source_id)
 
 
 @pytest.fixture

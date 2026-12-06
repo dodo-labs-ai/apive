@@ -17,8 +17,8 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from apive.evals.expectation_judge import EXPECTATION_CRITERION
-
+# The criterion under which a report lists the expectation judge's decisions.
+EXPECTATION_CRITERION = "expectation"
 # The execution states after which a run's report no longer changes.
 _FINISHED_EXECUTION_STATES = frozenset({"completed", "failed"})
 

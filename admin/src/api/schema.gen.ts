@@ -7625,7 +7625,7 @@ export interface components {
         };
         /**
          * VectorIndexRecordResponse
-         * @description One physical vector index, as its Memory collection shows it.
+         * @description One physical vector index, over every corpus it holds.
          */
         VectorIndexRecordResponse: {
             /**
@@ -7640,7 +7640,7 @@ export interface components {
             adopted: boolean;
             /**
              * Collection
-             * @description The name of the collection that holds its Memory vectors.
+             * @description The name of its Memory collection where it has one, otherwise of its passage collection.
              */
             collection: string;
             /** Dimension */
@@ -7654,7 +7654,7 @@ export interface components {
             profile: components["schemas"]["EmbeddingProfileResponse"] | null;
             /**
              * Vector Count
-             * @description The Memory vectors the index holds now.
+             * @description The vectors the index holds now, in every corpus.
              */
             vector_count: number;
         };
@@ -7702,12 +7702,12 @@ export interface components {
             finished_at: string | null;
             /**
              * Memories Indexed
-             * @description The Memories embedded into the new index so far.
+             * @description The items embedded into the new index so far.
              */
             memories_indexed: number;
             /**
              * Memories Total
-             * @description The searchable Memories the rebuild covers; null until it has counted them.
+             * @description The items, Memories and Source Passages, the rebuild covers; null until it has counted them.
              */
             memories_total: number | null;
             profile: components["schemas"]["EmbeddingProfileResponse"] | null;

@@ -19,7 +19,6 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from importlib import metadata
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Callable
 
 try:
@@ -574,85 +573,6 @@ def eval_group() -> None:
     """Run deterministic Apive evaluations."""
 
 
-@eval_group.command("retrieval")
-@click.option("--case-set", default="retrieval-core-v1", show_default=True, help="Packaged retrieval case set id.")
-@click.option(
-    "--format",
-    "output_format",
-    type=click.Choice(["json", "text"]),
-    default="json",
-    show_default=True,
-    help="Output format.",
-)
-@click.option(
-    "--db-path",
-    type=click.Path(path_type=Path),
-    default=None,
-    help="Base SQLite path for temporary per-case databases.",
-)
-@click.option("--keep-databases", is_flag=True, help="Keep per-case SQLite databases for debugging.")
-@click.option("--fail-on-hard-failure", is_flag=True, help="Exit non-zero when hard failures are present.")
-def eval_retrieval(
-    case_set: str,
-    output_format: str,
-    db_path: Path | None,
-    keep_databases: bool,
-    fail_on_hard_failure: bool,
-) -> None:
-    """Run the packaged deterministic retrieval golden eval."""
-
-    logging.getLogger().setLevel(logging.WARNING)
-    if keep_databases and db_path is None:
-        raise click.ClickException("--keep-databases requires --db-path so artifacts have a durable location.")
-    exit_code = asyncio.run(
-        _run_retrieval_eval_cli(
-            case_set=case_set,
-            output_format=output_format,
-            db_path=db_path,
-            keep_databases=keep_databases,
-            fail_on_hard_failure=fail_on_hard_failure,
-        )
-    )
-    raise click.exceptions.Exit(exit_code)
-
-
-async def _run_retrieval_eval_cli(
-    *,
-    case_set: str,
-    output_format: str,
-    db_path: Path | None,
-    keep_databases: bool,
-    fail_on_hard_failure: bool,
-) -> int:
-    from apive.evals.retrieval import load_case_set
-    from apive.evals.retrieval.runner import run_sqlite_case_set
-
-    if db_path is not None:
-        report = await run_sqlite_case_set(
-            load_case_set(case_set),
-            db_path=db_path,
-            keep_databases=keep_databases,
-        )
-    else:
-        with TemporaryDirectory() as tmp:
-            report = await run_sqlite_case_set(
-                load_case_set(case_set),
-                db_path=Path(tmp) / "retrieval-eval.db",
-            )
-
-    payload = report.to_json()
-    if output_format == "json":
-        click.echo(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
-    else:
-        summary = payload["summary"]
-        click.echo(
-            f"retrieval eval {case_set}: {summary['case_count']} cases, {summary['hard_failures']} hard failures"
-        )
-        for failure in payload["hard_failures"]:
-            click.echo(f"- {failure['case_id']}: {failure['message']}")
-    return 1 if fail_on_hard_failure and report.hard_failures else 0
-
-
 @eval_group.command("online-report")
 @click.option("--from", "occurred_from", required=True, help="Inclusive RFC 3339 timestamp.")
 @click.option("--to", "occurred_to", required=True, help="Exclusive RFC 3339 timestamp.")
@@ -870,62 +790,6 @@ def eval_offline_run(
         ctx.exit(1)
     click.echo(render_report_markdown(report))
     ctx.exit(0 if report_verdict(report) == "pass" else 1)
-
-
-@eval_group.command("judge-calibrate")
-@click.option(
-    "--dir",
-    "directory",
-    default=Path("evals/quality/judge-calibration"),
-    show_default=True,
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="The folder of calibration cases.",
-)
-@click.option(
-    "--split",
-    type=click.Choice(["dev", "test", "all"]),
-    default="all",
-    show_default=True,
-    help="Which calibration cases to judge.",
-)
-@click.pass_context
-def eval_judge_calibrate(ctx: click.Context, directory: Path, split: str) -> None:
-    """Judge labeled calibration cases with the configured expectation judge and print its agreement.
-
-    The judge is the one APIVE_AGENT_EVALUATION_JUDGE_* configures. Run it
-    after changing how the judge reads a case kind or which model judges, and
-    put the test split's summary in the pull request. Exits 0 once every case
-    is judged, and 2 when no judge is configured or a calibration file is
-    malformed.
-    """
-
-    from apive.evals.judge_calibration import (
-        CALIBRATION_SPLITS,
-        calibrate,
-        load_calibration,
-        render_calibration_markdown,
-    )
-    from apive.evals.offline_runtime import build_expectation_judge
-    from apive.llm.providers import ModelConfigError
-    from apive.runtime import DefaultRuntimeProvider
-
-    logging.getLogger().setLevel(logging.WARNING)
-
-    async def _run() -> str:
-        built = await build_expectation_judge(ctx.obj["config"], DefaultRuntimeProvider())
-        if built is None:
-            raise ValueError("No expectation judge is configured: set APIVE_AGENT_EVALUATION_JUDGE_*.")
-        spec, judge = built
-        splits = CALIBRATION_SPLITS if split == "all" else (split,)
-        return render_calibration_markdown(spec, await calibrate(judge, cases, splits=splits))
-
-    try:
-        cases = load_calibration(directory)
-        summary = asyncio.run(_run())
-    except (ValueError, ModelConfigError) as exc:
-        click.echo(str(exc), err=True)
-        ctx.exit(2)
-    click.echo(summary)
 
 
 @eval_group.command("seed-derivation-cases")
@@ -4088,78 +3952,6 @@ def maintenance():
     pass
 
 
-@maintenance.command("repair-indexes")
-@click.pass_context
-def maintenance_repair_indexes(ctx):
-    """Repair FTS5 and Chroma indexes from SQLite.
-
-    Vectors are repaired in the index in use, with the embedding model it was
-    built with. A change of embedding model is not a repair: see
-    ``maintenance reindex``.
-    """
-
-    async def _run():
-        from apive.memory.health import MemoryIndexHealthChecker
-        from apive.memory.repair import MemoryIndexRepairer
-        from apive.model_settings import ModelSettings
-        from apive.runtime import (
-            DefaultRuntimeProvider,
-            build_active_embedding_runtime,
-            vector_indexes,
-        )
-        from apive.vector_index_errors import ReindexInProgress
-
-        config: AppConfig = ctx.obj["config"]
-        provider = DefaultRuntimeProvider()
-        db = await _get_db(config)
-        try:
-            # An installation with no index in use gets its first one here,
-            # when its embedding model is known to answer.
-            await ModelSettings(config, provider).vector_index(db)
-            indexes = vector_indexes(provider, db, config)
-            index = None if indexes is None else await indexes.in_use(MEMORY_CORPUS)
-            memory_collection = None if index is None else index.collection
-            try:
-                result = await MemoryIndexRepairer(
-                    db=db,
-                    memory_collection=memory_collection,
-                    embedding=await build_active_embedding_runtime(db, config, provider),
-                    index_fingerprint=None if index is None else index.fingerprint,
-                ).repair()
-            except ReindexInProgress as exc:
-                console.print(f"[red]{exc.message}[/]")
-                raise SystemExit(1) from exc
-            report = await MemoryIndexHealthChecker(
-                db=db,
-                memory_collection=memory_collection,
-            ).check()
-        finally:
-            await db.close()
-
-        table = Table(title="Index Repair")
-        table.add_column("Action")
-        table.add_column("Count", justify="right")
-        table.add_row("FTS rows rebuilt", str(result.fts_rows_rebuilt))
-        table.add_row("FTS rows deleted", str(result.fts_rows_deleted))
-        table.add_row("Memory vectors repaired", str(result.memory_vectors_repaired))
-        table.add_row("Memory vectors deleted", str(result.memory_vectors_deleted))
-        table.add_row("Unrepaired memories", str(len(result.unrepaired_memories)))
-        console.print(table)
-        if index is None:
-            console.print(
-                "[yellow]No Memory vector index is in use, so no vector was repaired. "
-                "Run `apive maintenance reindex --check`.[/]"
-            )
-        if report.ok:
-            console.print("[green]Index health is clean.[/]")
-        else:
-            console.print(f"[yellow]{len(report.issues)} consistency issue(s) remain.[/]")
-            for memory_id in result.unrepaired_memories[:10]:
-                console.print(f"  [dim]Unrepaired memory: {memory_id}[/]")
-
-    asyncio.run(_run())
-
-
 class _Termination:
     """Whether the process was asked to terminate while a command ran."""
 
@@ -4213,12 +4005,12 @@ _CORPUS_ITEMS = {MEMORY_CORPUS: "memories", PASSAGE_CORPUS: "passages"}
 def maintenance_reindex(ctx, mode: str):
     """Rebuild the vector index for the embedding model.
 
-    A rebuild embeds every searchable Memory and every Source Passage into a
-    new index, verifies it and switches to it; the previous index is deleted
-    afterwards. It is for an embedding candidate that passed its check and
-    waits for the index, or for the embedding model in use when the index was
-    built with another one. While it runs no Source syncs and no Memory or
-    passage is changed; search keeps answering from the previous index.
+    A rebuild embeds every Source Passage into a new index, verifies it and
+    switches to it; the previous index is deleted afterwards. It is for an
+    embedding candidate that passed its check and waits for the index, or for
+    the embedding model in use when the index was built with another one.
+    While it runs no Source syncs and no passage is changed; search keeps
+    answering from the previous index.
 
     --check, the default, changes nothing and asks no model. --apply checks
     an embedding model in use that has not passed a check yet before it

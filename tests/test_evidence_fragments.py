@@ -1,10 +1,7 @@
 from __future__ import annotations
-
 import hashlib
 from dataclasses import replace
-
 import pytest
-
 from apive.evidence_role import EvidenceRole
 from apive.source_structure.evidence_fragments import (
     EvidenceCandidateRange,
@@ -16,7 +13,6 @@ from apive.source_structure.evidence_fragments import (
     revision_changed_structural_ranges,
     verify_text_evidence_view,
 )
-from apive.pipeline.reading_equivalence import compare_readings
 from apive.source_projection import (
     AnchorKind,
     EvidenceCoordinateSpace,
@@ -24,8 +20,6 @@ from apive.source_projection import (
     SourceAnchor,
     SourceObservationRevision,
 )
-
-
 MARKDOWN_PROFILE = EvidenceRepresentationProfile(
     name="markdown-structural",
     version=1,
@@ -41,8 +35,6 @@ BINARY_PROFILE = EvidenceRepresentationProfile(
     version=1,
     coordinate_space=EvidenceCoordinateSpace.WHOLE_ARTIFACT,
 )
-
-
 def _canonical_profile(schema_name: str) -> EvidenceRepresentationProfile:
     return EvidenceRepresentationProfile(
         name="canonical-record",
@@ -257,21 +249,6 @@ HEADING_EDITS = {
         [],
     ),
 }
-
-
-@pytest.mark.parametrize("edit", HEADING_EDITS)
-def test_markdown_structures_keep_identity_while_their_heading_ancestry_is_unchanged(edit: str) -> None:
-    target_content, changed, removed = HEADING_EDITS[edit]
-    base = _revision(HEADED_DOCUMENT, MARKDOWN_PROFILE)
-    target = replace(_revision(target_content, MARKDOWN_PROFILE), id="obsrev-2")
-
-    authority = compare_readings(base, target).changed_ranges()
-    removed_ranges = revision_changed_structural_ranges(target, base, purpose="removed")
-
-    assert [target.content[start:end] for start, end in authority] == changed
-    assert [base.content[start:end] for start, end in removed_ranges] == removed
-
-
 def test_commonmark_raw_html_compiles_duplicate_list_items_by_exact_offset() -> None:
     content = "<ul><li>Same &amp; safe</li><li>Same &amp; safe</li></ul>"
     revision = _revision(content, MARKDOWN_PROFILE)
@@ -967,3 +944,5 @@ def test_changelog_descriptions_reuse_text_parser_without_splitting_tables():
     for fragment in catalog.fragments:
         raw = content[fragment.anchor.range_start:fragment.anchor.range_end]
         assert fragment.raw_content_sha256 == hashlib.sha256(raw.encode()).hexdigest()
+
+

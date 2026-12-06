@@ -75,16 +75,16 @@ organization's settings:
 
    ```bash
    uv run python scripts/provider_smoke.py
-   scripts/compose_smoke.sh --quality
+   scripts/compose_smoke.sh
    ```
 
    The first checks that each provider still accepts Apive's requests; the
    release notes name the providers that ran, and say "only the request format
    was verified for this release" for each one that did not. The second
-   builds the checkout into a fresh Compose stack, runs the quick quality
-   evaluation and checks that data survives a restart. Every step must pass,
-   the quality step included rather than skipped, and the notes carry the
-   table, the quality summary and the models it names.
+   builds the checkout into a fresh Compose stack, syncs a Source, searches
+   its passages and checks that data survives a restart. Every step must
+   pass, the model steps included rather than skipped, and the notes carry
+   the table and the models it names.
 3. Merge the version change after CI passes. Merge nothing else until step 7
    lands: `main`'s ruleset does not require a branch to be up to date, so a pull
    request tested before this merge would pass `image-tag` and leave `main`

@@ -1,10 +1,11 @@
 """Evaluation snapshots: replay what a source type's collection hands the pipeline.
 
-The public quality cohort cannot reach real provider accounts, so every
-registered source type keeps a synthetic snapshot instead: what its
-collection hands the rest of the pipeline for one item at one revision.
-Evaluation owns the acquisition that replays it, and nothing else in the
-product uses it.
+A quality evaluation cannot reach real provider accounts, so it replays a
+synthetic snapshot of each source type instead: what the type's collection
+hands the rest of the pipeline for one item at one revision. The evaluation
+that runs the snapshots belongs to the Memory module; the acquisition that
+replays them stays in the core, because it runs inside each type's own Gene
+and conversation layer. Nothing else in the product uses it.
 
 - A document type's snapshot is the stored input of one Unit revision: the
   item its Gene discovered, the raw bytes and their content type, the PDF

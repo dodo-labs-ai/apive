@@ -1,15 +1,11 @@
 """Jira's attested current rendering, literal history and revision correspondence."""
-
 import hashlib
 import json
 from dataclasses import replace
-
 import pytest
-
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.source_structure.evidence_fragments import verify_text_evidence_view
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
 from apive.source_adapters.jira import (
     CANONICAL_RECORD_SCHEMAS,
     CURRENT_OBSERVATION_PROFILES,
@@ -21,10 +17,11 @@ from apive.source_adapters.jira import (
     issue_record,
 )
 from apive.source_adapters.jira_html import parse_rendered_html
-from tests.test_confluence_native_evidence import planned
-from tests.test_source_projection_adapters import _inputs, _item, _jira_payload
-
-
+from tests.test_source_projection_adapters import (
+    _inputs,
+    _item,
+    _jira_payload,
+)
 def projection(native, html, *, prior=None, comments=None, histories=None, fields=None):
     item = _item(item_id="jira-PAY-12", title="Payroll", extra={"issue_id": "10012"})
     payload = _jira_payload(field_overrides={"description": native, **(fields or {})}, comments=comments, histories=histories)
@@ -78,45 +75,6 @@ def test_renderer_link_icons_are_decoration_but_image_and_link_identities_are_ma
     assert 'rendericon' in labelled.content_value
 
 
-def test_legacy_jira_schema_upgrade_plans_current_reading_and_next_revision_stays_incremental():
-    from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
-
-    base = projection("Keep A.", "<p>Keep A.</p>")
-    core = base.observation_revisions[0]
-    old_record = json.loads(core.content)
-    for key in ("native_description", "representation", "issue_key", "issue_id"):
-        old_record.pop(key, None)
-    old_record["description"] = "Keep A."
-    old_content = json.dumps(old_record, sort_keys=True)
-    legacy = replace(core, id="legacy-core", content=old_content,
-        semantic_hash=hashlib.sha256(old_content.encode()).hexdigest(),
-        evidence_profile=LEGACY_OBSERVATION_PROFILES["issue_core"])
-    legacy_unit = replace(base.source_unit_revisions[0], id="legacy-unit", observation_revision_ids=(legacy.id,))
-    old = replace(base, observation_revisions=(legacy,), source_unit_revisions=(legacy_unit,), deltas=())
-    target = projection("Keep A.", "<p>Keep A.</p>", prior=old)
-    authority = plan_projection_evidence_work(target,
-        committed_base_snapshot=CommittedSourceUnitSnapshot(legacy_unit, (legacy,)),
-        reprocess_all_current_observations=False)
-    assert isinstance(authority, ExtractionAuthority)
-    fragment = next(f for f in build_revision_fragment_index(target.observation_revisions[0]).fragments if f.presentation_text.endswith("Keep A."))
-    assert authority.authorizes(fragment)
-    historical = next(f for f in build_revision_fragment_index(legacy).fragments if f.presentation_text.endswith("Keep A."))
-    _, support = planned(old, target, historical)
-    assert support.parts[0].status is EvidenceCorrespondence.MODIFIED
-    assert support.route is not SupportRoute.REBIND_SUPPORT
-
-    subsequent = projection("Keep A. Add B.", "<p>Keep A.</p><p>Add B.</p>", prior=target)
-    next_plan = plan_projection_evidence_work(subsequent,
-        committed_base_snapshot=CommittedSourceUnitSnapshot(target.source_unit_revisions[0], target.observation_revisions),
-        reprocess_all_current_observations=False)
-    assert isinstance(next_plan, ExtractionAuthority)
-    next_fragments = build_revision_fragment_index(subsequent.observation_revisions[0]).fragments
-    kept = next(f for f in next_fragments if f.presentation_text.endswith("Keep A."))
-    added = next(f for f in next_fragments if f.presentation_text.endswith("Add B."))
-    assert not next_plan.authorizes(kept)
-    assert next_plan.authorizes(added)
-
-
 def test_current_html_is_attested_and_native_value_is_retained_without_duplicate_extraction():
     native = '{code:html}<form role="region"><layout sap{code}'
     html = '<p>Only after approval.</p><pre class="code-html">&lt;form role="region"&gt;&lt;layout sap</pre>'
@@ -137,21 +95,6 @@ def test_current_html_is_attested_and_native_value_is_retained_without_duplicate
     for fragment in index.fragments:
         anchor = fragment.anchor
         assert hashlib.sha256(revision.content[anchor.range_start:anchor.range_end].encode()).hexdigest() == fragment.raw_content_sha256
-
-
-def test_syntax_highlighting_offsets_and_unrelated_native_edits_keep_unique_code_correspondence():
-    native = '{code:html}<form role="region"><layout sap{code}'
-    old_html = '<p>Scope.</p><pre class="code-html"><span class="code-tag">&lt;form role=<span class="code-quote">"region"</span>&gt;</span>&lt;layout sap</pre>'
-    base = projection(native, old_html)
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.fragment_type.endswith("pre"))
-    new_html = '<p>New unrelated paragraph.</p><p>Scope.</p><pre class="code-html">&lt;form role="region"&gt;&lt;layout sap</pre>'
-    target = projection("New paragraph. " + native, new_html, prior=base)
-    _, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    rebound = plan.parts[0].current[0]
-    assert rebound.anchor.range_start != old.anchor.range_start
-    assert rebound.raw_content_sha256 != old.raw_content_sha256
-    assert rebound.presentation_text == old.presentation_text
 
 
 def test_literal_history_is_not_rendered_as_current_html_or_markdown():
@@ -192,52 +135,6 @@ def test_history_views_bind_readable_event_roles_and_preserve_old_schema_views()
     verify_text_evidence_view(legacy, anchor=historical.anchor, text_view=historical.text_view,
                              raw_content_sha256=historical.raw_content_sha256,
                              presentation_sha256=historical.presentation_sha256, excerpt=historical.presentation_text)
-
-
-def test_history_item_reorder_corresponds_but_changed_interpretation_is_assessed():
-    history = {"id": "9", "created": "2026-01-01T12:00:00Z", "items": [
-        {"field": "description", "fromString": "Use A.", "toString": "Use B."},
-        {"field": "summary", "fromString": "Earlier heading", "toString": "New heading"},
-    ]}
-    base = projection("Use B.", "<p>Use B.</p>", histories=[history])
-    revision = next(r for r in base.observation_revisions if r.evidence_profile.schema_name == "jira-changelog")
-    old = next(f for f in build_revision_fragment_index(revision).fragments if f.presentation_text.endswith("New value:\nUse B."))
-    reordered = {**history, "items": list(reversed(history["items"]))}
-    target = projection("Use B.", "<p>Use B.</p>", prior=base, histories=[reordered])
-    context, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert plan.parts[0].current[0].anchor.range_start != old.anchor.range_start
-    assert plan.parts[0].current[0].presentation_text == old.presentation_text
-    from tests.test_text_view_contract import authority as planned_authority
-    authority = planned_authority(base, target)
-    history_id = old.anchor.observation_id
-    assert not any(authority.authorizes(f) for f in context.full_fragments
-                   if f.anchor.observation_id == history_id)
-    current, removed = context.delta_fragments()
-    assert not any(f.anchor.observation_id == history_id for f in current)
-    assert not any(f.anchor.observation_id == history_id for f in removed)
-    changed = {**history, "items": [{**history["items"][0], "field": "policy"}, history["items"][1]]}
-    target = projection("Use B.", "<p>Use B.</p>", prior=base, histories=[changed])
-    context, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert plan.route is SupportRoute.CHANGE_IMPACT
-    assert "Changed field: policy" in plan.parts[0].current[0].presentation_text
-    assert context.delta_fragments()[0]
-
-
-def test_scalar_native_transport_change_uses_declared_comparison_for_match_and_work():
-    from tests.test_text_view_contract import authority
-    base = projection("Rule", "<p>Rule</p>", fields={"status": {"id": "1", "name": "Open", "iconUrl": "old"}})
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments
-               if f.presentation_text.splitlines()[-1].startswith("Status: "))
-    target = projection("Rule", "<p>Rule</p>", prior=base,
-                        fields={"status": {"id": "1", "name": "Open", "iconUrl": "new"}})
-    context, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert old.raw_content_sha256 != plan.parts[0].current[0].raw_content_sha256
-    assert "iconUrl" not in old.presentation_text
-    assert not authority(base, target).authorizes(plan.parts[0].current[0])
-    assert context.delta_fragments() == ((), ())
 
 
 def test_comment_rendered_body_and_attachment_identity_survive_projection():
@@ -291,15 +188,6 @@ def test_link_destination_and_strikethrough_remain_meaningful_comparison_materia
     assert "https://example.test/B" in original.presentation
     assert parse_rendered_html(source.replace("example.test/B", "example.test/C")).fragments[0].content_value != original.content_value
     assert parse_rendered_html(source.replace("<del>", "<span>").replace("</del>", "</span>")).fragments[0].content_value != original.content_value
-
-
-def test_inline_word_boundary_change_requires_changed_evidence_correspondence():
-    base = projection("A B C", '<p>A<b> B </b>C</p>')
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.presentation_text.endswith("A B C"))
-    target = projection("ABC", '<p>A<b>B</b>C</p>', prior=base)
-    _, plan = planned(base, target, old)
-    assert plan.parts[0].status is not EvidenceCorrespondence.EXACT_UNCHANGED
-    assert old.content_value != next(f.content_value for f in build_revision_fragment_index(target.observation_revisions[0]).fragments if f.presentation_text.endswith("ABC"))
 
 
 def test_attachment_preview_keeps_identity_and_does_not_invent_image_content():
@@ -431,31 +319,6 @@ def test_adapter_owns_history_classification_and_core_field_time():
     assert changelog_semantic_class(core_event) == "domain_transition"
 
 
-@pytest.mark.parametrize('old_count,new_count', [(1, 2), (2, 1), (2, 0)])
-def test_history_parent_population_change_keeps_all_current_value_views(old_count, new_count):
-    from apive.pipeline.revision_assessment import RevisionAssessmentContext
-    from apive.pipeline.projection_context import (
-        CommittedSourceUnitSnapshot, ExtractionAuthority,
-        plan_projection_evidence_work,
-    )
-    item = {'field': 'description', 'fromString': 'Previous rule.', 'toString': 'New rule.'}
-    def histories(count):
-        return [{'id': '9', 'created': '2026-01-01T12:00:00Z', 'items': [item] * count}]
-    base = projection('Unchanged.', '<p>Unchanged.</p>', histories=histories(old_count))
-    target = projection('Unchanged.', '<p>Unchanged.</p>', histories=histories(new_count), prior=base)
-    context = RevisionAssessmentContext(projection=target, base=base, access_context_hash='scope')
-    changed, removed = context.delta_fragments()
-    for value in ('Previous rule.', 'New rule.'):
-        assert sum(f.presentation_text.endswith(value) for f in changed) == new_count
-        assert sum(f.presentation_text.endswith(value) for f in removed) == (old_count if new_count == 0 else 0)
-    plan = plan_projection_evidence_work(target,
-        committed_base_snapshot=CommittedSourceUnitSnapshot(base.source_unit_revisions[0], base.observation_revisions),
-        reprocess_all_current_observations=False)
-    assert isinstance(plan, ExtractionAuthority)
-    assert not any(plan.authorizes(f) for f in context.full_fragments
-                   if any(f.presentation_text.endswith(value) for value in ('Previous rule.', 'New rule.')))
-
-
 @pytest.mark.parametrize("html", [
     '<p><ins>Keep the condition.</ins></p>',
     '<ins>Keep the condition.</ins>',
@@ -473,34 +336,6 @@ def test_jira_underline_is_not_an_insertion_event_and_legacy_format_remains_pinn
     assert [(f.start, f.end) for f in latest.fragments] == [(f.start, f.end) for f in legacy.fragments]
 
 
-def test_jira_format_upgrade_preserves_historical_text_views():
-    from apive.source_adapters.contracts import canonical_record_profile
-
-    projected = projection('+Keep the condition.+', '<p><ins>Keep the condition.</ins></p>')
-    revision = projected.observation_revisions[0]
-    historical = replace(revision, id='historical-v4', evidence_profile=canonical_record_profile('jira-issue-core', 4))
-    old_index = build_revision_fragment_index(historical)
-    assert not old_index.errors
-    old_fragment = next(f for f in old_index.fragments if '[inserted: Keep the condition.]' in f.presentation_text)
-    verify_text_evidence_view(historical, anchor=old_fragment.anchor,
-        raw_content_sha256=old_fragment.raw_content_sha256,
-        presentation_sha256=old_fragment.presentation_sha256,
-        excerpt=old_fragment.presentation_text, text_view=old_fragment.text_view)
-    current_index = build_revision_fragment_index(revision)
-    assert not current_index.errors
-    assert all('[inserted:' not in f.presentation_text for f in current_index.fragments)
-    old_unit = replace(projected.source_unit_revisions[0], id='historical-unit-v4', observation_revision_ids=(historical.id,))
-    old = replace(projected, observation_revisions=(historical,), source_unit_revisions=(old_unit,), deltas=())
-    current = projection('+Keep the condition.+', '<p><ins>Keep the condition.</ins></p>', prior=old)
-    _, support = planned(old, current, old_fragment)
-    assert support.parts[0].status is not EvidenceCorrespondence.EXACT_UNCHANGED
-
-    current_fragment = next(f for f in build_revision_fragment_index(current.observation_revisions[0]).fragments if f.presentation_text.endswith('Keep the condition.'))
-    next_revision = projection('+Keep the condition.+ Add B.', '<p><ins>Keep the condition.</ins></p><p>Add B.</p>', prior=current)
-    _, unchanged_support = planned(current, next_revision, current_fragment)
-    assert unchanged_support.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-
-
 @pytest.mark.parametrize("tag", ['del', 's', 'strike'])
 def test_current_jira_strikethrough_preserves_authored_text_without_a_deletion_event(tag):
     from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
@@ -512,3 +347,5 @@ def test_current_jira_strikethrough_preserves_authored_text_without_a_deletion_e
     assert latest.content_value != RENDERED_HTML_FORMAT.parse('<p>Old condition. Current condition.</p>').fragments[0].content_value
     assert LEGACY_RENDERED_HTML_FORMAT.parse(html).fragments[0].presentation == '[deleted: Old condition.] Current condition.'
     assert (latest.start, latest.end) == (0, len(html))
+
+

@@ -602,7 +602,7 @@ def test_create_checks_the_page_a_run_starts_from_not_a_root_kept_behind_a_sign_
 
 
 def test_a_source_that_replays_an_evaluation_snapshot_is_created_without_asking_the_site(client, monkeypatch):
-    snapshots = Path(__file__).resolve().parents[1] / "evals" / "quality" / "quick" / "snapshots"
+    snapshots = Path(__file__).resolve().parent / "fixtures" / "evaluation_snapshots"
     monkeypatch.setenv(SNAPSHOT_ROOT_VARIABLE, str(snapshots))
     web = Web({})
 

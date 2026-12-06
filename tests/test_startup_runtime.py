@@ -1,37 +1,36 @@
 """Startup/runtime wiring tests."""
-
 from __future__ import annotations
-
 import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import create_autospec
-
 import pytest
 from fastapi.testclient import TestClient
 from rich.logging import RichHandler
-
-from tests.documentation_site_fixture import open_every_site
-from tests.leased_job_store import LeasedJobStore
+from tests.documentation_site_fixture import (
+    open_every_site,
+)
+from tests.leased_job_store import (
+    LeasedJobStore,
+)
 from apive.config import AppConfig
 from apive.genes.conversation_gene import CollectionAttempt
 from apive.local_agent.source_contract import LocalAgentLease
-from apive.models import Memory, SyncState, Visibility, content_hash
+from apive.models import SyncState
 from apive.server import admin_api
 from apive.storage.database import Database
-from tests.test_sync_bookkeeping import _hold_document
-from tests.vector_index_fixture import use_collection_as_index
-from tests.generation_model_fixture import runtime_with_model
-
-
+from tests.vector_index_fixture import (
+    use_collection_as_index,
+)
+from tests.generation_model_fixture import (
+    runtime_with_model,
+)
 async def _collection_complete(*args, **kwargs) -> None:
     return None
 
 
 TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
-
-
 def _project_binding(project_key: str = "PAY") -> dict[str, str]:
     return {"mode": "fixed", "project_key": project_key}
 
@@ -94,30 +93,6 @@ async def db(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_sync_runtime_wires_structured_llm_client_into_memory_engine(db, tmp_path, monkeypatch):
-    """Normal sync startup must enable structured reconciliation and contradiction detection."""
-    from apive import runtime
-
-    captured = {}
-
-    class RecordingStructuredClient:
-        def __init__(self, config):
-            captured["config"] = config
-            captured["client"] = self
-
-    monkeypatch.setattr(runtime, "LiteLlmStructuredClient", RecordingStructuredClient)
-    use_collection_as_index(monkeypatch, FakeCollection())
-
-    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
-
-    assert sync_runtime.structured_llm_client is captured["client"]
-    assert sync_runtime.memory_engine.structured_llm_client is captured["client"]
-    assert sync_runtime.orchestrator().derivation.structured_llm_client is captured["client"]
-    assert sync_runtime.memory_engine.llm_model == "anthropic/claude-sonnet-4-20250514"
-    assert sync_runtime.memory_extractor.structured_llm_client is captured["client"]
-
-
-@pytest.mark.asyncio
 async def test_default_runtime_provider_binds_adapters_to_the_vector_index_in_use(
     db,
     tmp_path,
@@ -135,43 +110,6 @@ async def test_default_runtime_provider_binds_adapters_to_the_vector_index_in_us
     assert await adapters.vector.open_collection() is collection
     assert await adapters.vector.index_fingerprint() == "index-fingerprint"
     assert opened == [config.storage.chroma_path, config.storage.chroma_path]
-
-
-@pytest.mark.asyncio
-async def test_default_runtime_provider_uses_one_structured_client_seam_for_search_and_sync(
-    db,
-    tmp_path,
-    monkeypatch,
-):
-    from apive import runtime
-
-    class SentinelClient:
-        max_concurrent = 1
-
-    provider = runtime.DefaultRuntimeProvider()
-    structured_client = SentinelClient()
-    calls = []
-
-    def build_client(models, *, max_concurrent):
-        calls.append((models.generation_route, max_concurrent))
-        return structured_client
-
-    monkeypatch.setattr(provider, "build_structured_llm_client", build_client)
-    use_collection_as_index(monkeypatch, FakeCollection())
-    config = _config(tmp_path)
-
-    search_engine = await provider.build_search_engine(db, config)
-    sync_runtime = await provider.build_sync_runtime(db, config)
-
-    assert search_engine.memories._reranker._client is structured_client
-    assert sync_runtime.structured_llm_client is structured_client
-    assert sync_runtime.memory_extractor.structured_llm_client is structured_client
-    assert sync_runtime.memory_engine.structured_llm_client is structured_client
-    route = f"anthropic/{config.llm.enrichment_model}"
-    assert calls == [
-        (route, config.llm.enrichment_max_concurrent),
-        (route, config.llm.enrichment_max_concurrent),
-    ]
 
 
 @pytest.mark.asyncio
@@ -257,174 +195,8 @@ async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monk
     assert all(config.timeout_s == 42.0 for config in configs)
 
 
-@pytest.mark.asyncio
-async def test_build_sync_runtime_wires_configured_litellm_structured_client(db, tmp_path, monkeypatch):
-    from apive.config import AppConfig
-    from apive.runtime import build_sync_runtime
-
-    captured = {}
-
-    class RecordingStructuredClient:
-        def __init__(self, config):
-            captured["config"] = config
-            captured["client"] = self
-
-    monkeypatch.setattr("apive.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
-    use_collection_as_index(monkeypatch, FakeCollection())
-
-    config = AppConfig()
-    config.base_dir = tmp_path
-    config.storage.db_path = str(tmp_path / "mem.db")
-    config.storage.chroma_path = str(tmp_path / "chroma")
-    config.storage.docs_path = str(tmp_path / "docs")
-    config.llm.enrichment_model = "claude-sonnet-latest"
-    config.llm.enrichment_base_url = "http://localhost:4000/anthropic"
-    config.llm.enrichment_api_key = "local-key"
-
-    runtime = await build_sync_runtime(db, config)
-
-    assert runtime.structured_llm_client is captured["client"]
-    assert runtime.memory_extractor.structured_llm_client is captured["client"]
-    assert runtime.memory_engine.structured_llm_client is captured["client"]
-    assert captured["config"].model == "anthropic/claude-sonnet-latest"
-    assert captured["config"].base_url == "http://localhost:4000/anthropic"
-    assert captured["config"].api_key == "local-key"
-    assert runtime.llm_model == "anthropic/claude-sonnet-latest"
-
-
-@pytest.mark.asyncio
-async def test_build_sync_runtime_wires_env_backed_provider_model_without_api_key(
-    db,
-    tmp_path,
-    monkeypatch,
-):
-    from apive.config import AppConfig
-    from apive.runtime import build_sync_runtime
-
-    captured = {}
-
-    class RecordingStructuredClient:
-        def __init__(self, config):
-            captured["config"] = config
-            captured["client"] = self
-
-    monkeypatch.setattr("apive.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
-    use_collection_as_index(monkeypatch, FakeCollection())
-
-    config = AppConfig()
-    config.base_dir = tmp_path
-    config.storage.db_path = str(tmp_path / "mem.db")
-    config.storage.chroma_path = str(tmp_path / "chroma")
-    config.storage.docs_path = str(tmp_path / "docs")
-    config.llm.enrichment_model = "provider/chat-model"
-    config.llm.enrichment_base_url = ""
-    config.llm.enrichment_api_key = ""
-
-    runtime = await build_sync_runtime(db, config)
-
-    assert runtime.structured_llm_client is captured["client"]
-    assert runtime.memory_extractor.structured_llm_client is captured["client"]
-    assert captured["config"].model == "provider/chat-model"
-    assert captured["config"].base_url is None
-    assert captured["config"].api_key is None
-
-
-def test_extraction_client_bounds_request_timeout():
-    """The single document extraction client uses the configured timeout."""
-    from apive.pipeline.memory_extractor import MemoryExtractor
-
-    extractor = MemoryExtractor(api_key="test-key", request_timeout_s=42.0)
-
-    assert extractor.structured_llm_client.config.timeout_s == 42.0
-
-
-def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
-    """The API startup path should open/close DB resources through FastAPI lifespan."""
-    from apive.server.admin_api import create_admin_app
-
-    cfg = _config(tmp_path)
-    app = create_admin_app(config=cfg)
-
-    with TestClient(app) as client:
-        assert app.state.db._db is not None
-        assert app.state.sync_service is not None
-        assert client.get("/api/v1/health").status_code == 200
-        capabilities = client.get("/.well-known/apive")
-        assert capabilities.status_code == 200
-        assert capabilities.json() == {
-            "protocol": "apive",
-            "protocol_version": 1,
-            "edition": "oss",
-            "api_base": "/api/v1",
-            "health_path": "/api/v1/health",
-            "authentication": {"required": False, "scheme": "none"},
-        }
-        assert capabilities.headers["x-content-type-options"] == "nosniff"
-
-    assert app.state.db._db is None
-
-
-@pytest.mark.asyncio
-async def test_health_reports_recent_audit_failures_as_warning(db, tmp_path):
-    from datetime import datetime, timezone
-
-    from apive.storage.memory_records.audit import MemoryAuditEvent
-    from apive.server.admin_api import create_admin_app
-
-    await db.insert_memory_audit_event(
-        MemoryAuditEvent(
-            event_type="reconciliation_failed",
-            status="failed",
-            doc_id="jira-PAY-176425",
-            error="Extra data: line 9 column 1 (char 256)",
-            occurred_at=datetime.now(timezone.utc),
-        )
-    )
-
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        response = client.get("/api/v1/health")
-
-    payload = response.json()
-    assert response.status_code == 200
-    assert payload["status"] == "healthy"
-    assert payload["audit_failures"]["status"] == "warning"
-    assert payload["audit_failures"]["payload"]["window_hours"] == 24
-    assert payload["audit_failures"]["payload"]["counts_by_event_type"] == {"reconciliation_failed": 1}
-    assert payload["audit_failures"]["payload"]["total"] == 1
-    assert payload["audit_failures"]["payload"]["last_seen_at"]
-
-
-@pytest.mark.asyncio
-async def test_health_ignores_old_audit_failures(db, tmp_path):
-    from datetime import datetime, timedelta, timezone
-
-    from apive.storage.memory_records.audit import MemoryAuditEvent
-    from apive.server.admin_api import create_admin_app
-
-    await db.insert_memory_audit_event(
-        MemoryAuditEvent(
-            event_type="reconciliation_failed",
-            status="failed",
-            doc_id="jira-PAY-old",
-            error="Extra data: line 9 column 1 (char 256)",
-            occurred_at=datetime.now(timezone.utc) - timedelta(days=3),
-        )
-    )
-
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        response = client.get("/api/v1/health")
-
-    payload = response.json()
-    assert response.status_code == 200
-    assert payload["status"] == "healthy"
-    assert payload["audit_failures"]["status"] == "ok"
-    assert payload["audit_failures"]["payload"]["counts_by_event_type"] == {}
-
-
-def test_admin_app_scheduler_registers_expiry_maintenance(tmp_path):
-    from apive.scheduler import EXPIRY_JOB_ID
+def test_admin_app_scheduler_registers_its_maintenance(tmp_path):
+    from apive.scheduler import ARTIFACT_CLEANUP_JOB_ID
     from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
@@ -432,7 +204,7 @@ def test_admin_app_scheduler_registers_expiry_maintenance(tmp_path):
     app = create_admin_app(config=config)
 
     with TestClient(app):
-        assert app.state.sync_scheduler.scheduler.get_job(EXPIRY_JOB_ID) is not None
+        assert app.state.sync_scheduler.scheduler.get_job(ARTIFACT_CLEANUP_JOB_ID) is not None
 
 
 def test_admin_app_can_disable_scheduler_for_external_worker_mode(tmp_path):
@@ -1235,227 +1007,6 @@ async def test_admin_sources_exposes_failed_and_partial_sync_status(db, tmp_path
     assert sources["src-partial-visible"]["sync"]["failed_docs"] == [
         {"doc_id": "doc-1", "title": "Doc 1", "error": "boom"}
     ]
-
-
-@pytest.mark.asyncio
-async def test_admin_sources_exposes_running_stored_counts_separately(db, tmp_path):
-    from apive.server.admin_api import create_admin_app
-
-    source_id = "src-running-counts"
-    await db.upsert_source(
-        id=source_id,
-        type="documentation_website",
-        name="Runbook Source",
-        config_json=json.dumps({}),
-        access_policy="workspace",
-        owner_user_id="dev",
-    )
-    for index in range(2):
-        doc_id = f"doc-{index}"
-        await db.db.execute(
-            """INSERT INTO documents (
-                doc_id, source, source_url, title, space_or_project, author,
-                last_modified, labels, version, content_hash, token_count, last_synced
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                doc_id,
-                source_id,
-                f"https://example.test/{doc_id}",
-                f"Doc {index}",
-                "org/repo",
-                None,
-                "2026-05-28T07:00:00+00:00",
-                "[]",
-                f"version-{index}",
-                f"hash-{index}",
-                10,
-                "2026-05-28T07:00:00+00:00",
-            ),
-        )
-        await _hold_document(
-            db,
-            source_id=source_id,
-            source_type="documentation_website",
-            doc_id=doc_id,
-            title=f"Doc {index}",
-            markdown=f"# Doc {index}",
-            version=f"version-{index}",
-            source_url=f"https://example.test/{doc_id}",
-            space_or_project="org/repo",
-        )
-        await db.db.execute(
-            """INSERT INTO memories (
-                id, memory_type, content, content_hash,
-                project_key, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                f"mem-{index}",
-                "fact",
-                f"Memory {index}",
-                f"memory-hash-{index}",
-                None,
-                "active",
-                "2026-05-28T07:00:00+00:00",
-                "2026-05-28T07:00:00+00:00",
-            ),
-        )
-        await db.db.execute(
-            """
-            INSERT INTO memory_sources (
-                memory_id, doc_id, source_type, source_id, excerpt
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            (f"mem-{index}", doc_id, "documentation_website", source_id, f"Excerpt {index}"),
-        )
-    await db.db.commit()
-
-    class FakeSyncService:
-        workspace_id = "default"
-        progress = {
-            source_id: {
-                "started_at": "2026-05-28T07:01:00+00:00",
-                "phase": "processing",
-                "docs_processed": 1,
-                "docs_total": 3,
-                "docs_updated": 1,
-                "docs_failed": 0,
-                "memories_extracted": 4,
-                "title": "Current Doc",
-            }
-        }
-
-        def is_running(self, checked_source_id: str):
-            return checked_source_id == source_id
-
-        async def shutdown(self):
-            return None
-
-    app = create_admin_app(db=db, config=_config(tmp_path))
-    with TestClient(app) as client:
-        app.state.sync_service = FakeSyncService()
-        response = client.get("/api/v1/sources")
-
-    assert response.status_code == 200
-    source = next(source for source in response.json()["data"] if source["id"] == source_id)
-    assert source["doc_count"] == 2
-    assert source["memory_count"] == 2
-    assert source["sync"]["status"] == "running"
-    assert source["sync"]["docs_processed"] == 1
-    assert source["sync"]["docs_total"] == 3
-    assert source["sync"]["docs_stored"] == 2
-    assert source["sync"]["memories_stored"] == 2
-    assert source["sync"]["progress"] == {
-        "schema_version": 1,
-        "phase": "processing",
-        "progress": {"completed": 1, "total": 3, "unit": "page"},
-        "counts": {"changed": 1, "failed": 0, "memories_created": 4},
-    }
-    assert "docs_committed" not in source["sync"]
-    assert "memories_committed" not in source["sync"]
-
-
-@pytest.mark.asyncio
-async def test_admin_source_memory_count_matches_viewer_scoped_memory_list(db, tmp_path):
-    """Source counts and memory-list totals must share one visibility contract.
-
-    A sync history row reports how many memories the latest run extracted. The
-    source ``memory_count`` is different: it is the durable count visible to the
-    current viewer for that source. This pins the route-level contract so every
-    store adapter implements the same source-provenance + visibility semantics.
-    """
-
-    from apive.server.admin_api import create_admin_app
-
-    source_id = "src-private-notes"
-    now = "2026-06-20T10:00:00+00:00"
-    await db.upsert_source(
-        id=source_id,
-        type="local_markdown",
-        name="Private notes",
-        config_json=json.dumps({}),
-        access_policy="private",
-        owner_user_id="viewer-a",
-    )
-    for index in range(1, 4):
-        doc_id = f"doc-private-{index}"
-        memory_id = f"mem-private-{index}"
-        await db.db.execute(
-            """INSERT INTO documents
-               (doc_id, source, source_url, title, space_or_project,
-                last_modified, version, content_hash, last_synced)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                doc_id,
-                source_id,
-                f"file:///notes/note-{index}.md",
-                f"Note {index}",
-                "github.com/example/repo",
-                now,
-                "1",
-                f"doc-hash-{index}",
-                now,
-            ),
-        )
-        await db.insert_memory(
-            Memory(
-                id=memory_id,
-                memory_type="fact",
-                content=f"Private memory {index}",
-                content_hash=content_hash(f"Private memory {index}"),
-                visibility=Visibility.PRIVATE.value,
-                owner_user_id="viewer-a",
-                status="active",
-            )
-        )
-        await db.add_memory_source(
-            memory_id,
-            doc_id,
-            "local_markdown",
-            f"Excerpt {index}",
-            source_updated_at=None,
-        )
-    await db.insert_sync_history(
-        source=source_id,
-        status="success",
-        docs_processed=1,
-        docs_updated=1,
-        docs_failed=0,
-        memories_extracted=3,
-        error_message=None,
-        failed_docs=[],
-        started_at="2026-06-20T10:01:00+00:00",
-        finished_at="2026-06-20T10:02:00+00:00",
-    )
-    await db.db.commit()
-
-    app = create_admin_app(
-        db=db,
-        config=_config(tmp_path),
-        principal_resolver=lambda request: "viewer-a",
-    )
-
-    with TestClient(app) as client:
-        sources_response = client.get("/api/v1/sources")
-        memories_response = client.get(
-            "/api/v1/memories",
-            params={
-                "source": source_id,
-                "include_private": "true",
-                "limit": 20,
-            },
-        )
-
-    assert sources_response.status_code == 200
-    assert memories_response.status_code == 200
-    source = next(item for item in sources_response.json()["data"] if item["id"] == source_id)
-    memories = memories_response.json()
-    assert memories["total"] == 3
-    assert source["memory_count"] == 3
-    assert {item["id"] for item in memories["data"]} == {
-        "mem-private-1",
-        "mem-private-2",
-        "mem-private-3",
-    }
 
 
 def test_source_secret_field_policy_is_gene_driven_for_known_sources():
@@ -3410,3 +2961,5 @@ async def test_a_conversation_run_syncs_within_its_collection_attempt_and_then_d
     assert (await db.get_source_sync_run(run.run_id)).status == "success"
     assert await collections.bodies(source["id"], attempt) == {}
     assert await collections.manifest(source["id"], attempt) is not None
+
+

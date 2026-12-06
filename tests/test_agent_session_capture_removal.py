@@ -8,23 +8,17 @@ five capture tables. The retired Source, its Documents and its Memories stay
 as history and stay readable although ``agent_session`` is no longer a
 registered source type.
 """
-
 from __future__ import annotations
-
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
-
 from apive.config import AppConfig
 from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
-from apive.memory.lifecycle_service import MemoryLifecycleService
-from apive.memory.store import MemoryStore
 from apive.models import (
     ContentItem,
     DocumentRecord,
@@ -36,13 +30,16 @@ from apive.models import (
 )
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_projection import AnchorKind, SourceAnchor
-from apive.storage.adapters.sqlite import build_sqlite_adapters
-from apive.storage.database import Database, MigrationFailed, latest_schema_version
-from apive.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
-from tests.embedding_fixture import stand_in_embedding
-from tests.legacy_capture_tables import CAPTURE_TABLES, CAPTURE_TABLES_SCHEMA
-from tests.unit_support_fixture import primary_reference, record_unit_support
-
+from apive.storage.database import Database, latest_schema_version
+from apive.storage.recovery_points import RecoveryPoints
+from tests.legacy_capture_tables import (
+    CAPTURE_TABLES,
+    CAPTURE_TABLES_SCHEMA,
+)
+from tests.unit_support_fixture import (
+    primary_reference,
+    record_unit_support,
+)
 REMOVAL = 131
 OWNER = "owner-1"
 AGENT_SOURCE = "src-agent-sessions-codex-0123456789abcdef"
@@ -53,8 +50,6 @@ CLAIM_MEMORY = "mem-claim"
 SHARED_MEMORY = "mem-shared"
 CLAIM_UNIT = "eu-claim"
 OBSERVED = datetime(2026, 9, 1, tzinfo=timezone.utc)
-
-
 class RecordingCollection:
     def __init__(self) -> None:
         self.records: dict[str, dict[str, Any]] = {}
@@ -78,22 +73,6 @@ class RecordingCollection:
         if "metadatas" in (include or []):
             result["metadatas"] = [self.records[record_id]["metadata"] for record_id in selected]
         return result
-
-
-def _store(db: Database, collection: RecordingCollection) -> MemoryStore:
-    adapters = build_sqlite_adapters(db, collection)
-    store = MemoryStore(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=stand_in_embedding(),
-    )
-
-    async def fake_embed(_text: str) -> list[float]:
-        return [0.1, 0.2, 0.3]
-
-    store._embed = fake_embed  # type: ignore[method-assign]
-    return store
 
 
 def _memory(memory_id: str, content: str) -> Memory:
@@ -183,82 +162,6 @@ async def _support(db: Database, *, memory: Memory, unit_id: str, source_id: str
     )
     source = await db.get_source(source_id)
     await db.add_memory_source(memory.id, doc_id, str(source["type"]), content, source_updated_at=OBSERVED)
-
-
-async def _seed_current_data(path: Path) -> str:
-    """Store the data both releases understand, and return the id of a Memory ``create_memory`` wrote."""
-
-    db = Database(str(path))
-    await db.connect()
-    try:
-        # Projected as an ordinary Source; its rows then take the types earlier releases stored.
-        await db.upsert_source(
-            id=AGENT_SOURCE,
-            type="confluence",
-            name="Codex Session",
-            config_json='{"client": "codex"}',
-            access_policy="private",
-            owner_user_id=OWNER,
-            created_by_user_id=OWNER,
-        )
-        await db.upsert_source(
-            id=WIKI_SOURCE,
-            type="confluence",
-            name="Release wiki",
-            config_json="{}",
-            access_policy="private",
-            owner_user_id=OWNER,
-            created_by_user_id=OWNER,
-        )
-        await _document(
-            db,
-            doc_id=CONCEPT_DOC,
-            source_id=AGENT_SOURCE,
-            url=f"agent-knowledge://{OWNER}/{CONCEPT_DOC}",
-            client="codex",
-        )
-        await _document(db, doc_id=WIKI_DOC, source_id=WIKI_SOURCE, url=f"https://wiki.example.test/{WIKI_DOC}")
-        claim = _memory(CLAIM_MEMORY, "Release candidates are validated through the marketplace install path.")
-        shared = _memory(SHARED_MEMORY, "Every release records its smoke evidence.")
-        for memory in (claim, shared):
-            await db.insert_memory(memory)
-        await _support(
-            db, memory=claim, unit_id=CLAIM_UNIT, source_id=AGENT_SOURCE, doc_id=CONCEPT_DOC, content=claim.content
-        )
-        await _support(
-            db, memory=shared, unit_id="eu-shared-agent", source_id=AGENT_SOURCE, doc_id=CONCEPT_DOC,
-            content=shared.content,
-        )
-        await _support(
-            db, memory=shared, unit_id="eu-shared-wiki", source_id=WIKI_SOURCE, doc_id=WIKI_DOC,
-            content=shared.content,
-        )
-        for sql in (
-            "UPDATE sources SET type = 'agent_session' WHERE id = ?",
-            "UPDATE evidence_units SET source_type = 'agent_session' WHERE source_id = ?",
-            "UPDATE memory_sources SET source_type = 'agent_session' WHERE source_id = ?",
-            "UPDATE source_projection_runs SET source_type = 'agent_session' WHERE source_id = ?",
-            "UPDATE source_units SET unit_type = 'agent_concept' WHERE source_id = ?",
-            "UPDATE source_observations SET observation_type = 'agent_concept' WHERE source_id = ?",
-        ):
-            await db.db.execute(sql, (AGENT_SOURCE,))
-        await db.db.execute(
-            """INSERT INTO evidence_relations (
-                   evidence_unit_id, memory_id, relation_type, authority_case,
-                   is_authoritative_support, classifier_version, relation_run_id
-               ) VALUES (?, ?, 'supports', 'same_agent_claim', 1, 'agent-session-intent', 'run-claim')""",
-            (CLAIM_UNIT, CLAIM_MEMORY),
-        )
-        await db.db.commit()
-        created = await MemoryLifecycleService(db=db, memory_store=_store(db, RecordingCollection())).create_memory(
-            content="The release owner signs off the changelog.",
-            provenance="The user asked to remember who signs off the changelog.",
-            owner_user_id=OWNER,
-            client="codex",
-        )
-        return created.memory_id
-    finally:
-        await db.close()
 
 
 def _make_prior_release(path: Path) -> None:
@@ -372,141 +275,6 @@ def _app(tmp_path: Path, db: Database):
     )
 
 
-async def _upgraded(db_path: Path, points: RecoveryPoints) -> str:
-    created_memory_id = await _seed_current_data(db_path)
-    _make_prior_release(db_path)
-    db = Database(str(db_path), recovery_points=points)
-    await db.connect()
-    await db.close()
-    return created_memory_id
-
-
-# ---------------------------------------------------------------------------
-# The upgrade
-# ---------------------------------------------------------------------------
-
-
-async def test_upgrade_retires_agent_session_sources_and_drops_the_capture_tables(db_path, points, tmp_path) -> None:
-    created_memory_id = await _upgraded(db_path, points)
-
-    [point] = points.list()
-    assert point.reason == PRE_UPGRADE
-    assert point.schema_version == REMOVAL - 1
-    assert _schema(db_path) == latest_schema_version()
-    assert _capture_objects(db_path) == set()
-    assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (AGENT_SOURCE,)) == [("retired",)]
-    assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (WIKI_SOURCE,)) == [("active",)]
-    assert _rows(
-        db_path, "SELECT id, status, retirement_reason FROM memories WHERE id IN (?, ?) ORDER BY id",
-        (CLAIM_MEMORY, SHARED_MEMORY),
-    ) == [(CLAIM_MEMORY, "retired", "source_deleted"), (SHARED_MEMORY, "active", None)]
-    assert _rows(
-        db_path, "SELECT source_id, memory_id, status FROM source_deletion_vector_outbox"
-    ) == [(AGENT_SOURCE, CLAIM_MEMORY, "pending")]
-    # History stays: the Source row, its Document and its Evidence Units.
-    assert _rows(db_path, "SELECT source FROM documents WHERE doc_id = ?", (CONCEPT_DOC,)) == [(AGENT_SOURCE,)]
-    assert _rows(db_path, "SELECT COUNT(*) FROM evidence_units WHERE source_id = ?", (AGENT_SOURCE,)) == [(2,)]
-
-    db = Database(str(db_path))
-    await db.connect()
-    try:
-        with TestClient(_app(tmp_path, db)) as client:
-            created = client.get(f"/api/v1/memories/{created_memory_id}")
-        assert created.status_code == 200, created.text
-        assert created.json()["origin_client"] == "codex"
-    finally:
-        await db.close()
-
-
-async def test_reopening_an_upgraded_database_changes_nothing(db_path, points) -> None:
-    await _upgraded(db_path, points)
-    before = _rows(db_path, "SELECT id, status, updated_at FROM memories ORDER BY id")
-
-    db = Database(str(db_path), recovery_points=points)
-    await db.connect()
-    await db.close()
-
-    assert len(points.list()) == 1
-    assert _rows(db_path, "SELECT id, status, updated_at FROM memories ORDER BY id") == before
-    assert len(_rows(db_path, "SELECT id FROM source_deletion_vector_outbox")) == 1
-
-
-async def test_the_vector_worker_removes_the_memories_the_upgrade_retired(db_path, points) -> None:
-    await _upgraded(db_path, points)
-    collection = RecordingCollection()
-    collection.records[CLAIM_MEMORY] = {"metadata": {}}
-
-    db = Database(str(db_path))
-    await db.connect()
-    try:
-        await _store(db, collection).attempt_lifecycle_vector_delivery(source_id=AGENT_SOURCE)
-        remaining = await db.list_lifecycle_vector_tasks(source_id=AGENT_SOURCE)
-    finally:
-        await db.close()
-
-    assert CLAIM_MEMORY in collection.deleted
-    assert CLAIM_MEMORY not in collection.records
-    assert remaining == []
-
-
-async def test_restoring_the_recovery_point_brings_the_capture_data_back(db_path, points) -> None:
-    await _upgraded(db_path, points)
-    [point] = points.list()
-
-    points.restore(point.id, readable_schema_version=latest_schema_version())
-
-    assert _schema(db_path) == REMOVAL - 1
-    assert set(CAPTURE_TABLES) <= _capture_objects(db_path)
-    assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (AGENT_SOURCE,)) == [("active",)]
-    assert _rows(db_path, "SELECT status FROM memories WHERE id = ?", (CLAIM_MEMORY,)) == [("active",)]
-
-
-@pytest.mark.parametrize("transition_status", ["queued", "running", "failed"])
-async def test_an_agent_session_source_with_an_open_access_change_stops_the_upgrade(
-    db_path, points, transition_status
-) -> None:
-    await _seed_current_data(db_path)
-    db = Database(str(db_path))
-    await db.connect()
-    try:
-        await db.create_source_access_transition(
-            operation_id="op-open",
-            source_id=AGENT_SOURCE,
-            idempotency_key="key-open",
-            actor_user_id=OWNER,
-            target_policy="workspace",
-        )
-        await db.db.execute(
-            "UPDATE source_access_transitions SET status = ? WHERE operation_id = 'op-open'",
-            (transition_status,),
-        )
-        await db.db.commit()
-    finally:
-        await db.close()
-    _make_prior_release(db_path)
-    source_status = _rows(db_path, "SELECT status FROM sources WHERE id = ?", (AGENT_SOURCE,))
-
-    upgrading = Database(str(db_path), recovery_points=points)
-    with pytest.raises(MigrationFailed) as failed:
-        await upgrading.connect()
-    await upgrading.close()
-
-    message = str(failed.value)
-    [point] = points.list()
-    assert f"Migration {REMOVAL}" in message
-    assert AGENT_SOURCE in message
-    assert "op-open" in message
-    assert "delete the Source in the admin UI" in message
-    assert f"recovery point {point.id}" in message
-    assert f"apive backup restore {point.id}" in message
-    assert _schema(db_path) == REMOVAL - 1
-    assert set(CAPTURE_TABLES) <= _capture_objects(db_path)
-    assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (AGENT_SOURCE,)) == source_status
-    assert source_status != [("retired",)]
-    assert _rows(db_path, "SELECT status FROM memories WHERE id = ?", (CLAIM_MEMORY,)) == [("active",)]
-    assert _rows(db_path, "SELECT COUNT(*) FROM source_deletion_vector_outbox") == [(0,)]
-
-
 async def test_a_fresh_database_has_no_capture_tables(db_path, points) -> None:
     db = Database(str(db_path), recovery_points=points)
     await db.connect()
@@ -515,11 +283,6 @@ async def test_a_fresh_database_has_no_capture_tables(db_path, points) -> None:
     assert _schema(db_path) == latest_schema_version()
     assert _capture_objects(db_path) == set()
     assert points.list() == []
-
-
-# ---------------------------------------------------------------------------
-# The API after the removal
-# ---------------------------------------------------------------------------
 
 
 async def test_capture_routes_are_gone_and_search_refuses_the_clients_facet(tmp_path) -> None:
@@ -546,53 +309,3 @@ async def test_capture_routes_are_gone_and_search_refuses_the_clients_facet(tmp_
     assert "clients" not in openapi["components"]["schemas"]["SourceFacetFilterRequest"]["properties"]
 
 
-async def test_readers_of_a_retired_agent_session_source_handle_its_unregistered_type(
-    db_path, points, tmp_path
-) -> None:
-    await _upgraded(db_path, points)
-
-    db = Database(str(db_path))
-    await db.connect()
-    try:
-        claim = await db.get_memory(CLAIM_MEMORY)
-        assert claim is not None
-        with TestClient(_app(tmp_path, db)) as client:
-            sources = client.get("/api/v1/sources")
-            searchable = client.get("/api/v1/sources/searchable")
-            retired = client.get("/api/v1/memories", params={"status": "retired", "include_private": "true"})
-            detail = client.get(f"/api/v1/memories/{CLAIM_MEMORY}")
-            evidence = client.get(f"/api/v1/memories/{CLAIM_MEMORY}/evidence/{CLAIM_UNIT}/resource")
-            document = client.get(f"/api/v1/documents/{CONCEPT_DOC}/content")
-            lifecycle = client.get(f"/api/v1/sources/{AGENT_SOURCE}/memory-lifecycle")
-            retire = client.post(
-                f"/api/v1/memories/{CLAIM_MEMORY}/retire",
-                json={"reason": "No longer wanted.", "expected_content_hash": claim.content_hash},
-            )
-            correct = client.post(
-                f"/api/v1/memories/{CLAIM_MEMORY}/corrections/propose",
-                json={
-                    "replacement_content": "Release candidates are validated by hand.",
-                    "provenance": "The user corrected the claim.",
-                    "reason": "Out of date.",
-                    "expected_content_hash": claim.content_hash,
-                },
-            )
-            shared = client.get(f"/api/v1/memories/{SHARED_MEMORY}")
-    finally:
-        await db.close()
-
-    assert sources.status_code == 200, sources.text
-    assert AGENT_SOURCE not in {row["id"] for row in sources.json()["data"]}
-    assert searchable.status_code == 200, searchable.text
-    assert retired.status_code == 200, retired.text
-    assert CLAIM_MEMORY in {row["id"] for row in retired.json()["data"]}
-    assert detail.status_code == 200, detail.text
-    assert (detail.json()["status"], detail.json()["retirement_reason"]) == ("retired", "source_deleted")
-    assert evidence.status_code == 404, evidence.text
-    assert document.status_code == 404, document.text
-    assert lifecycle.status_code == 404, lifecycle.text
-    # Correction and retirement act on active Memories only; a retired one is refused as not found.
-    assert retire.status_code == 404, retire.text
-    assert correct.status_code == 404, correct.text
-    assert shared.status_code == 200, shared.text
-    assert [source["source_id"] for source in shared.json()["sources"]] == [WIKI_SOURCE]

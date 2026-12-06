@@ -23,27 +23,10 @@ from apive.storage.database import Database
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import TOKEN, NotionFake
 from tests.test_document_absence import Workspace
-from tests.test_sync_bookkeeping import (
-    NoopMemoryEngine,
-    StubDocumentStore,
-    _OrderRecordingMemoryEngine,
-    _valid_png_bytes,
-)
+from tests.test_sync_bookkeeping import StubDocumentStore, _valid_png_bytes
 
 SOURCE_ID = "src-notion-sync"
 TRANSITION_ID = "scope-transition-drop-a-root"
-
-
-class _CommitRecordingEngine(_OrderRecordingMemoryEngine):
-    """Records the projection each Document last committed, as the sync handed it over."""
-
-    def __init__(self) -> None:
-        super().__init__(defer=False)
-        self.committed: dict[str, object] = {}
-
-    async def prepare_and_commit_projected_lifecycle(self, **kwargs):
-        self.committed[kwargs["doc_id"]] = kwargs["projection"]
-        return await super().prepare_and_commit_projected_lifecycle(**kwargs)
 
 
 @pytest.fixture
@@ -51,13 +34,9 @@ async def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
     database = Database(str(tmp_path / "notion.db"), document_store=StubDocumentStore())
     await database.connect()
-    NoopMemoryEngine.db = database
-    workspace = Workspace(database)
-    workspace.engine = _CommitRecordingEngine()
     try:
-        yield workspace
+        yield Workspace(database)
     finally:
-        NoopMemoryEngine.db = None
         await database.close()
 
 
@@ -82,7 +61,7 @@ async def _sync(workspace: Workspace, fake: NotionFake, config: dict, **options)
 
 def _projection(workspace: Workspace, page_id: str):
     """The projection the page's Document last committed."""
-    return workspace.engine.committed[f"notion-{page_id}"]
+    return workspace.consumer.projections[f"notion-{page_id}"]
 
 
 def _contents(projection) -> dict[str, str]:
@@ -192,7 +171,8 @@ class _DropRootB:
     async def synced_then_changed(self, workspace: Workspace) -> None:
         await _configure(workspace, self.before)
         assert (await _sync(workspace, self.fake, self.before)).last_sync_status == "success"
-        workspace.engine.events.clear()
+        workspace.consumer.events.clear()
+        workspace.consumer.removed.clear()
         await _configure(workspace, self.after)
         await workspace.db.create_projection_scope_transition(
             ProjectionScopeTransition(

@@ -76,7 +76,6 @@ from apive.runtime import (
     generation_token_limits,
     vector_indexes,
 )
-from apive.vector_corpora import MEMORY_CORPUS
 from apive.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
@@ -295,7 +294,7 @@ class ModelSettings:
         An installation with no index in use gets its first one here, when the
         Embedding Profile of the active binding is known and the stored vectors,
         if there are any, have its length. ``count_vectors`` also counts the
-        Memory vectors the index holds.
+        vectors the index holds, in every corpus.
         """
         indexes = self._indexes(db)
         if indexes is None:
@@ -335,9 +334,11 @@ class ModelSettings:
             reindex_target = _reindex_slot(active, candidate, in_use, stored_vectors=stored_vectors)
         vector_count: int | None = None
         if count_vectors and in_use is not None:
-            opened = await indexes.in_use(MEMORY_CORPUS)
-            if opened is not None:
-                vector_count = int(await asyncio.to_thread(opened.collection.count))
+            vector_count = 0
+            for corpus in indexes.corpora:
+                opened = await indexes.in_use(corpus)
+                if opened is not None:
+                    vector_count += int(await asyncio.to_thread(opened.collection.count))
         return VectorIndexView(
             status=status,
             serves_search=serves_search,

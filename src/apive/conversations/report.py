@@ -9,7 +9,7 @@ messages it gains and loses, and ``changed`` the members it keeps but stores
 differently, under another record revision, another record schema or other
 artifacts. That is what the Unit stores, not what the extraction model
 reads again: the run decides that when it projects the Unit's new revision, by
-the reading relation (:mod:`apive.pipeline.reading_equivalence`), and a
+the reading relation of the module that derives from it, and a
 changed member, such as one whose edit time alone changed or one moved to a
 new record schema, can leave nothing to read again.
 """

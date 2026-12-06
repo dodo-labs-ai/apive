@@ -435,13 +435,12 @@ def resolve_request_workspace_role(request: Request) -> str:
     return normalize_workspace_role(resolver(request))
 
 
-async def _run_embedded_service_workers(
+async def _run_embedded_sync_worker(
     sync_worker: SourceSyncWorker,
-    evaluation_worker: object | None,
     *,
     poll_seconds: float,
 ) -> None:
-    """Prioritize source lifecycle work, then claim at most one offline run."""
+    """Run source lifecycle work, polling while there is none."""
 
     interval = max(0.1, poll_seconds)
     while True:
@@ -450,10 +449,7 @@ async def _run_embedded_service_workers(
             await sync_worker.process_bounded_maintenance_once()
             await asyncio.sleep(0)
             continue
-        execution = None
-        if evaluation_worker is not None:
-            execution = await evaluation_worker.run_once()
-        await asyncio.sleep(0 if execution is not None else interval)
+        await asyncio.sleep(interval)
 
 
 def _source_management_forbidden() -> HTTPException:
@@ -3493,7 +3489,7 @@ def create_admin_app(
     serves_daemons: bool = True,
     langfuse_annotation_adapter: object | None = None,
     workspace_id: str = SELF_HOSTED_WORKSPACE_ID,
-    extensions: Sequence[AdminRouterFactory] | None = None,
+    extensions: Sequence[AdminRouterFactory] = (),
 ) -> FastAPI:
     """Create and configure the Apive Admin API FastAPI application.
 
@@ -3514,8 +3510,7 @@ def create_admin_app(
         them once in front of several workspace apps passes ``False``.
     extensions:
         Router factories whose routers the app includes after its own
-        (:mod:`apive.server.extensions`). ``None`` includes the Memory
-        module's routers.
+        (:mod:`apive.server.extensions`); the open-source app has none.
 
     Returns
     -------
@@ -3602,7 +3597,6 @@ def create_admin_app(
             )
             await app.state.sync_scheduler.start()
         app.state.sync_worker = None
-        app.state.evaluation_worker = None
         app.state.sync_worker_task = None
         if config.sync.worker_enabled:
             app.state.sync_worker = SourceSyncWorker(
@@ -3612,35 +3606,10 @@ def create_admin_app(
                 worker_id="embedded-admin-worker",
                 workspace_id=workspace_id,
             )
-            if config.agent_evaluation.worker_enabled:
-                from apive.evals.offline_runtime import (
-                    build_offline_evaluation_for_run,
-                )
-                from apive.evals.offline_worker import OfflineEvaluationWorker
-
-                async def evaluation_factory(run):
-                    return await build_offline_evaluation_for_run(
-                        app.state.db,
-                        config,
-                        runtime_provider,
-                        run,
-                        document_store=app.state.document_store,
-                    )
-
-                app.state.evaluation_worker = OfflineEvaluationWorker(
-                    app.state.db,
-                    evaluation_factory=evaluation_factory,
-                    worker_id="embedded-admin-evaluation-worker",
-                    lease_seconds=config.agent_evaluation.worker_lease_seconds,
-                )
             app.state.sync_worker_task = asyncio.create_task(
-                _run_embedded_service_workers(
+                _run_embedded_sync_worker(
                     app.state.sync_worker,
-                    app.state.evaluation_worker,
-                    poll_seconds=min(
-                        config.sync.worker_poll_seconds,
-                        config.agent_evaluation.worker_poll_seconds,
-                    ),
+                    poll_seconds=config.sync.worker_poll_seconds,
                 )
             )
 
@@ -3689,7 +3658,6 @@ def create_admin_app(
             workspace_id=workspace_id,
         )
         app.state.sync_worker = None
-        app.state.evaluation_worker = None
         app.state.sync_worker_task = None
     app.state.config = config
     app.state.workspace_id = workspace_id
@@ -7181,10 +7149,6 @@ def create_admin_app(
     app.include_router(local_agent_router)
     if serves_daemons:
         app.include_router(build_local_agent_host_router())
-    if extensions is None:
-        from apive.server.memory_api import build_memory_routers
-
-        extensions = (build_memory_routers,)
     deps = AdminRouterDeps(get_search_engine=get_search_engine)
     for build_routers in extensions:
         for router in build_routers(deps):

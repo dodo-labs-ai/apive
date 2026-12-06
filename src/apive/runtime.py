@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,18 +44,9 @@ from apive.local_agent.source_contract import (
 from apive.source_projection_config import (
     excluded_scope_config,
 )
-from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
-from apive.memory.engine import MemoryEngine
-from apive.memory.derivation_consumer import memory_derivation_consumer
-from apive.memory.derivation_inspector import MemoryDerivationInspector
-from apive.memory.hooks import memory_hooks
-from apive.memory.workers import memory_workers
-from apive.module_hooks import ModuleHooks
+from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.pipeline.derivation import DerivationConsumer, DerivationInspector
-from apive.module_work import ModuleWorker, module_workers
-from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
-from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
-from apive.memory.store import MemoryStore
+from apive.module_work import module_workers
 from apive.models import SourceSyncRun, SyncState
 from apive.genes.base import SourceConfigurationError
 from apive.genes.conversation_gene import CollectionAttempt
@@ -71,7 +62,6 @@ from apive.pipeline.device_acquisition import (
 )
 from apive.source_types import source_type_descriptor
 from apive.conversations.collections import StoredCollections
-from apive.pipeline.memory_extractor import MemoryExtractor
 from apive.pipeline.package_migration import AWAITS_PACKAGE_MIGRATION, awaits_package_migration
 from apive.pipeline.sync_memory import SyncMemoryObserver
 from apive.pipeline.sync import (
@@ -84,6 +74,8 @@ from apive.pipeline.sync import (
 )
 from apive.retrieval import vector_index
 from apive.retrieval.passage_ranking import PassageRanking
+from apive.retrieval.query_embedding import QueryEmbedder
+from apive.retrieval.search import SearchEngine
 from apive.retrieval.passage_vectors import PASSAGE_VECTOR_MAX_ATTEMPTS, PassageVectorDelivery
 from apive.release import current_release
 from apive.source_item_failures import FailedItemRetry
@@ -202,6 +194,8 @@ class RuntimeHealthReport:
     status: str
     database: RuntimeHealthComponent
     vector_store: RuntimeHealthComponent
+    # Whether the vector index agrees with the rows it indexes, where a runtime
+    # provider's modules check it; the open-source check reports none.
     index_consistency: RuntimeHealthComponent | None = None
     audit_failures: RuntimeHealthComponent | None = None
     genes: dict[str, RuntimeHealthComponent] = field(default_factory=dict)
@@ -242,14 +236,10 @@ class SyncRuntime:
     db: "Database"
     config: AppConfig
     doc_store: LocalDocumentStore
-    memory_extractor: MemoryExtractor
-    memory_store: MemoryStore
-    memory_engine: MemoryEngine
     structured_llm_client: LiteLlmStructuredClient | None
     llm_model: str
     # The embedding model in use, which embeds what the core indexes (Source Passages).
     embedding: EmbeddingRuntime
-    relation_discovery: Any | None = None
     extraction_pool: ExtractionWorkPool | None = None
     document_lifecycle_admission: DocumentLifecycleAdmission | None = None
     memory_observer: SyncMemoryObserver | None = None
@@ -442,15 +432,6 @@ class DefaultRuntimeProvider:
 
     def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None":
         return _default_vector_indexes(db, config)
-
-    def module_workers(self, db: "Database", config: AppConfig) -> Sequence[ModuleWorker]:
-        return memory_workers()
-
-    async def module_hooks(self, db: "Database", config: AppConfig) -> Sequence[ModuleHooks]:
-        return await memory_hooks(db, config, self)
-
-    def derivation_inspector(self) -> DerivationInspector:
-        return MemoryDerivationInspector()
 
     def passage_store(self, db: "Database", config: AppConfig) -> PassageStore:
         # The store holds no state beyond the database, so each read builds its own.
@@ -687,38 +668,6 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         vector_store = RuntimeHealthComponent(status="error", detail=str(exc))
         overall = "degraded"
 
-    index_consistency: RuntimeHealthComponent | None = None
-    try:
-        index = (
-            await vector_index.open_vector_index(db, config.storage.chroma_path, MEMORY_CORPUS)
-            if Path(config.storage.chroma_path).exists()
-            else None
-        )
-        if index is not None:
-            report = await MemoryIndexHealthChecker(
-                db=db,
-                memory_collection=index.collection,
-            ).check()
-            if report.ok:
-                index_consistency = RuntimeHealthComponent(
-                    status="ok",
-                    detail="No index consistency issues",
-                )
-            else:
-                overall = "degraded"
-                index_consistency = RuntimeHealthComponent(
-                    status="error",
-                    detail=f"{len(report.issues)} consistency issue(s)",
-                )
-        else:
-            index_consistency = RuntimeHealthComponent(
-                status="not_configured",
-                detail="No vector index is in use",
-            )
-    except Exception as exc:
-        overall = "degraded"
-        index_consistency = RuntimeHealthComponent(status="error", detail=str(exc))
-
     audit_failures: RuntimeHealthComponent | None = None
     try:
         audit_failures = await recent_audit_failure_health(db)
@@ -752,7 +701,6 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         status=overall,
         database=database,
         vector_store=vector_store,
-        index_consistency=index_consistency,
         audit_failures=audit_failures,
         genes=genes,
         failed_items=failed_items,
@@ -894,17 +842,16 @@ def _index_opener(
 
 
 def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes | None":
-    """The Chroma indexes recorded in a SQLite database, with its Memory and passage corpora.
+    """The Chroma indexes recorded in a SQLite database, with its passage corpus.
 
     Any other store has none here.
     """
-    from apive.memory.vector_corpus import MemoryVectorCorpus
     from apive.retrieval.vector_indexes import PassageVectorCorpus, VectorIndexes
     from apive.storage.database import Database
 
     if not isinstance(db, Database):
         return None
-    return VectorIndexes(db, config.storage.chroma_path, [MemoryVectorCorpus(db), PassageVectorCorpus(db)])
+    return VectorIndexes(db, config.storage.chroma_path, [PassageVectorCorpus(db)])
 
 
 async def build_search_engine(
@@ -935,21 +882,17 @@ def _build_default_search_engine(
     audit_logger: MemoryAuditLogger | None,
     first_index: ProfileObserver | None = None,
 ) -> Any:
-    from apive.search_assembly import assemble_search_engine
-
     adapters = _build_default_adapters(db, config, audit_logger=audit_logger)
-    return assemble_search_engine(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=build_embedding_runtime(
-            models.embedding,
-            config,
-            identity=models.embedding_identity,
-            profile_observer=first_index,
-        ),
+    embedding = build_embedding_runtime(
+        models.embedding,
+        config,
+        identity=models.embedding_identity,
+        profile_observer=first_index,
+    )
+    return SearchEngine(
+        memories=None,
+        embedder=QueryEmbedder(embedding, _vector_store_in_use(db, config.storage.chroma_path, PASSAGE_CORPUS)),
         config=_retrieval_config_for_models(config, models),
-        structured_llm_client=structured_llm_client,
         passages=PassageRanking(
             adapters.passages,
             SqlitePassageVectorStore(_index_opener(db, config.storage.chroma_path, PASSAGE_CORPUS)),
@@ -986,70 +929,24 @@ def _build_default_sync_runtime(
     doc_store = LocalDocumentStore(config.storage.docs_path)
     runtime_event_trace_sink = runtime_event_trace_sink_from_env()
 
-    memory_extractor = MemoryExtractor(
-        model=models.generation_route,
-        request_timeout_s=models.request_timeout_s,
-        structured_llm_client=structured_llm_client,
-    )
-
     embedding = build_embedding_runtime(
         models.embedding,
         config,
         identity=models.embedding_identity,
         profile_observer=first_index,
     )
-    adapters = _build_default_adapters(
-        db,
-        config,
-        audit_logger=MemoryAuditLogger(db, default_context=AuditContext(actor_type="sync")),
-    )
-    memory_store = MemoryStore(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=embedding,
-        audit_logger=MemoryAuditLogger(db, default_context=AuditContext(actor_type="sync")),
-    )
-    memory_engine = MemoryEngine(
-        relation_candidates=RelationCandidateRetriever(
-            relational=adapters.relational,
-            keyword=adapters.keyword,
-            vector=adapters.vector,
-        ),
-        db=db,
-        document_store=doc_store,
-        memory_store=memory_store,
-        embedding=embedding,
-        structured_llm_client=structured_llm_client,
-        llm_model=models.generation_route,
-        runtime_event_trace_sink=runtime_event_trace_sink,
-    )
-    relation_discovery = None
-    if memory_engine.pair_classifier is not None:
-        from apive.memory.relation_discovery import RelationDiscovery
-
-        relation_discovery = RelationDiscovery(
-            store=adapters.relational,
-            candidate_retriever=memory_engine.relation_candidates,
-            pair_classifier=memory_engine.pair_classifier,
-        )
 
     return SyncRuntime(
         db=db,
         config=config,
         doc_store=doc_store,
-        memory_extractor=memory_extractor,
-        memory_store=memory_store,
-        memory_engine=memory_engine,
         structured_llm_client=structured_llm_client,
         llm_model=models.generation_route,
         embedding=embedding,
-        relation_discovery=relation_discovery,
         extraction_pool=extraction_pool,
         document_lifecycle_admission=document_lifecycle_admission,
         memory_observer=SyncMemoryObserver(),
         runtime_event_trace_sink=runtime_event_trace_sink,
-        derivation=memory_derivation_consumer,
     )
 
 
@@ -2193,18 +2090,6 @@ class SyncService:
             if not entered_slot:
                 self.tasks.pop(source_id, None)
                 self.progress.pop(source_id, None)
-
-    async def retire_expired_memories(self) -> int:
-        runtime = await self.runtime_provider.build_sync_runtime(self.db, self.config)
-        return await runtime.memory_store.retire_expired_memories()
-
-    async def check_memory_index_health(self) -> MemoryIndexHealthReport:
-        runtime = await self.runtime_provider.build_sync_runtime(self.db, self.config)
-        checker = MemoryIndexHealthChecker(
-            db=self.db,
-            memory_collection=await runtime.memory_store.index_collection(),
-        )
-        return await checker.check()
 
     async def cancel_source(self, source_id: str) -> None:
         task = self.tasks.pop(source_id, None)

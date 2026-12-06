@@ -1,30 +1,18 @@
 """A Source Unit derivation, lifecycle or sync run failure is retryable only when its cause proves it transient."""
-
 from __future__ import annotations
-
 import sqlite3
 from datetime import datetime, timezone
-
 import httpx
-import pytest
-
-from apive.genes.base import SourceConfigurationError
-from apive.llm.embedding import EmbeddingDeadlineExceeded, EmbeddingProviderError
-from apive.llm.structured import StructuredLlmError, failure_retryable
-from apive.memory.candidate_admission import CandidateAdmissionError
-from apive.memory.engine import SourceUnitLifecycleExecutionError
-from apive.memory.relation_classifier import MemoryPairClassificationError
-from apive.storage.memory_records.extraction import RawMemory
-from apive.pipeline.projection_images import ProjectionImageLoadError
-from apive.pipeline.sync import MAX_RETRIES
-from apive.source_activity import SourceActivityConflict
-from apive.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure
+from apive.llm.structured import failure_retryable
+from apive.source_item_failures import RunItemFailure, SourceItemFailure
 from apive.storage.database import Database
-from tests.coordination_fixture import AUDIT, DOC_ID, ONE, RETENTION, TWO, ScriptedClient, coordination_engine, seeded_page
-from tests.test_projected_lifecycle_integration import db as db, _selected
-from tests.test_stored_input_currency import JiraProvider, SOURCE_ID, doc_id, synced
-
-
+from tests.test_projected_lifecycle_integration import (
+    db as db,
+)
+from tests.test_stored_input_currency import (
+    JiraProvider,
+    SOURCE_ID,
+)
 def _lock_error(path) -> sqlite3.OperationalError:
     """The error SQLite raises for a write while another connection holds the write lock."""
     holder = sqlite3.connect(path)
@@ -67,55 +55,6 @@ class _ProviderAnswer(Exception):
         self.status_code = status_code
 
 
-@pytest.mark.parametrize(
-    ("error", "retryable"),
-    [
-        (KeyError("obs-carried-member"), False),
-        (ValueError("invalid lifecycle plan"), False),
-        (RuntimeError("lifecycle apply failed"), False),
-        (StructuredLlmError("unavailable", terminal_category="provider_error"), True),
-        (StructuredLlmError("rate limited", terminal_category="provider_error", status_code=429), True),
-        (StructuredLlmError("overloaded", terminal_category="provider_error", status_code=503), True),
-        (StructuredLlmError("unauthorized", terminal_category="provider_error", status_code=401), False),
-        (StructuredLlmError("forbidden", terminal_category="provider_error", status_code=403), False),
-        (StructuredLlmError("no such model", terminal_category="provider_error", status_code=404), False),
-        (StructuredLlmError("too long", terminal_category="provider_error", status_code=400), False),
-        (CandidateAdmissionError(
-            "admission_failed", "failed",
-            cause=StructuredLlmError("unauthorized", terminal_category="provider_error", status_code=401),
-        ), False),
-        (MemoryPairClassificationError("failed", terminal_category="provider_error", status_code=401), False),
-        (MemoryPairClassificationError("failed", terminal_category="provider_error", status_code=503), True),
-        (StructuredLlmError("timed out", terminal_category="deadline_exceeded"), True),
-        (StructuredLlmError("rejected", terminal_category="request_error"), False),
-        (StructuredLlmError("unreadable", terminal_category="invalid_response"), False),
-        (_ProviderAnswer(503), True),
-        (_ProviderAnswer(429), True),
-        (_ProviderAnswer(400), False),
-        (TimeoutError(), True),
-        (ConnectionResetError(), True),
-        (httpx.ConnectError("connection refused"), True),
-        (httpx.ReadTimeout("read timed out"), True),
-        (httpx.RemoteProtocolError("server disconnected"), True),
-        (_http_answer(503), True),
-        (_http_answer(429), True),
-        (_http_answer(404), False),
-        (_http_answer(401), False),
-        (EmbeddingDeadlineExceeded("deadline"), True),
-        (EmbeddingProviderError("unreachable", unreachable=True), True),
-        (EmbeddingProviderError("unavailable", status_code=502), True),
-        (EmbeddingProviderError("rejected", status_code=400), False),
-        (SourceActivityConflict("source activity fence is not current: sync-run"), True),
-        (ProjectionImageLoadError(error_code="artifact_unavailable"), True),
-        (ProjectionImageLoadError(error_code="artifact_integrity_failed"), False),
-        (SourceUnitLifecycleExecutionError("wrapped", None, retryable=False), False),
-        (SourceUnitLifecycleExecutionError("wrapped", None, retryable=True), True),
-    ],
-)
-def test_only_a_cause_that_proves_itself_transient_is_retryable(error: BaseException, retryable: bool) -> None:
-    assert failure_retryable(error) is retryable
-
-
 def _raised_from(error: BaseException, cause: BaseException) -> BaseException:
     error.__cause__ = cause
     return error
@@ -124,32 +63,6 @@ def _raised_from(error: BaseException, cause: BaseException) -> BaseException:
 def _raised_while_handling(error: BaseException, handled: BaseException) -> BaseException:
     error.__context__ = handled
     return error
-
-
-@pytest.mark.parametrize(
-    ("error", "retryable"),
-    [
-        (_raised_from(RuntimeError("Failed to fetch Confluence page 7"), httpx.ConnectError("refused")), True),
-        (_raised_from(RuntimeError("Jira search failed"), _http_answer(503)), True),
-        (_raised_from(RuntimeError("Jira search failed"), _http_answer(401)), False),
-        (
-            _raised_from(
-                RuntimeError("Failed to list pages"),
-                _raised_from(RuntimeError("request failed"), httpx.ReadTimeout("read timed out")),
-            ),
-            True,
-        ),
-        # A declaration answers for the whole chain.
-        (_raised_from(SourceUnitLifecycleExecutionError("wrapped", None, retryable=False), _http_answer(503)), False),
-        (_raised_from(SourceConfigurationError("scope cannot be configured"), httpx.ConnectError("refused")), False),
-        # Only the explicit cause counts.
-        (_raised_while_handling(KeyError("obs"), httpx.ReadTimeout("read timed out")), False),
-    ],
-)
-def test_an_error_that_declares_nothing_is_as_retryable_as_the_cause_it_was_raised_from(
-    error: BaseException, retryable: bool
-) -> None:
-    assert failure_retryable(error) is retryable
 
 
 async def test_a_storage_error_is_retryable_only_when_its_store_classifies_it_transient(tmp_path) -> None:
@@ -230,65 +143,6 @@ async def test_a_database_before_the_ledger_gains_it_and_the_release_of_each_der
         await upgraded.close()
 
 
-@pytest.mark.parametrize(
-    ("cause", "retryable"),
-    [(lambda path: KeyError("obs-carried-member"), False), (_lock_error, True)],
-    ids=["undeclared", "locked_storage"],
-)
-async def test_the_lifecycle_engine_carries_the_classification_and_stage_of_a_plan_construction_failure(
-    db: Database, monkeypatch, tmp_path, cause, retryable: bool,
-) -> None:
-    page, _memory = await seeded_page(db, TWO, RETENTION)
-    error = cause(tmp_path / "locked.db")
-
-    def failing_validation(*args, **kwargs):
-        raise error
-
-    monkeypatch.setattr("apive.memory.engine.validate_destructive_operations", failing_validation)
-    projection = page.next(TWO, RETENTION, AUDIT)
-    with pytest.raises(SourceUnitLifecycleExecutionError) as raised:
-        await coordination_engine(db, ScriptedClient()).prepare_and_commit_projected_lifecycle(
-            projection=projection, doc_id=DOC_ID,
-            raw_memories=_selected(projection, [RawMemory(content=AUDIT, memory_type="fact")]),
-            doc_type="design-doc", project_key="ENG", repo_identifier=None,
-            document_content=projection.observation_revisions[-1].content, update_mode="full_document",
-            changed_hunks=None, update_plan_stats=None, source_updated_at=datetime(2026, 7, 20, tzinfo=timezone.utc),
-            lifecycle_execution_owner_id="sync-plan-construction:lease-1",
-        )
-
-    assert raised.value.__cause__ is error
-    assert (raised.value.retryable, raised.value.stage) == (retryable, "plan_construction")
-
-
-@pytest.mark.parametrize(
-    ("cause", "retryable"),
-    [(lambda path: KeyError("incumbent"), False), (_lock_error, True)],
-    ids=["undeclared", "locked_storage"],
-)
-async def test_a_reconciliation_failure_is_classified_with_the_store_of_its_work(
-    db: Database, tmp_path, cause, retryable: bool,
-) -> None:
-    page, _memory = await seeded_page(db, TWO, RETENTION)
-    error = cause(tmp_path / "locked.db")
-
-    class FailingRelation(ScriptedClient):
-        async def assess_claim_revisions(self, prompt, **kwargs):
-            raise error
-
-    projection = page.next(TWO, RETENTION, AUDIT, ONE)
-    with pytest.raises(SourceUnitLifecycleExecutionError) as raised:
-        await coordination_engine(db, FailingRelation()).prepare_and_commit_projected_lifecycle(
-            projection=projection, doc_id=DOC_ID,
-            raw_memories=_selected(projection, [RawMemory(content=claim, memory_type="fact") for claim in (AUDIT, ONE)]),
-            doc_type="design-doc", project_key="ENG", repo_identifier=None,
-            document_content=projection.observation_revisions[-1].content, update_mode="full_document",
-            changed_hunks=None, update_plan_stats=None, source_updated_at=datetime(2026, 7, 20, tzinfo=timezone.utc),
-            lifecycle_execution_owner_id="sync-reconciliation:lease-1",
-        )
-
-    assert raised.value.retryable is retryable
-
-
 class _UnreachableProvider(JiraProvider):
     """A provider whose issue PAY-1 cannot be fetched while ``failure`` is set."""
 
@@ -311,39 +165,3 @@ class _UnreachableProvider(JiraProvider):
         return await super().fetch(item)
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [httpx.ConnectError("connection refused"), _http_answer(503), _http_answer(429)],
-    ids=["connect_error", "status_503", "status_429"],
-)
-async def test_a_provider_network_failure_while_fetching_a_document_stays_retryable(
-    db: Database, failure: BaseException,
-) -> None:
-    from tests.test_sync_bookkeeping import NoopMemoryEngine
-
-    NoopMemoryEngine.db = db
-    try:
-        harness = await synced(db)
-        harness.provider = provider = _UnreachableProvider(failure)
-        provider.histories["PAY-1"].append({**provider.histories["PAY-1"][0], "id": "9003"})
-        provider.unreachable.add("PAY-1")
-        await db.reset_source_sync_cursor(SOURCE_ID)
-
-        state = await harness.sync(retry=FailedItemRetry.RETRYABLE)
-        [row] = await db.list_source_item_failures(source_id=SOURCE_ID)
-
-        # The provider recovers; the next scheduled run, whose discovery does
-        # not return PAY-1, fetches it again from the ledger.
-        provider.failure = None
-        fetches = provider.fetches.count("PAY-1")
-        recovered = await harness.sync(retry=FailedItemRetry.RETRYABLE)
-    finally:
-        NoopMemoryEngine.db = None
-
-    assert [failed.doc_id for failed in state.failed_docs] == [doc_id("PAY-1")]
-    assert fetches == MAX_RETRIES
-    assert provider.fetches.count("PAY-1") > fetches
-    assert state.failure_retryable is True
-    assert (row.document_id, row.stage, row.retryable) == (doc_id("PAY-1"), "fetch", True)
-    assert (recovered.last_sync_status, recovered.docs_failed) == ("success", 0)
-    assert await db.list_source_item_failures(source_id=SOURCE_ID) == ()

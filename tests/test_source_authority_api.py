@@ -1,34 +1,31 @@
 from __future__ import annotations
-
 import asyncio
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-
 from apive.config import AppConfig
-from apive.models import Memory, SyncState, content_hash
+from apive.models import SyncState
 from apive.storage.memory_records.extraction import MemoryExtractionResult
-from apive.memory.derivation_consumer import MemoryDerivationConsumer
-from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.source_adapters.teams import MESSAGE_SCHEMA
 from apive.storage.database import Database
-from tests.device_report_fixture import DAEMON_DEVICE, DEVICE_ID, connect_device, device_report
-from tests.legacy_capture_tables import CAPTURE_TABLES_SCHEMA
-from tests.memory_store_fixture import OrchestratorMemoryStore
+from tests.device_report_fixture import (
+    DAEMON_DEVICE,
+    DEVICE_ID,
+    connect_device,
+    device_report,
+)
+from tests.legacy_capture_tables import (
+    CAPTURE_TABLES_SCHEMA,
+)
 from tests.test_sync_bookkeeping import (
     ProjectionFragmentRecordingExtractor,
-    StubDocumentStore,
-    _IssueGene,
-    _OrderRecordingMemoryEngine,
-    _skip_retry_delay,
 )
-from tests.generation_model_fixture import GENERATION_KEY
-
-
+from tests.generation_model_fixture import (
+    GENERATION_KEY,
+)
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.server.jwt_secret = "test-secret"
@@ -170,46 +167,6 @@ def _local_markdown_payload() -> dict:
         "access_policy": "workspace",
         "config": {"root": "/Users/test/engineering-notes", "vault_id": "engineering", "include": ["**/*.md"]},
     }
-
-
-async def _insert_source_backed_memory(
-    database: Database,
-    *,
-    source_id: str,
-    memory_id: str = "mem-source-backed",
-) -> None:
-    now = datetime.now(timezone.utc)
-    await database.db.execute(
-        """INSERT INTO documents (
-           doc_id, source, source_url, title, space_or_project, last_modified,
-           version, content_hash, last_synced
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            "doc-source-backed",
-            source_id,
-            "https://wiki.example.test/page",
-            "Architecture",
-            "ARCH",
-            now.isoformat(),
-            "1",
-            "doc-hash",
-            now.isoformat(),
-        ),
-    )
-    await database.db.commit()
-    content = "Shared source memory should honor per-user subscription."
-    await database.insert_memory(
-        Memory(
-            id=memory_id,
-            memory_type="fact",
-            content=content,
-            content_hash=content_hash(content),
-            created_at=now,
-            updated_at=now,
-            status="active",
-        )
-    )
-    await database.add_memory_source(memory_id, "doc-source-backed", "confluence", source_updated_at=None)
 
 
 def test_create_source_requires_explicit_access_policy(tmp_path):
@@ -487,60 +444,6 @@ class _UnreadPartsExtractor(ProjectionFragmentRecordingExtractor):
         del kwargs
         self.fragment_calls.append(catalog)
         return MemoryExtractionResult(memories=[], metadata={"skipped_reading_group_count": 1})
-
-
-@pytest.mark.parametrize("defer", [False, True], ids=["committed", "deferred-by-this-run"])
-def test_source_list_returns_the_document_parts_the_latest_sync_left_unread(tmp_path, defer):
-    database = _connect_database(tmp_path)
-    source_id = "src-unread-parts"
-    owner_headers = {"x-test-user": "owner-user", "x-test-workspace-role": "member"}
-    extractor = _UnreadPartsExtractor()
-    engine = _OrderRecordingMemoryEngine(defer=defer)
-    engine.db = database
-    try:
-        asyncio.run(
-            database.upsert_source(
-                id=source_id,
-                type="jira",
-                name="Jira",
-                config_json="{}",
-                access_policy="workspace",
-                owner_user_id="owner-user",
-            )
-        )
-        state = asyncio.run(
-            GeneSyncOrchestrator(
-                db=database,
-                doc_store=(shared_doc_store := StubDocumentStore()),
-                derivation=MemoryDerivationConsumer(
-                    db=database,
-                    doc_store=shared_doc_store,
-                    memory_extractor=extractor,
-                    memory_engine=engine,
-                    memory_store=OrchestratorMemoryStore(database),
-                    max_concurrent=1,
-                ),
-                max_concurrent=1,
-                retry_sleep=_skip_retry_delay,
-            ).sync_gene(gene=_IssueGene(0, 1), source_name="Jira", source_id=source_id, force_full_sync=True)
-        )
-
-        assert len(engine.commit_only_attempts) == int(defer)
-        unread = len(extractor.fragment_calls)
-        assert unread >= 2
-        assert (state.last_sync_status, state.memories_extracted) == ("success", 0)
-        assert state.skipped_reading_group_count == unread
-        [latest] = asyncio.run(database.get_sync_history(source=source_id, limit=1))
-        assert latest["skipped_reading_group_count"] == unread
-        with TestClient(_app(tmp_path, database)) as client:
-            listed = client.get("/api/v1/sources", headers=owner_headers)
-
-        assert listed.status_code == 200, listed.text
-        source = next(row for row in listed.json()["data"] if row["id"] == source_id)
-        assert source["sync"]["status"] == "success"
-        assert source["sync"]["skipped_reading_group_count"] == unread
-    finally:
-        asyncio.run(database.close())
 
 
 def test_member_can_pin_source_only_for_their_own_source_list(tmp_path):
@@ -1691,46 +1594,3 @@ def test_member_can_toggle_their_own_source_subscription(tmp_path):
         asyncio.run(database.close())
 
 
-def test_disabled_source_is_removed_from_member_memory_list(tmp_path):
-    database = _connect_database(tmp_path)
-    try:
-        app = _app(tmp_path, database)
-        with TestClient(app) as client:
-            created = client.post(
-                "/api/v1/sources",
-                headers={"x-test-user": "owner-user", "x-test-workspace-role": "member"},
-                json=_confluence_payload(),
-            )
-            assert created.status_code == 200, created.text
-            source_id = created.json()["id"]
-            asyncio.run(_insert_source_backed_memory(database, source_id=source_id))
-
-            owner_before = client.get(
-                "/api/v1/memories",
-                headers={"x-test-user": "owner-user", "x-test-workspace-role": "member"},
-            )
-            member_before = client.get(
-                "/api/v1/memories",
-                headers={"x-test-user": "other-user", "x-test-workspace-role": "member"},
-            )
-            disabled = client.put(
-                f"/api/v1/sources/{source_id}/subscription",
-                headers={"x-test-user": "other-user", "x-test-workspace-role": "member"},
-                json={"enabled": False},
-            )
-            member_after = client.get(
-                "/api/v1/memories",
-                headers={"x-test-user": "other-user", "x-test-workspace-role": "member"},
-            )
-            owner_after = client.get(
-                "/api/v1/memories",
-                headers={"x-test-user": "owner-user", "x-test-workspace-role": "member"},
-            )
-
-        assert owner_before.json()["total"] == 1
-        assert member_before.json()["total"] == 1
-        assert disabled.status_code == 200, disabled.text
-        assert member_after.json()["total"] == 0
-        assert owner_after.json()["total"] == 1
-    finally:
-        asyncio.run(database.close())

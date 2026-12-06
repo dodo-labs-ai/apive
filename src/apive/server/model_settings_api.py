@@ -51,7 +51,7 @@ from apive.model_settings import (
     VectorIndexView,
 )
 from apive.system_proxy import system_proxy_transport
-from apive.vector_corpora import MEMORY_CORPUS
+from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 
 __all__ = [
     "ModelDiscoveryResponse",
@@ -268,10 +268,12 @@ class ModelKindSettingsResponse(BaseModel):
 
 
 class VectorIndexRecordResponse(BaseModel):
-    """One physical vector index, as its Memory collection shows it."""
+    """One physical vector index, over every corpus it holds."""
 
     fingerprint: str = Field(description="The fingerprint of the Embedding Profile it was built with.")
-    collection: str = Field(description="The name of the collection that holds its Memory vectors.")
+    collection: str = Field(
+        description="The name of its Memory collection where it has one, otherwise of its passage collection."
+    )
     dimension: int
     adopted: bool = Field(
         description=(
@@ -279,7 +281,7 @@ class VectorIndexRecordResponse(BaseModel):
             "they came from is assumed to be the profile's, not known."
         ),
     )
-    vector_count: int = Field(description="The Memory vectors the index holds now.")
+    vector_count: int = Field(description="The vectors the index holds now, in every corpus.")
     activated_at: str | None = Field(description="When the index came into use.")
     profile: EmbeddingProfileResponse | None = Field(
         description="The Embedding Profile the index was built with.",
@@ -296,9 +298,9 @@ class VectorReindexResponse(BaseModel):
     fingerprint: str
     profile: EmbeddingProfileResponse | None
     memories_total: int | None = Field(
-        description="The searchable Memories the rebuild covers; null until it has counted them.",
+        description="The items, Memories and Source Passages, the rebuild covers; null until it has counted them.",
     )
-    memories_indexed: int = Field(description="The Memories embedded into the new index so far.")
+    memories_indexed: int = Field(description="The items embedded into the new index so far.")
     started_at: str | None
     finished_at: str | None
     error_code: str | None = Field(
@@ -789,6 +791,18 @@ def _recorded_profile(record: Mapping[str, Any]) -> EmbeddingProfileResponse | N
     return _profile_response(EmbeddingProfile.from_fields(fields)) if fields else None
 
 
+def _named_collection(record: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The collection an index is shown by: its Memory collection where it has one, else its passage collection."""
+    collections = record["collections"]
+    return collections.get(MEMORY_CORPUS) or collections[PASSAGE_CORPUS]
+
+
+def _corpus_total(record: Mapping[str, Any], field: str) -> int | None:
+    """``field`` summed over every corpus the index holds; ``None`` while one has not counted it."""
+    values = [collection.get(field) for collection in record["collections"].values()]
+    return None if any(value is None for value in values) else sum(values)
+
+
 def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
     in_use = view.in_use
     reindex = view.reindex
@@ -802,13 +816,11 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
             if in_use is None
             else VectorIndexRecordResponse(
                 fingerprint=in_use["fingerprint"],
-                collection=in_use["collections"][MEMORY_CORPUS]["collection_name"],
+                collection=_named_collection(in_use)["collection_name"],
                 dimension=in_use["dimension"],
                 adopted=in_use["adopted"],
                 vector_count=(
-                    in_use["collections"][MEMORY_CORPUS]["vector_count"]
-                    if view.vector_count is None
-                    else view.vector_count
+                    (_corpus_total(in_use, "vector_count") or 0) if view.vector_count is None else view.vector_count
                 ),
                 activated_at=in_use["activated_at"],
                 profile=_recorded_profile(in_use),
@@ -822,8 +834,8 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
                 target=reindex["binding_slot"],
                 fingerprint=reindex["fingerprint"],
                 profile=_recorded_profile(reindex),
-                memories_total=reindex["collections"][MEMORY_CORPUS]["item_count"],
-                memories_indexed=reindex["collections"][MEMORY_CORPUS]["vector_count"],
+                memories_total=_corpus_total(reindex, "item_count"),
+                memories_indexed=_corpus_total(reindex, "vector_count") or 0,
                 started_at=reindex["started_at"],
                 finished_at=reindex["finished_at"],
                 error_code=_reindex_error_code(reindex, running=view.reindex_running),

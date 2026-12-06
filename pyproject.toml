@@ -96,18 +96,18 @@ target-version = "py312"
 [tool.importlinter]
 root_package = "apive"
 
-# The Memory module sits on top of the core (OSS ADR 0061): retrieval, pipeline,
-# llm, storage and the source-structure layer never import it, and each layer
-# imports only those below it. The source-structure layer, at the bottom, reads
-# a revision's Fragments, Reading index and Source Passages.
+# The core's layers (OSS ADR 0061, 0062): retrieval and pipeline sit on llm,
+# storage and the source-structure layer, and each layer imports only those
+# below it. The source-structure layer, at the bottom, reads a revision's
+# Fragments, Reading index and Source Passages. The Memory module is Cloud's and
+# is not part of this package.
 # ignore_imports lists the imports that broke this order when the contract was
 # introduced. Remove an entry when its import goes, and never add one for a new
 # import; an existing import that a new layer exposes is recorded with its reason.
 [[tool.importlinter.contracts]]
-name = "The core does not depend on the Memory module"
+name = "The core layers import only the layers below them"
 type = "layers"
 layers = [
-    "apive.memory",
     "apive.retrieval | apive.pipeline",
     "apive.llm",
     "apive.storage",
@@ -119,11 +119,7 @@ ignore_imports = [
     "apive.source_types.descriptor -> apive.genes.family",
     "apive.llm.batch_runner -> apive.pipeline.bounded_work",
     "apive.llm.bindings -> apive.source_secrets",
-    "apive.pipeline.claim_revision -> apive.memory.relation_classifier",
     "apive.pipeline.package_migration -> apive.runtime",
-    "apive.pipeline.reconciler -> apive.memory.refinement_verification",
-    "apive.pipeline.reconciler -> apive.memory.relation_classifier",
-    "apive.pipeline.support_relation_coordinator -> apive.memory.relation_classifier",
     "apive.storage.adapters.protocols -> apive.retrieval.query_plan",
     "apive.storage.adapters.sqlite.keyword -> apive.retrieval.metadata_text",
     "apive.storage.adapters.sqlite.keyword -> apive.retrieval.query_plan",

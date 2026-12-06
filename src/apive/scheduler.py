@@ -16,15 +16,12 @@ from apive.pipeline.device_acquisition import document_acquisition_job_payload
 from apive.runtime import SyncService
 from apive.storage.document_store import DocumentStore, LocalDocumentStore
 from apive.storage.source_cleanup import SourceArtifactCleanupService
-from apive.vector_index_errors import is_reindex_refusal
 
 if TYPE_CHECKING:
     from apive.storage.database import Database
 
 logger = logging.getLogger(__name__)
 
-EXPIRY_JOB_ID = "apive-retire-expired"
-INDEX_HEALTH_JOB_ID = "apive-index-health"
 SOURCE_SCHEDULE_SCAN_JOB_ID = "apive-source-schedule-scan"
 AGENT_RUNTIME_RETENTION_JOB_ID = "apive-agent-runtime-retention"
 ARTIFACT_CLEANUP_JOB_ID = "apive-artifact-cleanup"
@@ -50,37 +47,9 @@ class SyncScheduler:
 
     async def start(self) -> None:
         self.scheduler.start()
-        self._ensure_expiry_job()
-        self._ensure_index_health_job()
         self._ensure_source_schedule_scan_job()
         self._ensure_agent_runtime_retention_job()
         self._ensure_artifact_cleanup_job()
-
-    def _ensure_expiry_job(self) -> None:
-        if self.scheduler.get_job(EXPIRY_JOB_ID):
-            return
-        self.scheduler.add_job(
-            self._run_tracked,
-            trigger=CronTrigger(hour=0, minute=0, timezone="UTC"),
-            id=EXPIRY_JOB_ID,
-            args=(self._retire_expired_memories,),
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
-
-    def _ensure_index_health_job(self) -> None:
-        if self.scheduler.get_job(INDEX_HEALTH_JOB_ID):
-            return
-        self.scheduler.add_job(
-            self._run_tracked,
-            trigger=CronTrigger(hour=0, minute=30, timezone="UTC"),
-            id=INDEX_HEALTH_JOB_ID,
-            args=(self._check_index_health,),
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
 
     def _ensure_source_schedule_scan_job(self) -> None:
         if self.scheduler.get_job(SOURCE_SCHEDULE_SCAN_JOB_ID):
@@ -129,28 +98,6 @@ class SyncScheduler:
             return await operation()
         finally:
             self._running_jobs.discard(task)
-
-    async def _retire_expired_memories(self) -> None:
-        try:
-            retired_count = await self.sync_service.retire_expired_memories()
-        except Exception as exc:
-            if not is_reindex_refusal(exc):
-                raise
-            # No Memory changes while the vector index is rebuilt.
-            logger.info("Expired memories are retired by the next run: the vector index is being rebuilt")
-            return
-        if retired_count:
-            logger.info("Retired %d expired memories", retired_count)
-
-    async def _check_index_health(self) -> None:
-        report = await self.sync_service.check_memory_index_health()
-        if report.ok:
-            logger.info("Memory index health check passed")
-            return
-        issue_counts: dict[str, int] = {}
-        for issue in report.issues:
-            issue_counts[issue.kind] = issue_counts.get(issue.kind, 0) + 1
-        logger.error("Memory index health check found issues: %s", issue_counts)
 
     async def _sync_due_sources(self) -> None:
         # A due Source stays due while no generation model can be called, and

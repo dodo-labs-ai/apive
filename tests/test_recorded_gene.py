@@ -5,18 +5,13 @@ Acquisition ran elsewhere and left a record; the recorded Gene answers
 the artifacts from it, and interprets with the type's own code. A question
 the record cannot answer fails the run, not one Document.
 """
-
 from __future__ import annotations
-
 import asyncio
-import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
-
 import pytest
-
 from apive.genes.recorded import (
     AcquiredInput,
     AcquisitionRecordMismatch,
@@ -24,13 +19,15 @@ from apive.genes.recorded import (
 )
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
 from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.storage.database import Database
-from tests.test_document_absence import JIRA_CONFIG, SOURCE_ID, Workspace
-from tests.test_sync_bookkeeping import BlockingFetchGene, NoopMemoryEngine, _jira_raw_content
-
+from tests.test_document_absence import (
+    JIRA_CONFIG,
+    SOURCE_ID,
+)
+from tests.test_sync_bookkeeping import (
+    BlockingFetchGene,
+    _jira_raw_content,
+)
 UNREACHABLE = "a recorded Gene never reaches the provider"
-
-
 class JiraIssues(BlockingFetchGene):
     """The type's Gene: interpretation of its own, and acquisition that must never run."""
 
@@ -162,8 +159,6 @@ ARTIFACT = RawSourceArtifact(
     declared_size_bytes=4,
     locator={"attachment_id": "7"},
 )
-
-
 async def test_acquisition_is_answered_from_the_record_and_interpretation_is_the_types_own() -> None:
     first, second = _issue(1), _issue(2)
     record = MemoryRecord(
@@ -238,76 +233,7 @@ def test_the_recorded_gene_replaces_acquisition_only() -> None:
     }
 
 
-@pytest.fixture
-async def workspace(tmp_path):
-    database = Database(str(tmp_path / "recorded.db"))
-    await database.connect()
-    NoopMemoryEngine.db = database
-    await database.upsert_source(
-        id=SOURCE_ID,
-        type="jira",
-        name="Jira",
-        config_json=json.dumps(JIRA_CONFIG),
-        access_policy="workspace",
-        owner_user_id="dev",
-    )
-    try:
-        yield Workspace(database)
-    finally:
-        NoopMemoryEngine.db = None
-        await database.close()
-
-
 def _listing(*numbers: int) -> ScopeListing:
     return ScopeListing(kind=ScopeListingKind.QUERY, doc_ids=frozenset(f"jira-{number}" for number in numbers))
 
 
-async def test_a_recorded_run_commits_each_item_as_its_fetch_left_it(workspace) -> None:
-    record = MemoryRecord(
-        discovered=[_issue(1), _issue(2)],
-        listing=_listing(1, 2),
-        acquired=[_fetched(_issue(1)), _fetched(_issue(2))],
-    )
-
-    state = await workspace.sync(_recorded(record))
-
-    assert state.last_sync_status == "success", state.error_message
-    assert await workspace.held() == {"jira-1", "jira-2"}
-    stored = await workspace.db.get_source_unit_input(await workspace.unit_id("jira-1"))
-    assert stored is not None and stored.item.extra["comments_read"] == 2
-    assert record.closed is False
-
-
-async def test_a_run_fails_when_it_fetches_an_item_its_record_did_not_acquire(workspace) -> None:
-    record = MemoryRecord(discovered=[_issue(1), _issue(2)], listing=_listing(1, 2), acquired=[_fetched(_issue(1))])
-
-    state = await workspace.sync(_recorded(record))
-
-    assert state.last_sync_status == "failed"
-    assert "jira-2 was not acquired" in (state.error_message or "")
-    # The disagreement is the run's, so no Document is left in the failure ledger for it.
-    assert "jira-2" not in await workspace.ledger()
-
-
-async def test_a_run_fails_when_its_record_holds_no_listing(workspace) -> None:
-    record = MemoryRecord(discovered=[_issue(1)], acquired=[_fetched(_issue(1))])
-
-    state = await workspace.sync(_recorded(record))
-
-    assert state.last_sync_status == "failed"
-    assert state.absence_check_skipped_reason is None
-    assert "no listing" in (state.error_message or "")
-
-
-async def test_a_run_fails_when_its_record_holds_no_answer_for_an_unlisted_document(workspace) -> None:
-    both = [_fetched(_issue(1)), _fetched(_issue(2))]
-    first = MemoryRecord(discovered=[_issue(1), _issue(2)], listing=_listing(1, 2), acquired=both)
-    assert (await workspace.sync(_recorded(first))).last_sync_status == "success"
-
-    # jira-2 left the query, and the record has no confirmation answer for it.
-    state = await workspace.sync(_recorded(MemoryRecord(discovered=[], listing=_listing(1), acquired=both)))
-
-    assert state.last_sync_status == "failed"
-    assert state.absence_check_skipped_reason is None
-    assert "no absence answer for jira-2" in (state.error_message or "")
-    assert await workspace.held() == {"jira-1", "jira-2"}

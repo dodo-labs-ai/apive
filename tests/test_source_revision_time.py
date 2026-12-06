@@ -1,40 +1,37 @@
 """Each Observation Revision records the source's own time for its content (design 0.9)."""
-
 from __future__ import annotations
-
 import json
 import os
 import subprocess
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-
 import httpx
 import pytest
 import pytest_asyncio
-
-from apive.genes.github_repo_gene import LAST_COMMIT_AT_KEY, GitHubRepoGene
 from apive.genes.jira_gene import JiraGene
 from apive.genes.teams_client import TeamsChatClient
 from apive.genes.teams_gene import TeamsGene
-from tests.conversation_fixture import teams_unit_payload
-from tests.test_documentation_website_gene import SITE, Site, discovered, html, selected
+from tests.conversation_fixture import (
+    teams_unit_payload,
+)
+from tests.test_documentation_website_gene import (
+    SITE,
+    Site,
+    discovered,
+    html,
+    selected,
+)
 from apive.genes.local_markdown_gene import LocalMarkdownGene, _uncommitted_paths
 from apive.local_agent.teams_contract import MILLISECONDS_PER_SECOND
-from apive.memory.memory_relation import load_relation_subjects
-from apive.models import ContentItem, Memory, NormalizedContent, RawContent
+from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_artifacts import StoredSourceArtifact
-from apive.source_projection import AnchorKind, SourceAnchor
 from apive.storage.database import Database
-from tests.relation_evidence_fixture import primary_evidence_unit_fixture
-
 # The time Apive fetched or received the content; never a source time.
 SYNC_TIME = datetime(2026, 9, 26, 8, 0, tzinfo=timezone.utc)
 SOURCE_TIME = "2026-03-02T23:30:00-05:00"
 SOURCE_TIME_UTC = "2026-03-03T04:30:00+00:00"
-
-
 def _item(item_id: str = "doc-1", **extra) -> ContentItem:
     return ContentItem(
         item_id=item_id,
@@ -72,8 +69,6 @@ BODY_SOURCES = [
     ("local_markdown", "file_content", {"vault_id": "notes", "relative_path": "notes/a.md"}),
     ("extension_docs", "document_content", {}),
 ]
-
-
 @pytest.mark.parametrize(("source_type", "body_type", "extra"), BODY_SOURCES)
 def test_body_observation_takes_the_source_time_the_gene_reports(source_type, body_type, extra) -> None:
     projection = _project(source_type, _item(**extra), b"# Body", {"source_updated_at": SOURCE_TIME})
@@ -456,7 +451,6 @@ async def test_teams_window_time_is_its_latest_message_time() -> None:
     assert normalized.source_semantics["source_updated_at"] == "2026-07-30T11:30:00+00:00"
 
 
-
 async def test_a_documentation_pages_http_time_is_its_last_modified_header_and_never_the_fetch_time() -> None:
     site = Site(
         {
@@ -571,80 +565,3 @@ class _GitHubSubjectStore:
         return await self._db.get_current_source_observation_revisions(source_unit_id)
 
 
-@pytest.mark.asyncio
-async def test_a_github_file_commit_time_reaches_the_relation_classifier(db: Database) -> None:
-    # A GitHub file synced without a source time gave its Memories no Evidence
-    # time, so every `updates` involving them was recorded as `contradicts`.
-    await db.upsert_source(
-        id="src-gh",
-        type="github_repo",
-        name="Architecture",
-        config_json="{}",
-        access_policy="workspace",
-        owner_user_id="owner-1",
-    )
-    gene = GitHubRepoGene(
-        config={"repo_url": "https://github.example.test/payroll/architecture", "ref": "main"},
-        source_id="src-gh",
-    )
-    extra = {
-        "repo_url": "https://github.example.test/payroll/architecture",
-        "relative_path": "docs/payroll.md",
-        "repo_owner": "payroll",
-        "repo_name": "architecture",
-    }
-
-    async def sync(run_id: str, item_extra: dict, prior=None):
-        item = _item("github-payroll-md", **item_extra)
-        raw = RawContent(item=item, body=b"# Payroll\n\nPayroll runs on Fridays.", content_type="text/markdown")
-        normalized = await gene.normalize(raw)
-        projection = project_source_item(
-            source_id="src-gh",
-            source_type="github_repo",
-            run_id=run_id,
-            item=item,
-            raw=raw,
-            normalized=normalized,
-            **(prior or {}),
-        )
-        await db.record_source_projection(projection)
-        return projection
-
-    untimed = await sync("run-1", extra)
-    body = _revisions_by_type(untimed)["file_content"]
-    unit_id = untimed.source_units[0].id
-    fixture = primary_evidence_unit_fixture("mem-gh")
-    evidence_unit = replace(
-        fixture,
-        source_type="github_repo",
-        source_unit_id=unit_id,
-        items=(
-            replace(
-                fixture.items[0],
-                anchor=SourceAnchor(
-                    kind=AnchorKind.WHOLE_OBSERVATION,
-                    observation_id=body.observation_id,
-                    observation_revision_id=body.id,
-                ),
-            ),
-        ),
-    )
-    store = _GitHubSubjectStore(db, {"mem-gh": (evidence_unit,)})
-    memory = Memory(id="mem-gh", memory_type="fact", content="Payroll runs on Fridays.", content_hash="hash")
-
-    before = (await load_relation_subjects(store, (memory,)))["mem-gh"]
-    await sync(
-        "run-2",
-        {**extra, LAST_COMMIT_AT_KEY: "2026-05-01T10:00:00+00:00"},
-        prior={
-            "prior_unit_revision": untimed.source_unit_revisions[0],
-            "prior_observation_revisions": {
-                revision.observation_id: revision for revision in untimed.observation_revisions
-            },
-        },
-    )
-    after = (await load_relation_subjects(store, (memory,)))["mem-gh"]
-
-    assert before.evidence_time is None
-    # The next sync records the commit time on the same revision; the Evidence stays anchored.
-    assert after.evidence_time == "2026-05-01T10:00:00+00:00"

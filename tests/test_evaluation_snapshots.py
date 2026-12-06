@@ -1,12 +1,11 @@
-"""Every registered source type keeps a quality snapshot that its own code still reads.
+"""Every registered source type keeps an evaluation snapshot that its own code still reads.
 
-The public quality cohort (``scripts/compose_smoke.sh --quality``) syncs one
-Source per source type from ``evals/quality/quick/snapshots/<source_type>``,
-revision 1 and then revision 2, so a change to how a type is read is gated by
-a model run like Markdown's. These tests keep that cohort complete: a
-registered type without a snapshot fails here, and so does a snapshot its
-type no longer normalizes and projects, read through the same recorded Gene or
-snapshot provider the cohort replays it with.
+A quality evaluation syncs one Source per source type from its snapshot,
+revision 1 and then revision 2, through the replay in
+:mod:`apive.evals.source_snapshots`. These tests keep the snapshots complete:
+a registered type without one fails here, and so does a snapshot its type no
+longer normalizes and projects, read through the same recorded Gene or
+snapshot provider the replay uses.
 """
 
 from __future__ import annotations
@@ -35,10 +34,8 @@ from apive.source_structure.evidence_fragments import build_revision_fragment_in
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_projection import SourceProjection
 from apive.source_types import SourceTypeDescriptor, registered_source_types
-from tests.test_compose_smoke import smoke
 
-QUICK = Path(__file__).resolve().parents[1] / "evals" / "quality" / "quick"
-SNAPSHOTS = QUICK / "snapshots"
+SNAPSHOTS = Path(__file__).resolve().parent / "fixtures" / "evaluation_snapshots"
 SOURCE_FILE = "source.json"
 REPLAYED_AT = datetime(2026, 10, 30, 12, tzinfo=timezone.utc)
 DESCRIPTORS = registered_source_types()
@@ -53,29 +50,29 @@ def _missing_snapshot(descriptor: SourceTypeDescriptor, problem: str) -> str:
         if other.family is descriptor.family and other.source_type != descriptor.source_type
         and (SNAPSHOTS / other.source_type).is_dir()
     ]
-    example = f"copy evals/quality/quick/snapshots/{examples[0]}/ and replace its content" if examples else (
-        "see CONTRIBUTING.md, 'Quality snapshots'"
+    example = f"copy tests/fixtures/evaluation_snapshots/{examples[0]}/ and replace its content" if examples else (
+        "see the docstring of apive.evals.source_snapshots"
     )
     return (
-        f"source type {descriptor.source_type!r} {problem}: add evals/quality/quick/snapshots/"
+        f"source type {descriptor.source_type!r} {problem}: add tests/fixtures/evaluation_snapshots/"
         f"{descriptor.source_type}/ with {SOURCE_FILE} and at least one item with revisions 1 and 2 "
-        f"({example}), then add its cases to evals/quality/quick/cohort.json"
+        f"({example})"
     )
 
 
 def _set_problem(source_type: str) -> str | None:
     set_dir = SNAPSHOTS / source_type
     if not set_dir.is_dir():
-        return "has no quality snapshot"
+        return "has no evaluation snapshot"
     if not (set_dir / SOURCE_FILE).is_file():
-        return f"has a quality snapshot without {SOURCE_FILE}"
+        return f"has an evaluation snapshot without {SOURCE_FILE}"
     revisions = [[number for number, _ in revision_dirs(item_dir)] for item_dir in item_dirs(set_dir)]
     if not any(numbers[:2] == [1, 2] for numbers in revisions):
         return "has no snapshot item with revisions 1 and 2"
     return None
 
 
-def test_every_registered_source_type_has_a_quality_snapshot() -> None:
+def test_every_registered_source_type_has_an_evaluation_snapshot() -> None:
     problems = [
         _missing_snapshot(descriptor, problem)
         for descriptor in DESCRIPTORS
@@ -247,85 +244,3 @@ async def test_a_source_type_snapshot_normalizes_and_projects_in_every_revision(
             current[key] = projection
         previous = {**previous, **current}
     assert revised, f"no item of the {source_type} snapshot changes in revision 2, so no Support case can pin it"
-
-
-def _item_keys(descriptor: SourceTypeDescriptor) -> dict[str, Path]:
-    """Each item directory of a set, by the item id or conversation id it holds."""
-
-    keys = {}
-    for item_dir in item_dirs(SNAPSHOTS / descriptor.source_type):
-        spec = json.loads((revision_dirs(item_dir)[0][1] / "item.json").read_text(encoding="utf-8"))
-        key = spec["item"]["item_id"] if "item" in spec else spec["conversation"]["conversation_id"]
-        keys[key] = item_dir
-    return keys
-
-
-async def _case_titles(descriptor: SourceTypeDescriptor) -> dict[str, set[str]]:
-    """The title of each item's Document at the set's last revision, as the cohort's cases name it.
-
-    A conversation item names each thread its messages form, with the time
-    replay gives its first message.
-    """
-
-    source_type = descriptor.source_type
-    revision = _revisions(source_type)[-1]
-    if descriptor.family is CollectionFamilyKind.DOCUMENT:
-        return {key: {item.title} for key, (item, _, _) in (await _document_projections(source_type, revision)).items()}
-    assert descriptor.conversation_provider is not None
-    titles: dict[str, set[str]] = {}
-    async with descriptor.conversation_provider.open(_config(source_type, revision)) as provider:
-        schema = provider.record_schema.qualified_name
-        for ref in (await provider.list_conversations()).conversations:
-            poll = await provider.poll(ref, Interval(start=REPLAYED_AT - timedelta(days=30)))
-            messages = sorted(poll.messages, key=lambda message: message.created_at)
-            for root in {message.thread_root_id for message in messages if message.thread_root_id}:
-                thread = [message for message in messages if root in (message.message_id, message.thread_root_id)]
-                unit = PlannedUnit(
-                    kind=UnitKind.THREAD, provider_key=f"snapshot-thread:{root}", conversation=ref.label,
-                    thread_root_id=root,
-                    members=tuple(
-                        Member(
-                            identity=MessageIdentity(ref.conversation_id, message.message_id),
-                            created_at=message.created_at, record=message.record,
-                            revision=record_revision(message.record), record_schema=schema,
-                        )
-                        for message in thread
-                    ),
-                )
-                titles.setdefault(ref.conversation_id, set()).add(unit_content_item(unit, source_id="src").title)
-    return titles
-
-
-@pytest.mark.parametrize("descriptor", DESCRIPTORS, ids=lambda descriptor: descriptor.source_type)
-async def test_every_snapshot_item_pins_its_cases_in_the_cohort(descriptor, monkeypatch) -> None:
-    """Each item pins a derivation case, each revised item a Support case, each named as replay titles it."""
-
-    source_type = descriptor.source_type
-    if _set_problem(source_type) is not None:
-        pytest.skip("the snapshot is missing; test_every_registered_source_type_has_a_quality_snapshot says what to add")
-    monkeypatch.setenv(SNAPSHOT_ROOT_VARIABLE, str(SNAPSHOTS))
-    cohort = json.loads((QUICK / "cohort.json").read_text(encoding="utf-8"))
-    titles = await _case_titles(descriptor)
-    named = {title for item_titles in titles.values() for title in item_titles}
-    replayed = {
-        list_name: [
-            smoke._replayed_title(case["title"], SNAPSHOTS / source_type, REPLAYED_AT.isoformat())
-            for case in cohort[list_name]
-            if case.get("snapshot") == source_type
-        ]
-        for list_name in ("cases", "support_cases")
-    }
-    assert set(replayed["cases"]) | set(replayed["support_cases"]) <= named, (
-        f"a {source_type} snapshot case names no Document of the set; its Documents are {sorted(named)}"
-    )
-    keys = _item_keys(descriptor)
-    assert set(titles) == set(keys), (
-        f"a {source_type} conversation item forms no thread for a case to name; give a message a reply"
-    )
-    revised = {key for key, item_dir in keys.items() if len(revision_dirs(item_dir)) > 1}
-    for key, item_titles in titles.items():
-        assert item_titles & set(replayed["cases"]), f"{source_type} item {key} has no derivation case in cohort.json"
-        if key in revised:
-            assert item_titles & set(replayed["support_cases"]), (
-                f"{source_type} item {key} has a second revision and no Support case in cohort.json"
-            )

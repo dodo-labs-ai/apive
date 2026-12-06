@@ -1,15 +1,11 @@
 """Compact transport retains exact Support coverage and evidence authority."""
-
-from tests.evidence_display_fixture import evidence_displays
+from tests.evidence_display_fixture import (
+    evidence_displays,
+)
 import json
-from types import SimpleNamespace
-
 import pytest
 from pydantic import ValidationError
-
 from apive.llm.structured import SupportAssessmentWireResponse
-from apive.pipeline.support_wire import SupportWireAliases
-
 SUPPORTED = {
     'work_id': 'WRK-0001', 'status': 'supported', 'primary_ref': 'PRM-0002',
     'required_refs': ['REQ-0003'],
@@ -18,15 +14,6 @@ CONTINUE = {
     'work_id': 'WRK-0001', 'status': 'continue',
     'witness_delta': {'support_witness_refs': ['PRM-0002'], 'opposing_witness_refs': ['REQ-0003']},
 }
-
-
-def wire():
-    return SupportWireAliases(SimpleNamespace(fragments=[
-        SimpleNamespace(reference='p000002', primary_eligible=True),
-        SimpleNamespace(reference='r000003', primary_eligible=False),
-    ]), [], {'w000001': 'WRK-0001'})
-
-
 def row_schema():
     schema = SupportAssessmentWireResponse.model_json_schema()
     assert schema['properties']['results']['items'] == {'$ref': '#/$defs/SupportAssessmentWireRow'}
@@ -42,40 +29,6 @@ def test_every_status_answers_in_one_flat_row():
     assert row['additionalProperties'] is False
     with pytest.raises(ValidationError):
         SupportAssessmentWireResponse.model_validate({'results': [{**SUPPORTED, 'reason': 'A long explanation'}]})
-
-
-def test_supported_row_decodes_to_canonical_refs():
-    row = wire().decode(SupportAssessmentWireResponse.model_validate({'results': [SUPPORTED]})).results[0]
-    assert row.work_id == 'w000001' and row.primary_ref == 'p000002'
-    assert row.required_refs == ['r000003']
-
-
-def test_continue_row_decodes_its_witness_delta():
-    row = wire().decode(SupportAssessmentWireResponse.model_validate({'results': [CONTINUE]})).results[0]
-    assert row.witness_delta.support_witness_refs == ['p000002']
-    assert row.witness_delta.opposing_witness_refs == ['r000003']
-
-
-@pytest.mark.parametrize('row, field', [
-    ({**SUPPORTED, 'evidence_displays': None}, 'evidence_displays'),
-    ({**SUPPORTED, 'witness_delta': CONTINUE['witness_delta']}, 'witness_delta'),
-    ({**SUPPORTED, 'evidence_displays': evidence_displays('PRM-0002')}, 'evidence_displays'),
-    ({**CONTINUE, 'witness_delta': None}, 'witness_delta'),
-    ({**CONTINUE, 'primary_ref': 'PRM-0002'}, 'primary_ref'),
-    ({'work_id': 'WRK-0001', 'status': 'unsupported', 'required_refs': []}, 'required_refs'),
-])
-def test_status_rules_reject_only_the_row_that_breaks_them(row, field):
-    aliases = SupportWireAliases(SimpleNamespace(fragments=[
-        SimpleNamespace(reference='p000002', primary_eligible=True),
-        SimpleNamespace(reference='r000003', primary_eligible=False),
-    ]), [], {'w000001': 'WRK-0001', 'w000002': 'WRK-0002'})
-    response = SupportAssessmentWireResponse.model_validate({'results': [
-        row, {'work_id': 'WRK-0002', 'status': 'unsupported'},
-    ]})
-    (bad, error), (good, decoded) = aliases.decode_rows(response)
-    assert (bad, error.code.value, error.location) == ('w000001', 'invalid_selection', 'results[0]')
-    assert field in str(error)
-    assert good == 'w000002' and decoded.status == 'unsupported'
 
 
 def test_strict_transport_requires_every_row_field():
@@ -114,42 +67,6 @@ async def test_live_client_contract_uses_compact_schema_and_rejects_truncated_js
         await client.evaluate_revision_work('fixture', response_format=SupportAssessmentWireResponse)
 
 
-@pytest.mark.asyncio
-async def test_correction_log_names_the_rule_class_without_source_content(caplog):
-    from apive.pipeline.revision_work import RevisionWorkExecutor
-    from tests.test_revision_work import CHANGED, Client, Store, work_items
-    class WrongRef(Client):
-        def judge(self, prompt):
-            results = super().judge(prompt)
-            results[0]['primary_ref'] = 'PRM-9999'
-            results[0]['evidence_displays'] = evidence_displays('PRM-9999', results[0]['required_refs'])
-            return results
-    executor = RevisionWorkExecutor(client=WrongRef(limit=50000), model='gpt-4o', store=Store(), derivation_id='root')
-    [result] = (await executor.assess_many(work_items(CHANGED))).values()
-    assert result.unresolved == 'invalid_response'
-    records = [r.message for r in caplog.records if r.message.startswith('llm_batch_rows_rejected')]
-    assert len(records) == 1
-    assert all('FragmentSelectionError' in r and 'rejected=1' in r for r in records)
-    assert all('reviewers' not in r and 'PRM-9999' not in r for r in records)
-
-
-@pytest.mark.asyncio
-async def test_pipeline_reuses_the_compact_wire_result_and_decodes_it_again():
-    from apive.pipeline.revision_work import RevisionWorkExecutor
-    from tests.test_revision_work import CHANGED, Client, Store, work_items
-    client, store = Client(limit=50000), Store()
-    items = work_items(CHANGED, 2)
-    first = RevisionWorkExecutor(client=client, model='openai/gpt-4o', store=store, derivation_id='root')
-    assert all(r.supported for r in (await first.assess_many(items)).values())
-    second = RevisionWorkExecutor(client=client, model='openai/gpt-4o', store=store, derivation_id='root')
-    reused = await second.assess_many(items)
-    assert all(r.supported and r.memory is not None for r in reused.values())
-    # Both the Change Impact request and the reading request are reused without a call.
-    assert len(client.impact_prompts) == 1 and len(client.prompts) == 1 and second.reused == 2
-    work = next(w for w in store.works.values() if w.kind == 'support_assess')
-    assert all('reason' not in r and r['work_id'].startswith('WRK-') for r in work.result['results'])
-
-
 def _object_unions(schema):
     """Paths of every anyOf or oneOf that offers more than one object shape."""
     defs = schema.get('$defs', {})
@@ -186,3 +103,5 @@ def test_no_response_schema_asks_a_provider_to_choose_between_object_shapes():
     assert {model.__name__: _object_unions(model.model_json_schema()) for model in responses} == {
         model.__name__: [] for model in responses
     }
+
+

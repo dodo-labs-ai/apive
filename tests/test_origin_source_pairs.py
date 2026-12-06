@@ -1,15 +1,9 @@
 """Storage-layer batched lookup of each memory's source triples, used to pick the
 leading source glyph in the admin UI without an N+1 query."""
-
 from datetime import datetime, timezone
-
 import pytest
-
 from apive.models import Memory, content_hash
-from apive.server.memory_api import _pick_origin_source_type
 from apive.storage.database import Database
-
-
 @pytest.fixture
 async def db(tmp_path):
     database = Database(str(tmp_path / "origin-source.db"))
@@ -68,51 +62,3 @@ async def test_empty_input_returns_empty_map(db: Database):
     assert await db.get_origin_source_pairs([]) == {}
 
 
-async def test_groups_pairs_oldest_first_and_omits_sourceless(db: Database):
-    for mem_id in ("mem-a", "mem-b", "mem-c"):
-        await db.insert_memory(_memory(mem_id))
-    # mem-a's corroborated jira source is added before its extracted confluence one.
-    await _add_source(db, "mem-a", "doc-jira", "jira", "corroborated", "2026-01-01T00:00:00")
-    await _add_source(db, "mem-a", "doc-conf", "confluence", "extracted", "2026-01-02T00:00:00")
-    # mem-b has one source; mem-c has none.
-    await _add_source(db, "mem-b", "doc-teams", "teams", "corroborated", "2026-01-01T00:00:00")
-
-    pairs = await db.get_origin_source_pairs(["mem-a", "mem-b", "mem-c"])
-
-    # Each triple is (source_type, support_kind, client). A configured Source's docs have client=None.
-    assert pairs["mem-a"] == [
-        ("jira", "corroborated", None),
-        ("confluence", "extracted", None),
-    ]
-    assert pairs["mem-b"] == [("teams", "corroborated", None)]
-    assert "mem-c" not in pairs
-
-    # The extracted origin wins even though it was attached later.
-    source_type_a, client_a = _pick_origin_source_type(pairs["mem-a"])
-    assert source_type_a == "confluence"
-    assert client_a is None
-
-    source_type_b, client_b = _pick_origin_source_type(pairs["mem-b"])
-    assert source_type_b == "teams"
-    assert client_b is None
-
-
-async def test_client_is_returned_for_documents_a_client_wrote(db: Database):
-    """Client from documents.client is included in the triple, as for a Memory create_memory wrote."""
-    await db.insert_memory(_memory("mem-codex"))
-    await _add_source(
-        db,
-        "mem-codex",
-        "doc-user-memory",
-        "user_memory",
-        "extracted",
-        "2026-01-01T00:00:00",
-        client="codex",
-    )
-
-    pairs = await db.get_origin_source_pairs(["mem-codex"])
-
-    assert pairs["mem-codex"] == [("user_memory", "extracted", "codex")]
-    source_type, client = _pick_origin_source_type(pairs["mem-codex"])
-    assert source_type == "user_memory"
-    assert client == "codex"

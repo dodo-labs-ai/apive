@@ -1,73 +1,29 @@
 """The decision model setting and the registry of Decision tasks that passed their evaluation."""
-
 from __future__ import annotations
-
 from dataclasses import dataclass, field
 from types import MappingProxyType, SimpleNamespace
-
 import pytest
-
 from apive.config import AppConfig
 from apive.llm import decision_model
 from apive.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, decision_task_model
 from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
-from apive.memory import engine
-from apive.memory.memory_relation import (
-    MEMORY_RELATION_CLASSIFIER_VERSION,
-    MEMORY_RELATION_TASK,
-    StructuredMemoryRelationClassifier,
-)
-from apive.memory.entity_resolver import (
-    ENTITY_ADJUDICATION_CONTRACT,
-    ENTITY_ADJUDICATION_TASK,
-    EntityResolutionContext,
-    EntityResolver,
-)
-from apive.memory.engine import _lifecycle_decision_task_models, _source_lifecycle_operation_input_hash
-from apive.models import Entity
-from apive.memory.refinement_verification import REFINEMENT_VERIFICATION_TASK
-from apive.memory.relation_classifier import (
-    MEMORY_PAIR_REVIEW_CONTRACT,
-    PAIR_REVIEW_TASK,
-    StructuredMemoryPairClassifier,
-)
-from apive.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, CHANGE_IMPACT_TASK, RevisionWorkExecutor
 from apive.runtime import DefaultRuntimeProvider, resolve_models
-from tests.test_change_impact import ImpactClient, cohort, impact_works
-from tests.test_memory_relation_classifier import _Client as RelationClient
-from tests.test_memory_relation_classifier import _pairs
-from tests.test_entity_resolver import _SCOPE, EntityClient, FakeEntityStore, _match_first_candidate
-from tests.test_revision_work import Store
-from tests.embedding_fixture import fixed_vector_embedding
-
+from tests.test_memory_relation_classifier import (
+    _Client as RelationClient,
+)
+from tests.test_entity_resolver import (
+    EntityClient,
+)
 MAIN_MODEL = "gateway/main-model"
 DECISION_MODEL = "gateway/decision-model"
 TASK = DecisionTask("fixture_task", "fixture-task-v2")
 OLD_CONTRACT_VERSION = "fixture-task-v1"
-
-
 def register(monkeypatch, entries: dict[str, str]) -> None:
     monkeypatch.setattr(decision_model, "EVALUATED_DECISION_TASKS", MappingProxyType(entries))
 
 
 def test_no_task_has_passed_its_decision_evaluation() -> None:
     assert dict(EVALUATED_DECISION_TASKS) == {}
-
-
-def test_every_decision_task_carries_its_current_contract_version() -> None:
-    tasks = (
-        CHANGE_IMPACT_TASK,
-        PAIR_REVIEW_TASK,
-        MEMORY_RELATION_TASK,
-        ENTITY_ADJUDICATION_TASK,
-    )
-    assert [task.contract_version for task in tasks] == [
-        CHANGE_IMPACT_CONTRACT,
-        MEMORY_PAIR_REVIEW_CONTRACT,
-        MEMORY_RELATION_CLASSIFIER_VERSION,
-        ENTITY_ADJUDICATION_CONTRACT,
-    ]
-    assert len({task.name for task in tasks}) == len(tasks)
 
 
 @pytest.mark.parametrize(
@@ -187,58 +143,6 @@ async def test_unset_decision_model_builds_a_client_that_runs_every_task_on_the_
     assert client.decision_model is None
 
 
-class DecisionImpactClient(ImpactClient):
-    """Records the model of every Change Impact call and capacity check."""
-
-    decision_model = DECISION_MODEL
-
-    def __init__(self):
-        super().__init__()
-        self.fit_models = []
-        self.impact_models = []
-
-    def request_fits(self, prompt, **kwargs):
-        self.fit_models.append(kwargs.get("model"))
-        return super().request_fits(prompt, **kwargs)
-
-    async def evaluate_revision_work(self, prompt, *, response_format, **kwargs):
-        if "<change_impact>" in prompt:
-            self.impact_models.append(kwargs["model"])
-        return await super().evaluate_revision_work(prompt, response_format=response_format, **kwargs)
-
-
-def unaffected_cohort():
-    old = "# Plan\n\nAlder ships in October.\n"
-    new = old + "\n# Notes\n\nThe team reviewed dashboards.\n"
-    return cohort(old, new, {"w0": ("Alder ships in October.", ["Alder ships in October."])})
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("registered", "expected"),
-    [
-        pytest.param({}, MAIN_MODEL, id="unregistered"),
-        pytest.param({CHANGE_IMPACT_TASK.name: CHANGE_IMPACT_CONTRACT}, DECISION_MODEL, id="registered"),
-        pytest.param({CHANGE_IMPACT_TASK.name: "change-impact-v1"}, MAIN_MODEL, id="old-contract"),
-    ],
-)
-async def test_change_impact_records_the_model_that_answered_it(monkeypatch, registered, expected) -> None:
-    register(monkeypatch, registered)
-    client, store = DecisionImpactClient(), Store()
-
-    results = await RevisionWorkExecutor(
-        client=client, model=MAIN_MODEL, store=store, derivation_id="root",
-    ).assess_many(unaffected_cohort())
-
-    assert client.impact_models == [expected]
-    assert expected in client.fit_models
-    [work] = impact_works(store)
-    assert work.manifest["model"] == expected
-    assert work.manifest["budget"] == client.input_policy_identity_for(expected)
-    assert results["w0"].memory.support_validation["route"] == "change_impact"
-    assert results["w0"].memory.support_validation["model"] == expected
-
-
 @dataclass
 class DecisionRelationClient(RelationClient):
     decision_model: str = DECISION_MODEL
@@ -251,38 +155,6 @@ class DecisionRelationClient(RelationClient):
         return await super().classify_relation_candidates(prompt, model=model)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("registered", "expected"),
-    [
-        pytest.param({}, MAIN_MODEL, id="unregistered"),
-        pytest.param(
-            {MEMORY_RELATION_TASK.name: MEMORY_RELATION_CLASSIFIER_VERSION},
-            DECISION_MODEL,
-            id="registered",
-        ),
-    ],
-)
-async def test_memory_relations_run_on_the_model_their_registration_selects(
-    monkeypatch, registered, expected,
-) -> None:
-    register(monkeypatch, registered)
-    client = DecisionRelationClient()
-
-    await StructuredMemoryRelationClassifier(client=client, model=MAIN_MODEL).classify(_pairs(2))
-
-    assert client.models == [expected]
-
-
-def test_pair_review_is_registered_by_its_own_task_name(monkeypatch) -> None:
-    register(monkeypatch, {MEMORY_RELATION_TASK.name: MEMORY_RELATION_CLASSIFIER_VERSION})
-    client = SimpleNamespace(decision_model=DECISION_MODEL)
-    assert StructuredMemoryPairClassifier(client=client, model=MAIN_MODEL)._model == MAIN_MODEL
-
-    register(monkeypatch, {PAIR_REVIEW_TASK.name: MEMORY_PAIR_REVIEW_CONTRACT})
-    assert StructuredMemoryPairClassifier(client=client, model=MAIN_MODEL)._model == DECISION_MODEL
-
-
 @dataclass
 class DecisionEntityClient(EntityClient):
     decision_model: str = DECISION_MODEL
@@ -291,68 +163,6 @@ class DecisionEntityClient(EntityClient):
     async def validate_entity_batch(self, prompt, *, model):
         self.models.append(model)
         return await super().validate_entity_batch(prompt, model=model)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("registered", "expected"),
-    [
-        pytest.param({}, MAIN_MODEL, id="unregistered"),
-        pytest.param({ENTITY_ADJUDICATION_TASK.name: ENTITY_ADJUDICATION_CONTRACT}, DECISION_MODEL, id="registered"),
-    ],
-)
-async def test_entity_adjudication_runs_on_the_model_its_registration_selects(
-    monkeypatch, registered, expected,
-) -> None:
-    register(monkeypatch, registered)
-    candidate = Entity(id=1, canonical_name="payroll service", display_name="Payroll Service")
-    store = FakeEntityStore(EntityResolutionContext(
-        exact_matches={}, alias_matches={}, candidates={"pay service": (candidate,)},
-    ))
-    client = DecisionEntityClient(respond=_match_first_candidate)
-    resolver = EntityResolver(
-        store=store,  # type: ignore[arg-type]
-        embedding=fixed_vector_embedding([1.0, 0.0]),
-        structured_llm_client=client,
-        llm_model=MAIN_MODEL,
-    )
-
-    result = await resolver.resolve_many({"pay service": ()}, scope=_SCOPE)
-
-    assert client.models == [expected]
-    assert result.entity_id("pay service") == candidate.id
-
-
-def test_source_lifecycle_operation_identity_names_the_model_of_each_decision_task(monkeypatch) -> None:
-    client = SimpleNamespace(decision_model=DECISION_MODEL)
-
-    register(monkeypatch, {})
-    unregistered = _lifecycle_decision_task_models(client, MAIN_MODEL)
-    register(monkeypatch, {CHANGE_IMPACT_TASK.name: CHANGE_IMPACT_CONTRACT})
-    registered = _lifecycle_decision_task_models(client, MAIN_MODEL)
-
-    assert unregistered == {
-        CHANGE_IMPACT_TASK.name: MAIN_MODEL, PAIR_REVIEW_TASK.name: MAIN_MODEL,
-        REFINEMENT_VERIFICATION_TASK.name: MAIN_MODEL,
-    }
-    assert registered == {
-        CHANGE_IMPACT_TASK.name: DECISION_MODEL, PAIR_REVIEW_TASK.name: MAIN_MODEL,
-        REFINEMENT_VERIFICATION_TASK.name: MAIN_MODEL,
-    }
-    inputs = dict(
-        projection=SimpleNamespace(),
-        candidates=[],
-        incumbents=[],
-        support_hashes={},
-        update_mode="incremental",
-        changed_hunks=None,
-        update_plan_stats=None,
-        llm_model=MAIN_MODEL,
-    )
-    monkeypatch.setattr(engine, "source_derivation_projection_identity_hash", lambda _projection: "projection")
-    assert _source_lifecycle_operation_input_hash(
-        **inputs, decision_task_models=unregistered,
-    ) != _source_lifecycle_operation_input_hash(**inputs, decision_task_models=registered)
 
 
 def test_decision_model_capacity_resolves_for_its_own_route(monkeypatch) -> None:
@@ -411,3 +221,5 @@ async def test_decision_model_calls_use_their_own_schema_transport_and_report_th
     assert calls[0]["response_format"]["type"] == "json_schema"
     assert "response_format" not in calls[1]
     assert [item.model for item in telemetry] == [DECISION_MODEL, MAIN_MODEL]
+
+

@@ -13,17 +13,13 @@ import pytest
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
 import apive.pipeline.collection_family as collection_family_module
 from apive.pipeline.stored_document import StoredDocumentUnavailable, StoredDocumentUnavailableReason
-from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_item_failures import FailedItemRetry
 from apive.storage.database import Database
+from tests.recording_consumer_fixture import RecordingConsumer
 from tests.test_sync_bookkeeping import (
     BlockingFetchGene,
-    NoopMemoryEngine,
-    ProjectionFragmentRecordingExtractor,
-    RecordingDocumentDeleteMemoryStore,
     StubDocumentStore,
-    _OrderRecordingMemoryEngine,
     _skip_retry_delay,
 )
 
@@ -147,28 +143,17 @@ class UnlistedJiraProject(JiraProject):
 
 
 class Workspace:
+    """A Jira Source whose runs commit through a recording derivation consumer, or through none."""
+
     def __init__(self, db: Database, *, derives: bool = True) -> None:
         self.db = db
-        self.engine = _OrderRecordingMemoryEngine(defer=False)
-        self.derives = derives
+        self.consumer = RecordingConsumer(db) if derives else None
 
-    def orchestrator(self, extractor=None) -> GeneSyncOrchestrator:
-        doc_store = StubDocumentStore()
+    def orchestrator(self) -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
             db=self.db,
-            doc_store=doc_store,
-            derivation=(
-                MemoryDerivationConsumer(
-                    db=self.db,
-                    doc_store=doc_store,
-                    memory_extractor=extractor or ProjectionFragmentRecordingExtractor(),
-                    memory_engine=self.engine,
-                    memory_store=RecordingDocumentDeleteMemoryStore(self.db),
-                    max_concurrent=1,
-                )
-                if self.derives
-                else None
-            ),
+            doc_store=StubDocumentStore(),
+            derivation=self.consumer,
             max_concurrent=1,
             retry_sleep=_skip_retry_delay,
         )
@@ -179,11 +164,10 @@ class Workspace:
         *,
         force_full_sync: bool = False,
         retry: FailedItemRetry = FailedItemRetry.ALL,
-        extractor=None,
         excluded_scope_gene=None,
     ):
         """Sync as a person requests it."""
-        return await self.orchestrator(extractor).sync_gene(
+        return await self.orchestrator().sync_gene(
             gene=gene,
             source_name="Jira",
             source_id=SOURCE_ID,
@@ -221,13 +205,12 @@ class Workspace:
         return latest["absence_check_skipped_reason"]
 
     def tombstoned(self) -> list[str]:
-        return [doc_id for event, doc_id in self.engine.events if event == "tombstone"]
+        return list(self.consumer.removed)
 
 
 async def _open_workspace(tmp_path, *, derives: bool = True):
     database = Database(str(tmp_path / "absence.db"))
     await database.connect()
-    NoopMemoryEngine.db = database
     await database.upsert_source(
         id=SOURCE_ID,
         type="jira",
@@ -239,7 +222,6 @@ async def _open_workspace(tmp_path, *, derives: bool = True):
     try:
         yield Workspace(database, derives=derives)
     finally:
-        NoopMemoryEngine.db = None
         await database.close()
 
 
@@ -263,7 +245,8 @@ async def _rows(db: Database, sql: str, *params: object) -> list[tuple]:
 async def _synced(workspace: Workspace, gene: JiraProject) -> None:
     first = await workspace.sync(gene)
     assert first.last_sync_status == "success"
-    workspace.engine.events.clear()
+    workspace.consumer.removed.clear()
+    workspace.consumer.events.clear()
 
 
 @pytest.mark.asyncio
@@ -277,7 +260,7 @@ async def test_a_renamed_file_is_committed_then_its_old_unit_is_tombstoned_in_an
 
     assert state.last_sync_status == "success"
     assert repository.seen_since[-1] is not None
-    assert workspace.engine.events == [("commit", "jira-1"), ("tombstone", "jira-2")]
+    assert workspace.consumer.events == [("commit", "jira-1"), ("tombstone", "jira-2")]
     assert repository.confirmed == []
     assert await workspace.held() == {"jira-0", "jira-1"}
     assert await workspace.db.get_document("jira-2") is None
@@ -422,25 +405,9 @@ async def test_runs_where_nothing_changed_at_the_provider_remove_nothing(workspa
     assert await workspace.held() == {"jira-0", "jira-1"}
 
 
-class RaisingExtractor(ProjectionFragmentRecordingExtractor):
-    async def extract_projection_fragment_memories(self, catalog, **kwargs):
-        raise ValueError("extraction raised")
-
-
-class FailingCommitEngine(_OrderRecordingMemoryEngine):
-    def __init__(self, doc_id: str) -> None:
-        super().__init__(defer=False)
-        self.failing_doc_id = doc_id
-
-    async def prepare_and_commit_projected_lifecycle(self, **kwargs):
-        if kwargs["doc_id"] == self.failing_doc_id:
-            raise ValueError("lifecycle commit failed")
-        return await super().prepare_and_commit_projected_lifecycle(**kwargs)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("listing_kind", [ScopeListingKind.EXISTENCE, ScopeListingKind.QUERY])
-@pytest.mark.parametrize("stage", ["fetch", "normalize", "projection", "derivation", "lifecycle"])
+@pytest.mark.parametrize("stage", ["fetch", "normalize", "projection", "derivation"])
 async def test_a_failed_document_does_not_hold_back_the_removal_of_one_the_listing_left_out(
     workspace, monkeypatch, listing_kind, stage,
 ):
@@ -450,7 +417,6 @@ async def test_a_failed_document_does_not_hold_back_the_removal_of_one_the_listi
     # jira-1 was edited and fails at ``stage``; jira-2 was deleted.
     project.move_on(existing={0, 1}, changed={1})
     project.edited.add(1)
-    extractor = None
     if stage in {"fetch", "normalize"}:
         project.broken[1] = (stage, ValueError(f"{stage} failed"))
     elif stage == "projection":
@@ -462,11 +428,9 @@ async def test_a_failed_document_does_not_hold_back_the_removal_of_one_the_listi
             return await project_item(self, **kwargs)
 
         monkeypatch.setattr(GeneSyncOrchestrator, "_project_fetched_item", failing_projection)
-    elif stage == "derivation":
-        extractor = RaisingExtractor()
     else:
-        workspace.engine = FailingCommitEngine("jira-1")
-    state = await workspace.sync(project, extractor=extractor)
+        workspace.consumer.refuse.add("jira-1")
+    state = await workspace.sync(project)
 
     assert state.last_sync_status == "partial"
     assert {failed.doc_id for failed in state.failed_docs} == {"jira-1"}
@@ -574,7 +538,8 @@ async def test_an_existence_listing_removes_unlisted_units_and_settles_unlisted_
     folder.broken[2] = ("fetch", ValueError("file unreadable"))
     assert (await workspace.sync(folder)).last_sync_status == "partial"
     assert set(await workspace.ledger()) == {"jira-2"}
-    workspace.engine.events.clear()
+    workspace.consumer.removed.clear()
+    workspace.consumer.events.clear()
 
     # jira-1 and jira-2, which never became a Unit, left the folder.
     folder.move_on(existing={0})
@@ -673,24 +638,6 @@ async def test_a_predecessor_is_kept_until_its_renamed_item_commits(workspace):
     assert await workspace.held() == {"jira-0", "jira-1"}
     assert await workspace.unit_id("jira-1") == predecessor_unit_id
     assert await workspace.ledger() == {}
-
-
-@pytest.mark.asyncio
-async def test_a_renamed_item_whose_commit_is_still_deferred_keeps_its_predecessor(workspace):
-    repository = await _renamed_and_failed(workspace)
-    repository.broken.clear()
-    # jira-0 commits first; jira-1's commit then waits on a Unit outside this run.
-    repository.edited.add(0)
-    repository.changed.add(0)
-    workspace.engine = _OrderRecordingMemoryEngine(defer=True)
-    workspace.engine.external_blocker = True
-
-    state = await workspace.sync(repository)
-
-    assert state.docs_failed == 1
-    assert ("tombstone", "jira-2") not in workspace.engine.events
-    assert ("tombstone", "jira-3") in workspace.engine.events
-    assert "jira-2" in await workspace.held()
 
 
 @pytest.mark.asyncio
