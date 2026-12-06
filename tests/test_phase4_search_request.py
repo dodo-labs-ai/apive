@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from apive.server.admin_api import MemorySearchRequest, RecentMemoryListRequest
+from apive.server.admin_api import MemorySearchRequest
+from apive.server.memory_api import RecentMemoryListRequest
 
 ADMIN_SEARCH_REQUEST_FIXTURE = (
     Path(__file__).resolve().parents[1]

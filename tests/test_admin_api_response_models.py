@@ -14,11 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
 
 from apive.server.admin_api import (
-    EntityAliasAddedResponse,
-    EntityAliasListResponse,
-    EntityMergeResponse,
     LocalCollectionReceiptResponse,
-    OkResponse,
     SourceAccessTransitionOperationResponse,
     SourceAccessTransitionQueuedResponse,
     SourceAccessTransitionResponse,
@@ -29,6 +25,12 @@ from apive.server.admin_api import (
     SourceSyncRunReceiptResponse,
     SourceSyncRunStateResponse,
     SourceUpdatedResponse,
+)
+from apive.server.memory_api import (
+    EntityAliasAddedResponse,
+    EntityAliasListResponse,
+    EntityMergeResponse,
+    OkResponse,
 )
 from tests.test_source_authority_api import _app, _confluence_payload, _connect_database, _teams_payload
 from tests.test_startup_runtime import TEST_SOURCE_KEY

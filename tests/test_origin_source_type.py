@@ -6,7 +6,7 @@ attached source. Pairs are (source_type, support_kind, client), ordered oldest-f
 The function returns (source_type, client).
 """
 
-from apive.server.admin_api import _pick_origin_source_type
+from apive.server.memory_api import _pick_origin_source_type
 
 
 def test_no_sources_has_no_origin():

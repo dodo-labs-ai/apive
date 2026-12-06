@@ -5,7 +5,7 @@ from __future__ import annotations
 
 def test_memory_response_exposes_visibility_not_scope():
     from apive.models import Memory, Visibility, content_hash
-    from apive.server.admin_api import _memory_to_response
+    from apive.server.memory_api import _memory_to_response
 
     memory = Memory(
         id="mem-api",
