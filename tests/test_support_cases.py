@@ -12,14 +12,16 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.evals.offline_evaluation import (
-    AcceptedGroundTruthRevision,
-    AgentEvaluationCaseKind,
-    AgentEvaluationRole,
     DeterministicCheckLabel,
     OfflineAgentEvaluation,
     PinnedSupportInput,
     SourceUnitSupportReplayExecutor,
     deterministic_checks,
+)
+from apive.storage.memory_records.evaluation import (
+    AcceptedGroundTruthRevision,
+    AgentEvaluationCaseKind,
+    AgentEvaluationRole,
 )
 from apive.evals.source_unit_support_cases import SupportCaseRequest, seed_source_unit_support_cases
 from apive.derivation_work import DerivationWork

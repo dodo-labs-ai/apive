@@ -9,14 +9,16 @@ import pytest
 
 from apive.config import AppConfig
 from apive.evals.offline_evaluation import (
-    AgentEvaluationCase,
-    AgentEvaluationCaseKind,
-    AgentEvaluationPopulation,
-    AgentEvaluationRole,
     OfflineAgentEvaluation,
     SourceUnitDerivationReplayExecutor,
     deterministic_checks,
     run_verdict,
+)
+from apive.storage.memory_records.evaluation import (
+    AgentEvaluationCase,
+    AgentEvaluationCaseKind,
+    AgentEvaluationPopulation,
+    AgentEvaluationRole,
 )
 from apive.evals.offline_run import render_report_markdown, report_verdict, wait_for_report
 from apive.evals.source_unit_derivation_cases import (

@@ -12,12 +12,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Mapping
 
 from apive.evals.offline_evaluation import (
-    AgentEvaluationCaseKind,
     AgentEvaluationAnnotationTask,
-    ExternalAnnotationTask,
-    ExternalAnnotationTaskState,
     OfflineAgentEvaluation,
     OfflineEvaluationStore,
+)
+from apive.storage.memory_records.evaluation import (
+    AgentEvaluationCaseKind,
+    ExternalAnnotationTask,
+    ExternalAnnotationTaskState,
 )
 
 

@@ -8,12 +8,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from apive.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import OfflineAgentEvaluation, OfflineEvaluationStore
+from apive.storage.memory_records.evaluation import (
     AgentEvaluationRun,
     AgentEvaluationRunExecution,
     AgentEvaluationRunStatus,
-    OfflineAgentEvaluation,
-    OfflineEvaluationStore,
 )
 
 

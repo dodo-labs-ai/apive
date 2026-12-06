@@ -131,7 +131,6 @@ ignore_imports = [
     "apive.storage.adapters.sqlite.keyword -> apive.retrieval.query_plan",
     "apive.storage.adapters.sqlite.vector -> apive.retrieval.vector_index",
     "apive.storage.adapters.sqlite.vector -> apive.retrieval.vector_metadata",
-    "apive.storage.database -> apive.evals.offline_evaluation",
     "apive.storage.database -> apive.llm.bindings",
     "apive.storage.database -> apive.local_agent.document_acquisition",
     "apive.storage.database -> apive.local_agent.source_contract",

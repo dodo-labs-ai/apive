@@ -31,12 +31,12 @@ from datetime import date
 from enum import Enum
 
 from apive.derivation_work import payload_hash
-from apive.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import OfflineAgentEvaluation
+from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,
     AgentEvaluationCohortItem,
     AgentEvaluationPopulation,
     AgentEvaluationRole,
-    OfflineAgentEvaluation,
 )
 from apive.evals.source_unit_derivation_cases import (
     DerivationCaseRequest,

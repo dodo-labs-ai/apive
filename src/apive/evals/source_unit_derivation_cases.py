@@ -25,12 +25,12 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
-from apive.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import OfflineAgentEvaluation
+from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,
     AgentEvaluationCohortItem,
     AgentEvaluationPopulation,
     AgentEvaluationRole,
-    OfflineAgentEvaluation,
 )
 from apive.models import DocumentRecord
 from apive.storage.memory_records.source_derivation import (

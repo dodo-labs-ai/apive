@@ -12,12 +12,11 @@ from apive.evals.memory_relation_cases import (
     seed_memory_relation_cases,
 )
 from apive.evals.offline_evaluation import (
-    AgentEvaluationCaseKind,
-    AgentEvaluationPopulation,
     MemoryRelationReplayExecutor,
     OfflineAgentEvaluation,
     relation_label_metrics,
 )
+from apive.storage.memory_records.evaluation import AgentEvaluationCaseKind, AgentEvaluationPopulation
 from apive.llm.structured import RelationCandidateResponse
 from apive.storage.memory_records.cross_source_review import CROSS_SOURCE_CONFLICT_REVIEW_KIND
 from apive.memory.memory_relation import MEMORY_RELATION_CLASSIFIER_VERSION

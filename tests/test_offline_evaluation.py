@@ -13,12 +13,6 @@ from apive.evals.external_annotation import (
     LangfuseAnnotationBinding,
 )
 from apive.evals.offline_evaluation import (
-    AgentEvaluationCase,
-    AgentEvaluationCaseKind,
-    AgentEvaluationCohortItem,
-    AgentEvaluationPopulation,
-    AgentEvaluationRole,
-    ExternalAnnotationTaskState,
     OfflineAgentEvaluation,
     SEMANTIC_JUDGE_PROMPT_HASH,
     SemanticJudgeDecision,
@@ -26,6 +20,14 @@ from apive.evals.offline_evaluation import (
     SemanticJudgeSpec,
     SourceUnitDerivationReplayExecutor,
     StructuredOfflineSemanticJudge,
+)
+from apive.storage.memory_records.evaluation import (
+    AgentEvaluationCase,
+    AgentEvaluationCaseKind,
+    AgentEvaluationCohortItem,
+    AgentEvaluationPopulation,
+    AgentEvaluationRole,
+    ExternalAnnotationTaskState,
 )
 from apive.models import ContentItem, DocumentRecord, NormalizedContent, RawContent
 from apive.storage.memory_records.extraction import MemoryExtractionResult, RawMemory

@@ -8,8 +8,6 @@ from typing import Any, cast
 from apive.config import AppConfig
 from apive.evals.expectation_judge import ExpectationJudgeSpec, StructuredExpectationJudge
 from apive.evals.offline_evaluation import (
-    AgentEvaluationCaseKind,
-    AgentEvaluationRun,
     MemoryRelationGroupReplayExecutor,
     MemoryRelationReplayExecutor,
     OfflineAgentEvaluation,
@@ -19,6 +17,7 @@ from apive.evals.offline_evaluation import (
     SourceUnitSupportReplayExecutor,
     StructuredOfflineSemanticJudge,
 )
+from apive.storage.memory_records.evaluation import AgentEvaluationCaseKind, AgentEvaluationRun
 from apive.llm.bindings import ModelBinding, build_binding, compile_binding
 from apive.llm.providers import AuthStrategy, ModelConfigError
 from apive.runtime import ResolvedModels, RuntimeProvider, generation_token_limits, resolve_models

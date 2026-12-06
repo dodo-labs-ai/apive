@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from apive.config import AppConfig
-from apive.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import OfflineAgentEvaluation, OfflineArtifactUnavailable
+from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,
     AgentEvaluationCohortItem,
     AgentEvaluationExecutionState,
@@ -15,8 +16,6 @@ from apive.evals.offline_evaluation import (
     AgentEvaluationRole,
     AgentEvaluationResultStatus,
     AgentEvaluationRunStatus,
-    OfflineAgentEvaluation,
-    OfflineArtifactUnavailable,
 )
 from apive.evals.external_annotation import (
     ImportedAnnotation,

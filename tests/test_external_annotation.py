@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from apive.evals.external_annotation import LangfuseAnnotationAdapter
-from apive.evals.offline_evaluation import (
-    AgentEvaluationAnnotationTask,
+from apive.evals.offline_evaluation import AgentEvaluationAnnotationTask
+from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,
     ExternalAnnotationTask,
     ExternalAnnotationTaskState,
