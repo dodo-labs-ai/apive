@@ -1,4 +1,5 @@
-"""The admin API routes of the Memory module: Memories, Relations, Relation discovery, Reviews and Entities.
+"""The admin API routes of the Memory module: Memories, Relations, Relation discovery, Reviews, Entities
+and the offline agent evaluation (``apive.server.memory_evaluation_api``).
 
 ``build_memory_routers`` is a router factory that ``create_admin_app`` calls
 with the app's dependencies (OSS ADR 0062). The shared search route,
@@ -151,6 +152,7 @@ from apive.server.admin_api import (
     resolve_request_workspace_role,
 )
 from apive.server.extensions import AdminRouterDeps
+from apive.server.memory_evaluation_api import build_memory_evaluation_router
 
 logger = logging.getLogger(__name__)
 
@@ -3348,4 +3350,10 @@ def build_memory_routers(deps: AdminRouterDeps) -> list[APIRouter]:
                 )
         return _manifest_response("apply", results)
 
-    return [memory_router, relation_discovery_router, review_router, entity_router]
+    return [
+        memory_router,
+        relation_discovery_router,
+        review_router,
+        entity_router,
+        build_memory_evaluation_router(deps),
+    ]
