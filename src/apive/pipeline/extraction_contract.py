@@ -1,4 +1,8 @@
-"""Canonical semantic contract shared by Memory extraction entrypoints."""
+"""Canonical semantic contract shared by Memory extraction entrypoints.
+
+A change to these rules takes a new ``PROJECTION_EXTRACTION_CONTRACT_VERSION``
+in ``apive.storage.memory_records.extraction``.
+"""
 
 from __future__ import annotations
 

@@ -102,9 +102,9 @@ from apive.models import (
     slugify,
     source_artifact_cleanup_task_id,
 )
-from apive.storage.memory_records.extraction import MemoryExtractionResult
 
 from apive.evidence_role import EvidenceRole
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.storage.memory_records.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
     ActiveSupportEvidence,

@@ -6,7 +6,6 @@ The staging records it writes and their payloads are
 
 from __future__ import annotations
 
-
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping

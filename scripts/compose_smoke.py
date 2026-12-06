@@ -1106,8 +1106,14 @@ def check_persisted(api: str, state: State) -> str:
 
 # The modules the extraction prompt is built from; a run names their content hash.
 _EXTRACTION_PROMPT_MODULES = tuple(
-    Path(__file__).resolve().parents[1] / "src" / "apive" / "pipeline" / name
-    for name in ("memory_extractor.py", "extraction_contract.py", "memory_value.py")
+    Path(__file__).resolve().parents[1] / "src" / "apive" / path
+    for path in (
+        "pipeline/memory_extractor.py",
+        "pipeline/extraction_contract.py",
+        "pipeline/memory_value.py",
+        # The extraction contract version.
+        "storage/memory_records/extraction.py",
+    )
 )
 
 
