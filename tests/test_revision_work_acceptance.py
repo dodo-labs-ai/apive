@@ -166,7 +166,7 @@ async def test_completed_assessments_cannot_commit_after_concurrent_state_change
         StaleGuard,
     )
     from apive.storage.database import _lifecycle_memory_version
-    from apive.source_derivation import source_unit_derivation_context_from_payload
+    from apive.storage.memory_records.source_derivation import source_unit_derivation_context_from_payload
 
     text = "Two reviewers approve US releases.\n\n" + "\n\n".join(
         f"Routine note {i}: maintain settings." for i in range(150)

@@ -26,14 +26,9 @@ from apive.storage.memory_records.relation_discovery_contract import (
     relation_discovery_request_id,
     resolve_relation_discovery_actor_user_id,
 )
-from apive.models import (
-    Memory,
-    RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-    content_hash,
-    parse_memory_validity_date,
-)
+from apive.models import Memory, content_hash, parse_memory_validity_date
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 
 
 @dataclass(frozen=True, slots=True)

@@ -79,21 +79,16 @@ from apive.source_access import (
 )
 from apive.source_activity import SourceActivityLease
 from apive.source_projection import SourceUnitRevision
-from apive.source_derivation import (
+from apive.storage.memory_records.source_derivation import (
     SourceUnitDerivationContext,
     source_derivation_context_identity_hash,
     source_derivation_projection_identity_hash,
 )
 from apive.storage.adapters.protocols import EntityResolutionScope
 from apive.llm.failure_trace import failure_trace_context, enrich_failure_trace_context
-from apive.models import (
-    Memory,
-    RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-    SourceUnitInput,
-    content_hash,
-)
+from apive.models import Memory, SourceUnitInput, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 
 if TYPE_CHECKING:
     from apive.memory.store import MemoryStore

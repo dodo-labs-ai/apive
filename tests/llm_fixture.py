@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from apive.llm.request_budget import RequestBudget
 from apive.llm.structured import CandidateAdmissionResponse
-from apive.models import MemoryExtractionResult
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 
 # Large enough that the context window never binds before the input limit.
 FIXTURE_CONTEXT_WINDOW = 1_000_000

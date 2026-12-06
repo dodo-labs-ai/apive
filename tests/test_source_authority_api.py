@@ -10,12 +10,8 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.models import (
-    Memory,
-    MemoryExtractionResult,
-    SyncState,
-    content_hash,
-)
+from apive.models import Memory, SyncState, content_hash
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.source_adapters.teams import MESSAGE_SCHEMA

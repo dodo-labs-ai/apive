@@ -32,13 +32,9 @@ from apive.memory.relation_classifier import (
     StructuredMemoryPairClassifier,
 )
 from apive.memory.refinement_verification import verify_refinements
-from apive.models import (
-    Memory,
-    RawMemory,
-    ReconcileOperation,
-    content_hash,
-    parse_memory_validity_date,
-)
+from apive.models import Memory, content_hash, parse_memory_validity_date
+from apive.pipeline.reconcile_operation import ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.support_relation_coordinator import (
     Coordination,
     MemorySupport,

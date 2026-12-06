@@ -63,7 +63,9 @@ async def test_existing_database_upgrade_preserves_support_and_evidence(db):
 async def _support_plan(db, memory_id, unit_id, *, plan_id, action):
     from apive.storage.memory_records.lifecycle_plan import ReconciliationScope
     from apive.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
-    from apive.models import RawMemory, ReconcileAction, ReconcileOperation, content_hash
+    from apive.models import content_hash
+    from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+    from apive.storage.memory_records.extraction import RawMemory
 
     memory = await db.get_memory(memory_id)
     unit = await db.get_evidence_unit(unit_id)
@@ -99,7 +101,8 @@ async def test_shared_evidence_keeps_each_memory_validation_baseline_independent
         MemoryUnitSupportAssertion,
         memory_unit_support_assertion_id,
     )
-    from apive.models import MemorySource, ReconcileAction, content_hash
+    from apive.models import MemorySource, content_hash
+    from apive.pipeline.reconcile_operation import ReconcileAction
 
     memory_id, unit_id, source_id, access_hash = await _seed_complete_unit_support(db)
     memory = await db.get_memory(memory_id)

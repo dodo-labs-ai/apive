@@ -14,7 +14,7 @@ from apive.llm.structured import (
     StructuredLlmConfig,
     StructuredLlmMetricsCollector,
 )
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
 from tests.revision_client_fixture import catalog_payload, sparse_response

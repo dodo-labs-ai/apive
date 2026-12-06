@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from apive.llm.structured import SupportAssessmentWireResponse
 from apive.memory.engine import MemoryEngine
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.source_projection import SourceProjection
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database

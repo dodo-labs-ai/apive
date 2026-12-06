@@ -5,7 +5,8 @@ import pytest
 
 from apive.derivation_work import DerivationWork, payload_hash
 from apive.models import DocumentRecord, ContentItem, RawContent, NormalizedContent
-from apive.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
+from apive.source_derivation import source_derivation_manifest
+from apive.storage.memory_records.source_derivation import SourceUnitDerivationContext
 from apive.storage.database import Database
 from apive.pipeline.source_projection_adapters import project_source_item
 
@@ -158,7 +159,7 @@ async def test_atomic_commit_requires_complete_final_work(tmp_path, work_kind):
         CoverageProof,
         StaleGuard,
     )
-    from apive.source_derivation import source_unit_derivation_context_from_payload
+    from apive.storage.memory_records.source_derivation import source_unit_derivation_context_from_payload
 
     db, root = await prepare_database(tmp_path / "commit.db")
     projection, _ = staged_fixture()

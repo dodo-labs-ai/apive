@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.llm.structured import CandidateAdmissionResponse, ClaimRevisionWireResponse, StructuredLlmError, SupportAssessmentWireResponse
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.storage.database import Database
 from tests.coordination_fixture import (
     AUDIT,

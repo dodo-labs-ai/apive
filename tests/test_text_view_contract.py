@@ -88,8 +88,8 @@ def test_native_list_lead_in_change_authorizes_only_its_governed_list(source_typ
 
 
 def test_extraction_payload_preserves_view_without_persisting_transient_refs():
-    from apive.models import MemoryExtractionResult, RawMemory
-    from apive.source_derivation import (
+    from apive.storage.memory_records.extraction import MemoryExtractionResult, RawMemory
+    from apive.storage.memory_records.source_derivation import (
         memory_extraction_result_from_output_payload,
         memory_extraction_output_payload,
     )

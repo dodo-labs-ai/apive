@@ -19,7 +19,11 @@ from typing import TYPE_CHECKING, Any
 from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmImage
 from apive.memory.engine import SourceUnitLifecycleDeferred
 from apive.memory.lifecycle_planner import lifecycle_access_context_hash, lifecycle_plan_id
-from apive.models import ContentItem, MemoryExtractionResult
+from apive.models import ContentItem
+from apive.storage.memory_records.extraction import (
+    MemoryExtractionResult,
+    PROJECTION_EXTRACTION_CONTRACT_VERSION,
+)
 from apive.pipeline.derivation import (
     DerivationDeferred,
     DerivationFailed,
@@ -35,7 +39,7 @@ from apive.pipeline.derivation import (
     run_item_failure,
 )
 from apive.pipeline.document_update import DocumentUpdatePlan
-from apive.pipeline.extraction_contract import CONTRACT_SUPERSEDED, PROJECTION_EXTRACTION_CONTRACT_VERSION
+from apive.pipeline.extraction_contract import CONTRACT_SUPERSEDED
 from apive.pipeline.projection_context import CommittedSourceUnitSnapshot
 from apive.pipeline.projection_images import load_projection_images
 from apive.pipeline.stored_document import document_content_item
@@ -44,15 +48,17 @@ from apive.release import current_release
 from apive.source_access import memory_visibility_for_source_id
 from apive.source_activity import SourceActivityLease
 from apive.source_derivation import (
+    SourceUnitDerivationRequest,
+    SourceUnitDeriver,
+    plan_source_derivation_recovery_commit,
+)
+from apive.storage.memory_records.source_derivation import (
     STAGED_DERIVATION_STATUSES,
     DERIVATION_DETERMINISTIC_FAILURE,
     DERIVATION_INPUT_SUPERSEDED,
     DERIVATION_RELEASE_SUPERSEDED,
     SourceDerivationAttempt,
     SourceUnitDerivationContext,
-    SourceUnitDerivationRequest,
-    SourceUnitDeriver,
-    plan_source_derivation_recovery_commit,
     safe_derivation_error,
 )
 from apive.source_item_failures import UNRECORDED_RELEASE, SourceItemFailure

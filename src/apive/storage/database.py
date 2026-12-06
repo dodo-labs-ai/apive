@@ -78,7 +78,6 @@ from apive.models import (
     Entity,
     EntityAlias,
     Memory,
-    MemoryExtractionResult,
     MemoryReview,
     MemoryReviewRelatedChallenger,
     MemorySource,
@@ -105,6 +104,7 @@ from apive.models import (
 )
 
 from apive.evidence_role import EvidenceRole
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.storage.memory_records.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
     ActiveSupportEvidence,
@@ -253,7 +253,7 @@ from apive.storage.access_predicate import readable_source_sql, visible_entity_s
 from apive.retrieval.metadata_text import metadata_alias_text, metadata_compact_text
 from apive.source_access import infer_legacy_source_access
 from apive.source_item_failures import SourceItemFailure
-from apive.source_derivation import (
+from apive.storage.memory_records.source_derivation import (
     DERIVATION_INPUT_SUPERSEDED,
     SOURCE_DERIVATION_BATCH_COMPLETED,
     SOURCE_DERIVATION_BATCH_RETRYABLE_FAILURE,

@@ -34,7 +34,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from apive.models import ReconcileAction, ReconcileOperation
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
 from apive.pipeline.support_relation_coordinator import MemorySupport
 
 __all__ = ["DestructiveValidation", "KeptReason", "validate_destructive_operations"]

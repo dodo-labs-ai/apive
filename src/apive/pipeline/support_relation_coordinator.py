@@ -60,12 +60,9 @@ from types import MappingProxyType
 
 from apive.storage.memory_records.evidence import RelationDirection
 from apive.memory.relation_classifier import SameUnitRelationType
-from apive.models import (
-    Memory,
-    RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-)
+from apive.models import Memory
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.revision_assessment import SupportAssessment
 
 __all__ = [

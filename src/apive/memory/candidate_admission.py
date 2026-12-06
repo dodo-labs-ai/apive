@@ -19,7 +19,7 @@ from apive.llm.batch_runner import ItemFailure, ItemTask, LlmBatchRunner, LlmReq
 from apive.llm.failure_trace import failure_trace_context
 from apive.llm.relation_catalog import RequestCatalog
 from apive.llm.structured import CandidateAdmissionDecision, CandidateAdmissionResponse, StructuredLlmError, failure_retryable
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.candidate_evidence import (
     EvidenceArtifactUnavailable,
     candidate_evidence_catalog,

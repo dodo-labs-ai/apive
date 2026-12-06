@@ -117,23 +117,17 @@ from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWorkSelection,
     RelationDiscoveryWorkState,
 )
-from apive.models import (
-    ContentItem,
-    DocumentRecord,
-    Memory,
+from apive.models import ContentItem, DocumentRecord, Memory, NormalizedContent, RawContent, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import (
     MemoryExtractionResult,
-    NormalizedContent,
-    RawContent,
+    PROJECTION_EXTRACTION_CONTRACT_VERSION,
     RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-    content_hash,
 )
 from apive.source_structure.evidence_fragments import EvidenceFragment
 from apive.pipeline.projection_evidence import build_projected_claim_evidence
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive import source_derivation as source_derivation_module
-from apive.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
 from apive.pipeline.projection_context import (
     ExtractionAuthority,
     ExtractionPlan,
@@ -158,12 +152,14 @@ from apive.source_projection import (
 )
 from apive.source_artifacts import StoredSourceArtifact
 from apive.source_derivation import (
-    SourceDerivationBatchManifest,
     SourceUnitDerivationRequest,
-    SourceUnitDerivationContext,
     SourceUnitDeriver,
-    safe_derivation_error,
     source_derivation_manifest,
+)
+from apive.storage.memory_records.source_derivation import (
+    SourceDerivationBatchManifest,
+    SourceUnitDerivationContext,
+    safe_derivation_error,
 )
 from apive.source_activity import SourceActivityKind, SourceActivityLease
 from apive.storage.adapters.sqlite import build_sqlite_adapters

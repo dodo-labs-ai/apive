@@ -114,9 +114,6 @@ layers = [
     "apive.source_structure",
 ]
 ignore_imports = [
-    # A Unit's field names the Evidence selection record; the Memory record moved
-    # into storage with OSS ADR 0062 step 1.3 and leaves models.py in step 1.6.
-    "apive.models -> apive.storage.memory_records.evidence",
     # A source type descriptor names its connector's Gene only for typing and in a
     # lazy lookup; importing the source-structure layer loads no connector.
     "apive.source_types.descriptor -> apive.genes.family",
@@ -139,5 +136,4 @@ ignore_imports = [
     "apive.storage.database -> apive.local_agent.document_acquisition",
     "apive.storage.database -> apive.local_agent.source_contract",
     "apive.storage.database -> apive.retrieval.metadata_text",
-    "apive.storage.database -> apive.source_derivation",
 ]

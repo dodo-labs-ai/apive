@@ -15,7 +15,6 @@ from enum import Enum
 from typing import Any, Literal
 
 from apive.evals.agent_evaluation import AgentRuntimeBundle
-from apive.storage.memory_records.evidence import ResolvedEvidenceSelection
 from apive.source_activity import SourceActivityLease
 from apive.source_artifacts import RawSourceArtifact
 
@@ -127,14 +126,6 @@ class Project:
     created_at: datetime | None = None
 
 
-class ReconcileAction(str, Enum):
-    ADD = "ADD"
-    UPDATE = "UPDATE"
-    SUPERSEDE = "SUPERSEDE"
-    DELETE = "DELETE"
-    NOOP = "NOOP"
-
-
 class ConfigFieldType(str, Enum):
     STRING = "string"
     SECRET = "secret"
@@ -240,29 +231,6 @@ class Memory:
     superseded_at: datetime | None = None
     replacement_reason: str | None = None
     replacement_kind: ReplacementKind | None = None
-
-
-@dataclass
-class RawMemory:
-    """A memory candidate extracted by the LLM, before dedup/insertion."""
-
-    content: str
-    memory_type: str
-    entity_refs: list[str] = field(default_factory=list)
-    valid_from: str | None = None
-    valid_until: str | None = None
-    evidence_quote: str | None = None
-    # Current-revision coordinates of the Primary part of the resolved
-    # Evidence selection, kept in the derivation output payload.
-    evidence_range_start: int | None = None
-    evidence_range_end: int | None = None
-    evidence_anchor: str | None = None
-    source_observation_id: str | None = None
-    required_source_observation_ids: list[str] = field(default_factory=list)
-    # Only exact application-resolved parts are stored. Catalog-local refs never
-    # survive the model call or enter derivation/lifecycle identity.
-    resolved_evidence_selection: ResolvedEvidenceSelection | None = None
-    support_validation: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -374,18 +342,6 @@ class SourceUnitInput:
     normalized_content_hash: str | None
     pdf_content_uri: str | None
     recorded_at: datetime | None = None
-
-
-@dataclass
-class MemoryExtractionResult:
-    """Output of Call 2 (memory extraction)."""
-
-    memories: list[RawMemory] = field(default_factory=list)
-    protected_source_observation_ids: tuple[str, ...] = ()
-    derivation_id: str | None = None
-    error_type: str | None = None
-    error: str | None = None
-    metadata: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -963,18 +919,6 @@ class SearchResult:
     status: str = "active"
     repo_identifier: str | None = None
     retrieval_evidence: dict[str, Any] | None = None
-
-
-@dataclass
-class ReconcileOperation:
-    """A single reconciliation operation from the LLM."""
-
-    action: ReconcileAction
-    memory_id: str | None = None  # existing memory ID (for UPDATE/SUPERSEDE/DELETE/NOOP)
-    memory: RawMemory | None = None  # new or updated memory (for ADD/UPDATE/SUPERSEDE)
-    reason: str | None = None
-    # Program-owned outcome of L3; never parsed from an LLM reconciliation action.
-    support_revalidation_skipped: bool = False
 
 
 # ---------------------------------------------------------------------------

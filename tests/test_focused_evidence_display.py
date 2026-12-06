@@ -19,11 +19,11 @@ from apive.pipeline.memory_extractor import _SelectionResolution
 from apive.pipeline.revision_work import RevisionWorkExecutor
 from apive.plugin_mcp_proxy import _compact_memory_response
 from apive.server.memory_api import _memory_evidence_unit_detail
-from apive.source_derivation import (
+from apive.storage.memory_records.source_derivation import (
     memory_extraction_output_payload,
     memory_extraction_result_from_output_payload,
 )
-from apive.models import MemoryExtractionResult
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.storage.database import Database
 from tests.test_evidence_unit_support import _seed_complete_unit_support
 from tests.test_projection_fragments import _projection, _compile

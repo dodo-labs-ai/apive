@@ -26,7 +26,7 @@ from apive.source_adapters.jira import changelog_semantic_class as jira_changelo
 from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_activity import SourceActivityConflict
-from apive.source_derivation import DERIVATION_DETERMINISTIC_FAILURE
+from apive.storage.memory_records.source_derivation import DERIVATION_DETERMINISTIC_FAILURE
 from apive.source_item_failures import FailedItemRetry
 from apive.storage.database import Database
 from tests.connector_http_fixture import FakeConnectorHttp

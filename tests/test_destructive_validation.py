@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from apive.memory.destructive_validation import KeptReason, validate_destructive_operations
-from apive.models import RawMemory, ReconcileAction, ReconcileOperation
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.revision_assessment import SupportAssessment
 from apive.pipeline.support_relation_coordinator import MemorySupport, memory_support
 

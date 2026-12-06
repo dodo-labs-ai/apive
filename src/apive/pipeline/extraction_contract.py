@@ -1,4 +1,8 @@
-"""Canonical semantic contract shared by Memory extraction entrypoints."""
+"""Canonical semantic contract shared by Memory extraction entrypoints.
+
+A change to these rules takes a new ``PROJECTION_EXTRACTION_CONTRACT_VERSION``
+in ``apive.storage.memory_records.extraction``.
+"""
 
 from __future__ import annotations
 
@@ -8,14 +12,10 @@ __all__ = [
     "CONTRACT_SUPERSEDED",
     "DURABLE_MEMORY_QUALITY_RULES",
     "MEMORY_CLAIM_EVIDENCE_RULES",
-    "PROJECTION_EXTRACTION_CONTRACT_VERSION",
     "PROJECTION_FRAGMENT_MODEL_PRESENTATION_POLICY_VERSION",
 ]
 
 
-# Recorded on every Source derivation and hashed into its batch identities.
-# Stored derivations with any other value are superseded, never resumed.
-PROJECTION_EXTRACTION_CONTRACT_VERSION = "projection-extraction-v24"
 PROJECTION_FRAGMENT_MODEL_PRESENTATION_POLICY_VERSION = 11
 CONTRACT_SUPERSEDED = "CONTRACT_SUPERSEDED"
 

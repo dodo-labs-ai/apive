@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from apive.llm.structured import ClaimRevisionWireResponse
-from apive.models import ReconcileAction
+from apive.pipeline.reconcile_operation import ReconcileAction
 from apive.pipeline.claim_revision import assess_claim_pairs
 from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned

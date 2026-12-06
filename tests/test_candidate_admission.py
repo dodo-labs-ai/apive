@@ -6,7 +6,7 @@ import pytest
 
 from apive.llm.structured import CandidateAdmissionDecision, CandidateAdmissionResponse, StructuredLlmError
 from apive.memory.candidate_admission import CandidateAdmissionError, admit_candidates
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from tests.llm_fixture import (

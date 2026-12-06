@@ -27,12 +27,9 @@ from apive.storage.memory_records.evidence import (
 )
 from apive.source_projection import AnchorKind, SourceAnchor
 from apive.memory.relation_classifier import SameUnitRelationType
-from apive.models import (
-    Memory,
-    RawMemory,
-    ReconcileAction,
-    content_hash,
-)
+from apive.models import Memory, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.reconciler import ReconciliationResult, reconcile_memories
 from apive.pipeline.support_relation_coordinator import (
     RelationLedgerEntry,

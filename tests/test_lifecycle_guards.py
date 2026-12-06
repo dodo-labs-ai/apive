@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.storage.database import Database
 from tests.coordination_fixture import (
     DOC_ID,

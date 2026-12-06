@@ -57,16 +57,19 @@ from apive.models import (
     DocumentRecord,
     GeneMetadata,
     Memory,
-    MemoryExtractionResult,
     NormalizedContent,
     RawContent,
-    RawMemory,
     ScopeListing,
     ScopeListingKind,
     SourceUnitInput,
     SyncState,
     FailedDoc,
     content_hash,
+)
+from apive.storage.memory_records.extraction import (
+    MemoryExtractionResult,
+    PROJECTION_EXTRACTION_CONTRACT_VERSION,
+    RawMemory,
 )
 from apive.pipeline.sync_memory import MemorySample, SyncMemoryObserver
 from apive.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
@@ -95,19 +98,18 @@ from apive.source_artifacts import (
 )
 from apive.pipeline.projection_context import CommittedSourceUnitSnapshot
 from apive.source_derivation import (
-    DERIVATION_INPUT_SUPERSEDED,
-    SourceDerivationAttempt,
-    SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
     SourceUnitDeriver,
     aggregate_extraction_metrics,
-    source_derivation_context_identity_hash,
     source_derivation_manifest,
 )
-from apive.pipeline.extraction_contract import (
-    CONTRACT_SUPERSEDED,
-    PROJECTION_EXTRACTION_CONTRACT_VERSION,
+from apive.storage.memory_records.source_derivation import (
+    DERIVATION_INPUT_SUPERSEDED,
+    SourceDerivationAttempt,
+    SourceUnitDerivationContext,
+    source_derivation_context_identity_hash,
 )
+from apive.pipeline.extraction_contract import CONTRACT_SUPERSEDED
 from apive.config import AgentEvaluationConfig, AppConfig, SyncConfig
 from apive.evals.agent_evaluation import (
     AgentAssessmentQuery,

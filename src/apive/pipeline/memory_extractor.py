@@ -17,19 +17,19 @@ from apive.llm.structured import (
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from apive.models import MemoryExtractionResult, RawMemory
+from apive.storage.memory_records.extraction import (
+    FragmentSelectionErrorCode,
+    MemoryExtractionResult,
+    PROJECTION_EXTRACTION_CONTRACT_VERSION,
+    RawMemory,
+)
 from apive.pipeline.extraction_contract import (
     DURABLE_MEMORY_QUALITY_RULES,
     EVIDENCE_DISPLAY_RULES,
     MEMORY_CLAIM_EVIDENCE_RULES,
-    PROJECTION_EXTRACTION_CONTRACT_VERSION,
 )
 
-from apive.pipeline.projection_fragments import (
-    FragmentSelectionError,
-    FragmentSelectionErrorCode,
-    ProjectionFragmentCatalog,
-)
+from apive.pipeline.projection_fragments import FragmentSelectionError, ProjectionFragmentCatalog
 from apive.pipeline.projection_context import ExtractionAuthority
 from apive.pipeline.revision_assessment import RevisionAssessmentContext, reading_group_label
 from apive.pipeline.unit_title import unit_title_block

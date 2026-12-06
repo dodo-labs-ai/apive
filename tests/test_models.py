@@ -5,7 +5,6 @@ from __future__ import annotations
 from apive.models import (
     Memory,
     MemoryStatus,
-    RawMemory,
     GeneMetadata,
     ContentItem,
     Visibility,
@@ -13,6 +12,7 @@ from apive.models import (
     generate_memory_id,
     slugify,
 )
+from apive.storage.memory_records.extraction import RawMemory
 from datetime import datetime
 
 

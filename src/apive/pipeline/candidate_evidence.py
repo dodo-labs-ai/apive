@@ -17,7 +17,7 @@ from apive.llm.relation_catalog import RequestCatalog
 from apive.llm.structured_images import StructuredLlmImage
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import EvidencePartKind
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 
 _REF_PREFIX_BY_ROLE = {EvidenceRole.PRIMARY: "PRM", EvidenceRole.REQUIRED: "REQ"}
 

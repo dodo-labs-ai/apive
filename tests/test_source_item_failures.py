@@ -15,7 +15,7 @@ from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.release import current_release
 from apive.runtime import SourceSyncWorker, SyncService, failed_item_health, failed_item_retry_for_run
 from apive.source_activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
-from apive.source_derivation import DERIVATION_RELEASE_SUPERSEDED
+from apive.storage.memory_records.source_derivation import DERIVATION_RELEASE_SUPERSEDED
 from apive.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
 from apive.source_runs import SourceRuns
 from apive.storage.database import Database

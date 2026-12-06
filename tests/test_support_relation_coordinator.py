@@ -8,7 +8,9 @@ import pytest
 
 from apive.storage.memory_records.evidence import RelationDirection
 from apive.memory.relation_classifier import SameUnitRelationType
-from apive.models import Memory, RawMemory, ReconcileAction, content_hash
+from apive.models import Memory, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.revision_assessment import SupportAssessment
 from apive.pipeline.support_relation_coordinator import (
     MemorySupport,

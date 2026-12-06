@@ -23,10 +23,10 @@ from apive.evals.source_unit_derivation_cases import (
     DerivationCaseRequest,
     seed_source_unit_derivation_cases,
 )
-from apive.models import MemoryExtractionResult
+from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, plan_projection_evidence_work
 from apive.release import current_release
-from apive.source_derivation import source_unit_derivation_context_to_payload
+from apive.storage.memory_records.source_derivation import source_unit_derivation_context_to_payload
 from apive.source_projection import source_projection_to_payload
 from apive.storage.database import Database
 from tests.llm_fixture import fixture_request_planner

@@ -6,27 +6,24 @@ from datetime import datetime, timezone
 
 import pytest
 
-from apive.models import (
-    ContentItem,
-    DocumentRecord,
+from apive.models import ContentItem, DocumentRecord, NormalizedContent, RawContent
+from apive.storage.memory_records.extraction import (
     MemoryExtractionResult,
-    NormalizedContent,
-    RawContent,
-)
-from apive.pipeline.extraction_contract import (
-    DURABLE_MEMORY_QUALITY_RULES,
     PROJECTION_EXTRACTION_CONTRACT_VERSION,
 )
+from apive.pipeline.extraction_contract import DURABLE_MEMORY_QUALITY_RULES
 from apive.pipeline.memory_extractor import PROJECTION_FRAGMENT_EXTRACTION_PROMPT
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.memory.derivation_consumer import memory_extraction_error
 from apive.source_derivation import (
-    SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
     SourceUnitDeriver,
     _planning_failure_extraction,
-    require_source_derivation_ready_for_commit,
     source_derivation_manifest,
+)
+from apive.storage.memory_records.source_derivation import (
+    SourceUnitDerivationContext,
+    require_source_derivation_ready_for_commit,
 )
 from apive.pipeline.extraction_requests import plan_extraction_requests
 from apive.pipeline.projection_context import (
@@ -120,8 +117,9 @@ def test_extraction_prompt_carries_the_durable_memory_quality_contract() -> None
 
 @pytest.mark.parametrize("failure", ("missing_result", "typed_failure"))
 def test_unit_aggregation_refuses_incomplete_work_and_preserves_typed_failure(failure):
-    from apive.models import RawMemory
-    from apive.source_derivation import assemble_source_derivation_results, safe_derivation_error
+    from apive.storage.memory_records.extraction import RawMemory
+    from apive.source_derivation import assemble_source_derivation_results
+    from apive.storage.memory_records.source_derivation import safe_derivation_error
     from tests.test_projection_fragments import _projection
 
     projection = _projection()
@@ -145,7 +143,7 @@ def test_unit_aggregation_refuses_incomplete_work_and_preserves_typed_failure(fa
 
 @pytest.mark.parametrize("stage", ("planning", "execution"))
 def test_accounted_local_skips_preserve_successful_extraction(stage):
-    from apive.models import RawMemory
+    from apive.storage.memory_records.extraction import RawMemory
     from apive.source_derivation import assemble_source_derivation_results
     from tests.test_projection_fragments import _projection
 

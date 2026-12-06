@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from apive.llm.batch_runner import LlmRequest, RequestTooLarge
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.source_structure.evidence_fragments import (
     EvidenceFragment,
     EvidenceFragmentKind,

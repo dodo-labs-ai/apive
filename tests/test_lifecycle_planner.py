@@ -15,7 +15,9 @@ from apive.memory.lifecycle_planner import (
 )
 from apive.memory.lifecycle_review import build_lifecycle_review_approval_plan
 from apive.storage.memory_records.relation_discovery_contract import relation_discovery_request_id
-from apive.models import Memory, RawMemory, ReconcileAction, ReconcileOperation, content_hash
+from apive.models import Memory, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import RawMemory
 from tests.lifecycle_review_fixture import held_for_review
 
 
