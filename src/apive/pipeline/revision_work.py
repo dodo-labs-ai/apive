@@ -20,7 +20,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from apive.derivation_work import DerivationWork, DerivationWorkJournal, DerivationWorkStore, payload_hash
+from apive.derivation_work import DerivationWorkJournal, DerivationWorkStore
+from apive.storage.memory_records.derivation_work import DerivationWork, payload_hash
 from apive.llm.batch_runner import (
     ChainStep, ChainTask, ItemFailure, ItemTask, LlmBatchRunner, LlmRequest, RejectedRow,
 )

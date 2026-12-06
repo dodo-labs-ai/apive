@@ -8,15 +8,12 @@ from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
 import json
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 from PIL import Image, __version__ as pillow_version
 
 from apive.raster_views import complete_rectangles, encode_region, open_upright_png, pixel_digest
 from apive.llm.structured_images import StructuredLlmImage, StructuredLlmImageError, prepare_structured_llm_images
-
-if TYPE_CHECKING:
-    from apive.pipeline.projection_fragments import ProjectionFragmentCatalog
 
 PROFILE = "whole-complete-overlap-png-documented-standard-v2"
 DOCUMENTED_BOUNDS = dict(max_edge=1568, max_visual_tokens=1568, patch_edge=28)
@@ -58,25 +55,12 @@ class ArtifactImageDelivery:
     max_encoded_request_bytes: int = 32_000_000
 
     @classmethod
-    def build(cls, original: StructuredLlmImage, *, catalog: "ProjectionFragmentCatalog", artifact_ref: str,
-              authority_hash: str,
-              model: str, budget_identity: str, max_images: int = 20,
-              max_encoded_request_bytes: int = 32_000_000) -> "ArtifactImageDelivery":
-        fragments = [f for f in catalog.fragments if f.reference == artifact_ref and f.kind.value == "artifact"]
-        if len(fragments) != 1 or not catalog.usable:
-            raise StructuredLlmImageError(error_code="image_delivery_catalog_binding_invalid")
-        fragment = fragments[0]
-        metadata = catalog.artifact_metadata_by_revision_id.get(fragment.anchor.observation_revision_id, {})
-        if (metadata.get("inference_eligible") is not True or metadata.get("media_type") != original.media_type
-                or metadata.get("size_bytes") != len(original.body)):
-            raise StructuredLlmImageError(error_code="image_delivery_catalog_binding_invalid")
-        binding = tuple(sorted({"source_id": catalog.source_id, "source_unit_id": catalog.source_unit_id,
-                                "source_unit_revision_id": catalog.target_unit_revision_id,
-                                "observation_id": fragment.anchor.observation_id,
-                                "observation_revision_id": fragment.anchor.observation_revision_id,
-                                "artifact_ref": artifact_ref, "access_context_hash": catalog.access_context_hash,
-                                "authority_hash": authority_hash, "source_sha256": fragment.raw_content_sha256,
-                                "catalog_digest": catalog.digest}.items()))
+    def bind(cls, original: StructuredLlmImage, *, source_binding: Mapping[str, str], model: str,
+             budget_identity: str, max_images: int = 20,
+             max_encoded_request_bytes: int = 32_000_000) -> "ArtifactImageDelivery":
+        """Deliver ``original`` under the source binding its caller resolved from its catalog."""
+
+        binding = tuple(sorted(source_binding.items()))
         provisional = cls(original, binding, model, budget_identity, (), "", max_images=max_images,
                           max_encoded_request_bytes=max_encoded_request_bytes)
         provisional._validate_binding()

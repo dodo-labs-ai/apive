@@ -117,10 +117,8 @@ ignore_imports = [
     # A source type descriptor names its connector's Gene only for typing and in a
     # lazy lookup; importing the source-structure layer loads no connector.
     "apive.source_types.descriptor -> apive.genes.family",
-    "apive.derivation_work -> apive.llm.batch_runner",
     "apive.llm.batch_runner -> apive.pipeline.bounded_work",
     "apive.llm.bindings -> apive.source_secrets",
-    "apive.llm.structured_image_delivery -> apive.pipeline.projection_fragments",
     "apive.pipeline.claim_revision -> apive.memory.relation_classifier",
     "apive.pipeline.package_migration -> apive.runtime",
     "apive.pipeline.reconciler -> apive.memory.refinement_verification",

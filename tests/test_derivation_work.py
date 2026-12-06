@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from apive.derivation_work import DerivationWork, payload_hash
+from apive.storage.memory_records.derivation_work import DerivationWork, payload_hash
 from apive.models import DocumentRecord, ContentItem, RawContent, NormalizedContent
 from apive.source_derivation import source_derivation_manifest
 from apive.storage.memory_records.source_derivation import SourceUnitDerivationContext

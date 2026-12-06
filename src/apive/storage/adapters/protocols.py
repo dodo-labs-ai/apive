@@ -13,7 +13,7 @@ import hashlib
 import json
 from typing import Any, Collection, Mapping, Protocol, Sequence, TypedDict, runtime_checkable
 
-from apive.derivation_work import DerivationWork
+from apive.storage.memory_records.derivation_work import DerivationWork
 from apive.evals.agent_evaluation import AgentRuntimeBundle
 from apive.models import (
     DocumentRecord,

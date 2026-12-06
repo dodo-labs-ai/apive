@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
-from apive.derivation_work import payload_hash
+from apive.storage.memory_records.derivation_work import payload_hash
 from apive.evals.offline_evaluation import OfflineAgentEvaluation
 from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,

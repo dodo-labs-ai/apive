@@ -32,7 +32,7 @@ from datetime import date
 from enum import Enum
 from typing import Protocol
 
-from apive.derivation_work import DerivationWork
+from apive.storage.memory_records.derivation_work import DerivationWork
 from apive.evals.offline_evaluation import OfflineAgentEvaluation, PinnedSupportInput, PinnedSupportWorkItem
 from apive.storage.memory_records.evaluation import (
     AgentEvaluationCaseKind,

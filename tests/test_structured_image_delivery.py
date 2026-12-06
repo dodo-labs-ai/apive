@@ -60,9 +60,12 @@ def build(body, selected_client, **options):
     })
     catalog = _compile(projection, access_context_hash="fixture-access")
     artifact = next(f for f in catalog.fragments if f.kind.value == "artifact")
-    return ArtifactImageDelivery.build(
-        StructuredLlmImage(artifact.anchor.observation_id, "image/png", body), catalog=catalog,
-        artifact_ref=artifact.reference, authority_hash="fixture-authority",
+    original = StructuredLlmImage(artifact.anchor.observation_id, "image/png", body)
+    return ArtifactImageDelivery.bind(
+        original,
+        source_binding=catalog.artifact_delivery_binding(
+            original, artifact_ref=artifact.reference, authority_hash="fixture-authority",
+        ),
         model=MODEL, budget_identity=selected_client.request_budget(MODEL).identity, **options,
     )
 

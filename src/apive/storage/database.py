@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Colle
 
 import aiosqlite
 
-from apive.derivation_work import DerivationWork
+from apive.storage.memory_records.derivation_work import DerivationWork
 from apive.local_agent.device_report import DeviceReport, DeviceSourceReadiness, LocalAgentDevice
 from apive.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
