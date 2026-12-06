@@ -13,7 +13,7 @@ from apive.source_structure.source_passages import PASSAGE_COMPILER_VERSION, com
 from apive.storage import passages as passage_rows
 from apive.storage.database import Database
 from apive.storage.passages import StalePassageRun
-from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
+from tests.source_passage_fixture import outbox_statuses, page_projection, table_rows
 
 REVISED = "# Payroll\n\nPayroll runs every two weeks.\n"
 
@@ -146,7 +146,7 @@ async def test_retiring_a_source_deletes_its_passages(db: Database) -> None:
 async def test_an_access_transition_gives_passages_the_sources_new_access(db: Database) -> None:
     await db.record_source_projection(page_projection("run-1", "rev-1"))
     await _complete_outbox(db)
-    service = SourceAccessTransitionService(db=db, memory_store=NoVectors())
+    service = SourceAccessTransitionService(db=db)
 
     transition = await service.start(
         source_id="src-1", actor_user_id="alice", target_policy="private", idempotency_key="private-once",

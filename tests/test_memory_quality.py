@@ -434,7 +434,7 @@ async def test_store_source_cascade_cleans_indexes_for_retired_memories(db: Data
         embedding=unconfigured_embedding(),
     )
 
-    retired_ids = await store.delete_source_cascade(doc.source)
+    retired_ids = await store.finish_source_deletion(doc.source, await db.delete_source_cascade(doc.source))
 
     stored = await db.get_memory(memory.id)
     assert retired_ids == [memory.id]
@@ -1168,20 +1168,10 @@ async def test_delete_source_uses_injected_document_store(
         def store_pdf(self, *args, **kwargs) -> str:
             raise AssertionError("not used")
 
-    class DatabaseMemoryStore:
-        def __init__(self, database: Database) -> None:
-            self.database = database
+    async def no_module_hooks(*args, **kwargs):
+        return ()
 
-        async def delete_source_cascade(self, source_id: str, *, source_activity=None):
-            return await self.database.delete_source_cascade(
-                source_id,
-                source_activity=source_activity,
-            )
-
-    async def fake_build_memory_store(*args, **kwargs):
-        return DatabaseMemoryStore(db)
-
-    monkeypatch.setattr(admin_api, "_build_memory_store", fake_build_memory_store)
+    monkeypatch.setattr(admin_api, "module_hooks", no_module_hooks)
     await db.upsert_source(
         "src-confluence", "confluence", "Delete Route Source", "{}", access_policy="workspace", owner_user_id="dev"
     )
@@ -1256,17 +1246,10 @@ async def test_delete_source_succeeds_and_retains_cleanup_task_when_artifact_del
         def store_pdf(self, *args, **kwargs) -> str:
             raise AssertionError("not used")
 
-    class DatabaseMemoryStore:
-        async def delete_source_cascade(self, source_id: str, *, source_activity=None):
-            return await db.delete_source_cascade(
-                source_id,
-                source_activity=source_activity,
-            )
+    async def no_module_hooks(*args, **kwargs):
+        return ()
 
-    async def fake_build_memory_store(*args, **kwargs):
-        return DatabaseMemoryStore()
-
-    monkeypatch.setattr(admin_api, "_build_memory_store", fake_build_memory_store)
+    monkeypatch.setattr(admin_api, "module_hooks", no_module_hooks)
     await db.upsert_source(
         "src-cleanup-failure", "confluence", "Cleanup Failure", "{}", access_policy="workspace", owner_user_id="dev"
     )
@@ -1306,15 +1289,17 @@ async def test_delete_source_restores_previous_status_when_delete_transaction_fa
     from apive.server import admin_api
     from apive.server.admin_api import create_admin_app
 
-    class FailingMemoryStore:
-        async def delete_source_cascade(self, source_id: str, *, source_activity=None):
-            del source_id, source_activity
-            raise RuntimeError("delete transaction failed")
+    async def no_module_hooks(*args, **kwargs):
+        return ()
 
-    async def fake_build_memory_store(*args, **kwargs):
-        return FailingMemoryStore()
+    monkeypatch.setattr(admin_api, "module_hooks", no_module_hooks)
+    retire_source = db._retire_source_unlocked  # noqa: SLF001
 
-    monkeypatch.setattr(admin_api, "_build_memory_store", fake_build_memory_store)
+    async def retire_then_fail(source_id: str):
+        await retire_source(source_id)
+        raise RuntimeError("delete transaction failed")
+
+    monkeypatch.setattr(db, "_retire_source_unlocked", retire_then_fail)
     await db.upsert_source(
         "src-delete-rollback", "confluence", "Delete Rollback", "{}", access_policy="workspace", owner_user_id="dev"
     )

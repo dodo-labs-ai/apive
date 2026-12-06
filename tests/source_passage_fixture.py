@@ -17,11 +17,6 @@ from apive.storage.database import Database
 GUIDE = "# Payroll\n\nPayroll runs monthly.\n\n## Approvals\n\nA7 needs two approvers.\n"
 
 
-class NoVectors:
-    async def reindex_memory_access(self, memory_id: str) -> None:
-        raise AssertionError("no Memory is involved")
-
-
 def page_projection(
     run_id: str, revision_id: str | None, content: str = GUIDE, *, title: str = "Payroll guide",
     unit: str = "unit-1", source_id: str = "src-1", observed_at: str = "2026-07-01T00:00:00Z",

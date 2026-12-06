@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Any
+
+from apive.module_hooks import ModuleHooks
 
 from apive.source_access import SourceAccessPolicy, source_owner_user_id
 
@@ -18,9 +21,9 @@ class SourceAccessTransitionError(RuntimeError):
 class SourceAccessTransitionService:
     """Keep Source access changes fail-closed across DB and vector projections."""
 
-    def __init__(self, *, db: Any, memory_store: Any, sync_service: Any | None = None) -> None:
+    def __init__(self, *, db: Any, hooks: Sequence[ModuleHooks] = (), sync_service: Any | None = None) -> None:
         self.db = db
-        self.memory_store = memory_store
+        self.hooks = tuple(hooks)
         self.sync_service = sync_service
 
     async def start(
@@ -61,7 +64,8 @@ class SourceAccessTransitionService:
                 source_owner_user_id=source_owner_user_id(source),
             )
             for memory_id in memory_ids:
-                await self.memory_store.reindex_memory_access(memory_id)
+                for hook in self.hooks:
+                    await hook.access_changed(memory_id)
                 await self.db.advance_source_access_transition_progress(operation_id)
             await self.db.complete_source_access_transition(operation_id)
         except Exception as exc:
@@ -97,7 +101,8 @@ class SourceAccessTransitionService:
                 source_owner_user_id=source_owner_user_id(source),
             )
             for memory_id in memory_ids:
-                await self.memory_store.reindex_memory_access(memory_id)
+                for hook in self.hooks:
+                    await hook.access_changed(memory_id)
                 await self.db.advance_source_access_transition_progress(operation_id)
             await self.db.mark_source_access_transition_reverted(operation_id)
         except Exception as exc:

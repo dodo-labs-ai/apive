@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from apive.config import AppConfig
 from apive.models import Memory, MemorySourceRef, content_hash
 from apive.server.admin_api import create_admin_app
-from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 from apive.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,
@@ -176,31 +176,3 @@ def test_memory_list_route_uses_injected_principal_resolver(tmp_path):
     assert response.status_code == 200, response.text
     assert reader.scope is not None
     assert reader.scope.user_id == "cloud-user-1"
-
-
-def test_project_memory_counts_come_from_one_grouped_read():
-    import asyncio
-
-    from apive.server.memory_admin_service import count_project_memories
-
-    class FakeAdminReader:
-        def __init__(self) -> None:
-            self.scopes: list[AccessScope] = []
-
-        async def count_memory_admin_projects(self, *, scope: AccessScope) -> dict[str, int]:
-            self.scopes.append(scope)
-            return {"PAY": 3, "RETIRED_PROJECT": 7}
-
-    reader = FakeAdminReader()
-    scope = MemoryScope(
-        user_id=LOCAL_DEV_USER_ID,
-        include_private=True,
-        allowed_statuses=("active",),
-        active_project=None,
-        scope_mode="project-first",
-    )
-
-    counts = asyncio.run(count_project_memories(reader, scope=scope, project_keys=["PAY", "SHARED"]))
-
-    assert counts == {"PAY": 3, "SHARED": 0}
-    assert reader.scopes == [scope]

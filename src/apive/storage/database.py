@@ -17716,58 +17716,6 @@ class Database:
                 await self.db.rollback()
                 raise
 
-    async def restore_source_snapshot(self, source: dict) -> None:
-        """Restore one source row from a captured snapshot."""
-        async with self._write_lock:
-            await self.db.execute(
-                """INSERT INTO sources
-                   (id, type, name, config, status, last_sync, doc_count, project_binding,
-                    created_by_user_id, owner_user_id, access_policy, access_state,
-                    execution_owner_user_id, sync_schedule_enabled,
-                    sync_schedule_interval_minutes, sync_schedule_next_at,
-                    sync_schedule_updated_at, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                   type=excluded.type,
-                   name=excluded.name,
-                   config=excluded.config,
-                   status=excluded.status,
-                   last_sync=excluded.last_sync,
-                   doc_count=excluded.doc_count,
-                   project_binding=excluded.project_binding,
-                   created_by_user_id=excluded.created_by_user_id,
-                   owner_user_id=excluded.owner_user_id,
-                   access_policy=excluded.access_policy,
-                   access_state=excluded.access_state,
-                   execution_owner_user_id=excluded.execution_owner_user_id,
-                   sync_schedule_enabled=excluded.sync_schedule_enabled,
-                   sync_schedule_interval_minutes=excluded.sync_schedule_interval_minutes,
-                   sync_schedule_next_at=excluded.sync_schedule_next_at,
-                   sync_schedule_updated_at=excluded.sync_schedule_updated_at,
-                   created_at=excluded.created_at""",
-                (
-                    source["id"],
-                    source["type"],
-                    source["name"],
-                    json.dumps(source["config"]),
-                    source["status"],
-                    source["last_sync"],
-                    source["doc_count"],
-                    (json.dumps(source["project_binding"]) if source.get("project_binding") else None),
-                    source.get("created_by_user_id"),
-                    source["owner_user_id"],
-                    source["access_policy"],
-                    source["access_state"],
-                    source.get("execution_owner_user_id"),
-                    int((source.get("sync_schedule") or {}).get("enabled") or 0),
-                    int((source.get("sync_schedule") or {}).get("interval_minutes") or 1440),
-                    (source.get("sync_schedule") or {}).get("next_run_at"),
-                    (source.get("sync_schedule") or {}).get("updated_at"),
-                    source["created_at"],
-                ),
-            )
-            await self.db.commit()
-
     async def list_sources(self) -> list[dict]:
         results: list[dict] = []
         async with self.db.execute(

@@ -41,6 +41,7 @@ from apive.models import (
     MemoryReview,
     MemoryStatus,
     ReplacementKind,
+    SourceDeletionResult,
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
@@ -1507,39 +1508,14 @@ class MemoryStore:
             payload=deletion_context or {},
         )
 
-    async def delete_source_cascade(
-        self,
-        source_id: str,
-        *,
-        source_activity: SourceActivityLease | None = None,
-    ) -> list[str]:
-        """Remove a Source and drain vector cleanup for newly retired Memories."""
+    async def finish_source_deletion(self, source_id: str, deletion_result: SourceDeletionResult) -> list[str]:
+        """Drain the vector cleanup of the Memories a committed Source removal retired.
+
+        The relational removal is already committed and authoritative, so a
+        cleanup that cannot be delivered now stays in its outbox for the
+        lifecycle vector delivery to retry.
+        """
         context = self._operation_context(source_id=source_id)
-        source_snapshot = await self.db.get_source(source_id)
-        document_snapshots = await self.db.list_documents(source=source_id, limit=100000)
-        doc_ids = [doc.doc_id for doc in document_snapshots]
-        document_side_snapshot = await self.db.get_document_side_table_snapshots(
-            doc_ids,
-            source_id=source_id,
-        )
-        memory_ids = await self._memory_ids_for_docs(doc_ids)
-        memory_snapshots = await self._memory_snapshots(memory_ids)
-        source_snapshots = await self._source_snapshots(memory_ids)
-        try:
-            deletion_result = await self.db.delete_source_cascade(
-                source_id,
-                source_activity=source_activity,
-            )
-        except Exception:
-            await self._restore_deleted_source_state(
-                source_snapshot=source_snapshot,
-                document_snapshots=document_snapshots,
-                document_side_snapshot=document_side_snapshot,
-                memory_snapshots=memory_snapshots,
-                source_snapshots=source_snapshots,
-                context=context,
-            )
-            raise
         retired_ids = list(deletion_result.retired_memory_ids)
         if deletion_result.retired_search_cleanup_required:
             delivery = await self.attempt_lifecycle_vector_delivery(source_id=source_id)
@@ -1838,26 +1814,6 @@ class MemoryStore:
         """Return memories linked to a document through the storage contract."""
         return await self.db.get_memory_ids_for_doc(doc_id)
 
-    async def _memory_ids_for_docs(self, doc_ids: list[str]) -> list[str]:
-        ids: list[str] = []
-        for doc_id in doc_ids:
-            ids.extend(await self._memory_ids_for_doc(doc_id))
-        return list(dict.fromkeys(ids))
-
-    async def _memory_snapshots(self, memory_ids: list[str]) -> list[Memory]:
-        snapshots: list[Memory] = []
-        for memory_id in dict.fromkeys(memory_ids):
-            memory = await self.db.get_memory(memory_id)
-            if memory:
-                snapshots.append(memory)
-        return snapshots
-
-    async def _source_snapshots(self, memory_ids: list[str]):
-        snapshots = []
-        for memory_id in dict.fromkeys(memory_ids):
-            snapshots.extend(await self.db.get_memory_sources(memory_id))
-        return snapshots
-
     async def _memory_vector_snapshot(self, memory_id: str) -> dict[str, Any] | None:
         record = await self.vector.get_record(memory_id)
         if record is None:
@@ -1868,30 +1824,6 @@ class MemoryStore:
             "document": None,
             "metadata": record.get("metadata") or {},
         }
-
-    async def _restore_deleted_source_state(
-        self,
-        *,
-        source_snapshot,
-        document_snapshots,
-        document_side_snapshot,
-        memory_snapshots: list[Memory],
-        source_snapshots,
-        context: AuditContext,
-    ) -> None:
-        if source_snapshot:
-            await self.db.restore_source_snapshot(source_snapshot)
-        for document in document_snapshots:
-            await self.db.restore_document_snapshot(
-                document,
-                require_configured_source=True,
-            )
-        await self.db.restore_document_side_table_snapshots(document_side_snapshot)
-        for memory in memory_snapshots:
-            await self._restore_memory_row(memory)
-            await self._restore_search_indexes(memory, context=context, label="source_delete_rollback")
-        for source in source_snapshots:
-            await self.db.restore_memory_source_snapshot(source)
 
     async def _restore_memory_vector_snapshot(
         self,

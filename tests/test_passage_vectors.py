@@ -23,7 +23,7 @@ from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVecto
 from apive.storage.database import Database
 from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
-from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
+from tests.source_passage_fixture import outbox_statuses, page_projection, table_rows
 from tests.embedding_fixture import embedding_invocation, embedding_response
 
 
@@ -131,7 +131,7 @@ async def test_a_queued_passage_gets_a_vector_with_the_metadata_a_query_filters_
 async def test_an_access_change_rewrites_the_metadata_and_keeps_the_vector(db, collection, provider) -> None:
     await _delivery(db, collection, provider).deliver_once()
     before = _stored(collection)
-    service = SourceAccessTransitionService(db=db, memory_store=NoVectors())
+    service = SourceAccessTransitionService(db=db)
     transition = await service.start(
         source_id="src-1", actor_user_id="alice", target_policy="private", idempotency_key="private-once",
     )

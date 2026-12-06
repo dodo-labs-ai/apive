@@ -92,17 +92,10 @@ from apive.genes.toolkit.config import (
 )
 from apive.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET, GitHubTreeBudgetExceeded
 from apive.github_repo_utils import github_extension_allowed, github_include_extensions
-from apive.storage.memory_records.audit import AuditContext
 from apive.storage.memory_records.memory_relation import (
     MemoryRelationLabel,
 )
-from apive.memory.relation_discovery import (
-    rerun_relation_discovery_failed_by_another_release,
-)
 from apive.storage.memory_records.lifecycle import normalize_memory_status
-from apive.memory.review_presentation import (
-    present_lifecycle_review,
-)
 from apive.model_settings import ModelSettings
 from apive.llm.embedding import EmbeddingIndexMismatch
 from apive.vector_index_errors import (
@@ -112,7 +105,6 @@ from apive.vector_index_errors import (
     ReindexInProgress,
     is_reindex_refusal,
 )
-from apive.memory.store import MemoryStore
 from apive.models import (
     AbsenceCheckSkippedReason,
     ConfigCondition,
@@ -228,10 +220,8 @@ from apive.storage.document_store import LocalDocumentStore
 from apive.storage.recovery_points import RecoveryPoints, UpgradeError
 from apive.storage.source_cleanup import SourceArtifactCleanupService
 from apive.server.extensions import AdminRouterDeps, AdminRouterFactory
+from apive.module_hooks import module_hooks
 from apive.server.passage_api import PassageCardDetail, build_passage_router, passage_card_detail
-from apive.server.memory_admin_service import (
-    count_project_memories,
-)
 from apive.server.source_admin_service import (
     ScopeChangeRemoval,
     can_manage_source,
@@ -3315,30 +3305,6 @@ def _json_ready(value: Any) -> Any:
     return value
 
 
-async def _build_memory_store(
-    db: Database,
-    config: AppConfig,
-    runtime_provider: RuntimeProvider | None = None,
-    audit_context: AuditContext | None = None,
-) -> MemoryStore:
-    """Build a request-scoped memory store that embeds with the active embedding model."""
-
-    from apive.storage.memory_records.audit import MemoryAuditLogger
-    from apive.runtime import build_active_embedding_runtime
-
-    provider = runtime_provider or DefaultRuntimeProvider()
-    default_audit_context = audit_context or AuditContext(actor_type="admin")
-    audit_logger = MemoryAuditLogger(db, default_context=default_audit_context)
-    adapters = provider.build_adapters(db, config, audit_logger=audit_logger)
-    return MemoryStore(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=await build_active_embedding_runtime(db, config, provider),
-        audit_logger=audit_logger,
-    )
-
-
 async def _build_project_adapters(
     db: Database,
     config: AppConfig,
@@ -3615,8 +3581,7 @@ def create_admin_app(
             runtime_provider=runtime_provider,
             workspace_id=workspace_id,
         )
-        # Each Document and each relation discovery work item an earlier
-        # release failed is retried once by this one.
+        # Each Document an earlier release failed is retried once by this one.
         try:
             await SourceRuns(
                 app.state.sync_service,
@@ -3625,10 +3590,6 @@ def create_admin_app(
             ).retry_failures_of_earlier_releases()
         except Exception:
             logger.exception("Could not queue the retry of the failed Documents an earlier release recorded")
-        try:
-            await rerun_relation_discovery_failed_by_another_release(app.state.db)
-        except Exception:
-            logger.exception("Could not re-run the relation discovery work an earlier release exhausted")
         # The checks make model requests, so they run beside the server and
         # never hold up its start.
         app.state.model_validation_task = asyncio.create_task(_validate_models_after_startup(app))
@@ -5099,70 +5060,6 @@ def create_admin_app(
             "assessments": view["assessments"],
         }
 
-    @source_router.get("/{source_id}/memory-lifecycle")
-    async def get_source_memory_lifecycle(
-        source_id: str,
-        request: Request,
-        db: Database = Depends(get_db),
-    ):
-        """Return independent scope transition, review, and delivery axes."""
-
-        source = await db.get_source(source_id)
-        if not source:
-            raise HTTPException(status_code=404, detail="Source not found")
-        _require_source_management(request, source)
-        reviews = await db.list_lifecycle_reviews(source_id)
-        vector_tasks = await db.list_lifecycle_vector_tasks(source_id=source_id, limit=200)
-        scope_transitions = await db.list_projection_scope_transitions(source_id)
-        return {
-            "source_id": source_id,
-            "scope_transitions": [
-                {
-                    "id": transition.id,
-                    "previous_scope": dict(transition.previous_scope),
-                    "target_scope": dict(transition.target_scope),
-                    "status": transition.status.value,
-                    "run_id": transition.run_id,
-                    "error": transition.error,
-                    "created_at": transition.created_at,
-                    "updated_at": transition.updated_at,
-                    "completed_at": transition.completed_at,
-                }
-                for transition in scope_transitions
-            ],
-            "reviews": [
-                {
-                    "id": review.id,
-                    "lifecycle_plan_id": review.lifecycle_plan_id,
-                    "incumbent_memory_id": review.incumbent_memory_id,
-                    "status": review.status.value,
-                    "staged_evidence": dict(review.staged_evidence),
-                    "reason": review.reason,
-                    "review_note": review.review_note,
-                    "reviewer": review.reviewer,
-                    "presentation": present_lifecycle_review(
-                        staged_evidence=review.staged_evidence,
-                        reason=review.reason,
-                    ).to_dict(),
-                    "created_at": review.created_at,
-                    "resolved_at": review.resolved_at,
-                }
-                for review in reviews
-            ],
-            "vector_outbox": [
-                {
-                    "id": task.id,
-                    "lifecycle_plan_id": task.lifecycle_plan_id,
-                    "memory_id": task.memory_id,
-                    "operation": task.operation.value,
-                    "status": task.status.value,
-                    "attempts": task.attempts,
-                    "error": task.error,
-                }
-                for task in vector_tasks
-            ],
-        }
-
     @source_router.get("/{source_id}/projects", response_model=SourceProjectsResponse)
     async def list_source_projects(
         source_id: str,
@@ -5284,7 +5181,7 @@ def create_admin_app(
     ) -> SourceAccessTransitionService:
         return SourceAccessTransitionService(
             db=db,
-            memory_store=await _build_memory_store(db, config, runtime_provider),
+            hooks=await module_hooks(runtime_provider, db, config),
             sync_service=sync_service,
         )
 
@@ -5844,8 +5741,8 @@ def create_admin_app(
                 capability=activity_id,
                 lease_seconds=900,
             )
-            memory_store = await _build_memory_store(db, config, runtime_provider)
-            await memory_store.delete_source_cascade(
+            hooks = await module_hooks(runtime_provider, db, config)
+            deletion = await db.delete_source_cascade(
                 source_id,
                 source_activity=source_activity,
             )
@@ -5856,6 +5753,8 @@ def create_admin_app(
                 activity_id=activity_id,
                 capability=activity_id,
             )
+        for hook in hooks:
+            await hook.source_deleted(source_id, deletion)
         await SourceArtifactCleanupService(db, document_store).run_pending(limit=1000)
         return {"ok": True, "deleted_source": source_id}
 
@@ -6832,16 +6731,14 @@ def create_admin_app(
         """List projects with the number of memories the caller can see in each."""
         adapters = await _build_project_adapters(db, config, runtime_provider)
         rows = await adapters.relational.list_projects()
-        memory_counts = await count_project_memories(
-            db,
+        memory_counts = await db.count_memory_admin_projects(
             scope=_workspace_default_scope(request, include_private=True),
-            project_keys=[project.key for project in rows],
         )
         return ProjectListResponse(
             data=[
                 ProjectListItemResponse(
                     **_project_to_response(project).model_dump(),
-                    memory_count=memory_counts[project.key],
+                    memory_count=memory_counts.get(project.key, 0),
                 )
                 for project in rows
             ],
@@ -6935,16 +6832,13 @@ def create_admin_app(
             affected = await adapters.relational.list_project_memory_ids(project_id)
         except LookupError:
             raise HTTPException(status_code=404, detail="project not found")
-        memory_store = await _build_memory_store(db, config, runtime_provider)
-        # Vector metadata moves first so a failure here aborts the
-        # transaction with both stores still pointing at the original
-        # project. Only after the vector channel reports success does the
-        # relational transaction rebucket the memories, release the Source
-        # bindings and drop the project row together.
-        await memory_store.rebucket_project_memories(
-            affected,
-            UNSORTED_PROJECT_KEY,
-        )
+        # The modules' projections move first so a failure here aborts the
+        # deletion with every store still pointing at the original project.
+        # Only after they report success does the relational transaction
+        # rebucket the memories, release the Source bindings and drop the
+        # project row together.
+        for hook in await module_hooks(runtime_provider, db, config):
+            await hook.project_items_moving(affected, UNSORTED_PROJECT_KEY)
         released_source_ids = await adapters.relational.commit_project_deletion(project_id, affected)
         return ProjectDeleteResponse(
             id=project_id,
