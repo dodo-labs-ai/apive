@@ -25,7 +25,7 @@ from apive import runtime
 from apive.config import AppConfig
 from apive.llm.bindings import embedding_profile, resolve_active_binding
 from apive.llm.providers import ModelConfigError
-from apive.memory import reindex
+from apive.retrieval import vector_indexes
 from apive.memory.repair import MemoryIndexRepairer
 from apive.model_settings import CandidateDraft, ModelSettings
 from apive.retrieval.passage_vectors import passage_vector_metadata
@@ -67,7 +67,7 @@ def _rebuilt_collection_names(profile) -> list[str]:
     """The collections an index rebuilt for ``profile`` holds: one per corpus."""
     return sorted(
         collection["collection_name"]
-        for collection in index_collections(profile.fingerprint).values()
+        for collection in index_collections(profile.fingerprint, (MEMORY_CORPUS, PASSAGE_CORPUS)).values()
     )
 
 
@@ -398,7 +398,7 @@ async def test_a_switch_stands_when_the_previous_index_cannot_be_deleted(
     await _candidate_b(db, settings)
     indexes, target, record = await _hold_rebuild(settings, db)
     previous = collection_name_for(MEMORY_CORPUS, PROFILE_A.fingerprint)
-    delete = reindex.delete_index_collection
+    delete = vector_indexes.delete_index_collection
     switched: list[bool] = []
 
     def busy(chroma_path: str, name: str) -> None:
@@ -406,7 +406,7 @@ async def test_a_switch_stands_when_the_previous_index_cannot_be_deleted(
             raise RuntimeError("the vector store is busy")
         delete(chroma_path, name)
 
-    monkeypatch.setattr(reindex, "delete_index_collection", busy)
+    monkeypatch.setattr(vector_indexes, "delete_index_collection", busy)
     await settings._run_reindex(indexes, record, target, on_switch=lambda: switched.append(True))
 
     assert switched == [True]
@@ -415,7 +415,7 @@ async def test_a_switch_stands_when_the_previous_index_cannot_be_deleted(
     assert sorted(await _vector_hits(db, config)) == sorted(CONTENTS)
     assert previous in _collection_names(config.storage.chroma_path)
 
-    monkeypatch.setattr(reindex, "delete_index_collection", delete)
+    monkeypatch.setattr(vector_indexes, "delete_index_collection", delete)
     await settings.prepare_vector_index(db)
 
     assert _collection_names(config.storage.chroma_path) == _rebuilt_collection_names(PROFILE_B)
@@ -591,7 +591,7 @@ async def test_removing_the_key_of_a_validated_candidate_makes_it_need_revalidat
 async def test_a_reindex_that_fails_midway_changes_nothing_in_use_and_can_be_run_again(
     db, config, settings, models, monkeypatch
 ) -> None:
-    monkeypatch.setattr(reindex, "_BATCH_SIZE", 2)
+    monkeypatch.setattr(vector_indexes, "_BATCH_SIZE", 2)
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
     engine = await runtime.build_search_engine(db, config)
@@ -723,7 +723,7 @@ async def test_a_reindex_whose_process_may_be_running_holds_until_its_lease_runs
 
 
 async def test_a_reindex_keeps_its_lease_while_one_batch_takes_long(db, config, settings, models, monkeypatch) -> None:
-    monkeypatch.setattr(reindex, "_LEASE_RENEWAL_SECONDS", 0.001)
+    monkeypatch.setattr(vector_indexes, "_LEASE_RENEWAL_SECONDS", 0.001)
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
     reached = asyncio.Event()
@@ -754,7 +754,7 @@ async def test_a_reindex_keeps_its_lease_while_one_batch_takes_long(db, config, 
     assert finished["state"] == "active"
     # The timer renews the lease and reports no progress, which only a finished batch does.
     assert all(set(renewal) == {"lease_seconds"} for renewal in in_the_batch)
-    assert reindex.REINDEX_LEASE_SECONDS <= 60
+    assert vector_indexes.REINDEX_LEASE_SECONDS <= 60
 
 
 @pytest.mark.skipif(
@@ -834,7 +834,7 @@ async def test_an_index_that_does_not_verify_is_not_put_into_use(
 ) -> None:
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
-    monkeypatch.setattr(reindex, "count_valid_vectors", lambda _collection, *, dimension: counted)
+    monkeypatch.setattr(vector_indexes, "count_valid_vectors", lambda _collection, *, dimension: counted)
 
     failed = await settings.run_reindex(db)
 
@@ -1145,7 +1145,7 @@ async def test_index_repair_does_not_run_during_a_reindex(db, config, settings, 
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
     indexes, _target, _record = await _hold_rebuild(settings, db)
-    index = await indexes.in_use()
+    index = await indexes.in_use(MEMORY_CORPUS)
     monkeypatch.setenv("APIVE_BASE_DIR", str(config.base_dir))
     monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "")
 
@@ -1319,7 +1319,7 @@ async def test_a_reindex_never_empties_the_collection_of_the_index_in_use(db, tm
             "adopted": False,
             "dimension": 3,
             "profile": PROFILE_A.fields(),
-            "collections": index_collections(PROFILE_A.fingerprint, memory_vector_count=1),
+            "collections": index_collections(PROFILE_A.fingerprint, (MEMORY_CORPUS, PASSAGE_CORPUS), memory_vector_count=1),
         }
     )
 
@@ -1686,3 +1686,62 @@ async def test_the_reindex_command_does_not_start_while_a_source_is_syncing(
     assert refused.exit_code == 1, refused.output
     assert "sync_in_progress" in refused.output
     assert await db.get_latest_vector_reindex() is None
+
+
+class _PassageOnlyProvider(DefaultRuntimeProvider):
+    """A composition root whose edition registers the passage corpus alone, as one without Memories does."""
+
+    def vector_indexes(self, db, config):
+        return vector_indexes.VectorIndexes(db, config.storage.chroma_path, [vector_indexes.PassageVectorCorpus(db)])
+
+
+async def test_an_index_holds_a_collection_only_for_the_corpora_its_edition_registers(db, config, models) -> None:
+    settings = ModelSettings(config, _PassageOnlyProvider())
+    await settings.save_candidate(db, "embedding", _draft("embed-a", KEY_A))
+    assert (await settings.validate_candidate(db, "embedding")).promoted is True
+    first = await db.get_active_vector_index()
+    assert list(first["collections"]) == [PASSAGE_CORPUS]
+    await _passages_of_a_page(db)
+    await _candidate_b(db, settings)
+    reported: list[tuple[str, int, int]] = []
+
+    finished = await settings.run_reindex(db, progress=lambda *step: reported.append(step))
+
+    assert finished["state"] == "active"
+    assert list(finished["collections"]) == [PASSAGE_CORPUS]
+    assert finished["collections"][PASSAGE_CORPUS]["vector_count"] == 2
+    assert {corpus for corpus, _indexed, _total in reported} == {PASSAGE_CORPUS}
+    indexes = settings._indexes(db)
+    assert await indexes.in_use(MEMORY_CORPUS) is None
+    assert (await indexes.in_use(PASSAGE_CORPUS)).fingerprint == PROFILE_B.fingerprint
+
+
+async def test_a_vector_index_takes_each_corpus_once(db, config) -> None:
+    passages = vector_indexes.PassageVectorCorpus(db)
+
+    with pytest.raises(ValueError):
+        vector_indexes.VectorIndexes(db, config.storage.chroma_path, [passages, passages])
+
+
+async def test_an_edition_without_a_memory_corpus_keeps_the_memory_collection_until_a_rebuild_replaces_it(
+    db, config, settings, models,
+) -> None:
+    await _installation(db, config, settings)
+    await _passages_of_a_page(db)
+    await _candidate_b(db, settings)
+    memory_collection = (await db.get_active_vector_index())["collections"][MEMORY_CORPUS]["collection_name"]
+    passage_only = ModelSettings(config, _PassageOnlyProvider())
+    indexes, target = await passage_only._reindex_target(db)
+
+    record = await indexes.start_rebuild(target)
+    await indexes.clean_up()
+    assert memory_collection in _collection_names(config.storage.chroma_path)
+
+    # Memories are stored, and the switch does not count them for an index without their corpus.
+    assert await db.count_searchable_memories() == len(CONTENTS)
+    finished = await indexes.rebuild(record, target)
+
+    assert finished["state"] == "active"
+    assert list(finished["collections"]) == [PASSAGE_CORPUS]
+    assert memory_collection not in _collection_names(config.storage.chroma_path)
+    assert await db.count_searchable_memories() == len(CONTENTS)

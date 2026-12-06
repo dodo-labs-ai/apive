@@ -1,12 +1,15 @@
 """Rebuild the vector index for another embedding model.
 
 Changing the embedding model changes the vector space, so the vectors of every
-searchable Memory and every Source Passage are made again. A rebuild embeds
-them from the relational rows into the collections of a new index, verifies
-each collection, and only then puts the index into use, in
-the same transaction that makes the embedding binding it was built for the one
-in use. Search reads the previous index until that moment. The previous index
-is deleted afterwards.
+corpus the index holds are made again. Each corpus registers with
+``VectorIndexes`` how many items its collection must hold and how to list and
+describe them; the core registers the Source Passage corpus, and the
+composition root of an edition registers any other (OSS ADR 0062). A rebuild
+embeds every registered corpus from its relational rows into the collections
+of a new index, verifies each collection, and only then puts the index into
+use, in the same transaction that makes the embedding binding it was built for
+the one in use. Search reads the previous index until that moment. The
+previous index is deleted afterwards.
 
 A rebuild that fails at any point before the switch changes nothing that is in
 use: the index it was building is dropped, the reason is recorded as a code,
@@ -26,9 +29,9 @@ import logging
 import os
 import socket
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from apive.llm.capability import embedding_error_code
 from apive.llm.embedding import (
@@ -41,8 +44,6 @@ from apive.llm.embedding import (
 )
 from apive.llm.embedding_profile import EmbeddingProfile
 from apive.llm.providers import ResolvedInvocation
-from apive.memory.lifecycle_plan import LifecycleVectorOperation
-from apive.memory.store import MemoryStore
 from apive.retrieval import vector_index
 from apive.retrieval.passage_vectors import passage_vector_metadata
 from apive.retrieval.vector_index import (
@@ -54,11 +55,11 @@ from apive.retrieval.vector_index import (
     first_index_record,
     forget_index_collections,
     index_collections,
-    settle_memory_vector_index,
+    settle_vector_index,
     stored_vector_dimension,
 )
-from apive.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore, build_sqlite_adapters
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, VECTOR_CORPORA
+from apive.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore
+from apive.vector_corpora import PASSAGE_CORPUS
 from apive.vector_index_errors import REINDEX_NOT_REQUIRED
 
 if TYPE_CHECKING:
@@ -68,9 +69,12 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "REINDEX_LEASE_SECONDS",
+    "PassageVectorCorpus",
     "ReindexProgress",
     "ReindexTarget",
+    "VectorCorpus",
     "VectorIndexes",
+    "VectorItem",
 ]
 
 # How long a rebuild holds the installation after its last renewal: a rebuild
@@ -87,6 +91,78 @@ _PROCESS_TOKEN = uuid.uuid4().hex
 # Called with the corpus being embedded, how many of its items are embedded,
 # and how many it has.
 ReindexProgress = Callable[[str, int, int], Awaitable[None] | None]
+
+
+@dataclass(frozen=True)
+class VectorItem:
+    """One item of a corpus as its vector is made: the text to embed and the metadata stored beside it."""
+
+    id: str
+    text: str
+    metadata: dict[str, Any]
+
+
+class VectorCorpus(Protocol):
+    """One corpus whose vectors a vector index holds in a collection of its own.
+
+    A rebuild lists the corpus's IDs a page at a time, embeds the items
+    ``vector_items`` describes for them, and verifies that the collection
+    holds ``count`` vectors. The database checks the same count again in the
+    transaction that puts the index into use.
+    """
+
+    @property
+    def name(self) -> str:
+        """The corpus name an index record keys its collection by (``apive.vector_corpora``)."""
+        ...
+
+    async def count(self) -> int:
+        """How many vectors the corpus's collection holds when it is complete."""
+        ...
+
+    async def list_ids(self, *, after: str, limit: int) -> list[str]:
+        """List the IDs of the corpus's items in ID order, a page at a time."""
+        ...
+
+    async def vector_items(self, ids: Sequence[str]) -> list[VectorItem]:
+        """Describe the vector of each item of ``ids`` that has one; an item without one is left out."""
+        ...
+
+    async def awaits_rebuild(self) -> bool:
+        """Whether the corpus holds items that no pending vector work embeds.
+
+        An installation's first index is then built by a rebuild rather than
+        recorded empty.
+        """
+        ...
+
+
+class PassageVectorCorpus:
+    """The Source Passages of one SQLite database, as a corpus of the vector index.
+
+    A stored passage always has queued vector work until its vector is
+    written, so a first index can start empty.
+    """
+
+    name = PASSAGE_CORPUS
+
+    def __init__(self, db: "Database") -> None:
+        self._passages = SqlitePassageStore(db)
+
+    async def count(self) -> int:
+        return await self._passages.count()
+
+    async def list_ids(self, *, after: str, limit: int) -> list[str]:
+        return await self._passages.list_ids(after=after, limit=limit)
+
+    async def vector_items(self, ids: Sequence[str]) -> list[VectorItem]:
+        return [
+            VectorItem(id=item.passage_id, text=item.text, metadata=passage_vector_metadata(item))
+            for item in await self._passages.vector_items(ids)
+        ]
+
+    async def awaits_rebuild(self) -> bool:
+        return False
 
 
 @dataclass(frozen=True)
@@ -144,32 +220,65 @@ def _process_exists(pid: int) -> bool:
 
 
 class VectorIndexes:
-    """The vector indexes of one database: the one in use, and how another is built."""
+    """The vector indexes of one database: the one in use, and how another is built.
+
+    ``corpora`` are the corpora an index holds a collection for, in the order
+    a rebuild fills them. The composition root of an edition chooses them.
+    """
 
     def __init__(
         self,
         db: "Database",
         chroma_path: str,
+        corpora: Sequence[VectorCorpus],
         *,
         embedding_transport: EmbeddingTransport | None = None,
     ) -> None:
+        names = [corpus.name for corpus in corpora]
+        if len(set(names)) != len(names):
+            raise ValueError(f"A vector index holds one collection per corpus, not {names}")
         self._db = db
-        self._passages = SqlitePassageStore(db)
         self._chroma_path = chroma_path
+        self._corpora = tuple(corpora)
         self._embedding_transport = embedding_transport
 
-    async def in_use(self, corpus: str = MEMORY_CORPUS) -> VectorCollection | None:
-        """Open the collection of ``corpus`` in the index in use."""
+    @property
+    def corpora(self) -> tuple[str, ...]:
+        """The names of the corpora an index holds a collection for."""
+        return tuple(corpus.name for corpus in self._corpora)
+
+    async def in_use(self, corpus: str) -> VectorCollection | None:
+        """Open the collection of ``corpus`` in the index in use; ``None`` when there is none."""
         return await vector_index.open_vector_index(self._db, self._chroma_path, corpus)
 
     async def settle(self, profile: EmbeddingProfile) -> dict[str, Any] | None:
         """Give an installation with no index in use its first one, for ``profile``."""
-        return await settle_memory_vector_index(self._db, self._chroma_path, profile)
+        in_use = await self._db.get_active_vector_index()
+        if in_use is not None:
+            return in_use
+        return await settle_vector_index(
+            self._db,
+            self._chroma_path,
+            profile,
+            corpora=self.corpora,
+            awaits_rebuild=await self._awaits_rebuild(),
+        )
 
     async def first_index_record(self, profile: EmbeddingProfile) -> dict[str, Any] | None:
         """Describe the first index of an installation, to be recorded by the caller."""
-        holds_memories = await self._db.count_memories_kept_without_vectors() > 0
-        return await asyncio.to_thread(first_index_record, self._chroma_path, profile, holds_memories=holds_memories)
+        return await asyncio.to_thread(
+            first_index_record,
+            self._chroma_path,
+            profile,
+            corpora=self.corpora,
+            awaits_rebuild=await self._awaits_rebuild(),
+        )
+
+    async def _awaits_rebuild(self) -> bool:
+        for corpus in self._corpora:
+            if await corpus.awaits_rebuild():
+                return True
+        return False
 
     async def holds_stored_vectors(self) -> bool:
         """Whether the installation holds vectors from before it recorded any index."""
@@ -187,7 +296,7 @@ class VectorIndexes:
             {
                 "id": uuid.uuid4().hex,
                 "fingerprint": target.profile.fingerprint,
-                "collections": index_collections(target.profile.fingerprint),
+                "collections": index_collections(target.profile.fingerprint, self.corpora),
                 "dimension": target.profile.dimension,
                 "profile": target.profile.fields(),
                 "binding_slot": target.binding_slot,
@@ -245,7 +354,7 @@ class VectorIndexes:
             logger.info(
                 "The vector index was rebuilt: %s",
                 ", ".join(
-                    f"{vector_counts[corpus]} vectors in {_collection_name(record, corpus)}" for corpus in VECTOR_CORPORA
+                    f"{vector_counts[corpus]} vectors in {_collection_name(record, corpus)}" for corpus in self.corpora
                 ),
             )
             await self._delete_replaced_index()
@@ -330,7 +439,7 @@ class VectorIndexes:
         target: ReindexTarget,
         progress: ReindexProgress | None,
     ) -> dict[str, int]:
-        """Embed every searchable Memory and every Source Passage into the new index.
+        """Embed every item of every registered corpus into the new index.
 
         Returns the verified vector count of each corpus.
         """
@@ -347,85 +456,40 @@ class VectorIndexes:
             transport=self._embedding_transport,
         )
         return {
-            MEMORY_CORPUS: await self._build_memories(record, target, embedding, progress),
-            PASSAGE_CORPUS: await self._build_passages(record, target, embedding, progress),
+            corpus.name: await self._build_corpus(record, corpus, target, embedding, progress)
+            for corpus in self._corpora
         }
 
-    async def _build_memories(
+    async def _build_corpus(
         self,
         record: Mapping[str, Any],
+        corpus: VectorCorpus,
         target: ReindexTarget,
         embedding: EmbeddingRuntime,
         progress: ReindexProgress | None,
     ) -> int:
-        """Embed every searchable Memory into the Memory collection and return its verified vector count."""
+        """Embed every item of ``corpus`` into its collection and return the verified vector count."""
         index_id = str(record["id"])
-        collection, store = await self._create_collection(record, MEMORY_CORPUS, target)
-        adapters = build_sqlite_adapters(self._db, store)
-        projections = MemoryStore(
-            relational=adapters.relational,
-            keyword=adapters.keyword,
-            vector=store,
-            embedding=embedding,
-        )
-
-        total = await self._db.count_searchable_memories()
+        collection, store = await self._create_collection(record, corpus.name, target)
+        total = await corpus.count()
         indexed = 0
-        await self._report(index_id, MEMORY_CORPUS, total, indexed, progress)
+        await self._report(index_id, corpus.name, total, indexed, progress)
         after = ""
-        while page := await self._db.list_searchable_memory_ids(after=after, limit=_BATCH_SIZE):
+        while page := await corpus.list_ids(after=after, limit=_BATCH_SIZE):
             after = page[-1]
-            ids: list[str] = []
-            texts: list[str] = []
-            metadatas: list[dict[str, Any]] = []
-            for memory_id in page:
-                operation, text, metadata = await projections.vector_projection(memory_id)
-                if operation != LifecycleVectorOperation.UPSERT.value:
-                    continue
-                assert text is not None and metadata is not None
-                ids.append(memory_id)
-                texts.append(text)
-                metadatas.append(metadata)
-            if ids:
-                vectors = await embed_documents_for_index(embedding, store, texts, background=True)
-                await store.upsert(ids, vectors, metadatas)
-            indexed += len(ids)
-            await self._report(index_id, MEMORY_CORPUS, total, indexed, progress)
-        return await self._verify(
-            record, MEMORY_CORPUS, collection, target, await self._db.count_searchable_memories(), progress,
-        )
-
-    async def _build_passages(
-        self,
-        record: Mapping[str, Any],
-        target: ReindexTarget,
-        embedding: EmbeddingRuntime,
-        progress: ReindexProgress | None,
-    ) -> int:
-        """Embed every Source Passage into the passage collection and return its verified vector count."""
-        index_id = str(record["id"])
-        collection, store = await self._create_collection(record, PASSAGE_CORPUS, target)
-        total = await self._passages.count()
-        indexed = 0
-        await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
-        after = ""
-        while page := await self._passages.list_ids(after=after, limit=_BATCH_SIZE):
-            after = page[-1]
-            items = await self._passages.vector_items(page)
+            items = await corpus.vector_items(page)
             if items:
                 vectors = await embed_documents_for_index(
                     embedding, store, [item.text for item in items], background=True,
                 )
                 await store.upsert(
-                    [item.passage_id for item in items],
+                    [item.id for item in items],
                     vectors,
-                    [passage_vector_metadata(item) for item in items],
+                    [item.metadata for item in items],
                 )
             indexed += len(items)
-            await self._report(index_id, PASSAGE_CORPUS, total, indexed, progress)
-        return await self._verify(
-            record, PASSAGE_CORPUS, collection, target, await self._passages.count(), progress,
-        )
+            await self._report(index_id, corpus.name, total, indexed, progress)
+        return await self._verify(record, corpus.name, collection, target, await corpus.count(), progress)
 
     async def _create_collection(
         self,

@@ -76,6 +76,7 @@ from apive.runtime import (
     generation_token_limits,
     vector_indexes,
 )
+from apive.vector_corpora import MEMORY_CORPUS
 from apive.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
@@ -84,7 +85,7 @@ from apive.vector_index_errors import (
 )
 
 if TYPE_CHECKING:
-    from apive.memory.reindex import VectorIndexes, ReindexProgress, ReindexTarget
+    from apive.retrieval.vector_indexes import ReindexProgress, ReindexTarget, VectorIndexes
     from apive.storage.database import Database
 
 logger = logging.getLogger(__name__)
@@ -334,7 +335,7 @@ class ModelSettings:
             reindex_target = _reindex_slot(active, candidate, in_use, stored_vectors=stored_vectors)
         vector_count: int | None = None
         if count_vectors and in_use is not None:
-            opened = await indexes.in_use()
+            opened = await indexes.in_use(MEMORY_CORPUS)
             if opened is not None:
                 vector_count = int(await asyncio.to_thread(opened.collection.count))
         return VectorIndexView(
@@ -722,7 +723,7 @@ class ModelSettings:
 
     async def _reindex_target(self, db: "Database") -> tuple["VectorIndexes", "ReindexTarget"]:
         """Decide which embedding binding a rebuild started now is for."""
-        from apive.memory.reindex import ReindexTarget
+        from apive.retrieval.vector_indexes import ReindexTarget
 
         indexes = self._indexes(db)
         if indexes is None:
