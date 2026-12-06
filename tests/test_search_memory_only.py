@@ -4,26 +4,17 @@ Document storage, health, repair, and artifact retrieval still exist. The search
 API and vector index contain Memories only; source artifacts remain available
 through Evidence-backed resource access.
 """
-
 from __future__ import annotations
-
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock
-
 import pytest
-
-from apive.retrieval.hits import memories_in_item_order
 from apive import runtime
-from apive.config import AppConfig, RetrievalConfig
+from apive.config import AppConfig
 from apive.models import Memory, content_hash
-from apive.search_assembly import assemble_search_engine
-from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
-from tests.embedding_fixture import unconfigured_embedding
-from tests.vector_index_fixture import use_collection_as_index
-
-
+from tests.vector_index_fixture import (
+    use_collection_as_index,
+)
 class FakeCollection:
     def __init__(self, ids: list[str] | None = None) -> None:
         self.ids = ids or []
@@ -90,27 +81,3 @@ def test_runtime_build_search_engine_does_not_wire_document_fallback_kwargs():
     assert "artifact_store" not in body
 
 
-@pytest.mark.asyncio
-async def test_search_does_not_append_document_results_when_memory_results_are_short(
-    db,
-    tmp_path,
-    monkeypatch,
-):
-    memory = _memory("mem-only-result", "PostgreSQL memory")
-    await db.insert_memory(memory)
-
-    adapters = build_sqlite_adapters(db, FakeCollection([memory.id]))
-    engine = assemble_search_engine(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=unconfigured_embedding(),
-        config=RetrievalConfig(),
-    )
-    engine._embedder.embed = AsyncMock(return_value=[0.1])
-
-    result = await engine.search("PostgreSQL", top_k=5)
-
-    assert [r.memory_id for r in memories_in_item_order(result["results"])] == [memory.id]
-    assert all(r.memory_id is not None for r in memories_in_item_order(result["results"]))
-    assert all(not hasattr(r, "is_document_result") for r in memories_in_item_order(result["results"]))

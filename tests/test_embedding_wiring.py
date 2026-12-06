@@ -1,30 +1,22 @@
 """Every consumer embeds through the Embedding Runtime built from the active embedding binding."""
-
 from __future__ import annotations
-
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 import pytest
-from fastapi.testclient import TestClient
-
-from apive.retrieval.hits import memories_in_item_order
 from apive import runtime
 from apive.config import AppConfig
-from apive.llm.embedding import EmbeddingRuntime
-from apive.models import DocumentRecord, Memory, content_hash
 from apive.llm.providers import ResolvedInvocation
 from apive.runtime import build_embedding_runtime, resolve_models
 from apive.storage.database import Database
-from tests.embedding_fixture import embedding_response
-from tests.vector_index_fixture import use_collection_as_index
-
+from tests.embedding_fixture import (
+    embedding_response,
+)
+from tests.vector_index_fixture import (
+    use_collection_as_index,
+)
 EMBEDDING_MODEL = "wiring-embedding-model"
 EMBEDDING_BASE_URL = "https://embed.wiring.example.test/v1"
 EMBEDDING_API_KEY = "wiring-embedding-key"
-
-
 class ProviderRejection(Exception):
     status_code = 401
 
@@ -107,39 +99,6 @@ def _config(tmp_path: Path) -> AppConfig:
     return config
 
 
-def _memory(mem_id: str, content: str) -> Memory:
-    now = datetime.now(timezone.utc)
-    return Memory(
-        id=mem_id,
-        memory_type="fact",
-        content=content,
-        content_hash=content_hash(content),
-        created_at=now,
-        updated_at=now,
-        status="active",
-    )
-
-
-async def _document(db: Database, doc_id: str) -> None:
-    now = datetime.now(timezone.utc)
-    await db.upsert_document(
-        DocumentRecord(
-            doc_id=doc_id,
-            source="src-wiring",
-            source_url="https://docs.wiring.example.test/1",
-            title="Wiring",
-            space_or_project="PAY",
-            author="author",
-            last_modified=now,
-            labels=[],
-            version="1",
-            content_hash="hash",
-            token_count=1,
-            last_synced=now,
-        )
-    )
-
-
 def _assert_sent_to_the_configured_endpoint(request: dict[str, Any]) -> None:
     assert request["model"] == f"openai/{EMBEDDING_MODEL}"
     assert request["api_base"] == EMBEDDING_BASE_URL
@@ -190,39 +149,6 @@ async def test_a_provider_route_without_endpoint_or_key_is_left_for_the_provider
     assert build_embedding_runtime(models.embedding, config).configured is True
 
 
-async def test_the_sync_runtime_writes_memories_through_the_configured_runtime(
-    db, tmp_path, provider, collection
-) -> None:
-    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
-    await _document(db, "doc-wiring")
-
-    outcome = await sync_runtime.memory_store.deduplicate_and_insert(
-        _memory("mem-wiring", "Deploy through the release pipeline"),
-        "doc-wiring",
-        "manual",
-        source_updated_at=None,
-    )
-
-    assert outcome == "inserted"
-    embedded_text = "Fact: Deploy through the release pipeline\nEntities: "
-    assert provider.texts == [embedded_text]
-    _assert_sent_to_the_configured_endpoint(provider.requests[0])
-    assert collection.embeddings["mem-wiring"] == _vector(embedded_text)
-
-
-async def test_the_sync_runtime_shares_one_embedding_runtime_with_the_memory_store(
-    db, tmp_path, collection
-) -> None:
-    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
-
-    embedding = sync_runtime.embedding
-
-    assert isinstance(embedding, EmbeddingRuntime)
-    assert embedding.configured is True
-    assert sync_runtime.memory_store.embedding is embedding
-    assert sync_runtime.memory_engine.entity_resolver.embedding is embedding
-
-
 async def test_the_search_engine_embeds_the_query_through_the_configured_runtime(
     db, tmp_path, provider, collection
 ) -> None:
@@ -234,66 +160,3 @@ async def test_the_search_engine_embeds_the_query_through_the_configured_runtime
     _assert_sent_to_the_configured_endpoint(provider.requests[0])
 
 
-async def test_search_answers_from_its_other_channels_when_the_query_cannot_be_embedded(
-    db, tmp_path, provider, collection
-) -> None:
-    await db.insert_memory(_memory("mem-lexical", "Deploy through the release pipeline"))
-    provider.failure = ProviderRejection("invalid api key")
-    engine = await runtime.build_search_engine(db, _config(tmp_path))
-
-    result = await engine.search("release pipeline", top_k=5)
-
-    assert len(provider.requests) == 1
-    assert [hit.memory_id for hit in memories_in_item_order(result["results"])] == ["mem-lexical"]
-
-
-async def test_a_memory_created_through_the_api_is_embedded_at_the_configured_endpoint(
-    db, tmp_path, provider, collection
-) -> None:
-    from apive.server.admin_api import create_admin_app
-
-    app = create_admin_app(
-        db=db,
-        config=_config(tmp_path),
-        principal_resolver=lambda _request: "author@example.test",
-    )
-
-    with TestClient(app) as client:
-        response = client.post(
-            "/api/v1/memories/create",
-            json={
-                "content": "Deploy through the release pipeline.",
-                "provenance": "Confirmed by the release owner during the rollout review.",
-                "memory_type": "fact",
-                "client": "codex",
-            },
-        )
-
-    assert response.status_code == 200, response.text
-    embedded_text = "Fact: Deploy through the release pipeline.\nEntities: "
-    assert provider.texts == [embedded_text]
-    _assert_sent_to_the_configured_endpoint(provider.requests[0])
-    assert collection.embeddings[response.json()["memory_id"]] == _vector(embedded_text)
-
-
-async def test_the_sync_runtime_builds_a_consumer_for_each_run_from_its_derivation_factory(
-    db, tmp_path, collection
-) -> None:
-    from dataclasses import replace
-
-    from apive.memory.derivation_consumer import MemoryDerivationConsumer
-
-    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
-    built: list[object] = []
-
-    def factory(owner):
-        built.append(owner)
-        return object()
-
-    first, second = sync_runtime.orchestrator().derivation, sync_runtime.orchestrator().derivation
-    assert isinstance(first, MemoryDerivationConsumer) and first is not second
-    custom = replace(sync_runtime, derivation=factory)
-    assert custom.orchestrator().derivation is not custom.orchestrator().derivation
-    assert built == [custom, custom]
-    # Without a factory a run records Source Projections only.
-    assert replace(sync_runtime, derivation=None).orchestrator().derivation is None

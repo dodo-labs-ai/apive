@@ -1,17 +1,10 @@
 """The source-sync worker runs the background work the runtime provider's modules add (OSS ADR 0062)."""
-
 from __future__ import annotations
-
 import logging
-
 import pytest
-
 from apive.config import AppConfig
-from apive.memory.workers import memory_workers
 from apive.module_work import SliceResult, module_workers
-from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
-
-
+from apive.runtime import SourceSyncWorker
 class Work:
     def __init__(self, name: str, *, ready: bool = True, result: SliceResult | None = None, fails: bool = False):
         self.name = name
@@ -45,12 +38,6 @@ class Provider:
 
 def test_a_provider_without_modules_adds_no_work() -> None:
     assert module_workers(object(), db=None, config=AppConfig()) == ()
-
-
-def test_the_default_provider_adds_the_memory_work() -> None:
-    names = [worker.name for worker in module_workers(DefaultRuntimeProvider(), db=None, config=AppConfig())]
-
-    assert names == [worker.name for worker in memory_workers()]
 
 
 @pytest.mark.asyncio
@@ -111,14 +98,3 @@ class Store:
         return self.delivery
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error_types", [(), ("EmbeddingIndexMismatch",)])
-async def test_a_memory_delivery_asks_for_a_new_runtime_once_the_index_holds_another_model(error_types) -> None:
-    from types import SimpleNamespace
-
-    from apive.memory.workers import LifecycleVectorDeliveryWorker, ReviewVectorDeliveryWorker
-
-    runtime = SimpleNamespace(memory_store=Store(Delivery(*error_types)))
-    for worker in (LifecycleVectorDeliveryWorker(), ReviewVectorDeliveryWorker()):
-        result = await worker.process_slice(runtime, worker_id="w")
-        assert result == SliceResult(attempted=False, runtime_stale=bool(error_types))

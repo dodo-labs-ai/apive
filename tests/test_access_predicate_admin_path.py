@@ -1,6 +1,9 @@
 # Cross-datastore isolation is a deployment-time property of the bound
 # adapter handle, not of the core predicate; this test pack only exercises
 # the predicate.
+# Cross-datastore isolation is a deployment-time property of the bound
+# adapter handle, not of the core predicate; this test pack only exercises
+# the predicate.
 """No retrieval channel offers an admin bypass for the access predicate.
 
 Two complementary checks: (a) a static scan of the retrieval and storage
@@ -9,35 +12,20 @@ no role-keyed branch in any predicate site; (b) a live `SearchEngine.search`
 with a TEAM scope still hides another user's private memory regardless of
 any caller "role" the test attempts to attach to the request.
 """
-
 from __future__ import annotations
-
 import re
 from pathlib import Path
-from unittest.mock import AsyncMock
-
 import pytest
-
 import apive
-from apive.retrieval.hits import memories_in_item_order
-from apive.config import RetrievalConfig
 from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from apive.search_assembly import assemble_search_engine
-from apive.storage.adapters.context import MemoryScope
-from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
-from tests.embedding_fixture import unconfigured_embedding
-
-
 WORKSPACE = Visibility.WORKSPACE.value
 PRIVATE = Visibility.PRIVATE.value
-
-
 def _mem(mid: str, content: str, *, visibility=WORKSPACE, owner=None) -> Memory:
     return Memory(
         id=mid,
@@ -59,8 +47,6 @@ _FORBIDDEN_PATTERNS = (
     re.compile(r"\brequire_admin\b"),
     re.compile(r"role\s*==\s*['\"]admin['\"]"),
 )
-
-
 def _retrieval_and_adapter_sources() -> list[Path]:
     root = Path(apive.__file__).resolve().parent
     files: list[Path] = []
@@ -124,66 +110,3 @@ class _Coll:
         return {"ids": [ids[:n_results]], "distances": [dists[:n_results]]}
 
 
-@pytest.mark.asyncio
-async def test_search_with_admin_styled_caller_still_hides_other_users_private(
-    db,
-    monkeypatch,
-):
-    """Even if a caller arrives with attributes that look administrative
-    (here, an attempt to attach a `role` and `is_admin` flag to the scope's
-    user_id), `SearchEngine.search` only consults the AccessScope predicate.
-    There is no admin retrieval channel to query; the predicate decides."""
-
-    coll = _Coll()
-    coll.upsert(
-        ids=["a-shared"],
-        embeddings=[[0.1, 0.1, 0.1]],
-        metadatas=[
-            {
-                "status": "active",
-                "visibility": WORKSPACE,
-                "owner_user_id": "",
-                "project_key": SHARED_PROJECT_KEY,
-                "memory_type": "fact",
-            }
-        ],
-    )
-    coll.upsert(
-        ids=["a-priv-u2"],
-        embeddings=[[0.1, 0.1, 0.1]],
-        metadatas=[
-            {
-                "status": "active",
-                "visibility": PRIVATE,
-                "owner_user_id": "u-2",
-                "project_key": SHARED_PROJECT_KEY,
-                "memory_type": "fact",
-            }
-        ],
-    )
-    await db.insert_memory(_mem("a-shared", "deploy decision"))
-    await db.insert_memory(_mem("a-priv-u2", "deploy decision", visibility=PRIVATE, owner="u-2"))
-
-    adapters = build_sqlite_adapters(db, coll)
-    engine = assemble_search_engine(
-        relational=adapters.relational,
-        keyword=adapters.keyword,
-        vector=adapters.vector,
-        embedding=unconfigured_embedding(),
-        config=RetrievalConfig(),
-    )
-    engine._embedder.embed = AsyncMock(return_value=[0.1, 0.1, 0.1])
-
-    # An admin-styled caller from u-1: they cannot escalate by claiming to be
-    # an administrator. The scope is the only authority.
-    admin_styled_scope = MemoryScope(
-        user_id="u-1",
-        include_private=False,
-        allowed_statuses=("active",),
-        active_project=None,
-        scope_mode="project-first",
-    )
-    result = await engine.search("deploy", scope=admin_styled_scope, top_k=10)
-    ids = {row.memory_id for row in memories_in_item_order(result["results"])}
-    assert "a-shared" in ids
-    assert "a-priv-u2" not in ids

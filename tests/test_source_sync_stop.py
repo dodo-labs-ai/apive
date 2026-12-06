@@ -1,45 +1,43 @@
 """A person stops a Source's sync: the run ends like one whose lease was lost, and is not retried."""
-
 from __future__ import annotations
-
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
-
 import apive.runtime as runtime
 from apive.config import AppConfig
 from apive.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
-from apive.models import ContentItem, ScopeListingKind, SyncState
-from apive.memory.derivation_consumer import MemoryDerivationConsumer
-from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.models import ContentItem, SyncState
 from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
 from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
 from apive.storage.database import Database
-from tests.device_report_fixture import connect_device, device_report
-from tests.test_document_absence import JIRA_CONFIG, SOURCE_ID, JiraProject, Workspace
-from tests.test_source_authority_api import _app, _confluence_payload, _connect_database, _device_jira_payload
-from tests.test_sync_bookkeeping import (
-    NoopMemoryEngine,
-    ProjectionFragmentRecordingExtractor,
-    RecordingDocumentDeleteMemoryStore,
-    StubDocumentStore,
-    _skip_retry_delay,
+from tests.device_report_fixture import (
+    connect_device,
+    device_report,
 )
-from tests.generation_model_fixture import assume_generation_model, runtime_with_model
-
-
+from tests.test_document_absence import (
+    JIRA_CONFIG,
+    JiraProject,
+)
+from tests.test_source_authority_api import (
+    _app,
+    _confluence_payload,
+    _connect_database,
+    _device_jira_payload,
+)
+from tests.generation_model_fixture import (
+    assume_generation_model,
+    runtime_with_model,
+)
 @pytest.fixture(autouse=True)
 def _generation_model(monkeypatch):
     """The syncs of these tests start as they would with a generation model set up."""
     assume_generation_model(monkeypatch)
 
+
 NOW = datetime(2026, 10, 23, 8, 0, tzinfo=timezone.utc)
-
-
 async def _source(db: Database, source_id: str = "src-stop") -> str:
     await db.upsert_source(
         id=source_id,
@@ -255,103 +253,6 @@ class _OneIssueHangs(JiraProject):
             self.reached.set()
             await self.released.wait()
         return await super().fetch(item)
-
-
-class _WorkspaceRuntime:
-    def __init__(self, workspace: Workspace, gene: JiraProject) -> None:
-        self.workspace = workspace
-        self.gene = gene
-        self.calls = 0
-
-    async def build_sync_runtime(self, db, config, *, extraction_pool=None, document_lifecycle_admission=None):
-        del db, config, extraction_pool, document_lifecycle_admission
-        return runtime_with_model()
-
-    async def run_source_sync(self, **kwargs):
-        self.calls += 1
-        return await GeneSyncOrchestrator(
-            db=self.workspace.db,
-            doc_store=(shared_doc_store := StubDocumentStore()),
-            derivation=MemoryDerivationConsumer(
-                db=self.workspace.db,
-                doc_store=shared_doc_store,
-                memory_extractor=ProjectionFragmentRecordingExtractor(),
-                memory_engine=self.workspace.engine,
-                memory_store=RecordingDocumentDeleteMemoryStore(self.workspace.db),
-                max_concurrent=1,
-            ),
-            max_concurrent=1,
-            retry_sleep=_skip_retry_delay,
-        ).sync_gene(
-            gene=self.gene,
-            source_name="Jira",
-            source_id=SOURCE_ID,
-            progress_callback=kwargs["progress_callback"],
-            source_activity=kwargs["source_activity"],
-            lifecycle_cycle_id=kwargs["lifecycle_cycle_id"],
-            scope_transition_run_id=kwargs["scope_transition_run_id"],
-            record_terminal_result=False,
-        )
-
-
-@pytest.fixture
-async def workspace(tmp_path):
-    database = Database(str(tmp_path / "stop-pipeline.db"))
-    await database.connect()
-    NoopMemoryEngine.db = database
-    await database.upsert_source(
-        id=SOURCE_ID,
-        type="jira",
-        name="Jira",
-        config_json=json.dumps(JIRA_CONFIG),
-        access_policy="workspace",
-        owner_user_id="dev",
-    )
-    try:
-        yield Workspace(database)
-    finally:
-        NoopMemoryEngine.db = None
-        await database.close()
-
-
-@pytest.mark.asyncio
-async def test_a_stopped_run_keeps_what_it_committed_removes_nothing_and_keeps_the_cursor(workspace: Workspace):
-    project = _OneIssueHangs(hanging=3, existing={0, 2}, listing_kind=ScopeListingKind.EXISTENCE)
-    first = await workspace.sync(project)
-    assert first.last_sync_status == "success"
-    workspace.engine.events.clear()
-    cursor = (await workspace.db.get_sync_state(SOURCE_ID)).last_sync_at
-
-    # jira-2 is deleted at the provider, so an absence step would remove it;
-    # jira-1 is new and is committed before the run reaches jira-3.
-    project.move_on(existing={0, 1, 3}, changed={1, 3})
-    run = await workspace.db.enqueue_source_sync_run(source_id=SOURCE_ID, trigger="manual")
-    provider = _WorkspaceRuntime(workspace, project)
-    worker = runtime.SourceSyncWorker(
-        workspace.db,
-        AppConfig(),
-        runtime_provider=provider,
-        worker_id="worker-a",
-        lease_seconds=60,
-        heartbeat_seconds=0.01,
-    )
-    running = asyncio.create_task(worker.run_once())
-    await asyncio.wait_for(project.reached.wait(), timeout=10)
-    requested = await workspace.db.request_source_sync_stop(source_id=SOURCE_ID)
-    assert requested is not None and requested.status == "running"
-    await asyncio.wait_for(running, timeout=10)
-
-    stopped = await workspace.db.get_source_sync_run(run.run_id)
-    assert stopped.status == "failed"
-    assert stopped.error_message == SOURCE_SYNC_CANCELLED_BY_USER
-    assert stopped.next_attempt_at is None
-    assert ("commit", "jira-1") in workspace.engine.events
-    assert workspace.tombstoned() == []
-    assert await workspace.held() == {"jira-0", "jira-1", "jira-2"}
-    assert (await workspace.db.get_sync_state(SOURCE_ID)).last_sync_at == cursor
-    assert await _activity(workspace.db, SOURCE_ID) == []
-    assert await worker.run_once() is None
-    assert provider.calls == 1
 
 
 @pytest.mark.asyncio
@@ -575,3 +476,5 @@ def test_a_stopped_device_job_fences_the_daemon_that_is_collecting_it(tmp_path: 
         assert (stored["status"], stored["last_error"]) == ("failed", SOURCE_SYNC_CANCELLED_BY_USER)
     finally:
         asyncio.run(database.close())
+
+

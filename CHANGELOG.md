@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-- Relation discovery work that an earlier release exhausted is re-run when the
-  sync worker first checks for work, instead of when the admin app starts. A
-  server that runs no sync worker runs no Relation discovery either.
+- Apive no longer derives, reviews or serves Memories. Sources, Source
+  Passages, search over passages, Settings and the agent plugins stay. Gone
+  are the Memory, Memory review, entity, Relation discovery and offline
+  evaluation routes; the `apive eval judge-calibrate`, `apive eval retrieval`
+  and `apive repair-indexes` commands; the Memory expiry and index health
+  jobs, with `index_consistency` in the health response; and
+  `scripts/compose_smoke.sh --quality`. Memories already stored stay in the
+  database untouched.
 
 - The agent plugins take the Apive URL and its API token from one place: the
   environment when it sets `APIVE_API_URL`, otherwise the `[apive]` table of

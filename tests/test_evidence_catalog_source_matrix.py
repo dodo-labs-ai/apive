@@ -1,26 +1,13 @@
 from __future__ import annotations
-
 import json
 from datetime import datetime, timezone
 from html import escape
-
-import pytest
-
 from apive.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
 from apive.models import ContentItem, NormalizedContent, RawContent
-from apive.pipeline.extraction_requests import plan_extraction_requests
-from apive.pipeline.projection_context import (
-    CommittedSourceUnitSnapshot,
-    ExtractionAuthority,
-    plan_projection_evidence_work,
-)
-from apive.pipeline.revision_assessment import RevisionAssessmentContext
-from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_types import registered_source_types
-from tests.llm_fixture import NoopMemoryExtractor
-from tests.conversation_fixture import teams_unit_payload
-
-
+from tests.conversation_fixture import (
+    teams_unit_payload,
+)
 NOW = datetime(2026, 8, 12, tzinfo=timezone.utc)
 OLD_RULE = "Use contextId for the first diagnostic step."
 CURRENT_RULE = "Use traceId to query the current application logs."
@@ -33,83 +20,8 @@ TEXTUAL_BUILTIN_SOURCE_TYPES = (
     "notion",
     "teams",
 )
-
-
 def test_source_matrix_covers_every_builtin_textual_source_type() -> None:
     assert set(TEXTUAL_BUILTIN_SOURCE_TYPES) == {descriptor.source_type for descriptor in registered_source_types()}
-
-
-@pytest.mark.parametrize(
-    "source_type",
-    [*TEXTUAL_BUILTIN_SOURCE_TYPES, "extension_document"],
-)
-def test_active_v9_source_matrix_uses_exact_current_incremental_authority(
-    source_type: str,
-) -> None:
-    source_id = f"src-v9-{source_type}"
-    first_item, first_raw, first_normalized, target_type = _projection_inputs(
-        source_type,
-        OLD_RULE,
-        version="1",
-    )
-    first = project_source_item(
-        source_id=source_id,
-        source_type=source_type,
-        run_id="run-v9-1",
-        item=first_item,
-        raw=first_raw,
-        normalized=first_normalized,
-    )
-    second_item, second_raw, second_normalized, _ = _projection_inputs(
-        source_type,
-        CURRENT_RULE,
-        version="2",
-    )
-    second = project_source_item(
-        source_id=source_id,
-        source_type=source_type,
-        run_id="run-v9-2",
-        item=second_item,
-        raw=second_raw,
-        normalized=second_normalized,
-        prior_unit_revision=first.source_unit_revisions[0],
-        prior_observation_revisions={
-            revision.observation_id: revision
-            for revision in first.observation_revisions
-        },
-    )
-    target_observation_id = next(
-        observation.id
-        for observation in second.observations
-        if observation.observation_type == target_type
-    )
-
-    authority = plan_projection_evidence_work(
-        second,
-        committed_base_snapshot=CommittedSourceUnitSnapshot(
-            unit_revision=first.source_unit_revisions[0],
-            observation_revisions=first.observation_revisions,
-        ),
-        reprocess_all_current_observations=False,
-    )
-
-    assert isinstance(authority, ExtractionAuthority)
-    assert target_observation_id in authority.ranges_by_observation_id
-    requests = plan_extraction_requests(
-        RevisionAssessmentContext(projection=second, base=first, access_context_hash="workspace"),
-        authority,
-        extractor=NoopMemoryExtractor(),
-        source_type=source_type,
-        doc_type="document",
-    ).requests
-    primary_text = "\n".join(
-        fragment.presentation_text
-        for request in requests
-        for fragment in request.catalog.fragments
-        if fragment.primary_eligible
-    )
-    assert CURRENT_RULE in primary_text
-    assert OLD_RULE not in primary_text
 
 
 def _projection_inputs(
@@ -240,3 +152,5 @@ def _projection_inputs(
         NormalizedContent(item=item, markdown_body=markdown),
         target_observation_type,
     )
+
+

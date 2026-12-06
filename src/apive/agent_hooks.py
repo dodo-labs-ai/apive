@@ -229,7 +229,12 @@ async def _recent_memory_changes(
     *,
     limit: int,
 ) -> list[dict[str, Any]]:
-    """List the active Memories updated in the last week, newest first, under the request scope."""
+    """List the active Memories updated in the last week, newest first, under the request scope.
+
+    An engine without the Memory corpus lists none.
+    """
+    if engine.memories is None:
+        return []
     now = datetime.now(timezone.utc)
     page = await engine.memories.list_recent_memories(
         source_filter=None,

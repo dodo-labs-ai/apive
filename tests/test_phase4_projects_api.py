@@ -7,17 +7,13 @@ created, renamed, re-kinded, or deleted. A real project's delete
 rebuckets its memories to UNSORTED across both the relational row and
 the vector metadata before removing the row.
 """
-
 from __future__ import annotations
-
 import asyncio
 from pathlib import Path
 import re
-
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-
 from apive.config import AppConfig
 from apive.models import (
     Memory,
@@ -27,8 +23,6 @@ from apive.models import (
     content_hash,
 )
 from apive.storage.database import Database
-
-
 def _config(tmp_path: Path) -> AppConfig:
     cfg = AppConfig(base_dir=tmp_path / "mem")
     cfg.server.jwt_secret = "test-secret"
@@ -39,8 +33,6 @@ def _config(tmp_path: Path) -> AppConfig:
 
 
 _WORKSPACE_ROLE_HEADER = "x-test-workspace-role"
-
-
 def _workspace_role(request: Request) -> str:
     return request.headers.get(_WORKSPACE_ROLE_HEADER, "member")
 
@@ -565,54 +557,6 @@ class _EmptyCollection:
         return {"ids": [], "embeddings": [], "metadatas": []}
 
 
-def test_project_routes_take_vector_adapter_from_runtime_provider(tmp_path, monkeypatch):
-    """A runtime provider owns its vector backend; the admin routes never open Chroma."""
-    from apive.memory.hooks import memory_hooks
-    from apive.storage.adapters.sqlite import build_sqlite_adapters
-
-    async def refuse_chroma(*_args, **_kwargs):
-        raise AssertionError("admin routes must not open Chroma for a runtime provider")
-
-    monkeypatch.setattr("apive.retrieval.vector_index.open_vector_index", refuse_chroma)
-    collection = _EmptyCollection()
-
-    class ProviderOwnedVector:
-        def build_adapters(self, db, config, *, audit_logger=None):
-            assert isinstance(config, AppConfig)
-            return build_sqlite_adapters(db, collection, audit_logger=audit_logger)
-
-        async def module_hooks(self, db, config):
-            return await memory_hooks(db, config, self)
-
-    app, database = _make_app(tmp_path, runtime_provider=ProviderOwnedVector())
-    try:
-        asyncio.run(
-            database.insert_memory(
-                Memory(
-                    id="m-pay",
-                    memory_type="fact",
-                    content="payroll fact",
-                    content_hash=content_hash("payroll fact"),
-                    visibility=Visibility.WORKSPACE.value,
-                    owner_user_id=None,
-                    project_key="PAY",
-                )
-            )
-        )
-
-        with TestClient(app) as client:
-            created = client.post("/api/v1/projects", json={"name": "Pay", "key": "PAY"})
-            assert created.status_code == 201, created.text
-            assert "PAY" in _projects_by_key(client)
-
-            deleted = client.delete(f"/api/v1/projects/{created.json()['id']}")
-            assert deleted.status_code == 200, deleted.text
-
-        assert collection.requested_ids == ["m-pay"]
-    finally:
-        asyncio.run(database.close())
-
-
 def test_delete_unknown_project_returns_404(tmp_path):
     app, database = _make_app(tmp_path)
     try:
@@ -761,123 +705,6 @@ def test_update_source_can_clear_project_binding_to_unmapped(tmp_path):
         asyncio.run(database.close())
 
 
-def test_rebucket_partial_vector_failure_rolls_back_already_applied():
-    """If a per-id vector upsert fails partway through the batch, every
-    record this call already moved must be restored to its original
-    metadata. The relational rebucket has not run yet, so a clean
-    rollback returns the system to exactly the pre-call state."""
-    from apive.memory.store import MemoryStore
-
-    captured_upserts: list[tuple[str, str]] = []
-
-    class _FlakyVector:
-        def __init__(self) -> None:
-            self.records: dict[str, dict] = {
-                "m1": {
-                    "id": "m1",
-                    "embedding": [0.1, 0.2],
-                    "metadata": {"project_key": "PAY", "visibility": "workspace"},
-                },
-                "m2": {
-                    "id": "m2",
-                    "embedding": [0.3, 0.4],
-                    "metadata": {"project_key": "PAY", "visibility": "workspace"},
-                },
-            }
-            self._calls = 0
-
-        async def get_record(self, memory_id: str):
-            return self.records.get(memory_id)
-
-        async def upsert(self, *, ids, embeddings, metadatas):
-            assert len(ids) == 1
-            self._calls += 1
-            captured_upserts.append((ids[0], metadatas[0]["project_key"]))
-            if ids[0] == "m2" and self._calls == 2:
-                raise RuntimeError("vector store failed mid-batch")
-            self.records[ids[0]] = {
-                "id": ids[0],
-                "embedding": embeddings[0],
-                "metadata": dict(metadatas[0]),
-            }
-
-    store = MemoryStore.__new__(MemoryStore)
-    store.vector = _FlakyVector()  # type: ignore[attr-defined]
-
-    with __import__("pytest").raises(RuntimeError, match="vector store failed mid-batch"):
-        asyncio.run(store.rebucket_project_memories(["m1", "m2"], UNSORTED_PROJECT_KEY))
-
-    # m1 was upserted to UNSORTED then rolled back to PAY; m2 never moved.
-    assert store.vector.records["m1"]["metadata"]["project_key"] == "PAY"  # type: ignore[attr-defined]
-    assert store.vector.records["m2"]["metadata"]["project_key"] == "PAY"  # type: ignore[attr-defined]
-    # The captured sequence proves rollback ran: forward(m1) -> forward(m2 fails) -> rollback(m1).
-    assert captured_upserts == [
-        ("m1", UNSORTED_PROJECT_KEY),
-        ("m2", UNSORTED_PROJECT_KEY),
-        ("m1", "PAY"),
-    ]
-
-
-def test_delete_orders_vector_before_relational_commit(tmp_path):
-    """If the vector channel raises during rebucket, the project row and
-    the relational rebucket must NOT be applied. SQLite and Chroma both
-    keep pointing at the original project until the operation can be
-    re-run."""
-    app, database = _make_app(tmp_path)
-
-    async def _seed():
-        await database.insert_memory(
-            Memory(
-                id="m-fail",
-                memory_type="fact",
-                content="will not move",
-                content_hash=content_hash("will not move"),
-                visibility=Visibility.WORKSPACE.value,
-                owner_user_id=None,
-                project_key="PAY",
-            )
-        )
-
-    asyncio.run(_seed())
-
-    try:
-        # raise_server_exceptions=False mirrors a real client: the
-        # uncaught error becomes a 500 instead of bubbling to pytest.
-        with TestClient(app, raise_server_exceptions=False) as client:
-            create = client.post(
-                "/api/v1/projects",
-                json={"name": "Pay", "key": "PAY"},
-            )
-            project_id = create.json()["id"]
-
-            from apive.memory.store import MemoryStore
-
-            original = MemoryStore.rebucket_project_memories
-
-            async def _explode(self, *args, **kwargs):
-                raise RuntimeError("vector store offline")
-
-            MemoryStore.rebucket_project_memories = _explode  # type: ignore[assignment]
-            try:
-                resp = client.delete(f"/api/v1/projects/{project_id}")
-                assert resp.status_code >= 500
-            finally:
-                MemoryStore.rebucket_project_memories = original  # type: ignore[assignment]
-
-            # The project row still exists; the memory still points to PAY.
-            keys = set(_projects_by_key(client))
-            assert "PAY" in keys
-
-        async def _verify_unmoved():
-            stored = await database.get_memory("m-fail")
-            assert stored is not None
-            assert stored.project_key == "PAY"
-
-        asyncio.run(_verify_unmoved())
-    finally:
-        asyncio.run(database.close())
-
-
 def test_resolved_projects_endpoint_groups_memories_by_resolved_key(tmp_path):
     """GET /api/sources/{id}/projects/resolved reports the resolver's
     verdict on memories from this source, distinct from the raw
@@ -950,3 +777,5 @@ def test_resolved_projects_endpoint_groups_memories_by_resolved_key(tmp_path):
             assert by_key == {"PAY": 1, "RISK": 1}
     finally:
         asyncio.run(database.close())
+
+

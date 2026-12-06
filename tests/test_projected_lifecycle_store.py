@@ -1,14 +1,9 @@
 from __future__ import annotations
-
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
-
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
-
-from apive.config import AppConfig
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
 from apive.storage.memory_records.lifecycle_plan import (
@@ -18,27 +13,21 @@ from apive.storage.memory_records.lifecycle_plan import (
     LifecycleMutation,
     LifecycleMutationType,
     LifecyclePlan,
-    LifecycleReviewStatus,
     ReconciliationScope,
     StaleGuard,
 )
-from apive.memory.lifecycle_planner import (
-    NewMemoryDefaults,
-    build_lifecycle_plan,
-)
-from apive.memory.lifecycle_review import build_lifecycle_review_approval_plan
-from apive.models import DocumentRecord, Memory, MemoryReview, ReviewKind, ReviewStatus, content_hash
-from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.models import DocumentRecord, Memory, content_hash
 from apive.source_activity import SourceActivityConflict, SourceActivityKind
 from apive.source_projection import AnchorKind, SourceAnchor
-from apive.server.admin_api import create_admin_app
 from apive.storage.database import Database
-from tests.lifecycle_review_fixture import StoredLifecycleReview, held_for_review, store_lifecycle_review
-from tests.stored_review_fixture import insert_stored_memory_review
-from tests.test_source_projection_store import _projection
-from tests.unit_support_fixture import complete_unit_parts, primary_reference, record_unit_support
-
-
+from tests.test_source_projection_store import (
+    _projection,
+)
+from tests.unit_support_fixture import (
+    complete_unit_parts,
+    primary_reference,
+    record_unit_support,
+)
 @pytest_asyncio.fixture
 async def db(tmp_path):
     database = Database(str(tmp_path / "lifecycle.db"))
@@ -127,60 +116,6 @@ async def _attach_source_document(db: Database, doc_id: str = "source-doc") -> N
         "Source claim",
         source_updated_at=None,
     )
-
-
-@pytest.mark.asyncio
-async def test_sources_have_no_lifecycle_gate_route(db: Database, tmp_path) -> None:
-    config = AppConfig(base_dir=tmp_path / "apive")
-    config.sync.worker_enabled = False
-    app = create_admin_app(db=db, config=config, principal_resolver=lambda request: "owner-1")
-
-    with TestClient(app) as client:
-        gate = client.post("/api/v1/sources/src-1/memory-lifecycle/gate")
-        lifecycle = client.get("/api/v1/sources/src-1/memory-lifecycle")
-
-    assert gate.status_code in {404, 405}
-    assert lifecycle.status_code == 200, lifecycle.text
-    assert set(lifecycle.json()) == {"source_id", "scope_transitions", "reviews", "vector_outbox"}
-
-
-@pytest.mark.asyncio
-async def test_upgrade_drops_the_lifecycle_gate_table_and_keeps_reviews_and_plans(db: Database) -> None:
-    unit_id = await _persist_exact_support_and_provenance(db)
-    incumbent = await db.get_memory("mem-1")
-    assert incumbent is not None
-    held = await store_lifecycle_review(
-        db,
-        _held_retirement_review(
-            unit_id, incumbent, await db.get_memory_support_set_hash(incumbent.id), plan_id="plan-before-upgrade",
-        ),
-    )
-    [review] = await db.list_lifecycle_reviews("src-1")
-    plan_payload = await db.get_lifecycle_plan_payload(held.lifecycle_plan_id)
-    await db.db.executescript(
-        """CREATE TABLE source_lifecycle_gates (
-               source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
-               state TEXT NOT NULL CHECK (state IN ('gated', 'enabled')),
-               reason TEXT,
-               audited_at TEXT,
-               enabled_at TEXT,
-               updated_at TEXT NOT NULL
-           );
-           INSERT INTO source_lifecycle_gates (source_id, state, updated_at)
-           VALUES ('src-1', 'gated', '2026-07-15T00:00:00+00:00');
-           DELETE FROM schema_migrations WHERE version = 130;"""
-    )
-    await db.db.commit()
-    await db.close()
-
-    await db.connect()
-
-    tables = await db.db.execute_fetchall(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'source_lifecycle_gates'"
-    )
-    assert tables == []
-    assert await db.list_lifecycle_reviews("src-1") == [review]
-    assert await db.get_lifecycle_plan_payload(held.lifecycle_plan_id) == plan_payload
 
 
 async def _persist_exact_support_and_provenance(db: Database) -> str:
@@ -667,50 +602,6 @@ def _retirement_plan(evidence_unit_id: str, support_hash: str) -> LifecyclePlan:
     )
 
 
-def _held_retirement_review(
-    evidence_unit_id: str,
-    incumbent: Memory,
-    support_hash: str,
-    *,
-    plan_id: str,
-    scope_id: str | None = None,
-) -> StoredLifecycleReview:
-    """A pending Review that holds the retirement of ``incumbent``."""
-
-    direct = build_lifecycle_plan(
-        plan_id=plan_id,
-        scope=ReconciliationScope(
-            id=scope_id or f"scope-{plan_id}",
-            source_id="src-1",
-            source_unit_id="unit-page-1",
-            base_unit_revision_id="unitrev-page-1-v1",
-            target_unit_revision_id="unitrev-page-1-v2",
-        ),
-        operations=(
-            ReconcileOperation(
-                action=ReconcileAction.DELETE,
-                memory_id=incumbent.id,
-                reason="source no longer supports claim",
-            ),
-        ),
-        incumbents={incumbent.id: incumbent},
-        source_support_unit_ids={incumbent.id: (evidence_unit_id,)},
-        all_active_support_unit_ids={incumbent.id: (evidence_unit_id,)},
-        support_set_hashes={incumbent.id: support_hash},
-        observation_revision_ids=("obsrev-page-1-v2",),
-        defaults=NewMemoryDefaults(
-            visibility="workspace",
-            owner_user_id=None,
-            project_key=None,
-            repo_identifier=None,
-            doc_id="source-doc",
-            source_type="confluence",
-            access_context_hash="workspace",
-        ),
-    )
-    return held_for_review(direct, incumbent.id, action=ReconcileAction.DELETE)
-
-
 @pytest.mark.asyncio
 async def test_lifecycle_plan_applies_support_removal_and_retirement_atomically(db: Database) -> None:
     unit_id = await _persist_exact_support_and_provenance(db)
@@ -738,79 +629,6 @@ async def test_lifecycle_plan_applies_support_removal_and_retirement_atomically(
     memory = await db.get_memory("mem-1")
     assert memory is not None and memory.status == "retired"
     assert await db.get_lifecycle_plan_status(plan.id) == "applied"
-
-
-@pytest.mark.asyncio
-async def test_terminal_lifecycle_mutation_stales_all_pending_reviews(
-    db: Database,
-) -> None:
-    challenger = Memory(
-        id="mem-review-challenger",
-        memory_type="fact",
-        content="Independent challenger",
-        content_hash=content_hash("Independent challenger"),
-    )
-    await db.insert_memory(challenger)
-    await insert_stored_memory_review(
-        db,
-        MemoryReview(
-            id="review-terminal-incumbent",
-            kind=ReviewKind.SUPERSEDE.value,
-            status=ReviewStatus.PENDING.value,
-            incumbent_memory_id="mem-1",
-            challenger_memory_id=challenger.id,
-        ),
-    )
-    unit_id = await _persist_exact_support_and_provenance(db)
-    incumbent = await db.get_memory("mem-1")
-    assert incumbent is not None
-    support_hash = await db.get_memory_support_set_hash(incumbent.id)
-    held = await store_lifecycle_review(
-        db,
-        _held_retirement_review(unit_id, incumbent, support_hash, plan_id="plan-terminal-review"),
-    )
-    plan = replace(
-        _retirement_plan(unit_id, support_hash),
-        id="plan-terminal-retire",
-    )
-
-    await db.apply_lifecycle_plan(plan)
-
-    review = await db.get_memory_review("review-terminal-incumbent")
-    assert review is not None
-    assert review.status == ReviewStatus.STALE.value
-    assert review.resolved_at is not None
-    lifecycle_review = await db.get_lifecycle_review(held.id)
-    assert lifecycle_review is not None
-    assert lifecycle_review.status is LifecycleReviewStatus.STALE
-    assert lifecycle_review.resolved_at is not None
-
-
-@pytest.mark.asyncio
-async def test_review_approval_applies_proposal_and_resolves_review_atomically(
-    db: Database,
-) -> None:
-    unit_id = await _persist_exact_support_and_provenance(db)
-    incumbent = await db.get_memory("mem-1")
-    assert incumbent is not None
-    support_hash = await db.get_memory_support_set_hash(incumbent.id)
-    review = await store_lifecycle_review(
-        db,
-        _held_retirement_review(unit_id, incumbent, support_hash, plan_id="plan-held-delete"),
-    )
-    assert (await db.get_memory(incumbent.id)).status == "active"  # type: ignore[union-attr]
-
-    payload = await db.get_lifecycle_plan_payload(review.lifecycle_plan_id)
-    assert payload is not None
-    approval = build_lifecycle_review_approval_plan(review, payload)
-    await db.apply_lifecycle_plan(approval)
-
-    approved = await db.get_lifecycle_review(review.id)
-    retired = await db.get_memory(incumbent.id)
-    assert approved is not None and approved.status is LifecycleReviewStatus.APPROVED
-    assert retired is not None and retired.status == "retired"
-    tasks = await db.list_lifecycle_vector_tasks(source_id="src-1")
-    assert {(task.memory_id, task.operation.value) for task in tasks} == {(incumbent.id, "delete")}
 
 
 @pytest.mark.asyncio
@@ -1062,29 +880,5 @@ async def test_evidence_reference_write_rejects_an_expired_activity_lease(
             (reference,),
             source_activity=activity,
         )
-
-
-@pytest.mark.asyncio
-async def test_review_resolution_refuses_an_unknown_status(db: Database) -> None:
-    unit_id = await _persist_exact_support_and_provenance(db)
-    incumbent = await db.get_memory("mem-1")
-    assert incumbent is not None
-    pending = await store_lifecycle_review(
-        db,
-        _held_retirement_review(
-            unit_id, incumbent, await db.get_memory_support_set_hash(incumbent.id), plan_id="plan-held-raise",
-        ),
-    )
-    approval = build_lifecycle_review_approval_plan(pending, await db.get_lifecycle_plan_payload(pending.lifecycle_plan_id))
-    unknown = replace(approval, mutations=tuple(
-        replace(item, payload={**item.payload, "status": LifecycleReviewStatus.PENDING.value})
-        if item.mutation_type is LifecycleMutationType.RESOLVE_REVIEW else item
-        for item in approval.mutations
-    ))
-    with pytest.raises(ValueError, match="cannot be resolved as pending"):
-        await db.apply_lifecycle_plan(unknown)
-    unchanged = await db.get_lifecycle_review(pending.id)
-    assert unchanged is not None and unchanged.status is LifecycleReviewStatus.PENDING
-    assert (await db.get_memory(incumbent.id)).status == "active"  # type: ignore[union-attr]
 
 

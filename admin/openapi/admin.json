@@ -3324,16 +3324,6 @@
             "title": "Genes",
             "type": "object"
           },
-          "index_consistency": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ComponentHealth"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "models": {
             "$ref": "#/components/schemas/ModelHealthResponse",
             "description": "Whether a generation model and an embedding model are configured, and the state of each. No generation model is ready unless generation.state is 'ready'."
@@ -12394,7 +12384,7 @@
         "type": "object"
       },
       "VectorIndexRecordResponse": {
-        "description": "One physical vector index, as its Memory collection shows it.",
+        "description": "One physical vector index, over every corpus it holds.",
         "properties": {
           "activated_at": {
             "anyOf": [
@@ -12414,7 +12404,7 @@
             "type": "boolean"
           },
           "collection": {
-            "description": "The name of the collection that holds its Memory vectors.",
+            "description": "The name of its Memory collection where it has one, otherwise of its passage collection.",
             "title": "Collection",
             "type": "string"
           },
@@ -12439,7 +12429,7 @@
             "description": "The Embedding Profile the index was built with."
           },
           "vector_count": {
-            "description": "The Memory vectors the index holds now.",
+            "description": "The vectors the index holds now, in every corpus.",
             "title": "Vector Count",
             "type": "integer"
           }
@@ -12562,7 +12552,7 @@
             "title": "Finished At"
           },
           "memories_indexed": {
-            "description": "The Memories embedded into the new index so far.",
+            "description": "The items embedded into the new index so far.",
             "title": "Memories Indexed",
             "type": "integer"
           },
@@ -12575,7 +12565,7 @@
                 "type": "null"
               }
             ],
-            "description": "The searchable Memories the rebuild covers; null until it has counted them.",
+            "description": "The items, Memories and Source Passages, the rebuild covers; null until it has counted them.",
             "title": "Memories Total"
           },
           "profile": {

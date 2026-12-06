@@ -1,19 +1,8 @@
 """Cross-project affinity penalty and scope-mode behavior in ranking."""
-
 from __future__ import annotations
-
 import pytest
-
 from apive.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
-from apive.memory.search import (
-    CROSS_PROJECT_PENALTY,
-    W_RECENCY_DEFAULT,
-    W_RRF_DEFAULT,
-    _affinity_penalty,
-)
 from apive.storage.adapters.context import MemoryScope
-
-
 def _scope(*, mode: str = "project-first", active: str | None = "PAY") -> MemoryScope:
     return MemoryScope(
         user_id="dev",
@@ -22,56 +11,6 @@ def _scope(*, mode: str = "project-first", active: str | None = "PAY") -> Memory
         active_project=active,
         scope_mode=mode,
     )
-
-
-def test_shared_never_penalized():
-    assert _affinity_penalty(SHARED_PROJECT_KEY, _scope()) == 0.0
-
-
-def test_active_project_never_penalized():
-    assert _affinity_penalty("PAY", _scope(active="PAY")) == 0.0
-
-
-def test_unsorted_takes_full_penalty_in_project_first():
-    """UNSORTED is NOT exempt: unmapped knowledge must not rank as if it
-    were team-wide."""
-    assert _affinity_penalty(UNSORTED_PROJECT_KEY, _scope()) == CROSS_PROJECT_PENALTY
-
-
-def test_other_project_takes_full_penalty_in_project_first():
-    assert _affinity_penalty("RISK", _scope(active="PAY")) == CROSS_PROJECT_PENALTY
-
-
-def test_workspace_mode_no_penalty():
-    assert _affinity_penalty("RISK", _scope(mode="workspace", active="PAY")) == 0.0
-    assert _affinity_penalty(UNSORTED_PROJECT_KEY, _scope(mode="workspace", active="PAY")) == 0.0
-
-
-def test_no_active_project_no_penalty():
-    """A search request without active_project (legacy default and per-id
-    readers) gets no penalty: without a frame of reference every project is
-    treated equally so the existing flat ranking stays unchanged."""
-    no_active = _scope(active=None)
-    assert _affinity_penalty("PAY", no_active) == 0.0
-    assert _affinity_penalty("RISK", no_active) == 0.0
-    assert _affinity_penalty(UNSORTED_PROJECT_KEY, no_active) == 0.0
-    assert _affinity_penalty(SHARED_PROJECT_KEY, no_active) == 0.0
-
-
-def test_null_project_key_takes_penalty():
-    """A NULL project_key (legacy row) is treated as cross-project and
-    penalized when an active_project is set."""
-    assert _affinity_penalty(None, _scope(active="PAY")) == CROSS_PROJECT_PENALTY
-
-
-def test_ranking_weights_form_a_valid_distribution():
-    """The ranking weights sum to 1.0 and the cross-project penalty stays in
-    (0, 1) so a penalized candidate is never lifted above the unpenalized
-    active-project candidate."""
-    from math import isclose
-
-    assert isclose(W_RRF_DEFAULT + W_RECENCY_DEFAULT, 1.0)
-    assert 0.0 < CROSS_PROJECT_PENALTY < 1.0
 
 
 @pytest.mark.asyncio
@@ -246,3 +185,5 @@ async def test_project_first_visibility_survives_real_cross_project_rows(tmp_pat
         assert visible == {"m-pay", "m-risk"}
     finally:
         await db.close()
+
+

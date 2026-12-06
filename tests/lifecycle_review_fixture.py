@@ -7,90 +7,23 @@ stays readable and, while pending, decidable, and it contests the exact Support
 it staged for removal. Tests of those paths build the stored rows here from the
 direct Plan the planner commits today.
 """
-
 from __future__ import annotations
-
 import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-
 from apive.storage.memory_records.lifecycle_plan import (
     LifecycleMutation,
-    LifecyclePlan,
     LifecycleReview,
-    LifecycleReviewStatus,
-    lifecycle_plan_to_payload,
-    lifecycle_stable_id,
 )
-from apive.pipeline.reconcile_operation import ReconcileAction
-from apive.storage.memory_records.extraction import RawMemory
 from apive.storage.database import Database
-
-
 @dataclass(frozen=True, slots=True)
 class StoredLifecycleReview:
     """The creating Plan's stored payload and the Review row it held."""
 
     plan_payload: Mapping[str, object]
     review: LifecycleReview
-
-
-def held_for_review(
-    plan: LifecyclePlan,
-    memory_id: str,
-    *,
-    action: ReconcileAction,
-    candidate: RawMemory | None = None,
-    replacement_memory_id: str | None = None,
-) -> StoredLifecycleReview:
-    """Hold one incumbent's decided mutations, and its replacement's creation, in a pending Review."""
-
-    [decision] = [item for item in plan.coverage_proof.incumbent_decisions if item.memory_id == memory_id]
-    held_ids = {memory_id} | ({replacement_memory_id} if replacement_memory_id else set())
-    held = tuple(mutation for mutation in plan.mutations if mutation.memory_id in held_ids)
-    staged: dict[str, object] = {"action": action.value}
-    if candidate is not None:
-        staged["candidate"] = {"content": candidate.content, "memory_type": candidate.memory_type}
-    staged["proposed_disposition"] = decision.disposition.value
-    staged["replacement_memory_id"] = replacement_memory_id
-    staged["proposed_mutations"] = [_serialize(mutation) for mutation in held]
-    if replacement_memory_id is not None:
-        [request] = [item for item in plan.relation_discovery_requests if item.memory_id == replacement_memory_id]
-        staged["relation_discovery_seed"] = {
-            "memory_id": request.memory_id,
-            "expected_content_hash": request.expected_content_hash,
-            "source_id": request.source_id,
-            "source_unit_id": request.source_unit_id,
-            "source_unit_revision_id": request.source_unit_revision_id,
-            "doc_id": request.doc_id,
-            "actor_user_id": request.actor_user_id,
-            "entity_ids": list(request.entity_ids),
-        }
-    payload = lifecycle_plan_to_payload(plan)
-    payload["mutations"] = [
-        item for item in payload["mutations"] if item["memory_id"] not in held_ids  # type: ignore[index]
-    ]
-    payload["relation_discovery_requests"] = [
-        item
-        for item in payload["relation_discovery_requests"]  # type: ignore[union-attr]
-        if item["memory_id"] not in held_ids
-    ]
-    for item in payload["coverage_proof"]["incumbent_decisions"]:  # type: ignore[index]
-        if item["memory_id"] == memory_id:
-            item["disposition"] = "review"
-            item["replacement_memory_id"] = None
-    review = LifecycleReview(
-        id=lifecycle_stable_id("review", plan.id, memory_id, action.value),
-        lifecycle_plan_id=plan.id,
-        incumbent_memory_id=memory_id,
-        status=LifecycleReviewStatus.PENDING,
-        staged_evidence=staged,
-        reason=decision.reason,
-        source_id=plan.scope.source_id,
-    )
-    return StoredLifecycleReview(plan_payload=payload, review=review)
 
 
 async def store_lifecycle_review(db: Database, stored: StoredLifecycleReview) -> LifecycleReview:
@@ -148,3 +81,5 @@ def _serialize(mutation: LifecycleMutation) -> dict[str, object]:
         "replacement_memory_id": mutation.replacement_memory_id,
         "payload": dict(mutation.payload),
     }
+
+

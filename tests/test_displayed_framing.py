@@ -1,29 +1,18 @@
 """Edit times are shown with comments and messages but never change what they say."""
-
 from __future__ import annotations
-
 import json
 from datetime import datetime, timezone
-
 import pytest
-
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
-from apive.pipeline.revision_work import RevisionWorkExecutor
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
 from apive.source_adapters.contracts import canonical_record_profile
 from apive.source_projection import SourceObservationRevision
 from apive.source_representation import representation_contract_for_profile
-from tests.test_reading_equivalence import _authorized, _support
-from tests.test_reading_order_and_record_framing import CONVERSATION, _messages, _window
-
 _ITEM = ContentItem(
     item_id="jira-PAYR-123", title="Payroll", source_url="https://jira.example.test/browse/PAYR-123",
     last_modified=datetime(2026, 7, 15, tzinfo=timezone.utc), version="1", extra={"issue_key": "PAYR-123"},
 )
-
-
 def _comment(paragraphs, updated):
     return {
         "id": "500", "body": "\n\n".join(paragraphs),
@@ -49,46 +38,6 @@ def _issue(*comments, prior=None):
         prior_unit_revision=prior.source_unit_revisions[0] if prior else None,
         prior_observation_revisions={r.observation_id: r for r in prior.observation_revisions} if prior else None,
     )
-
-
-def test_a_comment_body_edit_authorizes_only_the_edited_structure() -> None:
-    base = _issue(_comment(["Retain A7 for the payroll run.", "Cutoff is Friday."], "2026-07-01T10:00:00.000+0000"))
-    target = _issue(
-        _comment(["Retain A7 for the payroll run.", "Cutoff is Thursday."], "2026-07-02T09:00:00.000+0000"),
-        prior=base,
-    )
-
-    [authorized] = _authorized(base, target)
-    assert authorized.endswith("Cutoff is Thursday.")
-    assert "Comment updated: 2026-07-02T09:00:00.000+0000" in authorized
-
-    context, unchanged = _support(base, target, "Retain A7 for the payroll run.")
-    changed, removed = context.delta_fragments()
-    assert [fragment.presentation_text.splitlines()[-1] for fragment in changed] == ["Cutoff is Thursday."]
-    assert [fragment.presentation_text.splitlines()[-1] for fragment in removed] == ["Cutoff is Friday."]
-    assert unchanged.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert unchanged.route is SupportRoute.CHANGE_IMPACT
-    _, edited = _support(base, target, "Cutoff is Friday.")
-    assert edited.parts[0].status is EvidenceCorrespondence.MODIFIED
-
-
-def test_an_edit_time_alone_authorizes_nothing_and_changes_no_entry() -> None:
-    base = _window(_messages(CONVERSATION[:2]))
-    edited = _messages(CONVERSATION[:2])
-    edited[1]["edited_time"] = "2026-07-14T10:05:00Z"
-    target = _window(edited, base)
-    assert {r.id for r in target.observation_revisions} != {r.id for r in base.observation_revisions}
-
-    assert _authorized(base, target) == []
-    context, support = _support(base, target, CONVERSATION[1][1])
-    assert context.delta_fragments() == ((), ())
-    assert support.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert support.route is SupportRoute.REBIND_SUPPORT
-    # The rebound Evidence shows the edit time it is now displayed with.
-    rebound = RevisionWorkExecutor(client=None, model="unused")._rebound(
-        context.catalog(context.full_fragments), support,
-    )
-    assert "Message edited: 2026-07-14T10:05:00Z" in rebound.memory.resolved_evidence_selection.parts[0].excerpt
 
 
 @pytest.mark.parametrize("schema_name, earlier, current, record", [
@@ -121,3 +70,5 @@ def test_declaring_the_edit_time_displayed_persists_exactly_what_the_earlier_ver
         ]
 
     assert persisted(current) == persisted(earlier)
+
+

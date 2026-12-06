@@ -1,11 +1,9 @@
 from dataclasses import replace
-
 import pytest
-
-from tests.test_evidence_unit_support import db as db, _seed_complete_unit_support
-from tests.unit_support_fixture import active_support_evidence
-
-
+from tests.test_evidence_unit_support import (
+    db as db,
+    _seed_complete_unit_support,
+)
 @pytest.mark.asyncio
 async def test_reused_evidence_preserves_creation_run(db):
     _, unit_id, _, _ = await _seed_complete_unit_support(db)
@@ -60,81 +58,3 @@ async def test_existing_database_upgrade_preserves_support_and_evidence(db):
     assert len(await db.db.execute_fetchall("SELECT * FROM memory_unit_support_assertions")) == 1
 
 
-async def _support_plan(db, memory_id, unit_id, *, plan_id, action):
-    from apive.storage.memory_records.lifecycle_plan import ReconciliationScope
-    from apive.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
-    from apive.models import content_hash
-    from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
-    from apive.storage.memory_records.extraction import RawMemory
-
-    memory = await db.get_memory(memory_id)
-    unit = await db.get_evidence_unit(unit_id)
-    state = (await db.get_active_memory_support_states((memory_id,)))[memory_id]
-    return build_lifecycle_plan(
-        plan_id=plan_id,
-        scope=ReconciliationScope(
-            id=plan_id, source_id=unit.source_id, source_unit_id=unit.source_lineage_id,
-            base_unit_revision_id=unit.doc_revision_id, target_unit_revision_id=unit.doc_revision_id,
-        ),
-        operations=(ReconcileOperation(
-            action=action, memory_id=memory_id,
-            memory=RawMemory(content=memory.content, memory_type=memory.memory_type)
-                if action is ReconcileAction.NOOP else None,
-            reason="test validation" if action is ReconcileAction.NOOP else "source withdrew claim",
-        ),),
-        incumbents={memory_id: memory},
-        support_set_hashes={memory_id: state.support_set_hash},
-        observation_revision_ids=("obsrev-primary", "obsrev-required"),
-        source_support_unit_ids={memory_id: (unit_id,)}, all_active_support_unit_ids={memory_id: (unit_id,)},
-        evidence_unit_ids_by_claim_hash={content_hash(memory.content): (unit_id,)},
-        defaults=NewMemoryDefaults(
-            visibility="workspace", owner_user_id=None, project_key=None, repo_identifier=None,
-            doc_id=unit.doc_id, source_type=unit.source_type, access_context_hash=unit.access_context_hash,
-        ),
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("other_has_baseline", [False, True])
-async def test_shared_evidence_keeps_each_memory_validation_baseline_independent(db, other_has_baseline):
-    from apive.storage.memory_records.evidence import (
-        MemoryUnitSupportAssertion,
-        memory_unit_support_assertion_id,
-    )
-    from apive.models import MemorySource, content_hash
-    from apive.pipeline.reconcile_operation import ReconcileAction
-
-    memory_id, unit_id, source_id, access_hash = await _seed_complete_unit_support(db)
-    memory = await db.get_memory(memory_id)
-    unit = await db.get_evidence_unit(unit_id)
-    other = replace(memory, id="mem-other", content="Other fixed claim", content_hash=content_hash("Other fixed claim"))
-    await db.insert_memory(other)
-    await db.restore_memory_source_snapshot(MemorySource(
-        memory_id=other.id, doc_id=unit.doc_id, source_id=source_id,
-        source_type=unit.source_type, excerpt=unit.excerpt, source_updated_at=None,
-    ))
-    await db.upsert_memory_unit_support_assertion(MemoryUnitSupportAssertion(
-        id=memory_unit_support_assertion_id(
-            memory_id=other.id, evidence_unit_id=unit_id, source_id=source_id, access_context_hash=access_hash,
-        ),
-        memory_id=other.id, evidence_unit_id=unit_id, source_id=source_id, access_context_hash=access_hash,
-    ))
-    if other_has_baseline:
-        await db.apply_lifecycle_plan(await _support_plan(
-            db, other.id, unit_id, plan_id="other-verified-plan", action=ReconcileAction.NOOP,
-        ))
-    before = await active_support_evidence(db, other.id, source_id=source_id)
-    assert before
-    assert {item.validation_plan_id for item in before} == {"other-verified-plan" if other_has_baseline else None}
-    assert {item.validation_unit_revision_id for item in before} == {"unitrev-1" if other_has_baseline else None}
-    stored_unit = await db.get_evidence_unit(unit_id)
-
-    await db.apply_lifecycle_plan(await _support_plan(
-        db, memory_id, unit_id, plan_id="first-verified-plan", action=ReconcileAction.NOOP,
-    ))
-    supports = await db.get_active_memory_support_evidence_many((memory_id, other.id), source_id=source_id)
-    assert {item.evidence_unit_id for items in supports.values() for item in items} == {unit_id}
-    assert {item.validation_plan_id for item in supports[memory_id]} == {"first-verified-plan"}
-    assert {item.validation_unit_revision_id for item in supports[memory_id]} == {"unitrev-1"}
-    assert supports[other.id] == before
-    assert await db.get_evidence_unit(unit_id) == stored_unit

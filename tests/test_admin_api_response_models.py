@@ -4,15 +4,11 @@ Each test drives a route at the boundary on SQLite and validates the body
 against the model the OpenAPI document publishes for it, so the generated
 admin UI types describe what the route returns.
 """
-
 from __future__ import annotations
-
 import asyncio
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
-
 from apive.server.admin_api import (
     LocalCollectionReceiptResponse,
     SourceAccessTransitionOperationResponse,
@@ -26,18 +22,17 @@ from apive.server.admin_api import (
     SourceSyncRunStateResponse,
     SourceUpdatedResponse,
 )
-from apive.server.memory_api import (
-    EntityAliasAddedResponse,
-    EntityAliasListResponse,
-    EntityMergeResponse,
-    OkResponse,
+from tests.test_source_authority_api import (
+    _app,
+    _confluence_payload,
+    _connect_database,
+    _teams_payload,
 )
-from tests.test_source_authority_api import _app, _confluence_payload, _connect_database, _teams_payload
-from tests.test_startup_runtime import TEST_SOURCE_KEY
-
+from tests.test_startup_runtime import (
+    TEST_SOURCE_KEY,
+)
 OWNER = {"x-test-user": "owner-user", "x-test-workspace-role": "member"}
 ADMIN = {"x-test-user": "admin-user", "x-test-workspace-role": "workspace_admin"}
-
 # (method, path, success status, models the document names for that status)
 DECLARED = [
     ("post", "/api/v1/sources", "200", {"SourceCreatedResponse"}),
@@ -77,8 +72,6 @@ DECLARED = [
     ("post", "/api/v1/entities/{entity_id}/aliases", "200", {"EntityAliasAddedResponse"}),
     ("delete", "/api/v1/entities/{entity_id}/aliases/{alias}", "200", {"OkResponse"}),
 ]
-
-
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
@@ -105,21 +98,6 @@ def _valid(model: type[BaseModel], response, status: int = 200) -> BaseModel:
 def _create(client: TestClient, payload: dict | None = None) -> str:
     created = client.post("/api/v1/sources", json=payload or _confluence_payload(access_policy="private"), headers=OWNER)
     return _valid(SourceCreatedResponse, created).id
-
-
-def _schema_names(schema: dict) -> set[str]:
-    if "$ref" in schema:
-        return {schema["$ref"].rsplit("/", 1)[-1]}
-    return {name for option in schema.get("anyOf", []) for name in _schema_names(option)}
-
-
-@pytest.mark.parametrize(("method", "path", "status", "models"), DECLARED, ids=[f"{m} {p}" for m, p, _, _ in DECLARED])
-def test_the_document_names_the_response_model(client, method, path, status, models):
-    operation = client.get("/openapi.json").json()["paths"][path][method]
-
-    schema = operation["responses"][status]["content"]["application/json"]["schema"]
-
-    assert _schema_names(schema) == models
 
 
 def test_source_create_and_update_answer_their_models(client):
@@ -210,25 +188,3 @@ def test_force_resync_answers_a_server_receipt_or_a_local_collection_receipt(cli
     assert isinstance(receipt.validate_python(local.json()), LocalCollectionReceiptResponse)
 
 
-def test_entity_merge_and_alias_routes_answer_their_models(client, database):
-    async def seed() -> tuple[int, int]:
-        from tests.test_admin_entity_access import _memory
-
-        await database.insert_memory(_memory("mem-shared"))
-        kept = await database.upsert_entity("payroll area", "Payroll Area")
-        merged = await database.upsert_entity("pay area", "Pay Area")
-        await database.link_memory_entity("mem-shared", kept)
-        await database.link_memory_entity("mem-shared", merged)
-        return kept, merged
-
-    kept, merged = asyncio.run(seed())
-
-    added = client.post(f"/api/v1/entities/{kept}/aliases", json={"alias": "Pay Zone"}, headers=ADMIN)
-    listed = client.get(f"/api/v1/entities/{kept}/aliases", headers=ADMIN)
-    removed = client.delete(f"/api/v1/entities/{kept}/aliases/Pay Zone", headers=ADMIN)
-    joined = client.post("/api/v1/entities/merge", json={"source_id": merged, "target_id": kept}, headers=ADMIN)
-
-    assert _valid(EntityAliasAddedResponse, added).alias_normalized == "pay zone"
-    assert [alias.alias for alias in _valid(EntityAliasListResponse, listed).data] == ["Pay Zone"]
-    assert _valid(OkResponse, removed).ok is True
-    assert _valid(EntityMergeResponse, joined).merged.target_name == "payroll area"

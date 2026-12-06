@@ -1,13 +1,9 @@
 from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import replace
 import re
-
 import pytest
 from pydantic import BaseModel
-
-from apive.derivation_work import DerivationWorkJournal
 from apive.llm.batch_runner import (
     OUTPUT_CAPACITY_EXCEEDED,
     OUTPUT_INVALID,
@@ -28,8 +24,10 @@ from apive.llm.structured import (
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from tests.llm_fixture import FIXTURE_MODEL, FixtureBudgetClient
-
+from tests.llm_fixture import (
+    FIXTURE_MODEL,
+    FixtureBudgetClient,
+)
 class Row(BaseModel):
     id: str
     read: list[str]
@@ -150,8 +148,6 @@ SIZE_FAILURES = {
     "output_truncated": lambda: StructuredLlmError(
         "truncated", terminal_category="invalid_response", error_code=OUTPUT_TRUNCATED),
 }
-
-
 async def test_items_pack_into_fitting_requests_in_order():
     client = FixtureBudgetClient(respond=answer, input_tokens=5)
     runner = LlmBatchRunner(client, model=FIXTURE_MODEL)
@@ -498,22 +494,6 @@ async def test_malformed_output_for_one_item_is_isolated_without_a_runner_correc
     ]
 
 
-async def test_a_retried_run_reuses_accepted_rows_and_the_re_ask_without_a_call():
-    store = MemoryWorkStore()
-    first = FixtureBudgetClient(respond=answer)
-    decode_rows = rejecting("i02", until_reasked=True)
-    await LlmBatchRunner(first, model=FIXTURE_MODEL).run_items(
-        item_task(first, ids(4), decode=decode_rows, journal=fixture_journal(store)))
-    assert len(first.prompts) == 2
-
-    second = FixtureBudgetClient(respond=answer)
-    runner = LlmBatchRunner(second, model=FIXTURE_MODEL)
-    results = await runner.run_items(item_task(second, ids(4), decode=decode_rows, journal=fixture_journal(store)))
-
-    assert results == {item_id: ((),) for item_id in ids(4)}
-    assert second.prompts == [] and runner.stats.reused == 2
-
-
 async def test_a_re_ask_that_does_not_fit_is_not_sent():
     client = FixtureBudgetClient(respond=lambda prompt: Rows(rows=[]), input_tokens=4)
     runner = LlmBatchRunner(client, model=FIXTURE_MODEL)
@@ -781,70 +761,6 @@ class MemoryWorkStore:
         return work
 
 
-def fixture_journal(store: MemoryWorkStore) -> DerivationWorkJournal:
-    return DerivationWorkJournal(store=store, derivation_id="derivation", kind="claim_assess",
-                                 scope={"contract": "fixture"}, budget_identity="budget", model=FIXTURE_MODEL)
-
-
-async def test_journal_reuses_completed_requests_and_records_failures():
-    store = MemoryWorkStore()
-
-    def journal():
-        return fixture_journal(store)
-
-    outage = StructuredLlmError("down", terminal_category="provider_error", error_code="ServiceUnavailableError")
-    first = FixtureBudgetClient(respond=failing(outage, when=lambda prompt: "i03" in prompt), input_tokens=3)
-    failed = await LlmBatchRunner(first, model=FIXTURE_MODEL).run_items(item_task(first, ids(4), journal=journal()))
-    assert failed["i03"].category == "provider_error"
-    assert sorted(work.status for work in store.works.values()) == ["completed", "retryable_failure"]
-
-    second = FixtureBudgetClient(respond=answer, input_tokens=3)
-    retry_journal = journal()
-    runner = LlmBatchRunner(second, model=FIXTURE_MODEL)
-    results = await runner.run_items(item_task(second, ids(4), journal=retry_journal))
-
-    assert results == {item_id: ((),) for item_id in ids(4)}
-    assert runner.stats.reused == 1
-    assert [prompt_ids(prompt) for prompt in second.prompts] == [["i02", "i03"]]
-    assert [work.status for work in retry_journal.works_for("i00")] == ["completed"]
-    assert {work.status for work in store.works.values()} == {"completed"}
-
-
-async def test_journal_resends_every_request_under_another_release(monkeypatch):
-    store = MemoryWorkStore()
-    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-a")
-    first = FixtureBudgetClient(respond=answer, input_tokens=3)
-    await LlmBatchRunner(first, model=FIXTURE_MODEL).run_items(item_task(first, ids(4), journal=fixture_journal(store)))
-
-    same = FixtureBudgetClient(respond=answer, input_tokens=3)
-    reused = LlmBatchRunner(same, model=FIXTURE_MODEL)
-    await reused.run_items(item_task(same, ids(4), journal=fixture_journal(store)))
-    assert (reused.stats.reused, same.prompts) == (len(first.prompts), [])
-
-    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-b")
-    later = FixtureBudgetClient(respond=answer, input_tokens=3)
-    runner = LlmBatchRunner(later, model=FIXTURE_MODEL)
-    await runner.run_items(item_task(later, ids(4), journal=fixture_journal(store)))
-
-    assert runner.stats.reused == 0
-    assert later.prompts == first.prompts
-
-
-async def test_a_journaled_response_that_no_longer_decodes_is_a_typed_failure():
-    class CompletedStore:
-        async def stage_derivation_work(self, *, derivation_id, work):
-            return replace(work, status="completed", result=Rows(rows=[]).model_dump(mode="json"))
-
-    journal = DerivationWorkJournal(store=CompletedStore(), derivation_id="derivation", kind="claim_assess",
-                                    scope={"contract": "fixture"}, budget_identity="budget", model=FIXTURE_MODEL)
-    client = FixtureBudgetClient(respond=answer)
-
-    results = await LlmBatchRunner(client, model=FIXTURE_MODEL).run_items(item_task(client, ids(2), journal=journal))
-
-    assert {failure.error_code for failure in results.values()} == {OUTPUT_INVALID}
-    assert client.prompts == []
-
-
 def budget_client(monkeypatch, *, metadata, **caps) -> LiteLlmStructuredClient:
     def model_info(_model):
         if metadata is None:
@@ -917,3 +833,5 @@ async def test_run_one_sends_an_indivisible_request():
     assert await runner.run_one(render(ids(3), ()), call=client.call) == ItemFailure(
         "deadline_exceeded", timeout.error_code, timeout)
     assert runner.stats.splits == 0
+
+

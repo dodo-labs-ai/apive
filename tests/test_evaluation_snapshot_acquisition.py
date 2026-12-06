@@ -37,7 +37,7 @@ from apive.source_types import source_type_descriptor
 from tests.test_source_authority_api import _app, _connect_database
 from tests.test_startup_runtime import TEST_SOURCE_KEY
 
-SNAPSHOTS = Path(__file__).resolve().parents[1] / "evals" / "quality" / "quick" / "snapshots"
+SNAPSHOTS = Path(__file__).resolve().parent / "fixtures" / "evaluation_snapshots"
 REPLAYED_AT = "2026-10-30T12:00:00+00:00"
 
 

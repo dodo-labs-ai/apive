@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import io
 import json
 import re
 import subprocess
@@ -80,106 +79,11 @@ def test_the_packaged_proxy_lists_the_expected_tools(tmp_path: Path) -> None:
     assert smoke.EXPECTED_MCP_TOOLS <= tools
 
 
-COHORT = ROOT / "evals" / "quality" / "quick" / "cohort.json"
-
-
-QUICK = ROOT / "evals" / "quality" / "quick"
-REPLAYED_AT = "2026-10-30T12:00:00+00:00"
-
-
-def _current_titles() -> dict[str, str]:
-    """Each synced document's title after the smoke replaces it with its revision, by file name."""
-    import re
-
-    titles = {}
-    for path in (QUICK / "docs").glob("*.md"):
-        current = QUICK / "revisions" / path.name
-        text = (current if current.exists() else path).read_text(encoding="utf-8")
-        titles[path.name] = re.match(r"# (.+)", text).group(1)
-    for title in re.findall(r"^# (.+)$", (ROOT / "scripts" / "compose_smoke.sh").read_text(), re.MULTILINE):
-        titles[title] = title
-    return titles
-
-
-def test_every_quality_case_names_a_document_the_smoke_syncs() -> None:
-    import json
-
-    cohort = json.loads(COHORT.read_text(encoding="utf-8"))
-    titles = set(_current_titles().values())
-
-    for list_name, _command in smoke.QUALITY_CASE_KINDS.values():
-        assert {case["title"] for case in cohort[list_name] if "snapshot" not in case} <= titles, list_name
-    assert len({(case.get("snapshot"), case["title"]) for case in cohort["cases"]}) == len(cohort["cases"])
-
-
-def test_every_revised_document_has_its_support_case() -> None:
-    import json
-
-    revised = {_current_titles()[path.name] for path in (QUICK / "revisions").glob("*.md")}
-    support_titles = {
-        case["title"]
-        for case in json.loads(COHORT.read_text(encoding="utf-8"))["support_cases"]
-        if "snapshot" not in case
-    }
-
-    assert revised == support_titles
-    assert all((QUICK / "docs" / path.name).exists() for path in (QUICK / "revisions").glob("*.md"))
-
-
-def test_every_hand_written_situation_is_in_the_cohort() -> None:
-    import json
-
-    listed = {case["file"] for case in json.loads(COHORT.read_text(encoding="utf-8"))["reconciliation_cases"]}
-
-    assert listed == {f"reconciliation/{path.name}" for path in (QUICK / "reconciliation").glob("*.json")}
-
-
-@pytest.mark.parametrize("kind", tuple(smoke.QUALITY_CASE_KINDS))
-def test_the_seed_request_names_each_document_within_the_smoke_source(tmp_path: Path, kind: str) -> None:
-    import json
-
-    state = smoke.State(tmp_path / "state.json")
-    state.set(source_id="src-smoke")
-    sets = [path.name for path in (QUICK / "snapshots").iterdir() if path.is_dir()]
-    state.set(snapshot_sources={name: {"id": f"src-{name}", "replayed_at": REPLAYED_AT} for name in sets})
-
-    spec = json.loads(smoke.quality_seed_spec(COHORT, state, kind))
-
-    assert (spec["selection_policy_version"], spec["role"]) == (f"public-quick-v1-{kind}", "sentinel")
-    expected_sources = {"src-smoke"} | ({f"src-{name}" for name in sets} if kind != "reconciliation" else set())
-    assert spec["cases"] and {case["source_id"] for case in spec["cases"]} == expected_sources
-    assert all("snapshot" not in case for case in spec["cases"])
-    if kind == "reconciliation":
-        assert all(set(case) == {"title", "source_id", "input", "rubric"} for case in spec["cases"])
-    with pytest.raises(smoke.CheckFailed, match="no source"):
-        smoke.quality_seed_spec(COHORT, smoke.State(tmp_path / "empty.json"), kind)
-    if kind != "reconciliation":
-        unreplayed = smoke.State(tmp_path / "unreplayed.json")
-        unreplayed.set(source_id="src-smoke")
-        with pytest.raises(smoke.CheckFailed, match="which no source replays"):
-            smoke.quality_seed_spec(COHORT, unreplayed, kind)
-
-
-def test_a_conversation_case_names_its_unit_by_the_replayed_date() -> None:
-    teams = QUICK / "snapshots" / "teams"
-
-    # The set's newest message, 2026-10-21T10:40, moves nine whole days, to before 11:00 on the replay's day.
-    assert smoke._replayed_title("Kestrel release crew thread from 2026-10-21T10:00", teams, REPLAYED_AT) == (
-        "Kestrel release crew thread from 2026-10-30T10:00"
-    )
-    assert smoke._replayed_title(
-        "Kestrel release crew thread from 2026-10-21T10:00", teams, "2026-10-30T12:00:00Z"
-    ) == "Kestrel release crew thread from 2026-10-30T10:00"
-    assert smoke._replayed_title("Kestrel queue tiers", QUICK / "snapshots" / "confluence", REPLAYED_AT) == (
-        "Kestrel queue tiers"
-    )
-
-
 def test_a_revision_sync_waits_past_the_run_that_finished_before(tmp_path: Path, monkeypatch) -> None:
     runs = iter(["run-1", "run-1", "run-2"])
     monkeypatch.setattr(smoke.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(smoke, "_source", lambda _api, _source_id: {
-        "sync": {"run_id": next(runs, "run-2"), "status": "success"}, "doc_count": 6, "memory_count": 11,
+        "sync": {"run_id": next(runs, "run-2"), "status": "success"}, "doc_count": 6,
     })
     state = smoke.State(tmp_path / "state.json")
     state.set(source_id="src-smoke", sync_run_id="run-1")
@@ -189,18 +93,6 @@ def test_a_revision_sync_waits_past_the_run_that_finished_before(tmp_path: Path,
     assert state.get("sync_run_id") == "run-2"
     with pytest.raises(smoke.CheckFailed, match="no earlier sync run"):
         smoke.wait_for_sync("http://api", smoke.State(tmp_path / "fresh.json"), timeout=5, new_run=True)
-
-
-def test_the_run_spec_needs_every_case_pinned() -> None:
-    import json
-
-    spec = json.loads(smoke.quality_run_spec(COHORT, {"cohort_id": "aeo-1", "skipped": {"document_not_found": []}}))
-
-    assert spec["cohort_id"] == "aeo-1"
-    assert len(spec["candidate_manifest"]["prompt_hash"]) == 64
-    assert "code_revision" not in spec["candidate_manifest"] and "model" not in spec["candidate_manifest"]
-    with pytest.raises(smoke.CheckFailed, match="not pinned completely"):
-        smoke.quality_run_spec(COHORT, {"cohort_id": "aeo-1", "skipped": {"document_not_found": ["src:Missing"]}})
 
 
 def test_model_usage_totals_the_tokens_of_each_logged_call_per_model() -> None:
@@ -222,14 +114,6 @@ def test_model_usage_totals_the_tokens_of_each_logged_call_per_model() -> None:
     )
     with pytest.raises(smoke.CheckFailed, match="no model call"):
         smoke.model_usage(["api-1  | unrelated"])
-
-
-def test_quality_outputs_reads_the_case_outputs_of_the_run(monkeypatch) -> None:
-    requests = []
-    monkeypatch.setattr(smoke, "api_json", lambda api, method, path: requests.append((method, path)) or {"cases": []})
-
-    assert json.loads(smoke.quality_outputs("http://api", "aer-1")) == {"cases": []}
-    assert requests == [("GET", "/api/v1/agent-evaluations/runs/aer-1/case-outputs")]
 
 
 # -- Model plan --------------------------------------------------------------------------------
@@ -524,114 +408,3 @@ def test_the_restart_check_compares_each_kind_with_its_own_provider(tmp_path: Pa
         smoke.check_persisted("http://api", state)
 
 
-def _judge(*options: str, **environ: str):
-    return smoke.plan_judge(smoke.parse_args(["judge-env", *options]), environ)
-
-
-def test_the_judge_defaults_to_the_reference_model_on_openrouter_or_none() -> None:
-    assert _judge() is None
-    assert _judge(OPENROUTER_API_KEY="key") == smoke.KindPlan("openrouter", "anthropic/claude-haiku-5.5", None)
-    assert _judge("--judge-provider", "anthropic", OPENROUTER_API_KEY="key").model == "claude-haiku-5-5"
-    with pytest.raises(smoke.PlanError, match="--judge-model is required"):
-        _judge("--judge-provider", "openai_compatible")
-
-
-def test_the_judge_reaches_the_api_only_through_its_env_file(capsys, monkeypatch) -> None:
-    monkeypatch.setenv("OPENROUTER_API_KEY", "judge-secret$1")
-
-    assert smoke.main(["model-plan"]) == 0
-    assert "judge-secret" not in capsys.readouterr().out
-    assert smoke.main(["judge-env"]) == 0
-    printed = capsys.readouterr().out.splitlines()
-
-    assert printed == [
-        "APIVE_AGENT_EVALUATION_JUDGE_PROVIDER='openrouter'",
-        "APIVE_AGENT_EVALUATION_JUDGE_MODEL='anthropic/claude-haiku-5.5'",
-        "APIVE_AGENT_EVALUATION_JUDGE_ENDPOINT=''",
-        "APIVE_AGENT_EVALUATION_JUDGE_API_KEY='judge-secret$1'",
-    ]
-    monkeypatch.setenv("OPENROUTER_API_KEY", "it's")
-    assert smoke.main(["judge-env"]) == 2
-    assert "it's" not in capsys.readouterr().err
-
-
-def test_the_expectations_not_met_are_listed_with_their_sentences_and_memories(monkeypatch) -> None:
-    case = {
-        "case_id": "aec-queue-limits",
-        "case_kind": "source_unit_support_v1",
-        "manifest": {
-            "work_items": [
-                {"memory": {"id": "mem-a", "content": "A payload may be at most 256 KiB."}},
-                {"memory": {"id": "mem-b", "content": "A tenant may have 500 jobs in flight."}},
-            ],
-        },
-        "rubric": {"expectations": ["If a memory states the 256 KiB limit, it is judged unsupported.", "Other."]},
-        "result": {"output": {"supports": [
-            {"memory_id": "mem-a", "result": "supported"}, {"memory_id": "mem-b", "result": "supported"},
-        ]}},
-        "checks": [
-            {"criterion": "expectation", "status": "completed", "label": "fail", "reason_code": "E1:fail/mem-a"},
-            {"criterion": "expectation", "status": "completed", "label": "pass", "reason_code": "E2:pass"},
-            {"criterion": "support_resolution", "status": "completed", "label": "pass", "reason_code": "x"},
-        ],
-    }
-    monkeypatch.setattr(smoke, "api_json", lambda api, method, path: {"cases": [case]})
-
-    listed = smoke.quality_expectations("http://api", "aer-1").splitlines()
-
-    assert listed[2:] == [
-        "| `aec-queue-limits` | E1: If a memory states the 256 KiB limit, it is judged unsupported. | not met "
-        "| mem-a: A payload may be at most 256 KiB. (supported) |",
-    ]
-
-
-@pytest.mark.parametrize("kind", smoke.QUALITY_CASE_KINDS)
-def test_every_case_of_a_kind_has_its_own_name(kind: str) -> None:
-    specs = json.loads(COHORT.read_text(encoding="utf-8"))[smoke.QUALITY_CASE_KINDS[kind][0]]
-    seeded = {"cases": [{"case_id": f"aec-{index}"} for index in range(len(specs))]}
-
-    names = smoke.quality_case_names(COHORT, kind, seeded)
-
-    assert list(names) == [case["case_id"] for case in seeded["cases"]]
-    assert len(set(names.values())) == len(specs)
-
-
-def test_a_reconciliation_case_is_named_by_its_title_and_situation_file() -> None:
-    spec = json.loads(COHORT.read_text(encoding="utf-8"))["reconciliation_cases"][0]
-
-    names = smoke.quality_case_names(COHORT, "reconciliation", {"cases": [{"case_id": "aec-1"}]})
-
-    assert names == {"aec-1": f"{spec['title']} ({Path(spec['file']).stem})"}
-
-
-def test_a_summary_names_its_cases_in_the_rows_that_hold_their_ids() -> None:
-    summary = "\n".join([
-        "- Run: `aer-1` on cohort `aeo-1`",
-        "| `aec-1` | reading_group_coverage | fail: reading_groups_skipped:1 |",
-        "| `aec-2` | E1: Other. | not met |  |",
-        "| `aec-unknown` | result | failed: timeout |",
-    ])
-
-    named = smoke.name_quality_cases(summary, {"aec-1": "Runbook | rotation", "aec-2": "Decision (retries)"})
-
-    assert named.splitlines() == [
-        "- Run: `aer-1` on cohort `aeo-1`",
-        "| Runbook \\| rotation | reading_group_coverage | fail: reading_groups_skipped:1 |",
-        "| Decision (retries) | E1: Other. | not met |  |",
-        "| `aec-unknown` | result | failed: timeout |",
-    ]
-
-
-def test_the_name_command_reads_the_summary_from_stdin(tmp_path, monkeypatch, capsys) -> None:
-    title = json.loads(COHORT.read_text(encoding="utf-8"))["cases"][0]["title"]
-    seeded = tmp_path / "seeded.json"
-    seeded.write_text(json.dumps({"cases": [{"case_id": "aec-1"}]}), encoding="utf-8")
-    monkeypatch.setattr("sys.stdin", io.StringIO("| `aec-1` | result | failed: timeout |"))
-
-    status = smoke.main([
-        "quality-name-cases", "--api", "http://api", "--state", str(tmp_path / "state.json"),
-        "--cohort", str(COHORT), "--kind", "derivation", "--seeded", str(seeded),
-    ])
-
-    assert status == 0
-    assert capsys.readouterr().out.startswith(f"| {title}")

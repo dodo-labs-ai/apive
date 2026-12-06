@@ -1,13 +1,8 @@
 """SqliteRelationalStore: source-of-truth row reads and writes."""
-
 from __future__ import annotations
-
 import asyncio
 from datetime import datetime, timezone
-
 import pytest
-
-from apive.memory.health import MemoryIndexHealthChecker
 from apive.storage.memory_records.relation_discovery_contract import (
     RELATION_DISCOVERY_LEASE_EXPIRED,
     RELATION_DISCOVERY_LEASE_EXPIRED_ERROR,
@@ -28,11 +23,8 @@ from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_U
 from apive.storage.adapters.protocols import RelationalStore
 from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
 from apive.storage.admin_memory import MemoryAdminListFilters
-
 # A retry time already due, so the failed work is leased again at once.
 _RETRY_DUE_AT = "2000-01-01T00:00:00+00:00"
-
-
 async def _enqueue_relation_work(db: Database, *, work_id: str = "relation-work-1") -> Memory:
     await db.upsert_source(
         id="src-confluence",
@@ -238,7 +230,6 @@ async def test_sqlite_relation_work_lease_can_be_scoped_to_source(db: Database) 
     assert leased.request.source_id == "src-target"
 
 
-
 async def _work_row(db: Database, work_id: str = "relation-work-1") -> dict:
     [row] = await db.db.execute_fetchall(
         """SELECT status, attempts, lease_owner, lease_until, next_attempt_at, error, error_code, release
@@ -375,6 +366,7 @@ async def test_sqlite_relation_work_selects_failures_another_release_recorded(db
         RelationDiscoveryWorkSelection(
             state=RelationDiscoveryWorkState.COMPLETED, max_attempts=5, release_other_than="2.0.0"
         )
+
 
 def _scope(statuses=("active",)) -> AccessScope:
     return MemoryScope(
@@ -1048,38 +1040,6 @@ async def _fts_entities_text(db: Database, memory_id: str) -> str:
     ) as cursor:
         [row] = await cursor.fetchall()
     return row["entities_text"]
-
-
-async def _fts_issue_kinds(db: Database) -> list[str]:
-    report = await MemoryIndexHealthChecker(db).check()
-    return [issue.kind for issue in report.issues if "fts" in issue.kind]
-
-
-@pytest.mark.asyncio
-async def test_inserted_memory_fts_row_follows_linked_entities(db):
-    memory = _memory("m-entities")
-    memory.entity_refs = ["Payroll Control Center"]
-    await db.insert_memory(memory)
-    assert await _fts_entities_text(db, "m-entities") == ""
-
-    entity_id = await db.upsert_entity("payroll control center", "Payroll Control Center")
-    await db.link_memory_entity("m-entities", entity_id)
-
-    assert await _fts_entities_text(db, "m-entities") == "payroll control center"
-    assert await _fts_issue_kinds(db) == []
-
-
-@pytest.mark.asyncio
-async def test_merge_entities_rewrites_fts_entities_of_relinked_memories(db):
-    await db.insert_memory(_memory("m-merged"))
-    source_id = await db.upsert_entity("old payroll name", "Old Payroll Name")
-    target_id = await db.upsert_entity("payroll control center", "Payroll Control Center")
-    await db.link_memory_entity("m-merged", source_id)
-
-    await db.merge_entities(source_id=source_id, target_id=target_id)
-
-    assert await _fts_entities_text(db, "m-merged") == "payroll control center"
-    assert await _fts_issue_kinds(db) == []
 
 
 @pytest.mark.asyncio
@@ -1914,3 +1874,5 @@ async def test_purging_a_memory_removes_its_relations_and_dismissals(db: Databas
     remaining = await db.db.execute_fetchall("SELECT memory_low_id, memory_high_id FROM cross_document_relations")
     assert [tuple(row) for row in remaining] == [(high.id, other.id)]
     assert await db.db.execute_fetchall("SELECT id FROM cross_document_relation_dismissals") == []
+
+

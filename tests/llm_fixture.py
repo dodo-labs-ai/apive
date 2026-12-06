@@ -3,27 +3,20 @@
 A request's token count is its word count, so tests control capacity by the
 number of item and part words a renderer writes into the prompt.
 """
-
 from __future__ import annotations
-
 import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-
 from pydantic import BaseModel
-
 from apive.llm.request_budget import RequestBudget
 from apive.llm.structured import CandidateAdmissionResponse
 from apive.storage.memory_records.extraction import MemoryExtractionResult
-
 # Large enough that the context window never binds before the input limit.
 FIXTURE_CONTEXT_WINDOW = 1_000_000
 FIXTURE_MODEL = "fixture/model"
 FIXTURE_EXTRACTION_OUTPUT_TOKENS = 8192
-
-
 def fixture_budget(*, input_tokens: int, output_tokens: int, correction_reserve: int) -> RequestBudget:
     return RequestBudget(
         model=FIXTURE_MODEL,
@@ -128,18 +121,3 @@ class NoopMemoryExtractor:
         return MemoryExtractionResult(memories=[])
 
 
-def fixture_request_planner(projection, *, access_context_hash: str, extractor=None, doc_type: str = "document"):
-    """The production extraction request planner for one projection, with unbounded fixture capacity."""
-    from apive.pipeline.extraction_requests import plan_extraction_requests
-    from apive.pipeline.revision_assessment import RevisionAssessmentContext
-
-    async def plan(authority):
-        return plan_extraction_requests(
-            RevisionAssessmentContext(projection=projection, base=None, access_context_hash=access_context_hash),
-            authority,
-            extractor=extractor or NoopMemoryExtractor(),
-            source_type=projection.source_type,
-            doc_type=doc_type,
-        )
-
-    return plan

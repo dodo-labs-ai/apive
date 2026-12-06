@@ -1,30 +1,18 @@
 """Provider-owned native compilation through the actual projection/reading seam."""
-
 import hashlib
 import json
 from dataclasses import replace
-
 import pytest
-
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
-from apive.pipeline.revision_assessment import RevisionAssessmentContext
-from apive.pipeline.projection_fragments import SupportRevalidationLimitation
-from apive.pipeline.support_reading import (
-    EvidenceCorrespondence,
-    SupportRoute,
-    SupportWorkItem,
-    plan_support_revision,
-)
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_adapters.confluence_storage import parse_storage
-from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE
 from apive.source_projection import ProjectionCoverage
-from tests.test_revision_assessment import memory
-from tests.test_source_projection_adapters import _inputs, _item
-
-
+from tests.test_source_projection_adapters import (
+    _inputs,
+    _item,
+)
 def projection(storage, prior=None, normalized="INTENTIONALLY WRONG NORMALIZATION"):
     item = _item(item_id="confluence-123", title="Rules", extra={"page_id": "123"})
     raw, body = _inputs(item, storage.encode(), markdown=normalized)
@@ -44,12 +32,6 @@ def support(base, fragment):
     )
 
 
-def planned(base, target, fragment):
-    context = RevisionAssessmentContext(projection=target, base=base, access_context_hash="scope")
-    result = plan_support_revision(context, [SupportWorkItem("w", memory(), (support(base, fragment),), context)])
-    return context, result.supports[0]
-
-
 def test_native_source_is_pinned_instead_of_lossy_normalized_body():
     native = '<h2>Eligibility</h2><p>Only after cutoff &amp; approval.</p>'
     projected = projection(native)
@@ -64,51 +46,10 @@ def test_native_source_is_pinned_instead_of_lossy_normalized_body():
         assert hashlib.sha256(revision.content[anchor.range_start:anchor.range_end].encode()).hexdigest() == fragment.raw_content_sha256
 
 
-def test_table_row_status_and_issue_are_readable_without_inferred_outcome():
-    native = '<table><tr><th>Case</th><th>Expected behavior</th><th>Result</th></tr><tr><td>14</td><td>Late hire is rejected only for the current period.</td><td><ac:structured-macro ac:name="status" ac:macro-id="a"><ac:parameter ac:name="title">Failed</ac:parameter><ac:parameter ac:name="colour">Red</ac:parameter></ac:structured-macro><ac:structured-macro ac:name="jira"><ac:parameter ac:name="key">PAY-42</ac:parameter><ac:parameter ac:name="server">Payroll</ac:parameter></ac:structured-macro></td></tr></table>'
-    base = projection(native)
-    context = RevisionAssessmentContext(projection=base, base=None, access_context_hash="scope")
-    row = next(f for f in context.full_fragments if f.fragment_type.endswith("table-row"))
-    assert "Case: 14" in row.presentation_text
-    assert "only for the current period" in row.presentation_text
-    assert "Status: Failed (colour: Red)" in row.presentation_text
-    assert "Issue: PAY-42 (server: Payroll)" in row.presentation_text
-    assert json.loads(base.observation_revisions[0].content)["body"] == native
-    assert "<ac:" not in row.presentation_text and "<tr>" not in row.presentation_text
-    context_anchors = context.reading_context((row,))
-    assert any(f.fragment_type.endswith("table-header") and f.anchor in context_anchors for f in context.full_fragments)
-
-
 def test_native_code_cdata_is_literal_while_formatted_children_are_decoded():
     parsed = parse_storage('<p><code><strong>A7</strong> &amp; B</code></p><ac:structured-macro ac:name="code"><ac:parameter ac:name="language">xml</ac:parameter><ac:plain-text-body><![CDATA[<rule>&amp;</rule>]]></ac:plain-text-body></ac:structured-macro>')
     assert parsed.fragments[0].presentation == "A7 & B"
     assert "<rule>&amp;</rule>" in parsed.fragments[1].presentation
-
-
-def test_offset_macro_instance_and_attribute_order_changes_preserve_material_match():
-    native = '<p>Intro.</p><p><ac:structured-macro ac:name="status" ac:macro-id="old"><ac:parameter ac:name="title">Passed</ac:parameter></ac:structured-macro></p>'
-    base = projection(native)
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if "Status: Passed" in f.presentation_text)
-    target = projection('<p>Inserted elsewhere.</p>' + native.replace('ac:name="status" ac:macro-id="old"', 'ac:macro-id="new" ac:name="status"'), base)
-    _, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert plan.parts[0].current[0].anchor.range_start != old.anchor.range_start
-    assert plan.parts[0].current[0].raw_content_sha256 != old.raw_content_sha256
-    assert plan.route is SupportRoute.CHANGE_IMPACT
-
-
-def test_header_changed_same_row_requires_whole_claim_assessment():
-    native = '<table><tr><th>Period</th><th>Allowed</th></tr><tr><td>Current</td><td>No</td></tr></table>'
-    base = projection(native)
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.fragment_type.endswith("table-row"))
-    target = projection(native.replace("Allowed", "Rejected"), base)
-    context, plan = planned(base, target, old)
-    # A row reads with its headers, so the row itself reads differently.
-    assert plan.parts[0].status is EvidenceCorrespondence.MODIFIED
-    assert plan.route is SupportRoute.SUPPORT_ASSESSMENT
-    changed, removed = context.delta_fragments()
-    assert any("Rejected: No" in fragment.presentation_text for fragment in changed)
-    assert any("Allowed: No" in fragment.presentation_text for fragment in removed)
 
 
 def coverage_target(base, coverage):
@@ -121,81 +62,6 @@ def coverage_target(base, coverage):
     delta = replace(base.deltas[0], current_unit_revision_id=unit.id, added_observation_ids=(),
                     changed_anchors=(), removed_observation_ids=tuple(o.id for o in base.observations), fragment_mappings=())
     return replace(base, observations=(), observation_revisions=(), source_unit_revisions=(unit,), deltas=(delta,))
-
-
-@pytest.mark.parametrize("coverage", ["complete_present", "complete_absent", "partial_carried"])
-@pytest.mark.parametrize("corruption", ["origin", "kind", "presentation"])
-def test_known_native_view_corruption_aborts_support_planning(corruption, coverage):
-    base = projection('<table><tr><th>Rule</th></tr><tr><td>Approval required.</td></tr></table>')
-    context = RevisionAssessmentContext(projection=coverage_target(base, coverage), base=base, access_context_hash="scope")
-    row = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.fragment_type.endswith("table-row"))
-    prior = replace(support(base, row), text_view=row.text_view)
-    assert prior.text_view.origins
-    if corruption == "origin":
-        origin, *rest = prior.text_view.origins
-        prior = replace(prior, text_view=replace(prior.text_view,
-            origins=(replace(origin, raw_content_sha256="0" * 64), *rest)))
-    elif corruption == "kind":
-        prior = replace(prior, text_view=replace(prior.text_view, kind="invented-kind"))
-    else:
-        prior = replace(prior, excerpt="Fabricated conclusion.")
-    with pytest.raises(SupportRevalidationLimitation) as failure:
-        plan_support_revision(context, [SupportWorkItem("w", memory(), (prior,), context)])
-    assert failure.value.code.value == "evidence_integrity"
-
-
-@pytest.mark.parametrize("coverage", ["complete_present", "complete_absent", "partial_carried"])
-def test_unavailable_native_view_keeps_history_without_claiming_corruption(coverage):
-    base = projection('<table><tr><th>Rule</th></tr><tr><td>Approval required.</td></tr></table>')
-    context = RevisionAssessmentContext(projection=coverage_target(base, coverage), base=base, access_context_hash="scope")
-    row = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.fragment_type.endswith("table-row"))
-    prior = replace(support(base, row), text_view=replace(row.text_view, version=99))
-    result = plan_support_revision(context, [SupportWorkItem("w", memory(), (prior,), context)])
-    assert result.supports[0].parts[0].status is EvidenceCorrespondence.UNKNOWN
-    assert result.supports[0].route is SupportRoute.UNRESOLVED_PARTIAL_COVERAGE
-    assert result.supports[0].parts[0].evidence is prior
-
-
-def test_display_change_does_not_decide_cross_revision_correspondence():
-    base = projection('<p>Stable rule.</p>')
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments if f.presentation_text == "Stable rule.")
-    target = projection('<p>Inserted.</p><p>Stable rule.</p>', base)
-    context = RevisionAssessmentContext(projection=target, base=base, access_context_hash="scope")
-    revision = target.observation_revisions[0]
-    index = context.index(revision)
-    changed = tuple(replace(f, presentation_text="Readable view: " + f.presentation_text,
-                            presentation_sha256=hashlib.sha256(("Readable view: " + f.presentation_text).encode()).hexdigest()) for f in index.fragments)
-    context.indexes[revision.id] = replace(index, fragments=changed)
-    context.full_fragments = changed
-    result = plan_support_revision(context, [SupportWorkItem("w", memory(), (support(base, old),), context)])
-    assert result.supports[0].parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-
-
-def test_entity_encoding_callback_boundaries_do_not_change_material():
-    base = projection('<p>AB stays required.</p>')
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments
-               if f.presentation_text == "AB stays required.")
-    target = projection('<p>Inserted.</p><p>A&#66; stays required.</p>', base)
-    _, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.EXACT_UNCHANGED
-    assert plan.parts[0].current[0].presentation_text == old.presentation_text
-    assert plan.parts[0].current[0].raw_content_sha256 != old.raw_content_sha256
-
-
-def test_new_native_profile_does_not_rewrite_legacy_normalized_revision():
-    native = '<p>Stable rule.</p>'
-    current = projection(native)
-    legacy = replace(current.observation_revisions[0], id="legacy", content="# Rules\n\nStable rule.",
-                     evidence_profile=MARKDOWN_STRUCTURAL_PROFILE, semantic_hash="legacy-hash")
-    old = replace(current, deltas=(), observation_revisions=(legacy,), source_unit_revisions=(replace(
-        current.source_unit_revisions[0], id="legacy-unit", observation_revision_ids=(legacy.id,)),))
-    target = projection(native, old)
-    assert target.observation_revisions[0].id != legacy.id
-    old_fragment = next(f for f in build_revision_fragment_index(legacy).fragments if f.presentation_text == "Stable rule.")
-    _, plan = planned(old, target, old_fragment)
-    assert plan.parts[0].status is EvidenceCorrespondence.MODIFIED
-    assert plan.route is SupportRoute.SUPPORT_ASSESSMENT
-    assert legacy.content == "# Rules\n\nStable rule."
 
 
 @pytest.mark.parametrize("native", [
@@ -238,25 +104,6 @@ def test_undeclared_plain_text_macro_body_is_literal():
     parsed = parse_storage('<ac:structured-macro ac:name="uml"><ac:parameter ac:name="format">svg</ac:parameter>'
                            '<ac:plain-text-body><![CDATA[A -> B : <pay>\n  note right]]></ac:plain-text-body></ac:structured-macro>')
     assert [fragment.presentation for fragment in parsed.fragments] == ["Macro uml\nformat: svg\nA -> B : <pay>\n  note right\n"]
-
-
-def test_undeclared_container_macro_keeps_blocks_selectable_under_its_parameters():
-    native = ('<h1>Overview</h1><ac:structured-macro ac:name="properties" ac:macro-id="m">'
-              '<ac:parameter ac:name="id">release</ac:parameter><ac:rich-text-body>'
-              '<h2>Inside</h2><table><tr><th>Key</th><th>Value</th></tr><tr><td>Owner</td><td>Payroll</td></tr></table>'
-              '<p>Only after approval.</p></ac:rich-text-body></ac:structured-macro><p>After the container.</p>')
-    projected = projection(native)
-    context = RevisionAssessmentContext(projection=projected, base=None, access_context_hash="scope")
-    by_text = {fragment.presentation_text: fragment for fragment in context.full_fragments}
-    assert {"Macro properties id: release", "Inside", "Key: Owner\nValue: Payroll", "Only after approval.",
-            "After the container."} <= by_text.keys()
-    setting = by_text["Macro properties id: release"].anchor
-    assert setting in context.reading_context((by_text["Only after approval."],))
-    assert setting not in context.reading_context((by_text["After the container."],))
-    inside = by_text["Inside"].anchor
-    assert inside in context.reading_context((by_text["Only after approval."],))
-    assert inside not in context.reading_context((by_text["After the container."],))
-    assert by_text["Overview"].anchor in context.reading_context((by_text["After the container."],))
 
 
 def test_inline_only_container_body_stays_one_selection():
@@ -336,14 +183,6 @@ def test_container_macros_keep_table_structure_and_image_labels():
     assert "alt: Target design" in text and "title: Proposed" in text
 
 
-def test_table_caption_qualifies_each_row_reading():
-    projected = projection('<table><caption>Proposed cases only.</caption><tr><th>Period</th><th>Allowed</th></tr><tr><td>Current</td><td>No</td></tr></table>')
-    context = RevisionAssessmentContext(projection=projected, base=None, access_context_hash="scope")
-    row = next(f for f in context.full_fragments if f.fragment_type.endswith("table-row"))
-    caption = next(f for f in context.full_fragments if f.fragment_type.endswith("caption"))
-    assert caption.anchor in context.reading_context((row,))
-
-
 def test_styled_wrapper_is_retained_in_its_complete_selection():
     parsed = parse_storage('<div style="color:red"><p>Use B.</p></div>')
     assert len(parsed.fragments) == 1
@@ -378,28 +217,6 @@ def test_native_directory_only_container_is_not_authored_evidence():
     assert [f.presentation for f in parsed.fragments] == ["Scope", "Only after approval."]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "presentation completeness: the issue macro's server origin decides which issue the key names, "
-    "and the storage presentation does not show it yet, so its change reads as no change"
-))
-def test_hidden_issue_origin_change_is_not_same_material_even_when_display_is_unchanged():
-    native = ('<p><ac:structured-macro ac:name="jira">'
-              '<ac:parameter ac:name="key">PAY-42</ac:parameter>'
-              '<ac:parameter ac:name="serverId">first-origin</ac:parameter>'
-              '<ac:parameter ac:name="columnIds">issuekey,summary</ac:parameter>'
-              '</ac:structured-macro></p>')
-    base = projection(native)
-    old = next(f for f in build_revision_fragment_index(base.observation_revisions[0]).fragments
-               if f.presentation_text == "Issue: PAY-42")
-    assert "first-origin" not in old.presentation_text
-    target = projection(native.replace("first-origin", "second-origin"), base)
-    _, plan = planned(base, target, old)
-    assert plan.parts[0].status is EvidenceCorrespondence.MODIFIED
-    current = next(f for f in build_revision_fragment_index(target.observation_revisions[0]).fragments
-                   if f.presentation_text == old.presentation_text)
-    assert current.content_value != old.content_value
-
-
 @pytest.mark.parametrize("body, expected", [
     ('<ac:rich-text-body><p>Hidden rule.</p></ac:rich-text-body>', "Hidden rule."),
     ('<ac:parameter ac:name="unsupported">Only after approval.</ac:parameter>', "[Macro toc: unsupported=Only after approval.]"),
@@ -410,3 +227,5 @@ def test_undeclared_directory_content_does_not_silently_disappear(body, expected
     ).observation_revisions[0])
     assert not index.errors
     assert expected in [fragment.presentation_text for fragment in index.fragments]
+
+

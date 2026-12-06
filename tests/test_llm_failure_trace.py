@@ -1,16 +1,11 @@
 
-from tests.evidence_display_fixture import evidence_displays
 import asyncio
 import json
-
 import pytest
 import litellm
-
 from apive.llm.structured import (
     ClaimRevisionWireDecision, LiteLlmStructuredClient, RerankResponse, StructuredLlmConfig,
 )
-
-
 class Sink:
     def __init__(self):
         self.records = {}
@@ -113,37 +108,6 @@ def test_schema_explains_inapplicable_proofs_and_the_row_rule_rejects_them():
     assert "revision proof" in edge.row_error()
 
 
-@pytest.mark.parametrize("field", ["primary_ref", "required_refs"])
-def test_unknown_support_reference_identifies_exact_field_and_allowed_catalog(field):
-    from types import SimpleNamespace
-    from apive.pipeline.support_wire import SupportWireAliases
-    from apive.llm.structured import SupportAssessmentWireResponse
-    aliases = SupportWireAliases(SimpleNamespace(fragments=[SimpleNamespace(reference="f2", primary_eligible=True)]), [], {"work":"WRK-0000"})
-    row = dict(work_id="WRK-0000", status="supported", primary_ref="PRM-0002", required_refs=[])
-    row[field] = "PRM-0007" if field == "primary_ref" else ["PRM-0007"]
-    row["evidence_displays"] = evidence_displays(row["primary_ref"], row["required_refs"])
-    with pytest.raises(ValueError) as error:
-        aliases.decode(SupportAssessmentWireResponse.model_validate({"results":[row]}))
-    expected = "results[0].primary_ref" if field == "primary_ref" else "results[0].required_refs[0]"
-    assert error.value.location == expected
-    assert error.value.received == "PRM-0007"
-    assert error.value.allowed_refs == ["PRM-0002"]
-
-
-def test_unknown_primary_diagnostic_excludes_required_only_refs():
-    from types import SimpleNamespace
-    from apive.pipeline.support_wire import SupportWireAliases
-    from apive.llm.structured import SupportAssessmentWireResponse
-    catalog = SimpleNamespace(fragments=[SimpleNamespace(reference="f2", primary_eligible=True),
-        SimpleNamespace(reference="f3", primary_eligible=False)])
-    aliases = SupportWireAliases(catalog, [], {"work":"WRK-0000"})
-    with pytest.raises(ValueError) as error:
-        aliases.decode(SupportAssessmentWireResponse.model_validate({"results":[dict(
-            work_id="WRK-0000", status="supported", primary_ref="PRM-0007", required_refs=[],
-            evidence_displays=evidence_displays("PRM-0007"))]}))
-    assert error.value.allowed_refs == ["PRM-0002"]
-
-
 @pytest.mark.asyncio
 async def test_capture_preserves_non_exception_base_exception(monkeypatch):
     async def complete(**kwargs):
@@ -216,32 +180,3 @@ async def test_local_timeout_artifact_is_complete_and_marks_missing_output(monke
     assert record["attempts"] and all(a["response"] is None for a in record["attempts"])
 
 
-@pytest.mark.asyncio
-async def test_actual_executor_traces_a_rejected_row_with_its_location(monkeypatch):
-    from apive.pipeline.revision_work import RevisionWorkExecutor
-    from tests.test_revision_work import Client, work_items, payload
-    sink = Sink()
-    calls = 0
-    actual = LiteLlmStructuredClient(StructuredLlmConfig(model="openai/gpt-4o", base_url=None,
-        api_key="secret", timeout_s=2, native_schema_transport="json_schema_response_format"), failure_trace_sink=sink)
-    async def complete(**kwargs):
-        nonlocal calls
-        calls += 1
-        p = payload(kwargs["messages"][0]["content"])
-        work_id = p["works"][0]["work_id"]
-        row = (dict(work_id=work_id, status="unsupported") if p["last"] else dict(
-            work_id=work_id, status="continue",
-            witness_delta=dict(support_witness_refs=["PRM-9999"] if calls == 1 else [], opposing_witness_refs=[])))
-        return response(json.dumps({"results":[row]}))
-    monkeypatch.setattr("litellm.acompletion", complete)
-    class ExecutorClient(Client):
-        async def evaluate_revision_work(self, prompt, **kwargs):
-            return await actual.evaluate_revision_work(prompt, **kwargs)
-    executor = RevisionWorkExecutor(client=ExecutorClient(limit=100000), model="openai/gpt-4o")
-    await executor.assess_many(work_items("Two reviewers approve US releases.\nRoutine note."))
-    # The rejected row is re-asked once; the reading then continues to its last group.
-    assert calls == 3
-    record = next(iter(sink.records.values()))
-    assert record["outcome"] == "failed"
-    assert record["failures"][-1]["location"] == "results[0].support_witness_refs[0]"
-    assert "PRM-9999" in record["attempts"][0]["response"]["choices"][0]["message"]["content"]
