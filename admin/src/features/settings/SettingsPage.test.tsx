@@ -1302,7 +1302,7 @@ describe("the search index", () => {
             vector_index: makeVectorIndex({
               status: "reindexing",
               index: null,
-              reindex: makeReindex({ target: "active", memories_total: null, memories_indexed: 0 }),
+              reindex: makeReindex({ target: "active", items_total: null, items_indexed: 0 }),
             }),
           }).vector_index,
       });
@@ -1315,12 +1315,12 @@ describe("the search index", () => {
           vector_index: makeVectorIndex({
             status: "reindexing",
             index: null,
-            reindex: makeReindex({ target: "active", memories_indexed: 602 }),
+            reindex: makeReindex({ target: "active", items_indexed: 602 }),
           }),
         },
         {
           vector_index: makeVectorIndex({
-            reindex: makeReindex({ target: "active", state: "succeeded", memories_indexed: 1204, finished_at: new Date().toISOString() }),
+            reindex: makeReindex({ target: "active", state: "succeeded", items_indexed: 1204, finished_at: new Date().toISOString() }),
           }),
         },
       );
@@ -1416,7 +1416,7 @@ describe("an embedding model whose vectors cannot be compared with the stored on
   const WAITING_INDEX = makeVectorIndex({ reindex_target: "candidate" });
   const REBUILDING = makeVectorIndex({
     status: "reindexing",
-    reindex: makeReindex({ profile: LARGE, memories_total: null, memories_indexed: 0 }),
+    reindex: makeReindex({ profile: LARGE, items_total: null, items_indexed: 0 }),
   });
 
   function waitingSettings() {
@@ -1464,12 +1464,12 @@ describe("an embedding model whose vectors cannot be compared with the stored on
       expect(within(embedding).queryByRole("button", { name: "Save and validate" })).not.toBeInTheDocument();
 
       server.thenAnswer(
-        { vector_index: { ...REBUILDING, reindex: makeReindex({ profile: LARGE, memories_indexed: 301 }) } },
+        { vector_index: { ...REBUILDING, reindex: makeReindex({ profile: LARGE, items_indexed: 301 }) } },
         {
           embedding: kindSettings({ ...waiting, waits_for_reindex: false }),
           vector_index: makeVectorIndex({
             index: makeIndexRecord({ profile: LARGE }),
-            reindex: makeReindex({ profile: LARGE, state: "succeeded", memories_indexed: 1204, finished_at: new Date().toISOString() }),
+            reindex: makeReindex({ profile: LARGE, state: "succeeded", items_indexed: 1204, finished_at: new Date().toISOString() }),
           }),
         },
       );
@@ -1512,7 +1512,7 @@ describe("an embedding model whose vectors cannot be compared with the stored on
           profile: LARGE,
           state: "failed",
           error_code: "rate_limited",
-          memories_indexed: 301,
+          items_indexed: 301,
           finished_at: new Date().toISOString(),
         }),
       });

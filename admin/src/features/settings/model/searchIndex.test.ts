@@ -56,7 +56,7 @@ describe("searchIndexSummary", () => {
 
   test("an index that a rebuild put in place says when", () => {
     const rebuilt = makeVectorIndex({
-      reindex: makeReindex({ state: "succeeded", memories_indexed: 1204, finished_at: "2026-03-02T09:03:00Z" }),
+      reindex: makeReindex({ state: "succeeded", items_indexed: 1204, finished_at: "2026-03-02T09:03:00Z" }),
     });
 
     expect(searchIndexSummary(rebuilt, EMBEDDING, PROVIDERS, NOW)?.detail).toBe("The index was rebuilt 2 min ago.");
@@ -236,13 +236,13 @@ describe("rebuildProgress", () => {
   });
 
   test("has no share to show until the memories are counted", () => {
-    const starting = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ memories_total: null, memories_indexed: 0 }) });
+    const starting = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ items_total: null, items_indexed: 0 }) });
 
     expect(rebuildProgress(starting)).toMatchObject({ percent: null, text: "Counting the memories to embed…" });
   });
 
   test("an installation without memories is done at once", () => {
-    const empty = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ memories_total: 0, memories_indexed: 0 }) });
+    const empty = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ items_total: 0, items_indexed: 0 }) });
 
     expect(rebuildProgress(empty)).toMatchObject({ percent: 100, text: "0 of 0 memories embedded" });
   });

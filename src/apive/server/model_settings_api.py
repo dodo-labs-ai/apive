@@ -297,10 +297,10 @@ class VectorReindexResponse(BaseModel):
     )
     fingerprint: str
     profile: EmbeddingProfileResponse | None
-    memories_total: int | None = Field(
+    items_total: int | None = Field(
         description="The items, Memories and Source Passages, the rebuild covers; null until it has counted them.",
     )
-    memories_indexed: int = Field(description="The items embedded into the new index so far.")
+    items_indexed: int = Field(description="The items embedded into the new index so far.")
     started_at: str | None
     finished_at: str | None
     error_code: str | None = Field(
@@ -834,8 +834,8 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
                 target=reindex["binding_slot"],
                 fingerprint=reindex["fingerprint"],
                 profile=_recorded_profile(reindex),
-                memories_total=_corpus_total(reindex, "item_count"),
-                memories_indexed=_corpus_total(reindex, "vector_count") or 0,
+                items_total=_corpus_total(reindex, "item_count"),
+                items_indexed=_corpus_total(reindex, "vector_count") or 0,
                 started_at=reindex["started_at"],
                 finished_at=reindex["finished_at"],
                 error_code=_reindex_error_code(reindex, running=view.reindex_running),

@@ -199,8 +199,8 @@ const WAITING_MEANWHILE = "Source syncs and changes to memories wait until the r
 export function rebuildProgress(vectorIndex: VectorIndex): RebuildProgress | null {
   if (vectorIndex.status !== "reindexing") return null;
   const reindex = vectorIndex.reindex;
-  const total = reindex?.memories_total ?? null;
-  const indexed = reindex?.memories_indexed ?? 0;
+  const total = reindex?.items_total ?? null;
+  const indexed = reindex?.items_indexed ?? 0;
   // A rebuild that started while vector search was off leaves it off until it has switched.
   const searching = vectorIndex.serves_search
     ? "Search keeps working on the current index until the new one is ready."

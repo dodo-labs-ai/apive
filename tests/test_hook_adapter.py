@@ -155,6 +155,10 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert "get_resource" in context
     assert "confirmed content must be the durable memory only" in context
     assert "why-the-tool-was-called out of content" in context
+    general, memories = context.split("### Memories")
+    # The Memory guidance is its own part, which applies only where the Memory tools are listed.
+    assert "get_memory" not in general
+    assert "Only when the Apive Memory tools" in memories
     assert list(tmp_path.iterdir()) == []
 
 
@@ -167,12 +171,12 @@ def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys
 
     guidance = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "Use it agentically" in guidance
-    assert "Treat memory as context, not current truth" in guidance
+    assert "Treat results and memories as context, not current truth" in guidance
     assert "Never mutate memory silently" in guidance
     assert "or when a close Memory lacks a detail the task needs" in guidance
     assert "search again with the task's own identifiers" in guidance
     assert "before falling back to general knowledge" in guidance
-    assert "If no relevant memory is found, continue normally" in guidance
+    assert "If nothing relevant is found, continue normally" in guidance
 
 
 @pytest.mark.parametrize(
@@ -4019,3 +4023,54 @@ class _Stdin:
     def read(self) -> str:
         return self._text
 
+
+
+def _listed_tools(proxy) -> dict[str, dict]:
+    listed = proxy._handle_rpc_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    return {tool["name"]: tool for tool in listed["result"]["tools"]}
+
+
+def test_mcp_proxy_lists_only_the_passage_tools_for_an_open_source_server(monkeypatch):
+    from apive import plugin_mcp_proxy as proxy
+
+    monkeypatch.setenv("APIVE_EDITION", "oss")
+
+    tools = _listed_tools(proxy)
+
+    assert list(tools) == ["list_workspaces", "search", "list_sources", "get_resource"]
+    search = tools["search"]
+    assert "entities" not in search["inputSchema"]["properties"]
+    assert search["inputSchema"]["properties"]["time_range"]["properties"]["date_type"]["enum"] == [
+        "source_updated_at"
+    ]
+    assert "repository_context" in search["inputSchema"]["properties"]
+    assert "workspace_id" in search["inputSchema"]["properties"]
+    for tool in tools.values():
+        assert "memor" not in json.dumps(tool).lower().replace("/memories/", ""), tool["name"]
+
+
+def test_mcp_proxy_lists_every_tool_for_a_cloud_server_and_one_it_cannot_reach(monkeypatch):
+    from apive import plugin_mcp_proxy as proxy
+
+    assert list(_listed_tools(proxy)) == [tool["name"] for tool in proxy.TOOLS]
+
+    monkeypatch.delenv("APIVE_EDITION")
+
+    assert list(_listed_tools(proxy)) == [tool["name"] for tool in proxy.TOOLS]
+
+
+def test_mcp_proxy_answers_a_memory_tool_for_an_open_source_server_without_a_request(monkeypatch):
+    from apive import plugin_mcp_proxy as proxy
+
+    monkeypatch.setenv("APIVE_EDITION", "oss")
+    monkeypatch.setattr(proxy, "_http_json", lambda *args, **kwargs: pytest.fail("no request expected"))
+
+    for name in sorted(proxy.MEMORY_TOOL_NAMES):
+        assert proxy._call_tool(name, {}) == {"error": proxy.MEMORY_UNAVAILABLE_ERROR}
+    assert len(proxy.MEMORY_TOOL_NAMES) == 12
+    assert proxy.MEMORY_TOOL_NAMES == {tool["name"] for tool in proxy.TOOLS} - {
+        "list_workspaces",
+        "search",
+        "list_sources",
+        "get_resource",
+    }

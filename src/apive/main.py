@@ -53,7 +53,7 @@ from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
     SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
 )
-from apive.tool_client import API_UNAVAILABLE_ERROR, ToolClient
+from apive.tool_client import API_UNAVAILABLE_ERROR, MEMORY_UNAVAILABLE_CODE, ToolClient
 from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from apive.workspace_bindings import (
     WORKSPACE_SELECTION_REQUIRED_CODE,
@@ -334,6 +334,8 @@ def _local_agent_tool_client(ctx) -> ToolClient:
 
 
 def _emit_tool_payload(ctx, payload: dict) -> None:
+    if payload.get("code") == MEMORY_UNAVAILABLE_CODE:
+        raise click.ClickException(str(payload["error"]))
     if payload.get("code") == WORKSPACE_SELECTION_REQUIRED_CODE:
         workspace_ids = [str(workspace_id) for workspace_id in payload.get("workspace_ids") or []]
         payload = {
@@ -2292,155 +2294,6 @@ def sources_reprocess(
 
 # ---------------------------------------------------------------------------
 # memories group
-# ---------------------------------------------------------------------------
-
-
-@cli.group()
-def memories():
-    """Browse and inspect memories."""
-    pass
-
-
-@memories.command("list")
-@click.option(
-    "--type", "memory_type", default=None, help="Filter by memory type (fact, decision, convention, procedure)"
-)
-@click.option("--entity", default=None, help="Filter by entity name")
-@click.option("--source", default=None, help="Filter by source name/ID")
-@click.option("--status", default="active", help="Filter by status (default: active)")
-@click.option("--limit", "-n", default=20, type=int, help="Max results (default: 20)")
-@click.pass_context
-def memories_list(ctx, memory_type: str | None, entity: str | None, source: str | None, status: str | None, limit: int):
-    """List memories with optional filters."""
-
-    async def _run():
-        config: AppConfig = ctx.obj["config"]
-        db = await _get_db(config)
-
-        # If entity filter, look up entity and get memories by entity
-        if entity:
-            from apive.models import canonicalize_entity_name
-
-            canonical = canonicalize_entity_name(entity)
-            ent = await db.get_entity_by_canonical(canonical)
-            if not ent:
-                # Try alias
-                alias = await db.get_entity_by_alias(canonical)
-                if alias:
-                    ent_obj = await db.get_entity_by_canonical(canonical)
-                    if not ent_obj:
-                        console.print(f"[yellow]Entity '{entity}' not found.[/]")
-                        await db.close()
-                        return
-                    ent = ent_obj
-                else:
-                    console.print(f"[yellow]Entity '{entity}' not found.[/]")
-                    await db.close()
-                    return
-            mems = await db.get_memories_by_entity(ent.id)
-            # Apply client-side filters
-            if memory_type:
-                mems = [m for m in mems if m.memory_type == memory_type]
-            if status:
-                mems = [m for m in mems if m.status == status]
-            mems = mems[:limit]
-        else:
-            mems = await db.list_memories(
-                type=memory_type,
-                status=status,
-                source=source,
-                limit=limit,
-            )
-
-        await db.close()
-
-        if not mems:
-            console.print("[dim]No memories found.[/]")
-            return
-
-        table = Table(title=f"Memories ({len(mems)} results)")
-        table.add_column("ID", style="dim", max_width=12)
-        table.add_column("Type", max_width=12)
-        table.add_column("Content", max_width=60)
-        table.add_column("Corr.", justify="right", max_width=5)
-        table.add_column("Status", max_width=10)
-        table.add_column("Updated", max_width=20)
-
-        for m in mems:
-            content_preview = m.content[:80] + "..." if len(m.content) > 80 else m.content
-            table.add_row(
-                m.id,
-                m.memory_type,
-                content_preview,
-                str(m.corroboration_count),
-                m.status,
-                m.updated_at.isoformat()[:19] if m.updated_at else "",
-            )
-        console.print(table)
-
-    asyncio.run(_run())
-
-
-@memories.command("stats")
-@click.pass_context
-def memories_stats(ctx):
-    """Show memory counts by type, status, and source."""
-
-    async def _run():
-        config: AppConfig = ctx.obj["config"]
-        db = await _get_db(config)
-
-        from apive.models import MemoryType
-
-        console.print("\n[bold]Memory Statistics[/]\n")
-
-        # By type
-        type_table = Table(title="By Type")
-        type_table.add_column("Type")
-        type_table.add_column("Count", justify="right")
-        total = 0
-        for mt in MemoryType:
-            count = await db.count_memories(type=mt.value)
-            type_table.add_row(mt.value, str(count))
-            total += count
-        type_table.add_row("[bold]Total[/]", f"[bold]{total}[/]")
-        console.print(type_table)
-
-        console.print()
-
-        # By status
-        status_table = Table(title="By Status")
-        status_table.add_column("Status")
-        status_table.add_column("Count", justify="right")
-        for status in ("active", "superseded", "retired", "pending_review"):
-            count = await db.count_memories(status=status)
-            status_table.add_row(status, str(count))
-        console.print(status_table)
-
-        console.print()
-
-        # By source
-        src_list = await db.list_sources()
-        if src_list:
-            source_table = Table(title="By Source")
-            source_table.add_column("Source")
-            source_table.add_column("Type")
-            source_table.add_column("Documents", justify="right")
-            for src in src_list:
-                source_table.add_row(
-                    src["name"],
-                    src["type"],
-                    str(src.get("doc_count", 0)),
-                )
-            console.print(source_table)
-
-        await db.close()
-
-    asyncio.run(_run())
-
-
-# ---------------------------------------------------------------------------
-# adapter group
 # ---------------------------------------------------------------------------
 
 

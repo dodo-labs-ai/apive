@@ -519,7 +519,7 @@ def test_cli_refuses_a_newer_schema_with_the_restore_command(
 ) -> None:
     asyncio.run(_upgraded_by_a_newer_release(db_path, chroma_path, points, monkeypatch))
 
-    result = CliRunner().invoke(cli, ["memories", "stats"])
+    result = CliRunner().invoke(cli, ["eval", "purge-runtime-events", "--before", "2026-01-01T00:00:00Z"])
 
     assert result.exit_code == 1
     assert "apive backup restore pre-upgrade-" in " ".join(result.output.split())
