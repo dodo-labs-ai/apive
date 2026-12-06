@@ -59,7 +59,8 @@ organization's settings:
   from a public repository: it inherits the repository's access but not its
   visibility. Step 6 of the release sequence makes each package public; until
   then an anonymous pull answers `denied`, and every newcomer falls back to a
-  local build without knowing why.
+  local build without knowing why. A package under a new name, such as
+  `apive-api` after the rename, starts private again.
 
 ## Release sequence
 

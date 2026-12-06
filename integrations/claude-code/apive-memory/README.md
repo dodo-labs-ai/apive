@@ -104,6 +104,13 @@ The plugin captures nothing on its own. To keep something, ask Claude Code to
 remember it: the agent shows a preview, and after you confirm it writes one
 private Memory with the MCP `create_memory` tool.
 
+## Moving from the MemForge plugin
+
+The plugin used to install as `memory@memforge`. That marketplace no longer updates.
+Remove it and install `memory@apive` as
+[Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md) describes, after the server runs
+Apive.
+
 ## Upgrading from 0.2.0-beta.1 or earlier
 
 Earlier plugin releases uploaded redacted session windows automatically. That
@@ -123,7 +130,7 @@ After the update:
 - A `hook_workspace_id` entry in `~/.apive/workspace-bindings.json` is
   ignored. The `apive-setup` skill reports it and can remove it.
 - Memories captured from earlier sessions belong to the Claude Code Session
-  Source. An Apive server on a release after 0.2.0b2 retires that Source
+  Source. A server on a release after 0.2.0b2 retires that Source
   when it upgrades, with the Memories no other Source supports. On a server
   still on 0.2.0b2, delete the Source in the admin UI to retire it the same way.
 

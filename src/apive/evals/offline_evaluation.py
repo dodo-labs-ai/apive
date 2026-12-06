@@ -1835,7 +1835,8 @@ class OfflineAgentEvaluation:
             score_config_fingerprint=_required(
                 "score_config_fingerprint", score_config_fingerprint
             ),
-            trace_id=_hash_text(f"apive-external-annotation-v1:{task_id}")[:32],
+            # Stored tasks are keyed by this namespace, so it keeps its original name.
+            trace_id=_hash_text(f"memforge-external-annotation-v1:{task_id}")[:32],
             protected_payload_hash=_hash(task_payload),
             state=ExternalAnnotationTaskState.PREPARED,
             created_at=now,

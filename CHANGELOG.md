@@ -10,8 +10,9 @@
   Old and new versions cannot talk to each other: upgrade the server first,
   then every daemon and agent plugin. Your data carries over once you move it
   by hand, as [Moving from MemForge to Apive](docs/migrating-from-memforge.md)
-  describes. Tokens and sign-ins kept in the operating system's keychain stay
-  where they are.
+  describes. Source tokens and Jira and Teams sign-ins kept in the operating
+  system's keychain stay where they are; the local daemon asks for its API
+  token again.
 
 - Search now finds the passages of synced sources beside Memories. Each
   result is one item: a source passage with the Memories it holds evidence

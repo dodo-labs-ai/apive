@@ -21,11 +21,11 @@ MemForge is now Apive. This release renames the package, the command, the config
 
 Old and new versions cannot talk to each other. The server's discovery path changes from `/.well-known/memforge` to `/.well-known/apive`, and so do the device credential handshake and the error codes. Upgrade the server first, then every computer's daemon and every agent plugin. Don't update the plugin before the server.
 
-Saved tokens and sign-ins stay where they are. Tokens a computer keeps for its Sources, and Jira and Teams browser sign-ins, live in the operating system's keychain under names that do not change, so you don't enter them again.
+Most saved tokens and sign-ins stay where they are. Tokens a computer keeps for its Sources, and Jira and Teams browser sign-ins, live in the operating system's keychain under names that do not change, so you don't enter them again. The one exception is the API token the local daemon uses to reach an authenticated server: `apive setup` asks for it once more.
 
 ## Docker Compose
 
-Run these commands in your Apive checkout, after you pull the release.
+Run these commands in your Apive checkout, after you pull the release. They use the default project name. If you set `COMPOSE_PROJECT_NAME`, put your own project name in place of `memforge` and `apive`, in the volume names too.
 
 ```bash
 # 1. Stop the old stack. Its volume stays.
@@ -44,8 +44,8 @@ docker run --rm \
     true'
 
 # 3. Rename your environment variables, then check that none are left.
-sed -i.bak 's/MEMFORGE_/APIVE_/g' .env
-grep -n MEMFORGE_ .env && echo "Rename these before you continue."
+[ -f .env ] && sed -i.bak 's/MEMFORGE_/APIVE_/g' .env
+[ -f .env ] && grep -n MEMFORGE_ .env && echo "Rename these before you continue."
 
 # 4. Start Apive.
 docker compose up -d
@@ -62,22 +62,32 @@ memforge daemon uninstall --yes          # only on computers that ran the daemon
 pip uninstall -y memforge-ai             # or: uv tool uninstall memforge-ai
 pip install apive                        # or: uv tool install apive
 
-mv ~/.memforge ~/.apive
+# Run this before any apive command, so ~/.apive does not exist yet.
+if [ -e ~/.apive ]; then echo "~/.apive already exists: merge ~/.memforge into it by hand."; else mv ~/.memforge ~/.apive; fi
 cd ~/.apive/db && for f in memforge.db*; do [ -e "$f" ] && mv "$f" "apive.db${f#memforge.db}"; done
 for d in ~/.apive/backups/*/; do [ -e "$d/memforge.db" ] && mv "$d/memforge.db" "$d/apive.db"; done
 [ -f ~/.apive/cli.toml ] && sed -i.bak 's/"MEMFORGE_/"APIVE_/g' ~/.apive/cli.toml
-[ -d ~/.memforge-agent ] && mv ~/.memforge-agent ~/.apive-agent
-rm -rf ~/.cache/memforge
+[ -d ~/.memforge-agent ] && [ ! -e ~/.apive-agent ] && mv ~/.memforge-agent ~/.apive-agent
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/memforge"
 
 # In your shell profile, rename every MEMFORGE_ variable to APIVE_. Then open a new shell and check:
 env | grep '^MEMFORGE_' && echo "Rename these before you continue."
 
-apive daemon install                     # only on computers that ran the daemon
+apive setup                              # only on computers that ran the daemon; asks for the API token again
 ```
 
 If `MEMFORGE_BASE_DIR` pointed at another directory, move that directory's `db/memforge.db` and its recovery points the same way, and set `APIVE_BASE_DIR`. If `MEMFORGE_STORAGE_DB_PATH` named a database file, keep the file where it is and set `APIVE_STORAGE_DB_PATH` to the same path.
 
 ## Agent plugins
+
+On a computer where you only use the plugin, and did not follow the pip or uv steps above, move its workspace bindings and file cache first:
+
+```bash
+mkdir -p ~/.apive
+[ -f ~/.memforge/workspace-bindings.json ] && [ ! -e ~/.apive/workspace-bindings.json ] && \
+  mv ~/.memforge/workspace-bindings.json ~/.apive/
+[ -d ~/.memforge-agent ] && [ ! -e ~/.apive-agent ] && mv ~/.memforge-agent ~/.apive-agent
+```
 
 Claude Code:
 
@@ -88,7 +98,7 @@ Claude Code:
 /plugin install memory@apive
 ```
 
-If your Claude Code permission rules allow `mcp__plugin_memory_memforge__*` tools, rename them to `mcp__plugin_memory_apive__*`.
+If you set `MEMFORGE_API_URL`, `MEMFORGE_API_TOKEN` or another `MEMFORGE_` key in the `env` object of `~/.claude/settings.json` or a project's `.claude/settings.json`, rename it to `APIVE_`. A plugin that finds no `APIVE_API_URL` uses a local server at `http://127.0.0.1:8765` without saying so. If your Claude Code permission rules allow `mcp__plugin_memory_memforge__*` tools, rename them to `mcp__plugin_memory_apive__*`.
 
 Codex:
 
@@ -101,12 +111,11 @@ codex plugin add memory@apive
 
 If you configured the plugin in `~/.codex/config.toml`, rename its `[memforge]` table to `[apive]`, and its keys to `APIVE_API_URL`, `APIVE_API_TOKEN` and `APIVE_EDITION`.
 
-Workspace bindings move with `~/.apive/workspace-bindings.json`.
-
 ## What resets once
 
 - The old admin UI under `/v1/` forgets the selected project and the cross-project setting.
-- Short trace ids in the agent evaluation start with `aps1-` and `apo1-` instead of `mfs1-` and `mfo1-`. Traces recorded before the upgrade keep their old ids.
+- The local daemon asks for its API token again when you run `apive setup`.
+- Short trace ids in the agent evaluation start with `aps1-` and `apo1-` instead of `mfs1-` and `mfo1-`, and evaluator names start with `apive.`. Traces and assessments recorded before the upgrade keep their old ids and names, so they do not match ones recorded after it for the same event.
 
 ## What stays as it was
 
