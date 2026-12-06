@@ -5,7 +5,7 @@
 - `apive.pipeline.sync_memory` is now `apive.pipeline.process_memory`, since it
   observes process memory and has nothing to do with Memories. Its classes are
   `ProcessMemorySample` and `SyncProcessMemoryObserver`, the sync runtime and
-  orchestrator fields are `process_memory_observer` and
+  the orchestrator take a `process_memory_observer`, the orchestrator takes a
   `process_memory_reclaimer`, the logger is
   `apive.pipeline.sync.process_memory`, and the log event is
   `sync_process_memory`. Log queries on the old logger or event name need the
