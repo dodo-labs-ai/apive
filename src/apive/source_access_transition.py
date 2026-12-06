@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from typing import Any
 
 from apive.module_hooks import ModuleHooks
-
 from apive.source_access import SourceAccessPolicy, source_owner_user_id
 
 logger = logging.getLogger(__name__)

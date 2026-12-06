@@ -5753,8 +5753,13 @@ def create_admin_app(
                 activity_id=activity_id,
                 capability=activity_id,
             )
+        # The removal is committed: a hook that fails is logged, and the
+        # artifact cleanup below runs regardless.
         for hook in hooks:
-            await hook.source_deleted(source_id, deletion)
+            try:
+                await hook.source_deleted(source_id, deletion)
+            except Exception:
+                logger.exception("A module could not follow the removal of Source %s", source_id)
         await SourceArtifactCleanupService(db, document_store).run_pending(limit=1000)
         return {"ok": True, "deleted_source": source_id}
 

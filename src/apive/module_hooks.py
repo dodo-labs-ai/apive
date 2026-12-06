@@ -25,7 +25,7 @@ class ModuleHooks(Protocol):
     """What one module does around the core operations that change its rows."""
 
     async def source_deleted(self, source_id: str, deletion: SourceDeletionResult) -> None:
-        """Follow a committed Source removal; the removal stays committed if this fails."""
+        """Follow a committed Source removal; a failure is logged and the removal stays committed."""
 
     async def access_changed(self, item_id: str) -> None:
         """Follow the access change storage applied to one of the module's rows."""
@@ -40,7 +40,7 @@ class ModuleHooks(Protocol):
 
 @runtime_checkable
 class ModuleHooksProvider(Protocol):
-    """A runtime provider whose modules take part in core operations."""
+    """A runtime provider whose modules take part in core operations; ``module_hooks`` is a coroutine."""
 
     async def module_hooks(self, db: Any, config: AppConfig) -> Sequence[ModuleHooks]: ...
 

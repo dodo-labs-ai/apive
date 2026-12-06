@@ -79,7 +79,7 @@ class ReviewVectorDeliveryWorker:
 class RelationDiscoveryWorker:
     """Judges the Relations between committed Memories that their discovery work queued.
 
-    Its first check in a process re-runs, once, the work an earlier release
+    The first check of each worker re-runs, once, the work an earlier release
     exhausted, so a fix in this release reaches it without an operator.
     """
 

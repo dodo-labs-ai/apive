@@ -16,12 +16,15 @@ from apive.storage.database import Database
 
 
 class RecordingHooks:
-    def __init__(self, *, fail_project_move: bool = False) -> None:
+    def __init__(self, *, fail_project_move: bool = False, fail_source_removal: bool = False) -> None:
         self.fail_project_move = fail_project_move
+        self.fail_source_removal = fail_source_removal
         self.calls: list[tuple] = []
 
     async def source_deleted(self, source_id, deletion) -> None:
         self.calls.append(("source_deleted", source_id, tuple(deletion.retired_memory_ids)))
+        if self.fail_source_removal:
+            raise RuntimeError("module projection unavailable")
 
     async def access_changed(self, item_id: str) -> None:
         self.calls.append(("access_changed", item_id))
@@ -70,10 +73,11 @@ def test_a_provider_without_modules_has_no_hooks(database) -> None:
     assert asyncio.run(module_hooks(object(), database, AppConfig())) == ()
 
 
-def test_a_source_removal_calls_each_hook_after_it_commits(tmp_path, database) -> None:
+@pytest.mark.parametrize("fail_source_removal", [False, True])
+def test_a_source_removal_calls_each_hook_after_it_commits(tmp_path, database, fail_source_removal) -> None:
     from apive.server.admin_api import create_admin_app
 
-    hooks = RecordingHooks()
+    hooks = RecordingHooks(fail_source_removal=fail_source_removal)
 
     async def seed() -> None:
         await database.upsert_source(

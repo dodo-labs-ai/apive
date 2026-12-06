@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Relation discovery work that an earlier release exhausted is re-run when the
+  sync worker first checks for work, instead of when the admin app starts. A
+  server that runs no sync worker runs no Relation discovery either.
+
 - The agent plugins take the Apive URL and its API token from one place: the
   environment when it sets `APIVE_API_URL`, otherwise the `[apive]` table of
   Codex's `config.toml`. Before, a URL from the environment could be sent the
