@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Mapping
 
-from apive.derivation_work import payload_hash
+from apive.storage.memory_records.derivation_work import payload_hash
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     EvidencePartKind,
@@ -38,6 +38,7 @@ from apive.pipeline.projection_context import ExtractionAuthority
 from apive.pipeline.projection_images import (
     projection_inference_capability_hash,
 )
+from apive.llm.structured_images import StructuredLlmImage, StructuredLlmImageError
 from apive.source_time import parse_source_time
 from apive.storage.memory_records.extraction import FragmentSelectionErrorCode
 from apive.source_projection import (
@@ -98,6 +99,27 @@ class ProjectionFragmentCatalog:
     @property
     def usable(self) -> bool:
         return bool(self.fragments) and not any(error.fatal for error in self.errors)
+
+    def artifact_delivery_binding(
+        self, original: StructuredLlmImage, *, artifact_ref: str, authority_hash: str,
+    ) -> dict[str, str]:
+        """The source binding of one inference-eligible Artifact of this catalog, for its image delivery."""
+
+        fragments = [f for f in self.fragments if f.reference == artifact_ref and f.kind.value == "artifact"]
+        if len(fragments) != 1 or not self.usable:
+            raise StructuredLlmImageError(error_code="image_delivery_catalog_binding_invalid")
+        fragment = fragments[0]
+        metadata = self.artifact_metadata_by_revision_id.get(fragment.anchor.observation_revision_id, {})
+        if (metadata.get("inference_eligible") is not True or metadata.get("media_type") != original.media_type
+                or metadata.get("size_bytes") != len(original.body)):
+            raise StructuredLlmImageError(error_code="image_delivery_catalog_binding_invalid")
+        return {"source_id": self.source_id, "source_unit_id": self.source_unit_id,
+                "source_unit_revision_id": self.target_unit_revision_id,
+                "observation_id": fragment.anchor.observation_id,
+                "observation_revision_id": fragment.anchor.observation_revision_id,
+                "artifact_ref": artifact_ref, "access_context_hash": self.access_context_hash,
+                "authority_hash": authority_hash, "source_sha256": fragment.raw_content_sha256,
+                "catalog_digest": self.digest}
 
     def subset(self, references) -> ProjectionFragmentCatalog:
         """The Fragments with these references, keeping each reference and its authority."""

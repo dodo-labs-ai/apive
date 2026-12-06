@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 
-from apive.derivation_work import payload_hash
+from apive.storage.memory_records.derivation_work import payload_hash
 from apive.llm.batch_runner import RequestTooLarge
 from apive.llm.relation_catalog import RequestCatalog
 from apive.llm.structured_images import StructuredLlmImage

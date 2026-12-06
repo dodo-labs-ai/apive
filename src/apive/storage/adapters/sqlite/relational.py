@@ -16,7 +16,7 @@ from typing import Any, Collection, Mapping, Sequence
 
 import aiosqlite
 
-from apive.derivation_work import DerivationWork
+from apive.storage.memory_records.derivation_work import DerivationWork
 from apive.evals.agent_evaluation import AgentRuntimeBundle
 from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.storage.memory_records.evidence import (

@@ -24,7 +24,7 @@ from apive.storage.memory_records.evaluation import (
     AgentEvaluationRole,
 )
 from apive.evals.source_unit_support_cases import SupportCaseRequest, seed_source_unit_support_cases
-from apive.derivation_work import DerivationWork
+from apive.storage.memory_records.derivation_work import DerivationWork
 from apive.storage.memory_records.evidence import EvidencePartKind, EvidenceReference
 from apive.models import DocumentRecord
 from apive.pipeline.revision_work import RevisionWorkExecutor, SupportRecheck
