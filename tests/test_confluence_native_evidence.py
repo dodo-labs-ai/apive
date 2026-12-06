@@ -6,16 +6,16 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.projection_fragments import SupportRevalidationLimitation
-from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute, SupportWorkItem, plan_support_revision
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_adapters.confluence_storage import parse_storage
-from memforge.source_representation import MARKDOWN_STRUCTURAL_PROFILE
-from memforge.source_projection import ProjectionCoverage
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.projection_fragments import SupportRevalidationLimitation
+from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute, SupportWorkItem, plan_support_revision
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_adapters.confluence_storage import parse_storage
+from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE
+from apive.source_projection import ProjectionCoverage
 from tests.test_revision_assessment import memory
 from tests.test_source_projection_adapters import _inputs, _item
 

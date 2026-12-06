@@ -8,14 +8,14 @@ from typing import Any
 
 import pytest
 
-from memforge.llm.embedding import (
+from apive.llm.embedding import (
     EmbeddingDeadlineExceeded,
     EmbeddingProviderError,
     EmbeddingRuntime,
     EmbeddingSettings,
 )
-from memforge.llm.providers import ResolvedInvocation
-from memforge.llm.request_concurrency import (
+from apive.llm.providers import ResolvedInvocation
+from apive.llm.request_concurrency import (
     MAX_IN_FLIGHT,
     EndpointHeld,
     AdaptiveConcurrency,
@@ -129,7 +129,7 @@ def test_a_closed_event_loops_limits_are_dropped() -> None:
     fresh = asyncio.new_event_loop()
     try:
         assert fresh.run_until_complete(_limit_in_loop()) is not old
-        assert loop not in __import__("memforge.llm.request_concurrency", fromlist=["_LIMITS"])._LIMITS
+        assert loop not in __import__("apive.llm.request_concurrency", fromlist=["_LIMITS"])._LIMITS
     finally:
         fresh.close()
 
@@ -175,7 +175,7 @@ class _Answered(Exception):
 
 @pytest.fixture(autouse=True)
 def short_pauses(monkeypatch) -> None:
-    monkeypatch.setattr("memforge.llm.embedding.random.uniform", lambda low, high: low)
+    monkeypatch.setattr("apive.llm.embedding.random.uniform", lambda low, high: low)
 
 
 def _runtime(provider: CountingProvider, **settings: Any) -> EmbeddingRuntime:

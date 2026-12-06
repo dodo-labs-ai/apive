@@ -1,14 +1,14 @@
 {
-  "name": "memforge",
+  "name": "apive",
   "interface": {
-    "displayName": "MemForge"
+    "displayName": "Apive"
   },
   "plugins": [
     {
       "name": "memory",
       "source": {
         "source": "local",
-        "path": "./integrations/codex/memforge-memory"
+        "path": "./integrations/codex/apive-memory"
       },
       "policy": {
         "installation": "AVAILABLE",

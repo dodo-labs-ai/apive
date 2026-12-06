@@ -8,10 +8,10 @@ import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
-from memforge.memory.lifecycle_plan import (
+from apive.config import AppConfig
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.memory.lifecycle_plan import (
     CoverageProof,
     IncumbentDecision,
     IncumbentDisposition,
@@ -22,12 +22,12 @@ from memforge.memory.lifecycle_plan import (
     ReconciliationScope,
     StaleGuard,
 )
-from memforge.memory.lifecycle_planner import (
+from apive.memory.lifecycle_planner import (
     NewMemoryDefaults,
     build_lifecycle_plan,
 )
-from memforge.memory.lifecycle_review import build_lifecycle_review_approval_plan
-from memforge.models import (
+from apive.memory.lifecycle_review import build_lifecycle_review_approval_plan
+from apive.models import (
     DocumentRecord,
     Memory,
     MemoryReview,
@@ -37,10 +37,10 @@ from memforge.models import (
     ReviewStatus,
     content_hash,
 )
-from memforge.source_activity import SourceActivityConflict, SourceActivityKind
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
+from apive.source_activity import SourceActivityConflict, SourceActivityKind
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
 from tests.lifecycle_review_fixture import StoredLifecycleReview, held_for_review, store_lifecycle_review
 from tests.stored_review_fixture import insert_stored_memory_review
 from tests.test_source_projection_store import _projection
@@ -139,7 +139,7 @@ async def _attach_source_document(db: Database, doc_id: str = "source-doc") -> N
 
 @pytest.mark.asyncio
 async def test_sources_have_no_lifecycle_gate_route(db: Database, tmp_path) -> None:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     app = create_admin_app(db=db, config=config, principal_resolver=lambda request: "owner-1")
 

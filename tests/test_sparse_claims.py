@@ -3,10 +3,10 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import ClaimRevisionWireResponse
-from memforge.models import ReconcileAction
-from memforge.pipeline.claim_revision import assess_claim_pairs
-from memforge.pipeline.reconciler import reconcile_memories
+from apive.llm.structured import ClaimRevisionWireResponse
+from apive.models import ReconcileAction
+from apive.pipeline.claim_revision import assess_claim_pairs
+from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
 from tests.test_claim_revision import Client, candidate, memory, schema_checked
 from tests.revision_client_fixture import catalog_payload, sparse_response
@@ -91,13 +91,13 @@ async def test_explicit_uncertainty_preserves_incumbent_and_consumes_candidate()
     [("length", "output_truncated"), ("max_tokens", "output_truncated"), ("content_filter", "claim_response_incomplete")],
 )
 async def test_valid_json_with_incomplete_finish_is_not_empty_success(monkeypatch, finish, error_code):
-    from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
+    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
     from tests.test_structured_llm import CompletionResponse
     async def provider(**kwargs):
         response = CompletionResponse('{"results":[]}')
         response.choices[0].finish_reason = finish
         return response
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", provider)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", provider)
     client = LiteLlmStructuredClient(StructuredLlmConfig(model="openai/gpt-4o-mini", api_key="fixture", base_url=None,
         timeout_s=5, num_retries=0, native_schema_transport="response_format"))
     with pytest.raises(StructuredLlmError) as caught:

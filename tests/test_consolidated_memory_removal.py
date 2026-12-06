@@ -4,14 +4,14 @@ import sqlite3
 
 import pytest
 
-from memforge.models import Memory
-from memforge.storage.database import Database
+from apive.models import Memory
+from apive.storage.database import Database
 from tests.legacy_capture_tables import CAPTURE_TABLES_SCHEMA
 
 
 @pytest.mark.asyncio
 async def test_upgrade_purges_old_consolidated_rows_and_drops_curator_schema(tmp_path) -> None:
-    db_path = tmp_path / "memforge.db"
+    db_path = tmp_path / "apive.db"
     db = Database(str(db_path))
     await db.connect()
     await db.insert_memory(

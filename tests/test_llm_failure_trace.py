@@ -6,7 +6,7 @@ import json
 import pytest
 import litellm
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ClaimRevisionWireDecision, LiteLlmStructuredClient, RerankResponse, StructuredLlmConfig,
 )
 
@@ -34,7 +34,7 @@ def response(text):
 
 @pytest.mark.asyncio
 async def test_failed_attempt_retains_full_io_even_when_fallback_recovers(monkeypatch):
-    from memforge.llm.failure_trace import failure_trace_context
+    from apive.llm.failure_trace import failure_trace_context
     sink = Sink()
     replies = iter(["{broken", '{"results":[]}'])
     async def complete(**kwargs):
@@ -55,7 +55,7 @@ async def test_failed_attempt_retains_full_io_even_when_fallback_recovers(monkey
 
 @pytest.mark.asyncio
 async def test_business_validation_failure_retains_original_provider_response(monkeypatch):
-    from memforge.llm.failure_trace import validation_trace
+    from apive.llm.failure_trace import validation_trace
     sink = Sink()
     raw = '{"results":[]}'
     async def complete(**kwargs):
@@ -74,7 +74,7 @@ async def test_business_validation_failure_retains_original_provider_response(mo
 
 @pytest.mark.asyncio
 async def test_trace_sink_failure_preserves_original_validation_error(monkeypatch):
-    from memforge.llm.failure_trace import validation_trace
+    from apive.llm.failure_trace import validation_trace
     class BrokenSink:
         def write(self, *args):
             raise RuntimeError("storage unavailable")
@@ -89,8 +89,8 @@ async def test_trace_sink_failure_preserves_original_validation_error(monkeypatc
 
 @pytest.mark.asyncio
 async def test_success_and_disabled_capture_create_no_artifacts(monkeypatch, tmp_path):
-    monkeypatch.delenv("MEMFORGE_LLM_FAILURE_CAPTURE_ENABLED", raising=False)
-    monkeypatch.setenv("MEMFORGE_LLM_FAILURE_TRACE_DIR", str(tmp_path))
+    monkeypatch.delenv("APIVE_LLM_FAILURE_CAPTURE_ENABLED", raising=False)
+    monkeypatch.setenv("APIVE_LLM_FAILURE_TRACE_DIR", str(tmp_path))
     async def complete(**kwargs):
         return response('{"results":[]}')
     monkeypatch.setattr("litellm.acompletion", complete)
@@ -116,8 +116,8 @@ def test_schema_explains_inapplicable_proofs_and_the_row_rule_rejects_them():
 @pytest.mark.parametrize("field", ["primary_ref", "required_refs"])
 def test_unknown_support_reference_identifies_exact_field_and_allowed_catalog(field):
     from types import SimpleNamespace
-    from memforge.pipeline.support_wire import SupportWireAliases
-    from memforge.llm.structured import SupportAssessmentWireResponse
+    from apive.pipeline.support_wire import SupportWireAliases
+    from apive.llm.structured import SupportAssessmentWireResponse
     aliases = SupportWireAliases(SimpleNamespace(fragments=[SimpleNamespace(reference="f2", primary_eligible=True)]), [], {"work":"WRK-0000"})
     row = dict(work_id="WRK-0000", status="supported", primary_ref="PRM-0002", required_refs=[])
     row[field] = "PRM-0007" if field == "primary_ref" else ["PRM-0007"]
@@ -132,8 +132,8 @@ def test_unknown_support_reference_identifies_exact_field_and_allowed_catalog(fi
 
 def test_unknown_primary_diagnostic_excludes_required_only_refs():
     from types import SimpleNamespace
-    from memforge.pipeline.support_wire import SupportWireAliases
-    from memforge.llm.structured import SupportAssessmentWireResponse
+    from apive.pipeline.support_wire import SupportWireAliases
+    from apive.llm.structured import SupportAssessmentWireResponse
     catalog = SimpleNamespace(fragments=[SimpleNamespace(reference="f2", primary_eligible=True),
         SimpleNamespace(reference="f3", primary_eligible=False)])
     aliases = SupportWireAliases(catalog, [], {"work":"WRK-0000"})
@@ -172,7 +172,7 @@ async def test_actual_logical_deadline_artifact_records_terminal_reason(monkeypa
 
 @pytest.mark.asyncio
 async def test_concurrent_validation_capture_keeps_each_documents_own_io(monkeypatch):
-    from memforge.llm.failure_trace import failure_trace_context, validation_trace
+    from apive.llm.failure_trace import failure_trace_context, validation_trace
     sink = Sink()
     async def complete(**kwargs):
         await asyncio.sleep(0)
@@ -190,7 +190,7 @@ async def test_concurrent_validation_capture_keeps_each_documents_own_io(monkeyp
 
 
 def test_failure_trace_uses_the_same_lifecycle_identity_as_online_events():
-    from memforge.evals.agent_evaluation import bind_source_lifecycle_outcome, source_lifecycle_execution_identity
+    from apive.evals.agent_evaluation import bind_source_lifecycle_outcome, source_lifecycle_execution_identity
     args = dict(source_id="src-1", source_unit_id="unit-1", base_unit_revision_id="base-1",
         target_unit_revision_id="rev-1", operation_input_hash="a"*64, execution_owner_id="owner-1")
     identity = source_lifecycle_execution_identity(**args)
@@ -203,8 +203,8 @@ def test_failure_trace_uses_the_same_lifecycle_identity_as_online_events():
 
 @pytest.mark.asyncio
 async def test_local_timeout_artifact_is_complete_and_marks_missing_output(monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMFORGE_LLM_FAILURE_CAPTURE_ENABLED", "true")
-    monkeypatch.setenv("MEMFORGE_LLM_FAILURE_TRACE_DIR", str(tmp_path))
+    monkeypatch.setenv("APIVE_LLM_FAILURE_CAPTURE_ENABLED", "true")
+    monkeypatch.setenv("APIVE_LLM_FAILURE_TRACE_DIR", str(tmp_path))
     async def complete(**kwargs):
         raise TimeoutError("transport timeout")
     monkeypatch.setattr("litellm.acompletion", complete)
@@ -218,7 +218,7 @@ async def test_local_timeout_artifact_is_complete_and_marks_missing_output(monke
 
 @pytest.mark.asyncio
 async def test_actual_executor_traces_a_rejected_row_with_its_location(monkeypatch):
-    from memforge.pipeline.revision_work import RevisionWorkExecutor
+    from apive.pipeline.revision_work import RevisionWorkExecutor
     from tests.test_revision_work import Client, work_items, payload
     sink = Sink()
     calls = 0

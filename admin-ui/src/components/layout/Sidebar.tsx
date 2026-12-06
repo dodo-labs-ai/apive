@@ -16,7 +16,7 @@ import {
 import { resourceClient } from "@/api/client";
 import type { MemoryReviewListResponse } from "@/api/types";
 import { BRAND_NAME, BRAND_SUBTITLE } from "@/brand";
-import { TaiSealLogo } from "@/components/brand/TaiSealLogo";
+import { ApiveLogo } from "@/components/brand/ApiveLogo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -89,7 +89,7 @@ function Brand({ onClose }: { onClose?: () => void }) {
   return (
     <div className="flex h-16 items-center gap-3 px-3">
       <div className="grid size-9 place-items-center rounded-lg bg-background ring-1 ring-sidebar-border">
-        <TaiSealLogo className="size-8" />
+        <ApiveLogo className="size-8" />
       </div>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold leading-none">{BRAND_NAME}</div>

@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from memforge.memory.health import MemoryIndexHealthChecker
-from memforge.memory.repair import MemoryIndexRepairer
-from memforge.models import Memory, content_hash
-from memforge.storage.database import Database
+from apive.memory.health import MemoryIndexHealthChecker
+from apive.memory.repair import MemoryIndexRepairer
+from apive.models import Memory, content_hash
+from apive.storage.database import Database
 from tests.embedding_fixture import embedding_from_texts, embedding_response, fixed_vector_embedding
 from tests.vector_index_fixture import use_collection_as_index
 
@@ -182,13 +182,13 @@ async def test_repair_embeds_a_missing_memory_vector_through_the_embedding_runti
 
 
 def test_repair_indexes_command_embeds_at_the_configured_endpoint(tmp_path, monkeypatch):
-    from memforge.config import load_config
-    from memforge.main import cli
+    from apive.config import load_config
+    from apive.main import cli
 
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "mem"))
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "repair-embedding-model")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", "https://embed.repair.example.test/v1")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_API_KEY", "repair-embedding-key")
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "mem"))
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "repair-embedding-model")
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", "https://embed.repair.example.test/v1")
+    monkeypatch.setenv("APIVE_EMBEDDING_API_KEY", "repair-embedding-key")
     requests: list[dict[str, Any]] = []
 
     async def provider(**request: Any) -> dict[str, Any]:
@@ -220,9 +220,9 @@ def test_repair_indexes_command_embeds_at_the_configured_endpoint(tmp_path, monk
 
 def _seed_memory_without_vector(monkeypatch, tmp_path, memory_id: str) -> RepairableCollection:
     """Give the command line a database with one Memory that has no vector."""
-    from memforge.config import load_config
+    from apive.config import load_config
 
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "mem"))
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "mem"))
     collection = RepairableCollection({})
     use_collection_as_index(monkeypatch, collection)
 
@@ -237,9 +237,9 @@ def _seed_memory_without_vector(monkeypatch, tmp_path, memory_id: str) -> Repair
 
 
 def test_repair_indexes_command_lists_the_memories_it_could_not_repair(tmp_path, monkeypatch):
-    from memforge.main import cli
+    from apive.main import cli
 
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "")
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "")
     _seed_memory_without_vector(monkeypatch, tmp_path, "mem-cli-unrepaired")
 
     result = CliRunner().invoke(cli, ["maintenance", "repair-indexes"])
@@ -252,11 +252,11 @@ def test_repair_indexes_command_lists_the_memories_it_could_not_repair(tmp_path,
 
 
 def test_repair_indexes_command_repairs_through_a_keyless_endpoint(tmp_path, monkeypatch):
-    from memforge.main import cli
+    from apive.main import cli
 
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "local-embedding")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", "http://localhost:11434/v1")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_API_KEY", "")
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "local-embedding")
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("APIVE_EMBEDDING_API_KEY", "")
     monkeypatch.setenv("OPENAI_API_KEY", "environment-key")
     requests: list[dict[str, Any]] = []
 

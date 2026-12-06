@@ -7,13 +7,13 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     RelationCandidateDecision,
     RelationCandidateResponse,
     StructuredLlmError,
 )
-from memforge.memory.memory_relation import (
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MEMORY_RELATION_INPUT_VERSIONS,
     MEMORY_RELATION_CLASSIFIER_PROMPT,
@@ -31,13 +31,13 @@ from memforge.memory.memory_relation import (
     newest_evidence_unit_id,
     pair_key,
 )
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidencePartKind
-from memforge.memory.relation_classifier import MemoryPairClassificationError
-from memforge.models import Memory, content_hash
-from memforge.source_structure.evidence_fragments import DEFAULT_MAX_PRESENTATION_CHARS
-from memforge.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
-from memforge.source_representation import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidencePartKind
+from apive.memory.relation_classifier import MemoryPairClassificationError
+from apive.models import Memory, content_hash
+from apive.source_structure.evidence_fragments import DEFAULT_MAX_PRESENTATION_CHARS
+from apive.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
+from apive.source_representation import (
     MARKDOWN_STRUCTURAL_PROFILE,
     representation_profile_for_observation_contract,
 )
@@ -743,7 +743,7 @@ class _ClientWithoutDiscovery:
     ("client", "expects_discovery"), [(_RelationClient(), True), (_ClientWithoutDiscovery(), False)]
 )
 def test_engine_classifies_discovery_only_with_a_capable_client(client, expects_discovery: bool) -> None:
-    from memforge.memory.engine import MemoryEngine
+    from apive.memory.engine import MemoryEngine
 
     engine = MemoryEngine(
         relation_candidates=None,  # type: ignore[arg-type]

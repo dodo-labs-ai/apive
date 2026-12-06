@@ -53,14 +53,14 @@ assert.doesNotMatch(
   "local_markdown should use the normal source form instead of the legacy CLI-only setup panel",
 );
 
-const jiraGenePy = readFileSync("../src/memforge/genes/jira_gene.py", "utf8");
+const jiraGenePy = readFileSync("../src/apive/genes/jira_gene.py", "utf8");
 assert.match(
   jiraGenePy,
   /local_agent/,
   "Jira config schema should expose local daemon sync mode",
 );
 
-const localMarkdownGenePy = readFileSync("../src/memforge/genes/local_markdown_gene.py", "utf8");
+const localMarkdownGenePy = readFileSync("../src/apive/genes/local_markdown_gene.py", "utf8");
 assert.match(
   localMarkdownGenePy,
   /Folder Path/,
@@ -69,11 +69,11 @@ assert.match(
 
 assert.doesNotMatch(
   localMarkdownGenePy,
-  /Vault ID|vault-id you set|memforge adapter kb/,
+  /Vault ID|vault-id you set|apive adapter kb/,
   "local_markdown config schema should not expose the internal vault id in the normal source form",
 );
 
-const githubRepoGenePy = readFileSync("../src/memforge/genes/github_repo_gene.py", "utf8");
+const githubRepoGenePy = readFileSync("../src/apive/genes/github_repo_gene.py", "utf8");
 assert.doesNotMatch(
   githubRepoGenePy,
   /key="repo_path"/,
@@ -88,6 +88,6 @@ assert.doesNotMatch(
 
 assert.doesNotMatch(
   schemaSourceSetupSource,
-  /memforge adapter github/,
+  /apive adapter github/,
   "github_repo local mode should not expose legacy CLI profile commands",
 );

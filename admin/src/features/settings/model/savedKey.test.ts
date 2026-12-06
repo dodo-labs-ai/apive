@@ -99,11 +99,11 @@ describe("apiKeyStatus", () => {
   test("a key the server does not have has to be entered, or its variable set", () => {
     expect(apiKeyStatus({ status: "unavailable", source: "environment", kind: "generation" }, false)).toEqual({
       message:
-        "MEMFORGE_ENRICHMENT_API_KEY is not set on the server. Enter a key here, or set the variable and restart the server.",
+        "APIVE_ENRICHMENT_API_KEY is not set on the server. Enter a key here, or set the variable and restart the server.",
       warning: true,
     });
     expect(apiKeyStatus({ status: "unavailable", source: "environment", kind: "embedding" }, false).message).toContain(
-      "MEMFORGE_EMBEDDING_API_KEY is not set",
+      "APIVE_EMBEDDING_API_KEY is not set",
     );
     expect(apiKeyStatus({ status: "unavailable", source: "saved", kind: "generation" }, false)).toEqual({
       message: "The saved key is not available to the server. Enter it again.",

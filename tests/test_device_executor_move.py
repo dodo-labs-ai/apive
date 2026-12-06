@@ -23,14 +23,14 @@ from weakref import WeakValueDictionary
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge.config import AppConfig
-from memforge.genes import confluence_gene, documentation_website_gene, github_repo_gene, notion_gene
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
-from memforge.pipeline.sync import GeneSyncOrchestrator
-from memforge.runtime import DefaultRuntimeProvider, SourceSyncWorker
-from memforge.storage.database import Database
+import apive.server.admin_api as admin_api
+from apive.config import AppConfig
+from apive.genes import confluence_gene, documentation_website_gene, github_repo_gene, notion_gene
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
+from apive.storage.database import Database
 from tests.contracts.document_fakes import ProviderListing
 from tests.contracts.document_fakes import confluence as confluence_fakes
 from tests.contracts.document_fakes import documentation_website as documentation_website_fakes
@@ -126,11 +126,11 @@ TYPES = [
 def _isolated(monkeypatch):
     from tests.test_daemon_service import FakeKeyring
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
     open_every_site(monkeypatch)
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 @pytest.fixture(autouse=True)
@@ -142,12 +142,12 @@ def rendered(monkeypatch) -> list[str]:
     def renderer():
         async def render(document: str, fetch) -> bytes:
             titles.append(document)
-            images = [fetch(f"memforge-material:/image/{index}") for index in range(document.count("memforge-material:"))]
+            images = [fetch(f"apive-material:/image/{index}") for index in range(document.count("apive-material:"))]
             return b"%PDF-1.4\n" + document.encode() + b"".join(image.body for image in images) + b"\n%%EOF"
 
         return render
 
-    monkeypatch.setattr("memforge.genes.toolkit.pdf.default_pdf_renderer", renderer)
+    monkeypatch.setattr("apive.genes.toolkit.pdf.default_pdf_renderer", renderer)
     return titles
 
 
@@ -220,7 +220,7 @@ class Deployment:
     def run_device_job(self, source_id: str) -> dict:
         """The owner's daemon leases the Source's job and acquires it with the credential this device holds."""
 
-        import memforge.main as main
+        import apive.main as main
 
         [job] = asyncio.run(
             self.db.lease_local_agent_jobs(
@@ -304,7 +304,7 @@ def _create_and_sync_on_the_server(deployment: Deployment) -> str:
 
 
 def _move_to_the_device(deployment: Deployment, source_id: str) -> None:
-    from memforge.local_agent.device_credentials import credential_site, device_credentials
+    from apive.local_agent.device_credentials import credential_site, device_credentials
 
     connect_device(deployment.db, OWNER)
     moved = deployment.client.put(
@@ -388,8 +388,8 @@ def test_a_confluence_source_moved_to_the_device_extracts_only_the_page_that_cha
 
 @pytest.mark.parametrize("deployment", [TYPES[0]], ids=["confluence"], indirect=True)
 def test_a_scheduled_run_of_a_device_source_queues_its_acquisition_job(deployment):
-    from memforge.runtime import SyncService
-    from memforge.scheduler import SyncScheduler
+    from apive.runtime import SyncService
+    from apive.scheduler import SyncScheduler
 
     source_id = _create_and_sync_on_the_server(deployment)
     _move_to_the_device(deployment, source_id)
@@ -440,7 +440,7 @@ def test_a_github_device_run_reuses_the_commit_times_the_source_stored(deploymen
 
 
 async def _stored_commit_times(db: Database, source_id: str) -> dict[str, object]:
-    from memforge.genes.github_repo_gene import LAST_COMMIT_AT_KEY
+    from apive.genes.github_repo_gene import LAST_COMMIT_AT_KEY
 
     times = {}
     for doc_id in await db.list_indexed_doc_ids(source_id):

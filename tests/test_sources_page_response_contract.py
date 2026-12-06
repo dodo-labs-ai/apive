@@ -14,10 +14,10 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
-from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
+from apive.config import AppConfig
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
+from apive.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
 from tests.device_report_fixture import DAEMON_DEVICE, DEVICE_ID, connect_device, device_report
 from tests.generation_model_fixture import GENERATION_KEY
 
@@ -142,7 +142,7 @@ STORAGE_ONLY_SOURCE_KEYS = {
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    cfg = AppConfig(base_dir=tmp_path / "memforge")
+    cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.server.jwt_secret = "test-secret"
     cfg.llm.enrichment_api_key = GENERATION_KEY
     cfg.llm.embedding_api_key = ""

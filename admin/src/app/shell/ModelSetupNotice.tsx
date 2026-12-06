@@ -36,7 +36,7 @@ function ModelNotices() {
 
 /**
  * Tells the user, above every product page but Settings, what about the
- * models keeps MemForge from working fully: no generation model is ready, or
+ * models keeps Apive from working fully: no generation model is ready, or
  * vector search is off until the search index has been rebuilt. It stays silent
  * while the settings load and when they cannot be read: the page below
  * reports its own failures.

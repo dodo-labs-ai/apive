@@ -1,4 +1,4 @@
-"""Where a run of a Source starts (:mod:`memforge.source_runs`), and how a new release retries failed Documents.
+"""Where a run of a Source starts (:mod:`apive.source_runs`), and how a new release retries failed Documents.
 
 A run starts where the Source is collected: a server Source with a server
 run, a device Source with a ``document_acquisition`` job on its execution
@@ -15,26 +15,26 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.genes import GENE_REGISTRY, gene_class
-from memforge.genes.family import CollectionFamilyKind, gene_family
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, REPROCESS_PAYLOAD_FIELD
-from memforge.models import SyncState
-from memforge.pipeline.collection_family import collection_family_class
-from memforge.release import current_release
-from memforge.runtime import SourceSyncBoundaryError, SyncService
-from memforge.source_activity import SourceCollectionJobActive, SourceSyncRunActive
-from memforge.source_item_failures import SourceItemFailure
-from memforge.source_runs import (
+from apive.config import AppConfig
+from apive.genes import GENE_REGISTRY, gene_class
+from apive.genes.family import CollectionFamilyKind, gene_family
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, REPROCESS_PAYLOAD_FIELD
+from apive.models import SyncState
+from apive.pipeline.collection_family import collection_family_class
+from apive.release import current_release
+from apive.runtime import SourceSyncBoundaryError, SyncService
+from apive.source_activity import SourceCollectionJobActive, SourceSyncRunActive
+from apive.source_item_failures import SourceItemFailure
+from apive.source_runs import (
     RELEASE_RECOVERY_TRIGGER,
     CollectionJobQueued,
     ServerRunQueued,
     SourceCollectionUnavailable,
     SourceRuns,
 )
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.generation_model_fixture import assume_generation_model
 
 NOW = datetime(2026, 12, 2, tzinfo=timezone.utc)
@@ -340,7 +340,7 @@ async def test_a_new_release_keeps_the_failures_of_a_device_source_no_device_run
 
 
 def _admin_client(db: Database, tmp_path) -> TestClient:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = AppConfig(base_dir=tmp_path / "mem")
     config.server.jwt_secret = "test-secret"
@@ -400,7 +400,7 @@ async def test_the_sync_route_says_a_device_source_needs_its_device(db, tmp_path
 
 
 async def test_the_image_re_read_sends_a_device_sources_documents_to_its_device(db, tmp_path, monkeypatch) -> None:
-    import memforge.server.admin_api as admin_api
+    import apive.server.admin_api as admin_api
 
     assume_generation_model(monkeypatch)
     ready = await _device_wiki(db)
@@ -450,7 +450,7 @@ async def test_the_job_route_starts_a_sync_job_as_the_sync_route_does(db, tmp_pa
 
 async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_model(db) -> None:
     # Refusing it would only send the device to acquire again; the worker ends the run instead.
-    from memforge.local_agent.source_contract import local_agent_source_config_revision
+    from apive.local_agent.source_contract import local_agent_source_config_revision
 
     source = await _device_wiki(db)
     await _synced(db, source["id"])
@@ -468,8 +468,8 @@ async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_
 
 
 async def test_a_new_release_leaves_a_source_in_a_scope_transition_to_its_next_sync(db, source_runs) -> None:
-    from memforge.source_projection import ProjectionScopeTransition
-    from memforge.source_projection_config import canonical_projection_scope
+    from apive.source_projection import ProjectionScopeTransition
+    from apive.source_projection_config import canonical_projection_scope
 
     source = await _device_wiki(db)
     await _synced(db, source["id"])

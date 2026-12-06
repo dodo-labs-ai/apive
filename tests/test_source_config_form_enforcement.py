@@ -14,7 +14,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.source_secrets import prepare_source_config_for_storage
+from apive.source_secrets import prepare_source_config_for_storage
 from tests.documentation_site_fixture import open_every_site
 from tests.test_source_authority_api import _app, _connect_database
 from tests.test_startup_runtime import TEST_SOURCE_KEY
@@ -26,7 +26,7 @@ DOCS = "https://docs.example.test/handbook/"
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
 
 @pytest.fixture
@@ -86,10 +86,10 @@ def test_required_applies_only_while_visible(client):
 
 
 def test_hidden_option_value_is_refused():
-    from memforge.genes.toolkit.config import FieldIssue
-    from memforge.models import ConfigCondition, ConfigField, ConfigFieldType, ConfigGroup, ConfigOption, GeneConfigSchema
-    from memforge.source_types import source_type_descriptor
-    from memforge.source_types.form import check_config
+    from apive.genes.toolkit.config import FieldIssue
+    from apive.models import ConfigCondition, ConfigField, ConfigFieldType, ConfigGroup, ConfigOption, GeneConfigSchema
+    from apive.source_types import source_type_descriptor
+    from apive.source_types.form import check_config
 
     schema = GeneConfigSchema(
         groups=[ConfigGroup(key="main", label="Main")],
@@ -371,7 +371,7 @@ def test_each_former_per_type_requirement_is_refused_by_the_shared_check(client,
     ],
 )
 def test_a_jira_save_changes_credentials_only_when_the_method_or_token_changes(stored, submitted, changed):
-    from memforge.source_types import source_type_descriptor
+    from apive.source_types import source_type_descriptor
 
     credentials_changed = source_type_descriptor("jira").config.credentials_changed
     existing = {"base_url": JIRA, "projects": ["PAY"], **stored}

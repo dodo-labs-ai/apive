@@ -22,9 +22,9 @@
 
 import { useSyncExternalStore } from "react";
 
-const STORAGE_KEY_ACTIVE_PROJECT = "memforge.activeProjectKey";
-const STORAGE_KEY_CROSS_PROJECT_MODE = "memforge.crossProjectMode";
-const STORAGE_KEY_LAST_ACTIVE_PROJECT = "memforge.lastActiveProjectKey";
+const STORAGE_KEY_ACTIVE_PROJECT = "apive.activeProjectKey";
+const STORAGE_KEY_CROSS_PROJECT_MODE = "apive.crossProjectMode";
+const STORAGE_KEY_LAST_ACTIVE_PROJECT = "apive.lastActiveProjectKey";
 
 interface ActiveProjectState {
   activeProjectKey: string | null;

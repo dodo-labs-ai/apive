@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from memforge.local_agent.source_contract import jira_config_with_auth_mode
-from memforge.storage.database import Database, MigrationFailed, latest_schema_version
+from apive.local_agent.source_contract import jira_config_with_auth_mode
+from apive.storage.database import Database, MigrationFailed, latest_schema_version
 
 NAMING = 133
 JIRA = "https://jira.example.test"

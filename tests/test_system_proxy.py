@@ -9,10 +9,10 @@ import threading
 import httpx
 import pytest
 
-from memforge import system_proxy
-from memforge.genes.toolkit.http import ConnectorHttpClient
-from memforge.llm.transport import NoRedirectAsyncClient
-from memforge.system_proxy import SystemProxyRoutes, system_proxy_sync_transport, system_proxy_transport
+from apive import system_proxy
+from apive.genes.toolkit.http import ConnectorHttpClient
+from apive.llm.transport import NoRedirectAsyncClient
+from apive.system_proxy import SystemProxyRoutes, system_proxy_sync_transport, system_proxy_transport
 
 PROXY = "http://127.0.0.1:7890"
 _EXCEPTED_NETWORK = ipaddress.ip_network("10.0.0.0/8")
@@ -314,7 +314,7 @@ async def test_a_connector_client_routes_through_the_system_proxy_transport(monk
         asked.append(verify)
         return httpx.MockTransport(lambda request: _answer(seen, "system", request))
 
-    monkeypatch.setattr("memforge.genes.toolkit.http.system_proxy_transport", transport)
+    monkeypatch.setattr("apive.genes.toolkit.http.system_proxy_transport", transport)
     client = ConnectorHttpClient(
         product_name="Wiki", base_url="https://wiki.corp.example", timeout=5.0, follow_redirects=False, verify=False
     )
@@ -330,7 +330,7 @@ async def test_a_connector_client_routes_through_the_system_proxy_transport(monk
 async def test_the_model_client_pool_routes_through_the_system_proxy_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
     monkeypatch.setattr(
-        "memforge.llm.transport.system_proxy_transport",
+        "apive.llm.transport.system_proxy_transport",
         lambda: httpx.MockTransport(lambda request: _answer(seen, "system", request)),
     )
     client = NoRedirectAsyncClient()

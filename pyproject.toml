@@ -3,14 +3,14 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "memforge-ai"
-version = "0.2.0b7"
+name = "apive"
+version = "0.3.0b1"
 description = "Evidence-based agent memory layer for Codex, Claude Code, and development teams"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [
-    { name = "MemForge Contributors" },
+    { name = "Apive Contributors" },
 ]
 keywords = ["agent-memory", "mcp", "mcp-server", "codex", "claude-code", "coding-agents", "llm", "rag"]
 classifiers = [
@@ -68,18 +68,18 @@ dev = [
     "ruff>=0.8",
 ]
 [project.scripts]
-memforge = "memforge.main:cli"
+apive = "apive.main:cli"
 
 [project.urls]
-Homepage = "https://github.com/dodo-labs-ai/mem-forge"
-Repository = "https://github.com/dodo-labs-ai/mem-forge"
-Issues = "https://github.com/dodo-labs-ai/mem-forge/issues"
+Homepage = "https://apive.dev"
+Repository = "https://github.com/dodo-labs-ai/apive"
+Issues = "https://github.com/dodo-labs-ai/apive/issues"
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/.github/assets"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/memforge"]
+packages = ["src/apive"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -94,7 +94,7 @@ line-length = 120
 target-version = "py312"
 
 [tool.importlinter]
-root_package = "memforge"
+root_package = "apive"
 
 # The Memory module sits on top of the core (OSS ADR 0061): retrieval, pipeline,
 # llm, storage and the source-structure layer never import it, and each layer
@@ -107,70 +107,70 @@ root_package = "memforge"
 name = "The core does not depend on the Memory module"
 type = "layers"
 layers = [
-    "memforge.memory",
-    "memforge.retrieval | memforge.pipeline",
-    "memforge.llm",
-    "memforge.storage",
-    "memforge.source_structure",
+    "apive.memory",
+    "apive.retrieval | apive.pipeline",
+    "apive.llm",
+    "apive.storage",
+    "apive.source_structure",
 ]
 ignore_imports = [
     # A source type descriptor names its connector's Gene only for typing and in a
     # lazy lookup; importing the source-structure layer loads no connector.
-    "memforge.source_types.descriptor -> memforge.genes.family",
-    "memforge.derivation_work -> memforge.llm.batch_runner",
-    "memforge.llm.batch_runner -> memforge.pipeline.bounded_work",
-    "memforge.llm.bindings -> memforge.source_secrets",
-    "memforge.llm.structured_image_delivery -> memforge.pipeline.projection_fragments",
-    "memforge.models -> memforge.memory.evidence",
-    "memforge.pipeline.candidate_evidence -> memforge.memory.evidence",
-    "memforge.pipeline.claim_revision -> memforge.memory.relation_classifier",
-    "memforge.pipeline.package_migration -> memforge.runtime",
-    "memforge.pipeline.projection_evidence -> memforge.memory.evidence",
-    "memforge.pipeline.projection_fragments -> memforge.memory.evidence",
-    "memforge.pipeline.reconciler -> memforge.memory.evidence",
-    "memforge.pipeline.reconciler -> memforge.memory.refinement_verification",
-    "memforge.pipeline.reconciler -> memforge.memory.relation_classifier",
-    "memforge.pipeline.support_reading -> memforge.memory.evidence",
-    "memforge.pipeline.support_relation_coordinator -> memforge.memory.evidence",
-    "memforge.pipeline.support_relation_coordinator -> memforge.memory.relation_classifier",
-    "memforge.pipeline.support_work -> memforge.memory.evidence",
-    "memforge.pipeline.sync -> memforge.memory.engine",
-    "memforge.pipeline.sync -> memforge.memory.lifecycle_plan",
-    "memforge.pipeline.sync -> memforge.memory.lifecycle_planner",
-    "memforge.pipeline.sync -> memforge.memory.store",
-    "memforge.pipeline.sync -> memforge.source_derivation",
-    "memforge.storage.adapters.protocols -> memforge.memory.evidence",
-    "memforge.storage.adapters.protocols -> memforge.memory.lifecycle_plan",
-    "memforge.storage.adapters.protocols -> memforge.memory.memory_relation",
-    "memforge.storage.adapters.protocols -> memforge.memory.relation_discovery_contract",
-    "memforge.storage.adapters.protocols -> memforge.memory.review_decision",
-    "memforge.storage.adapters.protocols -> memforge.retrieval.query_plan",
-    "memforge.storage.adapters.sqlite.factory -> memforge.memory.audit",
-    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.metadata_text",
-    "memforge.storage.adapters.sqlite.keyword -> memforge.retrieval.query_plan",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.audit",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.evidence",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.lifecycle_plan",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.memory_relation",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.relation_discovery_contract",
-    "memforge.storage.adapters.sqlite.relational -> memforge.memory.review_decision",
-    "memforge.storage.adapters.sqlite.vector -> memforge.retrieval.vector_index",
-    "memforge.storage.adapters.sqlite.vector -> memforge.retrieval.vector_metadata",
-    "memforge.storage.admin_review -> memforge.memory.lifecycle_plan",
-    "memforge.storage.database -> memforge.evals.offline_evaluation",
-    "memforge.storage.database -> memforge.llm.bindings",
-    "memforge.storage.database -> memforge.local_agent.document_acquisition",
-    "memforge.storage.database -> memforge.local_agent.source_contract",
-    "memforge.storage.database -> memforge.memory.audit",
-    "memforge.storage.database -> memforge.memory.cross_source_conflict_reviews",
-    "memforge.storage.database -> memforge.memory.cross_source_review_conversion",
-    "memforge.storage.database -> memforge.memory.evidence",
-    "memforge.storage.database -> memforge.memory.lifecycle",
-    "memforge.storage.database -> memforge.memory.lifecycle_plan",
-    "memforge.storage.database -> memforge.memory.memory_relation",
-    "memforge.storage.database -> memforge.memory.origin",
-    "memforge.storage.database -> memforge.memory.relation_discovery_contract",
-    "memforge.storage.database -> memforge.memory.review_decision",
-    "memforge.storage.database -> memforge.retrieval.metadata_text",
-    "memforge.storage.database -> memforge.source_derivation",
+    "apive.source_types.descriptor -> apive.genes.family",
+    "apive.derivation_work -> apive.llm.batch_runner",
+    "apive.llm.batch_runner -> apive.pipeline.bounded_work",
+    "apive.llm.bindings -> apive.source_secrets",
+    "apive.llm.structured_image_delivery -> apive.pipeline.projection_fragments",
+    "apive.models -> apive.memory.evidence",
+    "apive.pipeline.candidate_evidence -> apive.memory.evidence",
+    "apive.pipeline.claim_revision -> apive.memory.relation_classifier",
+    "apive.pipeline.package_migration -> apive.runtime",
+    "apive.pipeline.projection_evidence -> apive.memory.evidence",
+    "apive.pipeline.projection_fragments -> apive.memory.evidence",
+    "apive.pipeline.reconciler -> apive.memory.evidence",
+    "apive.pipeline.reconciler -> apive.memory.refinement_verification",
+    "apive.pipeline.reconciler -> apive.memory.relation_classifier",
+    "apive.pipeline.support_reading -> apive.memory.evidence",
+    "apive.pipeline.support_relation_coordinator -> apive.memory.evidence",
+    "apive.pipeline.support_relation_coordinator -> apive.memory.relation_classifier",
+    "apive.pipeline.support_work -> apive.memory.evidence",
+    "apive.pipeline.sync -> apive.memory.engine",
+    "apive.pipeline.sync -> apive.memory.lifecycle_plan",
+    "apive.pipeline.sync -> apive.memory.lifecycle_planner",
+    "apive.pipeline.sync -> apive.memory.store",
+    "apive.pipeline.sync -> apive.source_derivation",
+    "apive.storage.adapters.protocols -> apive.memory.evidence",
+    "apive.storage.adapters.protocols -> apive.memory.lifecycle_plan",
+    "apive.storage.adapters.protocols -> apive.memory.memory_relation",
+    "apive.storage.adapters.protocols -> apive.memory.relation_discovery_contract",
+    "apive.storage.adapters.protocols -> apive.memory.review_decision",
+    "apive.storage.adapters.protocols -> apive.retrieval.query_plan",
+    "apive.storage.adapters.sqlite.factory -> apive.memory.audit",
+    "apive.storage.adapters.sqlite.keyword -> apive.retrieval.metadata_text",
+    "apive.storage.adapters.sqlite.keyword -> apive.retrieval.query_plan",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.audit",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.evidence",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.lifecycle_plan",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.memory_relation",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.relation_discovery_contract",
+    "apive.storage.adapters.sqlite.relational -> apive.memory.review_decision",
+    "apive.storage.adapters.sqlite.vector -> apive.retrieval.vector_index",
+    "apive.storage.adapters.sqlite.vector -> apive.retrieval.vector_metadata",
+    "apive.storage.admin_review -> apive.memory.lifecycle_plan",
+    "apive.storage.database -> apive.evals.offline_evaluation",
+    "apive.storage.database -> apive.llm.bindings",
+    "apive.storage.database -> apive.local_agent.document_acquisition",
+    "apive.storage.database -> apive.local_agent.source_contract",
+    "apive.storage.database -> apive.memory.audit",
+    "apive.storage.database -> apive.memory.cross_source_conflict_reviews",
+    "apive.storage.database -> apive.memory.cross_source_review_conversion",
+    "apive.storage.database -> apive.memory.evidence",
+    "apive.storage.database -> apive.memory.lifecycle",
+    "apive.storage.database -> apive.memory.lifecycle_plan",
+    "apive.storage.database -> apive.memory.memory_relation",
+    "apive.storage.database -> apive.memory.origin",
+    "apive.storage.database -> apive.memory.relation_discovery_contract",
+    "apive.storage.database -> apive.memory.review_decision",
+    "apive.storage.database -> apive.retrieval.metadata_text",
+    "apive.storage.database -> apive.source_derivation",
 ]

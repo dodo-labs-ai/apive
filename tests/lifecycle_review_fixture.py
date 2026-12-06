@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from memforge.memory.lifecycle_plan import (
+from apive.memory.lifecycle_plan import (
     LifecycleMutation,
     LifecyclePlan,
     LifecycleReview,
@@ -24,8 +24,8 @@ from memforge.memory.lifecycle_plan import (
     lifecycle_plan_to_payload,
     lifecycle_stable_id,
 )
-from memforge.models import RawMemory, ReconcileAction
-from memforge.storage.database import Database
+from apive.models import RawMemory, ReconcileAction
+from apive.storage.database import Database
 
 
 @dataclass(frozen=True, slots=True)

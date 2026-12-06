@@ -27,17 +27,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.config import RetrievalConfig
-from memforge.models import Memory, content_hash
-from memforge.retrieval.query_analyzer import QueryAnalysis
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.adapters.context import (
+from apive.config import RetrievalConfig
+from apive.models import Memory, content_hash
+from apive.retrieval.query_analyzer import QueryAnalysis
+from apive.search_assembly import assemble_search_engine
+from apive.storage.adapters.context import (
     LOCAL_DEV_USER_ID,
     AccessScope,
 )
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
-from memforge.storage.adapters.context import allowed_search_statuses
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
+from apive.storage.adapters.context import allowed_search_statuses
 from tests.embedding_fixture import unconfigured_embedding
 
 

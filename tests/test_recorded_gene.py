@@ -17,14 +17,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.genes.recorded import (
+from apive.genes.recorded import (
     AcquiredInput,
     AcquisitionRecordMismatch,
     recorded_gene_class,
 )
-from memforge.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
-from memforge.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from memforge.storage.database import Database
+from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
+from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.storage.database import Database
 from tests.test_document_absence import JIRA_CONFIG, SOURCE_ID, Workspace
 from tests.test_sync_bookkeeping import BlockingFetchGene, NoopMemoryEngine, _jira_raw_content
 

@@ -1,16 +1,16 @@
 import pytest
 from datetime import datetime, timezone
 
-from memforge.models import (
+from apive.models import (
     Memory,
     MemoryStatus,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.memory.store import MemoryStore
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.memory.store import MemoryStore
 from tests.embedding_fixture import stand_in_embedding
 
 WORKSPACE = Visibility.WORKSPACE.value

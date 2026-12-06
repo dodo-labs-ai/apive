@@ -11,12 +11,12 @@
 # change, then paste the table it prints into the pull request or the release
 # notes.
 #
-# The stack runs as a Compose project of its own (memforge-smoke-<random>) with
+# The stack runs as a Compose project of its own (apive-smoke-<random>) with
 # its own data volume, on free loopback ports, and starts from
 # .env.example as a newcomer's .env does; a .env in the checkout is not read.
 # It always runs images built from this checkout, named after the project, so
 # they replace neither an image you pulled nor one you built. Your own
-# `memforge` project, its volume and its ports are never touched. Everything
+# `apive` project, its volume and its ports are never touched. Everything
 # the smoke creates (containers, volume, network, the images it built and its
 # temporary folder) is removed when it ends, also when a step fails or it is
 # interrupted. The shared build cache is kept.
@@ -90,7 +90,7 @@
 # image build and to the API container, with NO_PROXY covering the stack and
 # host.docker.internal, as docs/quickstart.md describes. The proxy address
 # must be reachable from containers, e.g. http://host.docker.internal:7890.
-# Exported MEMFORGE_DOCKERHUB_PREFIX and the other build mirror variables are
+# Exported APIVE_DOCKERHUB_PREFIX and the other build mirror variables are
 # used as in the quickstart. Requests from this machine to the smoke stack
 # never go through the proxy.
 #
@@ -101,7 +101,7 @@ set -uo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 HELPER="$REPO_ROOT/scripts/compose_smoke.py"
-PLUGIN_DIR="$REPO_ROOT/integrations/claude-code/memforge-memory"
+PLUGIN_DIR="$REPO_ROOT/integrations/claude-code/apive-memory"
 PYTHON=${PYTHON:-python3}
 DOCS_IN_CONTAINER=/smoke-docs
 SNAPSHOTS_DIR="$REPO_ROOT/evals/quality/quick/snapshots"
@@ -158,8 +158,8 @@ for tool in docker "$PYTHON"; do
 done
 
 read -r api_port ui_port <<<"$("$PYTHON" "$HELPER" free-ports 2)"
-project="memforge-smoke-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-work_dir=$(mktemp -d "${TMPDIR:-/tmp}/memforge-smoke.XXXXXX")
+project="apive-smoke-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/apive-smoke.XXXXXX")
 state_file="$work_dir/state.json"
 detail_file="$work_dir/detail.txt"
 docs_dir="$work_dir/docs"
@@ -169,7 +169,7 @@ api_url="http://127.0.0.1:$api_port"
 ui_url="http://127.0.0.1:$ui_port"
 https_proxy_value=${HTTPS_PROXY:-${https_proxy:-}}
 http_proxy_value=${HTTP_PROXY:-${http_proxy:-}}
-export MEMFORGE_API_HOST_PORT=$api_port MEMFORGE_ADMIN_UI_HOST_PORT=$ui_port MEMFORGE_IMAGE_REGISTRY=$project
+export APIVE_API_HOST_PORT=$api_port APIVE_ADMIN_UI_HOST_PORT=$ui_port APIVE_IMAGE_REGISTRY=$project
 
 step_names=()
 step_results=()
@@ -236,8 +236,8 @@ run_step() {
 
 write_inputs() {
   # A newcomer's .env is a copy of .env.example; only the host ports differ.
-  sed -e "s/^MEMFORGE_API_HOST_PORT=.*/MEMFORGE_API_HOST_PORT=$api_port/" \
-      -e "s/^MEMFORGE_ADMIN_UI_HOST_PORT=.*/MEMFORGE_ADMIN_UI_HOST_PORT=$ui_port/" \
+  sed -e "s/^APIVE_API_HOST_PORT=.*/APIVE_API_HOST_PORT=$api_port/" \
+      -e "s/^APIVE_ADMIN_UI_HOST_PORT=.*/APIVE_ADMIN_UI_HOST_PORT=$ui_port/" \
       "$REPO_ROOT/.env.example" >"$env_file"
   # The judge is configured through the API's environment, apart from Settings.
   if (( run_quality )) && [ -n "$judge_label" ]; then
@@ -277,11 +277,11 @@ EOF
     echo "      - path: \"$env_file\""
     if [ -n "$https_proxy_value$http_proxy_value" ] || (( run_quality )); then
       echo "    environment:"
-      [ -n "$https_proxy_value" ] && echo "      HTTPS_PROXY: \${MEMFORGE_SMOKE_HTTPS_PROXY}"
-      [ -n "$http_proxy_value" ] && echo "      HTTP_PROXY: \${MEMFORGE_SMOKE_HTTP_PROXY}"
+      [ -n "$https_proxy_value" ] && echo "      HTTPS_PROXY: \${APIVE_SMOKE_HTTPS_PROXY}"
+      [ -n "$http_proxy_value" ] && echo "      HTTP_PROXY: \${APIVE_SMOKE_HTTP_PROXY}"
       [ -n "$https_proxy_value$http_proxy_value" ] &&
         echo "      NO_PROXY: localhost,127.0.0.1,api,admin-ui,host.docker.internal"
-      (( run_quality )) && echo "      MEMFORGE_EVALUATION_SNAPSHOT_ROOT: $SNAPSHOTS_IN_CONTAINER"
+      (( run_quality )) && echo "      APIVE_EVALUATION_SNAPSHOT_ROOT: $SNAPSHOTS_IN_CONTAINER"
     fi
     echo "    volumes:"
     echo "      - type: bind"
@@ -295,7 +295,7 @@ EOF
       echo "        read_only: true"
     fi
   } >"$override_file"
-  export MEMFORGE_SMOKE_HTTPS_PROXY=$https_proxy_value MEMFORGE_SMOKE_HTTP_PROXY=$http_proxy_value
+  export APIVE_SMOKE_HTTPS_PROXY=$https_proxy_value APIVE_SMOKE_HTTP_PROXY=$http_proxy_value
 }
 
 # -- Steps -------------------------------------------------------------------------
@@ -378,8 +378,8 @@ sync_source() {
   requested=$(helper sync) || { say "$requested"; return 1; }
   # The local daemon collects the folder: the CLI in the API image runs one
   # pass of it against the API, reading the folder mounted into the container.
-  if ! compose exec -T -e MEMFORGE_API_URL=http://127.0.0.1:8765 api \
-      memforge adapter daemon once >&2; then
+  if ! compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
+      apive adapter daemon once >&2; then
     say "the local daemon pass failed; its report is above"
     return 1
   fi
@@ -422,8 +422,8 @@ sync_snapshot_sources() {
   fi
   requested=$(helper snapshot-sync --snapshots "$SNAPSHOTS_DIR" --revision "$revision") ||
     { say "$requested"; return 1; }
-  if ! compose exec -T -e MEMFORGE_API_URL=http://127.0.0.1:8765 api \
-      memforge adapter daemon once >&2; then
+  if ! compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
+      apive adapter daemon once >&2; then
     say "the local daemon pass failed; its report is above"
     return 1
   fi
@@ -460,8 +460,8 @@ quality_checks() {
     run_spec="$work_dir/quality-run-$kind.json"
     seeded_file="$work_dir/quality-seeded-$kind.json"
     if ! seeded=$(helper quality-seed-spec --cohort "$cohort" --kind "$kind" |
-        compose exec -T -e MEMFORGE_API_URL=http://127.0.0.1:8765 api \
-          memforge eval "$command" --spec /dev/stdin); then
+        compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
+          apive eval "$command" --spec /dev/stdin); then
       say "pinning the $kind cases failed: $(echo "$seeded" | tr '\n' ' ')"
       return 1
     fi
@@ -470,8 +470,8 @@ quality_checks() {
       say "$kind: $(cat "$run_spec")"
       return 1
     fi
-    summary=$(compose exec -T -e MEMFORGE_API_URL=http://127.0.0.1:8765 api \
-      memforge eval offline-run --spec /dev/stdin --timeout "$sync_timeout" --poll 5 <"$run_spec")
+    summary=$(compose exec -T -e APIVE_API_URL=http://127.0.0.1:8765 api \
+      apive eval offline-run --spec /dev/stdin --timeout "$sync_timeout" --poll 5 <"$run_spec")
     status=$?
     [ -n "$quality_summary" ] ||
       quality_summary="- Models: $models_label; judge ${judge_label:-none (expectations not judged)}"$'\n\n'
@@ -539,7 +539,7 @@ restart_stack() {
     say "the stack did not come back healthy on the same volume"
     return 1
   fi
-  say "down without removing volumes, then up: new containers on volume ${project}_memforge-data"
+  say "down without removing volumes, then up: new containers on volume ${project}_apive-data"
 }
 
 check_persisted() {

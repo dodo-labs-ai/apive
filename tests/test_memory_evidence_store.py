@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 import pytest_asyncio
 
-from memforge.memory.evidence import (
+from apive.memory.evidence import (
     AuthorityCase,
     CandidateBucket,
     CandidateMemory,
@@ -21,8 +21,8 @@ from memforge.memory.evidence import (
     ReviewCase,
     relation_bundle_snapshot_audit,
 )
-from memforge.models import DocumentRecord, Memory, MemorySource, content_hash
-from memforge.storage.database import Database
+from apive.models import DocumentRecord, Memory, MemorySource, content_hash
+from apive.storage.database import Database
 
 
 @pytest_asyncio.fixture

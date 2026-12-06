@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from memforge.llm.structured import SupportAssessmentWireResponse
-from memforge.pipeline.support_wire import SupportWireAliases
+from apive.llm.structured import SupportAssessmentWireResponse
+from apive.pipeline.support_wire import SupportWireAliases
 
 SUPPORTED = {
     'work_id': 'WRK-0001', 'status': 'supported', 'primary_ref': 'PRM-0002',
@@ -80,7 +80,7 @@ def test_status_rules_reject_only_the_row_that_breaks_them(row, field):
 
 def test_strict_transport_requires_every_row_field():
     from litellm.utils import type_to_response_format_param
-    from memforge.llm.structured import _native_schema_request_kwargs
+    from apive.llm.structured import _native_schema_request_kwargs
     wire_format = type_to_response_format_param(SupportAssessmentWireResponse)['json_schema']
     row = wire_format['schema']['$defs']['SupportAssessmentWireRow']
     assert wire_format['strict'] is True and set(row['required']) == set(row['properties'])
@@ -94,7 +94,7 @@ def test_strict_transport_requires_every_row_field():
 
 @pytest.mark.asyncio
 async def test_live_client_contract_uses_compact_schema_and_rejects_truncated_json(monkeypatch):
-    from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
+    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
     from tests.test_structured_llm import CompletionResponse, set_native_schema_support
     reply = CompletionResponse(json.dumps({'results': [{**SUPPORTED, 'required_refs': [],
         'evidence_displays': evidence_displays(SUPPORTED['primary_ref'])}]}))
@@ -102,7 +102,7 @@ async def test_live_client_contract_uses_compact_schema_and_rejects_truncated_js
     async def completion(**kwargs):
         seen.append(kwargs)
         return reply
-    monkeypatch.setattr('memforge.llm.structured.litellm.acompletion', completion)
+    monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
     set_native_schema_support(monkeypatch, True)
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model='openai/gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))
@@ -116,7 +116,7 @@ async def test_live_client_contract_uses_compact_schema_and_rejects_truncated_js
 
 @pytest.mark.asyncio
 async def test_correction_log_names_the_rule_class_without_source_content(caplog):
-    from memforge.pipeline.revision_work import RevisionWorkExecutor
+    from apive.pipeline.revision_work import RevisionWorkExecutor
     from tests.test_revision_work import CHANGED, Client, Store, work_items
     class WrongRef(Client):
         def judge(self, prompt):
@@ -135,7 +135,7 @@ async def test_correction_log_names_the_rule_class_without_source_content(caplog
 
 @pytest.mark.asyncio
 async def test_pipeline_reuses_the_compact_wire_result_and_decodes_it_again():
-    from memforge.pipeline.revision_work import RevisionWorkExecutor
+    from apive.pipeline.revision_work import RevisionWorkExecutor
     from tests.test_revision_work import CHANGED, Client, Store, work_items
     client, store = Client(limit=50000), Store()
     items = work_items(CHANGED, 2)
@@ -177,7 +177,7 @@ def test_no_response_schema_asks_a_provider_to_choose_between_object_shapes():
     # an object union, so a response row is one flat object and its decoder checks meaning.
     import inspect
     from pydantic import BaseModel
-    from memforge.llm import capability, structured
+    from apive.llm import capability, structured
     responses = [
         model for module in (structured, capability) for name, model in inspect.getmembers(module, inspect.isclass)
         if issubclass(model, BaseModel) and model.__module__ == module.__name__ and name.endswith('Response')

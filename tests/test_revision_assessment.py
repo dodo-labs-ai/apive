@@ -5,13 +5,13 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import ChangeImpactWireResponse
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.models import Memory, content_hash
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.projection_fragments import SupportRevalidationLimitation
-from memforge.source_projection import ProjectionCoverage
+from apive.llm.structured import ChangeImpactWireResponse
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.models import Memory, content_hash
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.projection_fragments import SupportRevalidationLimitation
+from apive.source_projection import ProjectionCoverage
 from tests.revision_client_fixture import change_impact_response, continued, supported
 from tests.test_evidence_fragments import HEADED_DOCUMENT, HEADING_EDITS
 from tests.test_projection_fragments import _projection
@@ -74,7 +74,7 @@ class Client:
         self.images = []
 
     def request_budget(self, model=None):
-        from memforge.llm.request_budget import RequestBudget
+        from apive.llm.request_budget import RequestBudget
         return RequestBudget(model or "fixture", 200000, 200000, 64000, 0.8, "fixture")
 
     def request_fits(self, prompt, **kwargs):
@@ -106,8 +106,8 @@ class Client:
 
 
 async def assess(context, base, client):
-    from memforge.pipeline.revision_work import RevisionWorkExecutor
-    from memforge.pipeline.support_reading import SupportWorkItem
+    from apive.pipeline.revision_work import RevisionWorkExecutor
+    from apive.pipeline.support_reading import SupportWorkItem
 
     item = SupportWorkItem("w0", memory(), old_support(base), context)
     return (await RevisionWorkExecutor(client=client, model="test").assess_many([item]))["w0"]
@@ -208,7 +208,7 @@ def test_partial_projection_keeps_exact_carried_member():
 @pytest.mark.asyncio
 async def test_large_unchanged_artifacts_after_the_first_part_are_never_read(monkeypatch):
     from types import SimpleNamespace
-    from memforge.pipeline.projection_images import load_projection_images
+    from apive.pipeline.projection_images import load_projection_images
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
     base = _projection_with_artifact(
@@ -228,7 +228,7 @@ async def test_large_unchanged_artifacts_after_the_first_part_are_never_read(mon
         prior_observations={r.observation_id: r for r in base.observation_revisions},
     )
     # The total image size limit rejects the whole Artifact context before any read.
-    monkeypatch.setattr("memforge.pipeline.projection_images.MAX_SOURCE_ARTIFACT_INFERENCE_BYTES_PER_BATCH", 50)
+    monkeypatch.setattr("apive.pipeline.projection_images.MAX_SOURCE_ARTIFACT_INFERENCE_BYTES_PER_BATCH", 50)
     reads = []
     ctx = RevisionAssessmentContext(
         projection=target,
@@ -252,8 +252,8 @@ async def test_large_unchanged_artifacts_after_the_first_part_are_never_read(mon
 @pytest.mark.asyncio
 async def test_changed_artifact_bytes_are_supplied_in_the_first_part():
     from types import SimpleNamespace
-    from memforge.llm.structured_images import StructuredLlmImage
-    from memforge.pipeline.projection_images import load_projection_images
+    from apive.llm.structured_images import StructuredLlmImage
+    from apive.pipeline.projection_images import load_projection_images
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
     base = _projection_with_artifact(
@@ -295,8 +295,8 @@ async def test_changed_artifact_bytes_are_supplied_in_the_first_part():
 
 def test_a_stored_document_artifact_without_recorded_eligibility_is_not_read():
     from types import SimpleNamespace
-    from memforge.source_structure.evidence_fragments import EvidenceFragmentKind
-    from memforge.pipeline.projection_images import load_projection_images
+    from apive.source_structure.evidence_fragments import EvidenceFragmentKind
+    from apive.pipeline.projection_images import load_projection_images
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
     projection = _projection_with_artifact(
@@ -328,7 +328,7 @@ def test_a_stored_document_artifact_without_recorded_eligibility_is_not_read():
 
 
 def test_processing_limitation_cannot_retry_whole_document():
-    from memforge.pipeline.projection_fragments import SupportRevalidationLimitationCode
+    from apive.pipeline.projection_fragments import SupportRevalidationLimitationCode
 
     error = SupportRevalidationLimitation(SupportRevalidationLimitationCode.COMPILER_FAILURE, "bad representation")
     assert error.retryable is False
@@ -337,7 +337,7 @@ def test_processing_limitation_cannot_retry_whole_document():
 def test_the_extraction_model_and_its_route_budget_are_part_of_reuse_identity():
     from types import SimpleNamespace
 
-    from memforge.pipeline.revision_assessment import revision_inference_capability_hash
+    from apive.pipeline.revision_assessment import revision_inference_capability_hash
 
     def client(budget):
         return SimpleNamespace(input_policy_identity_for=lambda _model: budget)
@@ -352,7 +352,7 @@ def test_the_extraction_model_and_its_route_budget_are_part_of_reuse_identity():
 def test_whether_the_model_reads_images_is_part_of_reuse_identity():
     from types import SimpleNamespace
 
-    from memforge.pipeline.revision_assessment import revision_inference_capability_hash
+    from apive.pipeline.revision_assessment import revision_inference_capability_hash
 
     def identity(reads_images):
         client = SimpleNamespace(reads_images=reads_images, input_policy_identity_for=lambda _model: "budget")
@@ -367,8 +367,8 @@ def test_whether_the_model_reads_images_is_part_of_reuse_identity():
 def test_changelog_delta_keeps_before_after_field_identity_and_event_context():
     import hashlib
     from dataclasses import replace
-    from memforge.source_representation import representation_profile_for_observation_contract
-    from memforge.pipeline.revision_work import _reading_source
+    from apive.source_representation import representation_profile_for_observation_contract
+    from apive.pipeline.revision_work import _reading_source
     old, new = revisions("old", "new")
     profile = representation_profile_for_observation_contract(source_type="jira", observation_type="changelog")
     def canonical(projection, value):
@@ -388,7 +388,7 @@ def test_changelog_delta_keeps_before_after_field_identity_and_event_context():
     )
     assert removed_claim["field"] == "/items/0/toString"
     assert removed_claim["context"] == {"/created": "2026-09-08", "/items/0/field": "description"}
-    from memforge.source_adapters.jira import CANONICAL_RECORD_SCHEMAS
+    from apive.source_adapters.jira import CANONICAL_RECORD_SCHEMAS
     interpretation = CANONICAL_RECORD_SCHEMAS["jira-changelog", 4].model_interpretation
     assert removed_claim["format_interpretation"] == interpretation
     fragment = next(f for f in current if f.presentation_text.endswith("One approver."))

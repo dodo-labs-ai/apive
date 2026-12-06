@@ -12,17 +12,17 @@ from typing import Any
 import chromadb
 import pytest
 
-from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
-from memforge.retrieval.passage_vectors import PassageVectorDelivery, passage_vector_metadata
-from memforge.retrieval.vector_metadata import embedding_text_hash
-from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.retrieval.vector_index import VectorCollection
-from memforge.source_structure.source_passages import passage_id
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
-from memforge.storage.database import Database
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
+from apive.retrieval.passage_vectors import PassageVectorDelivery, passage_vector_metadata
+from apive.retrieval.vector_metadata import embedding_text_hash
+from apive.source_access_transition import SourceAccessTransitionService
+from apive.retrieval.vector_index import VectorCollection
+from apive.source_structure.source_passages import passage_id
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
+from apive.storage.database import Database
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
 from tests.embedding_fixture import embedding_invocation, embedding_response
 
@@ -321,7 +321,7 @@ async def test_the_work_waits_while_the_endpoint_takes_no_request(db, collection
 
 
 async def test_a_rate_limit_pause_past_the_deadline_waits_without_a_request(db, collection, provider) -> None:
-    from memforge.llm.request_concurrency import concurrency_for
+    from apive.llm.request_concurrency import concurrency_for
 
     runtime = provider.runtime(timeout_s=0.3)
     limit = concurrency_for(runtime.settings.invocation)

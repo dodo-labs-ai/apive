@@ -7,8 +7,8 @@ import re
 import pytest
 from pydantic import BaseModel
 
-from memforge.derivation_work import DerivationWorkJournal
-from memforge.llm.batch_runner import (
+from apive.derivation_work import DerivationWorkJournal
+from apive.llm.batch_runner import (
     OUTPUT_CAPACITY_EXCEEDED,
     OUTPUT_INVALID,
     ChainStep,
@@ -20,7 +20,7 @@ from memforge.llm.batch_runner import (
     RejectedRow,
     RequestTooLarge,
 )
-from memforge.llm.structured import (
+from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     OUTPUT_TRUNCATED,
     PAYLOAD_TOO_LARGE,
@@ -812,7 +812,7 @@ async def test_journal_reuses_completed_requests_and_records_failures():
 
 async def test_journal_resends_every_request_under_another_release(monkeypatch):
     store = MemoryWorkStore()
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-a")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-a")
     first = FixtureBudgetClient(respond=answer, input_tokens=3)
     await LlmBatchRunner(first, model=FIXTURE_MODEL).run_items(item_task(first, ids(4), journal=fixture_journal(store)))
 
@@ -821,7 +821,7 @@ async def test_journal_resends_every_request_under_another_release(monkeypatch):
     await reused.run_items(item_task(same, ids(4), journal=fixture_journal(store)))
     assert (reused.stats.reused, same.prompts) == (len(first.prompts), [])
 
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-b")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-b")
     later = FixtureBudgetClient(respond=answer, input_tokens=3)
     runner = LlmBatchRunner(later, model=FIXTURE_MODEL)
     await runner.run_items(item_task(later, ids(4), journal=fixture_journal(store)))
@@ -851,9 +851,9 @@ def budget_client(monkeypatch, *, metadata, **caps) -> LiteLlmStructuredClient:
             raise Exception("unknown model")
         return metadata
 
-    monkeypatch.setattr("memforge.llm.request_budget.litellm.get_model_info", model_info)
+    monkeypatch.setattr("apive.llm.request_budget.litellm.get_model_info", model_info)
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.token_counter",
+        "apive.llm.structured.litellm.token_counter",
         lambda *, model, messages: len(messages[0]["content"].split()),
     )
     return LiteLlmStructuredClient(StructuredLlmConfig(

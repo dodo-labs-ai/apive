@@ -18,19 +18,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import memforge
-from memforge.retrieval.hits import memories_in_item_order
-from memforge.config import RetrievalConfig
-from memforge.models import (
+import apive
+from apive.retrieval.hits import memories_in_item_order
+from apive.config import RetrievalConfig
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.search_assembly import assemble_search_engine
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -62,7 +62,7 @@ _FORBIDDEN_PATTERNS = (
 
 
 def _retrieval_and_adapter_sources() -> list[Path]:
-    root = Path(memforge.__file__).resolve().parent
+    root = Path(apive.__file__).resolve().parent
     files: list[Path] = []
     for sub in ("retrieval", "storage/adapters"):
         for path in (root / sub).rglob("*.py"):

@@ -9,7 +9,7 @@ export type SyncProgressUnit = NonNullable<SyncProgressSnapshot["progress"]>["un
 /** One source's online evaluation over the window the Sources page reads. */
 export type SourceEvaluationHealth = components["schemas"]["AgentEvaluationSourceHealthResponse"];
 
-/** How a source is processed again: the documents MemForge has, or the whole source read again. */
+/** How a source is processed again: the documents Apive has, or the whole source read again. */
 export type ProcessAgainWay = "stored" | "full";
 
 /** The project fields the Sources page groups by. */

@@ -64,7 +64,7 @@ interface ModelInUseProps {
 }
 
 /**
- * The model MemForge is using and what its latest validation found. The model
+ * The model Apive is using and what its latest validation found. The model
  * stays in use whatever a validation finds, so validating again is always safe.
  */
 export function ModelInUse({ kind, model, providers }: ModelInUseProps) {
@@ -87,7 +87,7 @@ export function ModelInUse({ kind, model, providers }: ModelInUseProps) {
           ))}
           {model.config_source === "environment" ? (
             <p className="text-xs text-muted-foreground">
-              Set by the MEMFORGE_* environment variables of the server. A model saved here takes their place.
+              Set by the APIVE_* environment variables of the server. A model saved here takes their place.
             </p>
           ) : null}
         </div>

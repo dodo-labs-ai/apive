@@ -5,8 +5,8 @@ import logging
 import httpx
 import pytest
 
-from memforge.local_agent.credential_check import ProviderRefused, ProviderUnavailable, sign_in_failure
-from memforge.local_agent.device_credentials import DeviceCredentialsMissing
+from apive.local_agent.credential_check import ProviderRefused, ProviderUnavailable, sign_in_failure
+from apive.local_agent.device_credentials import DeviceCredentialsMissing
 
 
 def test_a_provider_answer_says_what_it_answered_then_what_to_do_without_the_token() -> None:
@@ -28,7 +28,7 @@ def test_a_provider_answer_says_what_it_answered_then_what_to_do_without_the_tok
 
 def test_a_credential_the_computer_does_not_hold_says_where_to_enter_it() -> None:
     missing = DeviceCredentialsMissing(
-        "This device holds no token for Source src-1. Enter the token in the Source's Configure page in MemForge."
+        "This device holds no token for Source src-1. Enter the token in the Source's Configure page in Apive."
     )
 
     assert sign_in_failure(missing) == str(missing)
@@ -49,12 +49,12 @@ def test_an_unexpected_fault_points_to_the_daemon_log_which_records_it_without_t
     except KeyError as exc:
         fault = exc
 
-    with caplog.at_level(logging.ERROR, logger="memforge.local_agent.credential_check"):
+    with caplog.at_level(logging.ERROR, logger="apive.local_agent.credential_check"):
         sentence = sign_in_failure(fault, ["tok-123"])
 
     assert sentence == (
         "This computer could not sign in to the provider because of an unexpected error. "
-        "Try again; the MemForge daemon log on this computer has the details."
+        "Try again; the Apive daemon log on this computer has the details."
     )
     assert "KeyError" in caplog.text
     assert "test_an_unexpected_fault_points_to_the_daemon_log" in caplog.text

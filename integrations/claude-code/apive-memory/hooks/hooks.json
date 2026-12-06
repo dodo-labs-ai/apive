@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -lc 'root=\"${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}\"; script=\"$root/scripts/apive_hook.py\"; if [ ! -f \"$script\" ]; then echo \"Apive hook script not found\" >&2; exit 0; fi; exec python3 \"$script\" context --client claude-code'",
+            "timeout": 10,
+            "statusMessage": "Loading Apive usage guidance"
+          }
+        ]
+      }
+    ]
+  }
+}

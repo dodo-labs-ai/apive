@@ -46,7 +46,7 @@ test("a fresh installation is told, on the page it lands on, to set up a generat
 
   const notice = await screen.findByRole("status");
   expect(notice).toHaveTextContent("No generation model is set up");
-  expect(notice).toHaveTextContent("MemForge cannot write memories from your sources until you choose one.");
+  expect(notice).toHaveTextContent("Apive cannot write memories from your sources until you choose one.");
 
   await userEvent.click(within(notice).getByRole("link", { name: "Open Settings" }));
 

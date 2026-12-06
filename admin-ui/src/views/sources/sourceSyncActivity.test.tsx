@@ -72,7 +72,7 @@ it("asks to upgrade the local daemon when the server needs a newer release", () 
       + "teams-message:2, an earlier version of the teams-message:3 this server reads" },
   });
   render(<SourceSyncStatusCard activity={activity} sourceName="Teams" itemLabel="messages" />);
-  expect(screen.getByText("Upgrade MemForge on the device that runs the local daemon, then retry sync.")).toBeTruthy();
+  expect(screen.getByText("Upgrade Apive on the device that runs the local daemon, then retry sync.")).toBeTruthy();
   expect(screen.queryByText(/teams-message/)).toBeNull();
 });
 
@@ -81,7 +81,7 @@ it("asks to upgrade the server when the local daemon collects a later record sch
     message: "server_upgrade_required: this local daemon collects messages as teams-message:4 and the server "
       + "reads the earlier teams-message:3",
   } }} sourceName="Teams" itemLabel="messages" />);
-  expect(screen.getByText("Upgrade the MemForge server to the local daemon's release, then retry sync.")).toBeTruthy();
+  expect(screen.getByText("Upgrade the Apive server to the local daemon's release, then retry sync.")).toBeTruthy();
 });
 
 it("does not read 429 digits inside a failed document's identifiers as a rate limit", () => {

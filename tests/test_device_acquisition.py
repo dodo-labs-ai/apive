@@ -23,13 +23,13 @@ import httpx
 import pytest
 from PIL import Image
 
-import memforge.server.admin_api as admin_api
+import apive.server.admin_api as admin_api
 from tests.leased_job_store import LeasedJobStore
-from memforge.config import AppConfig
-from memforge.genes.notion_gene import NotionGene
-from memforge.genes.toolkit.pdf import PdfMaterial
-from memforge.local_agent.acquisition_daemon import acquire_document_source
-from memforge.local_agent.document_acquisition import (
+from apive.config import AppConfig
+from apive.genes.notion_gene import NotionGene
+from apive.genes.toolkit.pdf import PdfMaterial
+from apive.local_agent.acquisition_daemon import acquire_document_source
+from apive.local_agent.document_acquisition import (
     ACQUIRED_BODY_REQUIRED,
     ACQUISITION_ATTEMPT_PAYLOAD_FIELD,
     AcquiredArtifact,
@@ -43,14 +43,14 @@ from memforge.local_agent.document_acquisition import (
     AcquisitionRequests,
     body_sha256,
 )
-from memforge.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS
-from memforge.local_agent.source_contract import (
+from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS
+from apive.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
     LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD,
     LocalAgentLease,
     local_agent_source_config_revision,
 )
-from memforge.models import (
+from apive.models import (
     AbsenceAnswer,
     ContentItem,
     DocumentRecord,
@@ -60,22 +60,22 @@ from memforge.models import (
     ScopeListingKind,
     SyncState,
 )
-from memforge.pipeline.device_acquisition import document_acquisition_job_payload, enqueue_document_acquisition_job
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.sync import GeneSyncOrchestrator
-from memforge.runtime import DefaultRuntimeProvider, SourceSyncWorker
-from memforge.source_activity import SOURCE_SYNC_CANCELLED_BY_USER
-from memforge.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from memforge.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
-from memforge.source_item_failures import FailedItemRetry, SourceItemFailure
-from memforge.source_projection import ProjectionScopeTransition
-from memforge.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
-from memforge.source_types import source_type_descriptor
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
-from memforge.sync_progress import source_progress_unit
-from memforge.tool_client import API_UNAVAILABLE_ERROR
+from apive.pipeline.device_acquisition import document_acquisition_job_payload, enqueue_document_acquisition_job
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
+from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER
+from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
+from apive.source_item_failures import FailedItemRetry, SourceItemFailure
+from apive.source_projection import ProjectionScopeTransition
+from apive.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
+from apive.source_types import source_type_descriptor
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
+from apive.sync_progress import source_progress_unit
+from apive.tool_client import API_UNAVAILABLE_ERROR
 from tests.device_report_fixture import DEVICE_ID, leasing_device
 from tests.gene_fixture import FakeGene
 from tests.source_type_fixture import register_test_source_type
@@ -499,7 +499,7 @@ def held_wiki_token(monkeypatch) -> list[object]:
 
     import sys
 
-    from memforge.local_agent.device_credentials import device_credentials
+    from apive.local_agent.device_credentials import device_credentials
     from tests.test_daemon_service import FakeKeyring
 
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
@@ -998,7 +998,7 @@ def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene_and_repor
 
 
 def test_a_lease_lost_while_discovering_stops_the_attempt_before_it_reads_or_submits(wiki):
-    from memforge.local_agent.runner import CloudJobLeaseLost
+    from apive.local_agent.runner import CloudJobLeaseLost
 
     for page_id in ("a", "b"):
         wiki.write(page_id, f"body of {page_id}", FIRST_RUN)
@@ -1357,8 +1357,8 @@ def _routed_client(client):
 
     from urllib.parse import urlsplit
 
-    from memforge.api_target import build_target
-    from memforge.tool_client import ToolClient
+    from apive.api_target import build_target
+    from apive.tool_client import ToolClient
 
     tool_client = ToolClient(target=build_target(origin=DAEMON_SERVER, edition="oss"), api_token=None)
 
@@ -1366,7 +1366,7 @@ def _routed_client(client):
         response = client.request(method, urlsplit(url).path, json=body)
         if response.status_code >= 400:
             detail = response.json().get("detail")
-            return {"error": "MemForge API request failed", "status_code": response.status_code, "detail": detail}
+            return {"error": "Apive API request failed", "status_code": response.status_code, "detail": detail}
         return response.json() if response.content else {}
 
     def push_source_artifact(*, source_id: str, content: bytes, **params) -> dict:
@@ -1377,7 +1377,7 @@ def _routed_client(client):
             headers={"Content-Type": params["media_type"]},
         )
         if response.status_code >= 400:
-            return {"error": "MemForge API request failed", "status_code": response.status_code}
+            return {"error": "Apive API request failed", "status_code": response.status_code}
         return response.json()
 
     tool_client._http_json = http_json  # type: ignore[method-assign]
@@ -1386,7 +1386,7 @@ def _routed_client(client):
 
 
 def test_the_daemon_job_acquires_through_the_api_and_starts_the_run(deployments, wiki, held_wiki_token):
-    import memforge.main as main
+    import apive.main as main
 
     server, device, client, lease = deployments
     wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
@@ -1422,7 +1422,7 @@ def test_the_daemon_job_acquires_through_the_api_and_starts_the_run(deployments,
 
 
 def test_a_daemon_job_for_a_source_this_device_holds_no_credentials_for_fails_without_a_retry(deployments, wiki):
-    import memforge.main as main
+    import apive.main as main
 
     _server, device, client, lease = deployments
     wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
@@ -1441,8 +1441,8 @@ def test_a_daemon_job_for_a_source_this_device_holds_no_credentials_for_fails_wi
 def test_a_daemon_job_the_provider_refuses_for_its_token_stops_the_source_until_a_new_token(
     deployments, wiki, held_wiki_token, monkeypatch
 ):
-    import memforge.main as main
-    from memforge.local_agent.device_credentials import device_credentials
+    import apive.main as main
+    from apive.local_agent.device_credentials import device_credentials
 
     _server, device, client, lease = deployments
     wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
@@ -1466,7 +1466,7 @@ def test_a_daemon_job_the_provider_refuses_for_its_token_stops_the_source_until_
 
     assert result["retryable"] is False
     assert result["error_type"] == "ProviderRefused"
-    assert result["error"].endswith("Enter another token in the Source's Configure page in MemForge.")
+    assert result["error"].endswith("Enter another token in the Source's Configure page in Apive.")
     assert WIKI_TOKEN not in result["error"]
     credentials = device_credentials(DAEMON_SERVER)
     assert not credentials.holds_credentials(SOURCE_ID, "wiki", payload["config"])
@@ -1477,8 +1477,8 @@ def test_a_daemon_job_the_provider_refuses_for_its_token_stops_the_source_until_
 def test_a_daemon_job_refused_for_its_scope_keeps_its_own_error_and_its_token(
     deployments, wiki, held_wiki_token, monkeypatch
 ):
-    import memforge.main as main
-    from memforge.local_agent.device_credentials import device_credentials
+    import apive.main as main
+    from apive.local_agent.device_credentials import device_credentials
 
     _server, device, client, lease = deployments
     source = asyncio.run(device.db.get_source(SOURCE_ID))
@@ -1528,7 +1528,7 @@ def _answering(tool_client, route: str, answers: list[dict], *, delivered: bool 
 
 
 # What the daemon API client returns for a gateway's 502 page, which is not JSON.
-BAD_GATEWAY = {"error": "MemForge API request failed", "status_code": 502, "code": None, "detail": "502 Bad Gateway"}
+BAD_GATEWAY = {"error": "Apive API request failed", "status_code": 502, "code": None, "detail": "502 Bad Gateway"}
 
 
 @pytest.fixture
@@ -1537,7 +1537,7 @@ def pauses(monkeypatch) -> list[float]:
 
     import functools
 
-    import memforge.main as main
+    import apive.main as main
 
     taken: list[float] = []
 
@@ -1563,7 +1563,7 @@ def _leased_job(device, lease, wiki) -> dict:
 def test_a_call_the_server_answers_while_briefly_unavailable_is_sent_again_within_the_attempt(
     deployments, wiki, held_wiki_token, pauses, route, delivered
 ):
-    import memforge.main as main
+    import apive.main as main
 
     server, device, client, lease = deployments
     job = _leased_job(device, lease, wiki)
@@ -1587,7 +1587,7 @@ def test_a_call_the_server_answers_while_briefly_unavailable_is_sent_again_withi
 def test_a_daemon_job_asks_for_processing_once_and_retries_a_failed_request_as_a_new_attempt(
     deployments, wiki, held_wiki_token, pauses
 ):
-    import memforge.main as main
+    import apive.main as main
 
     _server, device, client, lease = deployments
     job = _leased_job(device, lease, wiki)
@@ -1604,7 +1604,7 @@ def test_a_daemon_job_asks_for_processing_once_and_retries_a_failed_request_as_a
 def test_a_daemon_job_the_server_stays_unavailable_for_fails_as_retryable_and_runs_again_as_a_new_attempt(
     deployments, wiki, held_wiki_token, pauses
 ):
-    import memforge.main as main
+    import apive.main as main
 
     _server, device, client, lease = deployments
     job = _leased_job(device, lease, wiki)
@@ -1638,7 +1638,7 @@ def test_a_daemon_job_the_server_stays_unavailable_for_fails_as_retryable_and_ru
 def test_a_daemon_job_sends_a_failed_call_again_only_while_the_server_is_briefly_unavailable(
     deployments, wiki, held_wiki_token, pauses, answer, sends, retryable
 ):
-    import memforge.main as main
+    import apive.main as main
 
     _server, device, client, lease = deployments
     job = _leased_job(device, lease, wiki)
@@ -1654,9 +1654,9 @@ def test_a_daemon_job_sends_a_failed_call_again_only_while_the_server_is_briefly
 
 
 def test_an_artifact_upload_the_server_answers_while_briefly_unavailable_is_sent_again():
-    import memforge.main as main
-    from memforge.api_target import build_target
-    from memforge.tool_client import ToolClient
+    import apive.main as main
+    from apive.api_target import build_target
+    from apive.tool_client import ToolClient
 
     answers = [BAD_GATEWAY, {"input_sha256": "f" * 64}]
     sent: list[dict] = []
@@ -1696,8 +1696,8 @@ def test_an_artifact_upload_the_server_answers_while_briefly_unavailable_is_sent
 
 
 def test_the_daemon_job_stops_when_its_lease_is_lost(deployments, wiki, held_wiki_token):
-    import memforge.main as main
-    from memforge.local_agent.runner import CloudJobLeaseLost
+    import apive.main as main
+    from apive.local_agent.runner import CloudJobLeaseLost
 
     _server, device, client, lease = deployments
     wiki.write("a", "body of a", FIRST_RUN - timedelta(hours=1))
@@ -1712,11 +1712,11 @@ def test_the_daemon_job_stops_when_its_lease_is_lost(deployments, wiki, held_wik
 
 
 def test_a_daemon_job_above_the_bound_fails_with_the_count_and_is_not_retried(wiki, tmp_path, held_wiki_token):
-    import memforge.main as main
-    from memforge.api_target import build_target
-    from memforge.local_agent.runner import LocalAgentRunner
-    from memforge.local_agent.state import LocalAgentStateStore
-    from memforge.tool_client import ToolClient
+    import apive.main as main
+    from apive.api_target import build_target
+    from apive.local_agent.runner import LocalAgentRunner
+    from apive.local_agent.state import LocalAgentStateStore
+    from apive.tool_client import ToolClient
 
     count = DEVICE_MANIFEST_MAX_ITEMS + 1
     for page_id in range(count):
@@ -1753,7 +1753,7 @@ def test_a_daemon_job_above_the_bound_fails_with_the_count_and_is_not_retried(wi
 
 
 def test_a_reprocess_on_the_device_ends_as_a_reprocess_on_the_server(deployments, wiki):
-    from memforge.pipeline.sync import SourceSyncMode
+    from apive.pipeline.sync import SourceSyncMode
 
     server, device, client, lease = deployments
     for page_id in ("a", "b"):
@@ -2098,7 +2098,7 @@ def exporting_wiki(monkeypatch, wiki) -> list[str]:
     reads only the material.
     """
 
-    from memforge import source_types
+    from apive import source_types
 
     rendered: list[str] = []
 

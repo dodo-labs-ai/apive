@@ -8,14 +8,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidenceReference
-from memforge.models import RawMemory
-from memforge.source_structure.evidence_fragments import observation_presentation
-from memforge.pipeline.projection_context import preceding_observation_id, replied_to_observation_id
-from memforge.pipeline.projection_evidence import build_projected_claim_evidence
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.storage.database import Database
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidenceReference
+from apive.models import RawMemory
+from apive.source_structure.evidence_fragments import observation_presentation
+from apive.pipeline.projection_context import preceding_observation_id, replied_to_observation_id
+from apive.pipeline.projection_evidence import build_projected_claim_evidence
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.storage.database import Database
 from tests.test_confluence_native_evidence import projection as confluence_projection
 from tests.test_evidence_unit_support import _seed_complete_unit_support
 from tests.test_reading_order_and_record_framing import CONVERSATION, _messages, _reading, _window

@@ -14,12 +14,12 @@ from rich.logging import RichHandler
 
 from tests.documentation_site_fixture import open_every_site
 from tests.leased_job_store import LeasedJobStore
-from memforge.config import AppConfig
-from memforge.genes.conversation_gene import CollectionAttempt
-from memforge.local_agent.source_contract import LocalAgentLease
-from memforge.models import Memory, SyncState, Visibility, content_hash
-from memforge.server import admin_api
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.genes.conversation_gene import CollectionAttempt
+from apive.local_agent.source_contract import LocalAgentLease
+from apive.models import Memory, SyncState, Visibility, content_hash
+from apive.server import admin_api
+from apive.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
 from tests.vector_index_fixture import use_collection_as_index
 from tests.generation_model_fixture import runtime_with_model
@@ -49,7 +49,7 @@ class FakeCollection:
 
 @pytest.mark.asyncio
 async def test_default_runtime_provider_forwards_the_collection_attempt(monkeypatch):
-    from memforge import runtime
+    from apive import runtime
 
     shared_run_source_sync = create_autospec(
         runtime.run_source_sync,
@@ -96,7 +96,7 @@ async def db(tmp_path):
 @pytest.mark.asyncio
 async def test_sync_runtime_wires_structured_llm_client_into_memory_engine(db, tmp_path, monkeypatch):
     """Normal sync startup must enable structured reconciliation and contradiction detection."""
-    from memforge import runtime
+    from apive import runtime
 
     captured = {}
 
@@ -123,7 +123,7 @@ async def test_default_runtime_provider_binds_adapters_to_the_vector_index_in_us
     tmp_path,
     monkeypatch,
 ):
-    from memforge import runtime
+    from apive import runtime
 
     collection = FakeCollection()
     opened = use_collection_as_index(monkeypatch, collection, fingerprint="index-fingerprint")
@@ -143,7 +143,7 @@ async def test_default_runtime_provider_uses_one_structured_client_seam_for_sear
     tmp_path,
     monkeypatch,
 ):
-    from memforge import runtime
+    from apive import runtime
 
     class SentinelClient:
         max_concurrent = 1
@@ -181,7 +181,7 @@ async def test_direct_sync_runtime_uses_configured_process_document_admission(
     monkeypatch,
 ):
     """Maintenance callers must inherit the same process memory admission as workers."""
-    from memforge import runtime
+    from apive import runtime
 
     use_collection_as_index(monkeypatch, FakeCollection())
     config = _config(tmp_path)
@@ -214,7 +214,7 @@ async def test_direct_sync_runtime_uses_process_extraction_pool(
     monkeypatch,
 ):
     """Maintenance callers must share heavy-work admission with workers."""
-    from memforge import runtime
+    from apive import runtime
 
     use_collection_as_index(monkeypatch, FakeCollection())
     config = _config(tmp_path)
@@ -239,7 +239,7 @@ async def test_direct_sync_runtime_uses_process_extraction_pool(
 @pytest.mark.asyncio
 async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monkeypatch):
     """Long-running sync model calls should fail as document errors, not hang forever."""
-    from memforge import runtime
+    from apive import runtime
 
     configs = []
 
@@ -259,8 +259,8 @@ async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monk
 
 @pytest.mark.asyncio
 async def test_build_sync_runtime_wires_configured_litellm_structured_client(db, tmp_path, monkeypatch):
-    from memforge.config import AppConfig
-    from memforge.runtime import build_sync_runtime
+    from apive.config import AppConfig
+    from apive.runtime import build_sync_runtime
 
     captured = {}
 
@@ -269,7 +269,7 @@ async def test_build_sync_runtime_wires_configured_litellm_structured_client(db,
             captured["config"] = config
             captured["client"] = self
 
-    monkeypatch.setattr("memforge.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
+    monkeypatch.setattr("apive.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
     use_collection_as_index(monkeypatch, FakeCollection())
 
     config = AppConfig()
@@ -298,8 +298,8 @@ async def test_build_sync_runtime_wires_env_backed_provider_model_without_api_ke
     tmp_path,
     monkeypatch,
 ):
-    from memforge.config import AppConfig
-    from memforge.runtime import build_sync_runtime
+    from apive.config import AppConfig
+    from apive.runtime import build_sync_runtime
 
     captured = {}
 
@@ -308,7 +308,7 @@ async def test_build_sync_runtime_wires_env_backed_provider_model_without_api_ke
             captured["config"] = config
             captured["client"] = self
 
-    monkeypatch.setattr("memforge.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
+    monkeypatch.setattr("apive.runtime.LiteLlmStructuredClient", RecordingStructuredClient)
     use_collection_as_index(monkeypatch, FakeCollection())
 
     config = AppConfig()
@@ -331,7 +331,7 @@ async def test_build_sync_runtime_wires_env_backed_provider_model_without_api_ke
 
 def test_extraction_client_bounds_request_timeout():
     """The single document extraction client uses the configured timeout."""
-    from memforge.pipeline.memory_extractor import MemoryExtractor
+    from apive.pipeline.memory_extractor import MemoryExtractor
 
     extractor = MemoryExtractor(api_key="test-key", request_timeout_s=42.0)
 
@@ -339,7 +339,7 @@ def test_extraction_client_bounds_request_timeout():
 
 
 def test_sync_runtime_uses_injected_orchestrator_factory():
-    from memforge.runtime import SyncRuntime
+    from apive.runtime import SyncRuntime
 
     class SentinelOrchestrator:
         pass
@@ -362,7 +362,7 @@ def test_sync_runtime_uses_injected_orchestrator_factory():
 
 def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
     """The API startup path should open/close DB resources through FastAPI lifespan."""
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
@@ -371,10 +371,10 @@ def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
         assert app.state.db._db is not None
         assert app.state.sync_service is not None
         assert client.get("/api/v1/health").status_code == 200
-        capabilities = client.get("/.well-known/memforge")
+        capabilities = client.get("/.well-known/apive")
         assert capabilities.status_code == 200
         assert capabilities.json() == {
-            "protocol": "memforge",
+            "protocol": "apive",
             "protocol_version": 1,
             "edition": "oss",
             "api_base": "/api/v1",
@@ -390,8 +390,8 @@ def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
 async def test_health_reports_recent_audit_failures_as_warning(db, tmp_path):
     from datetime import datetime, timezone
 
-    from memforge.memory.audit import MemoryAuditEvent
-    from memforge.server.admin_api import create_admin_app
+    from apive.memory.audit import MemoryAuditEvent
+    from apive.server.admin_api import create_admin_app
 
     await db.insert_memory_audit_event(
         MemoryAuditEvent(
@@ -421,8 +421,8 @@ async def test_health_reports_recent_audit_failures_as_warning(db, tmp_path):
 async def test_health_ignores_old_audit_failures(db, tmp_path):
     from datetime import datetime, timedelta, timezone
 
-    from memforge.memory.audit import MemoryAuditEvent
-    from memforge.server.admin_api import create_admin_app
+    from apive.memory.audit import MemoryAuditEvent
+    from apive.server.admin_api import create_admin_app
 
     await db.insert_memory_audit_event(
         MemoryAuditEvent(
@@ -446,8 +446,8 @@ async def test_health_ignores_old_audit_failures(db, tmp_path):
 
 
 def test_admin_app_scheduler_registers_expiry_maintenance(tmp_path):
-    from memforge.scheduler import EXPIRY_JOB_ID
-    from memforge.server.admin_api import create_admin_app
+    from apive.scheduler import EXPIRY_JOB_ID
+    from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
     config.sync.scheduler_enabled = True
@@ -458,7 +458,7 @@ def test_admin_app_scheduler_registers_expiry_maintenance(tmp_path):
 
 
 def test_admin_app_can_disable_scheduler_for_external_worker_mode(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
     config.sync.scheduler_enabled = False
@@ -469,7 +469,7 @@ def test_admin_app_can_disable_scheduler_for_external_worker_mode(tmp_path):
 
 
 def test_gene_config_schema_hides_runtime_transport_fields_from_ui(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(config=_config(tmp_path))
 
@@ -484,7 +484,7 @@ def test_gene_config_schema_hides_runtime_transport_fields_from_ui(tmp_path):
 
 
 def test_gene_metadata_declares_available_execution_kinds(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(config=_config(tmp_path))
 
@@ -512,7 +512,7 @@ def test_gene_metadata_declares_available_execution_kinds(tmp_path):
 
 
 def test_gene_metadata_says_which_types_share_a_device_token_per_site(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(config=_config(tmp_path))
 
@@ -532,7 +532,7 @@ def test_gene_metadata_says_which_types_share_a_device_token_per_site(tmp_path):
 
 
 def test_gene_execution_kinds_define_ordinary_sync_capability():
-    from memforge.genes import source_type_supports_sync
+    from apive.genes import source_type_supports_sync
 
     assert source_type_supports_sync("confluence") is True
     assert source_type_supports_sync("teams") is True
@@ -542,9 +542,9 @@ def test_gene_execution_kinds_define_ordinary_sync_capability():
 def test_admin_source_create_encrypts_and_redacts_pat(tmp_path, monkeypatch):
     import sqlite3
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -585,9 +585,9 @@ def test_admin_source_create_encrypts_and_redacts_pat(tmp_path, monkeypatch):
 
 
 def test_admin_source_create_and_update_persist_sync_schedule(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     cfg.sync.scheduler_enabled = False
     cfg.sync.worker_enabled = False
@@ -646,9 +646,9 @@ def test_admin_source_create_and_update_persist_sync_schedule(tmp_path, monkeypa
 def test_admin_source_update_preserves_encrypted_pat_when_blank(tmp_path, monkeypatch):
     import sqlite3
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -710,9 +710,9 @@ def test_admin_source_update_preserves_encrypted_pat_when_blank(tmp_path, monkey
 
 
 def test_admin_source_update_persists_status(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -745,9 +745,9 @@ def test_admin_source_update_persists_status(tmp_path, monkeypatch):
 
 
 def test_admin_source_update_rejects_unknown_status(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -778,9 +778,9 @@ def test_admin_source_update_rejects_unknown_status(tmp_path, monkeypatch):
 
 
 def test_admin_source_sync_rejects_paused_source(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -810,7 +810,7 @@ def test_admin_source_sync_rejects_paused_source(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_sync_service_rejects_paused_source_at_start_boundary(db, tmp_path):
-    from memforge.runtime import SourcePausedError, SyncService
+    from apive.runtime import SourcePausedError, SyncService
 
     source_id = "src-paused-boundary"
     await db.upsert_source(
@@ -833,7 +833,7 @@ async def test_sync_service_rejects_paused_source_at_start_boundary(db, tmp_path
 
 @pytest.mark.asyncio
 async def test_sync_service_does_not_queue_paused_source(db, tmp_path):
-    from memforge.runtime import SourcePausedError, SyncService
+    from apive.runtime import SourcePausedError, SyncService
 
     source_id = "src-paused-queued"
     await db.upsert_source(
@@ -855,8 +855,8 @@ async def test_sync_service_does_not_queue_paused_source(db, tmp_path):
 
 @pytest.mark.asyncio
 async def test_queued_sync_stops_quietly_if_source_is_paused_before_execution(db, tmp_path, monkeypatch):
-    import memforge.runtime as runtime
-    from memforge.runtime import SourceSyncWorker, SyncService
+    import apive.runtime as runtime
+    from apive.runtime import SourceSyncWorker, SyncService
 
     source_id = "src-paused-after-queue"
     await db.upsert_source(
@@ -900,9 +900,9 @@ async def test_queued_sync_stops_quietly_if_source_is_paused_before_execution(db
 
 
 def test_admin_source_save_rejects_missing_tls_ca_bundle(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -927,9 +927,9 @@ def test_admin_source_save_rejects_missing_tls_ca_bundle(tmp_path, monkeypatch):
 
 
 def test_admin_source_save_rejects_insecure_atlassian_base_url(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -953,9 +953,9 @@ def test_admin_source_save_rejects_insecure_atlassian_base_url(tmp_path, monkeyp
 
 
 def test_admin_source_save_rejects_pat_without_base_url(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -1000,9 +1000,9 @@ def test_admin_source_create_rejects_missing_atlassian_pat(
     tmp_path,
     monkeypatch,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1023,9 +1023,9 @@ def test_admin_source_create_rejects_missing_atlassian_pat(
 def test_admin_source_create_accepts_confluence_page_url_without_spaces(tmp_path, monkeypatch):
     import sqlite3
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -1061,9 +1061,9 @@ def test_admin_source_create_accepts_confluence_page_url_without_spaces(tmp_path
 
 
 def test_admin_source_create_requires_spaces_for_confluence_space_scope(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1086,9 +1086,9 @@ def test_admin_source_create_requires_spaces_for_confluence_space_scope(tmp_path
 
 
 def test_admin_source_create_allows_jira_browser_session_without_source_cookie(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1119,9 +1119,9 @@ def test_admin_source_create_allows_jira_browser_session_without_source_cookie(t
 
 
 def test_admin_source_create_rejects_missing_required_source_scope(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1143,9 +1143,9 @@ def test_admin_source_create_rejects_missing_required_source_scope(tmp_path, mon
 
 
 def test_admin_source_create_ignores_forged_jira_cookie_configured_flag(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1173,9 +1173,9 @@ def test_admin_source_create_ignores_forged_jira_cookie_configured_flag(tmp_path
 
 
 def test_admin_source_create_rejects_forged_jira_pat_configured_flag(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -1200,7 +1200,7 @@ def test_admin_source_create_rejects_forged_jira_pat_configured_flag(tmp_path, m
 
 @pytest.mark.asyncio
 async def test_admin_sources_exposes_failed_and_partial_sync_status(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     await db.upsert_source(
         id="src-failed-visible",
@@ -1261,7 +1261,7 @@ async def test_admin_sources_exposes_failed_and_partial_sync_status(db, tmp_path
 
 @pytest.mark.asyncio
 async def test_admin_sources_exposes_running_stored_counts_separately(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-running-counts"
     await db.upsert_source(
@@ -1386,7 +1386,7 @@ async def test_admin_source_memory_count_matches_viewer_scoped_memory_list(db, t
     store adapter implements the same source-provenance + visibility semantics.
     """
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-private-notes"
     now = "2026-06-20T10:00:00+00:00"
@@ -1481,7 +1481,7 @@ async def test_admin_source_memory_count_matches_viewer_scoped_memory_list(db, t
 
 
 def test_source_secret_field_policy_is_gene_driven_for_known_sources():
-    from memforge.server.admin_api import _source_secret_fields, _validate_source_config
+    from apive.server.admin_api import _source_secret_fields, _validate_source_config
 
     assert _source_secret_fields("confluence") == ("pat",)
     assert _source_secret_fields("documentation_website") == ()
@@ -1502,9 +1502,9 @@ def test_source_secret_field_policy_is_gene_driven_for_known_sources():
 async def test_unknown_source_type_still_redacts_and_encrypts_secret_fields(db, tmp_path, monkeypatch):
     import sqlite3
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     source_id = "src-removed-gene"
     await db.upsert_source(
@@ -1556,11 +1556,11 @@ async def test_unknown_source_type_still_redacts_and_encrypts_secret_fields(db, 
 async def test_pat_source_noop_update_preserves_sync_cursor(db, tmp_path, monkeypatch, submitted_pat):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     source_id = "src-confluence"
     source_config = prepare_source_config_for_storage(
@@ -1626,11 +1626,11 @@ async def test_pat_source_noop_update_preserves_sync_cursor(db, tmp_path, monkey
 async def test_pat_replacement_preserves_jira_sync_cursor_when_scope_is_unchanged(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-pat-refresh"
     scope_config = {
         "base_url": "https://jira.example.test",
@@ -1696,11 +1696,11 @@ async def test_pat_replacement_preserves_jira_sync_cursor_when_scope_is_unchange
 async def test_jira_pat_replacement_resets_sync_cursor_when_secret_changes(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-pat-principal-change"
     scope_config = {
         "base_url": "https://jira.example.test",
@@ -1765,11 +1765,11 @@ async def test_jira_pat_replacement_resets_sync_cursor_when_secret_changes(db, t
 async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-auth-mode-change"
     pat_scope_config = {
         "base_url": "https://jira.example.test",
@@ -1839,11 +1839,11 @@ async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_source_provider_namespace_update_is_rejected(db, tmp_path, monkeypatch):
-    from memforge.server import admin_api
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.server import admin_api
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     released: list[tuple[str, str]] = []
     monkeypatch.setattr(
         admin_api,
@@ -1896,7 +1896,7 @@ async def test_source_provider_namespace_update_is_rejected(db, tmp_path, monkey
 async def test_a_documentation_websites_site_root_is_its_provider_namespace(db, tmp_path, monkeypatch):
     """A documentation website Source keeps the site it reads; a save naming another site is refused."""
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     open_every_site(monkeypatch)
     site = "https://docs.example.test/handbook/"
@@ -1927,9 +1927,9 @@ async def test_a_documentation_websites_site_root_is_its_provider_namespace(db, 
 async def test_non_secret_source_noop_update_preserves_sync_cursor(db, tmp_path):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     source_id = "src-local-markdown"
     cfg = _config(tmp_path)
@@ -1980,8 +1980,8 @@ async def test_run_source_sync_leaves_authentication_to_orchestrator(
     monkeypatch,
     tmp_path,
 ):
-    from memforge import runtime
-    from memforge.models import SyncState
+    from apive import runtime
+    from apive.models import SyncState
 
     class FakeGene:
         def __init__(self) -> None:
@@ -2069,10 +2069,10 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
     monkeypatch,
     tmp_path,
 ):
-    from memforge import runtime
+    from apive import runtime
     from tests.source_type_fixture import register_test_source_type
-    from memforge.genes.document_gene import DocumentGene
-    from memforge.models import (
+    from apive.genes.document_gene import DocumentGene
+    from apive.models import (
         ConfigField,
         ConfigFieldType,
         ConfigGroup,
@@ -2083,7 +2083,7 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
         RawContent,
         SyncState,
     )
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.source_secrets import prepare_source_config_for_storage
 
     class ApiKeyGene(DocumentGene):
         listing_kinds = frozenset()
@@ -2176,7 +2176,7 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
             self.gene = gene
             return SyncState(source=source_id, last_sync_status="success")
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     register_test_source_type(monkeypatch, "api_key_gene", ApiKeyGene)
     source_config = prepare_source_config_for_storage(
         {"api_key": "runtime-secret"},
@@ -2214,8 +2214,8 @@ async def test_gene_discovery_preview_runs_configured_gene_without_saving_source
     from datetime import datetime, timezone
 
     from tests.source_type_fixture import register_test_source_type
-    from memforge.genes.document_gene import DocumentGene
-    from memforge.models import (
+    from apive.genes.document_gene import DocumentGene
+    from apive.models import (
         ConfigField,
         ConfigFieldType,
         ConfigGroup,
@@ -2225,7 +2225,7 @@ async def test_gene_discovery_preview_runs_configured_gene_without_saving_source
         NormalizedContent,
         RawContent,
     )
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     class PreviewGene(DocumentGene):
         listing_kinds = frozenset()
@@ -2303,8 +2303,8 @@ async def test_gene_discovery_preview_runs_configured_gene_without_saving_source
 @pytest.mark.asyncio
 async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path, monkeypatch):
     from tests.source_type_fixture import register_test_source_type
-    from memforge.genes.document_gene import DocumentGene
-    from memforge.models import (
+    from apive.genes.document_gene import DocumentGene
+    from apive.models import (
         ConfigField,
         ConfigFieldType,
         ConfigGroup,
@@ -2314,7 +2314,7 @@ async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path
         NormalizedContent,
         RawContent,
     )
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     class SecretPreviewGene(DocumentGene):
         listing_kinds = frozenset()
@@ -2375,7 +2375,7 @@ async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path
         async def normalize(self, raw: RawContent) -> NormalizedContent:
             raise NotImplementedError
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     register_test_source_type(monkeypatch, "secret_preview_gene", SecretPreviewGene)
     app = create_admin_app(db=db, config=_config(tmp_path))
 
@@ -2426,7 +2426,7 @@ async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path
 
 @pytest.mark.asyncio
 async def test_a_documentation_websites_scope_urls_are_required_and_lie_under_its_site(db, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     open_every_site(monkeypatch)
     site = "https://pages.github.example.test/org/repo/"
@@ -2466,11 +2466,11 @@ async def test_a_document_scope_change_opens_a_transition_and_keeps_the_sync_cur
 ):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-rescope"
     old_config = {
         "base_url": "https://jira.example",
@@ -2563,11 +2563,11 @@ async def test_a_document_scope_change_opens_a_transition_and_keeps_the_sync_cur
 async def test_source_scope_update_cancels_active_sync(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-rescope"
     old_config = {
         "base_url": "https://wiki.example",
@@ -2646,10 +2646,10 @@ async def test_source_scope_update_cancels_active_sync(db, tmp_path, monkeypatch
 
 @pytest.mark.asyncio
 async def test_source_scope_update_terminates_durable_pending_run(db, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-pending-rescope"
     old_config = {
         "base_url": "https://wiki.example",
@@ -2703,10 +2703,10 @@ async def test_source_scope_update_terminates_durable_pending_run(db, tmp_path, 
 
 @pytest.mark.asyncio
 async def test_jira_advanced_jql_update_terminates_pending_run(db, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-advanced-pending"
     old_config = {
         "base_url": "https://jira.example",
@@ -2759,10 +2759,10 @@ async def test_repeated_source_scope_update_creates_a_new_transition_cycle(
     tmp_path,
     monkeypatch,
 ):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive.server.admin_api import create_admin_app
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-repeated-rescope"
 
     def config(root: str) -> dict[str, object]:
@@ -2834,8 +2834,8 @@ async def test_server_sync_routes_translate_atomic_activity_race_to_409(
 ):
     import httpx
 
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_activity import SourceActivityConflict
+    from apive.server.admin_api import create_admin_app
+    from apive.source_activity import SourceActivityConflict
 
     source_id = f"src-atomic-{route}"
     await db.upsert_source(
@@ -2871,9 +2871,9 @@ async def test_local_process_route_translates_atomic_activity_race_to_409(
     tmp_path,
     monkeypatch,
 ):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_activity import SourceActivityConflict
-    from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+    from apive.server.admin_api import create_admin_app
+    from apive.source_activity import SourceActivityConflict
+    from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     source_id = "src-local-process-atomic-race"
     await db.upsert_source(
@@ -2920,8 +2920,8 @@ async def test_local_process_route_translates_atomic_activity_race_to_409(
 async def test_force_resync_preserves_existing_sync_state_until_new_run_succeeds(db, tmp_path):
     from datetime import datetime, timezone
 
-    from memforge.models import SyncState
-    from memforge.server.admin_api import create_admin_app
+    from apive.models import SyncState
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-force-resync"
     await db.upsert_source(
@@ -3017,9 +3017,9 @@ async def test_force_resync_preserves_existing_sync_state_until_new_run_succeeds
 async def test_local_agent_process_endpoint_enqueues_server_processing(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from memforge.local_agent.source_contract import local_agent_source_config_revision
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+    from apive.local_agent.source_contract import local_agent_source_config_revision
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     source_id = "src-local-process"
     await db.upsert_source(
@@ -3126,8 +3126,8 @@ async def test_local_agent_process_endpoint_enqueues_server_processing(db, tmp_p
 
 @pytest.mark.asyncio
 async def test_local_agent_process_endpoint_rejects_server_owned_source(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     source_id = "src-server-owned-process"
     await db.upsert_source(
@@ -3152,7 +3152,7 @@ async def test_local_agent_process_endpoint_rejects_server_owned_source(db, tmp_
 
 @pytest.mark.asyncio
 async def test_admin_source_sync_status_uses_durable_worker_run(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-durable-status"
     await db.upsert_source(
@@ -3179,7 +3179,7 @@ async def test_admin_source_sync_status_uses_durable_worker_run(db, tmp_path):
 
 @pytest.mark.asyncio
 async def test_admin_source_sync_status_exposes_durable_progress_after_refresh(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-durable-progress"
     await db.upsert_source(
@@ -3230,7 +3230,7 @@ async def test_admin_source_sync_status_exposes_durable_progress_after_refresh(d
 
 @pytest.mark.asyncio
 async def test_admin_source_sync_status_marks_expired_worker_lease_recovering(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     source_id = "src-durable-recovering"
     await db.upsert_source(
@@ -3266,7 +3266,7 @@ def test_app_config_enables_embedded_source_sync_worker_by_default():
 
 @pytest.mark.asyncio
 async def test_admin_app_starts_embedded_source_sync_worker_when_enabled(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
     config.sync.worker_enabled = True
@@ -3288,12 +3288,12 @@ async def test_admin_app_starts_embedded_source_sync_worker_when_enabled(db, tmp
 
 
 def test_config_env_overrides_startup_runtime_values(monkeypatch, tmp_path):
-    from memforge.config import load_config
+    from apive.config import load_config
 
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "env-base"))
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_BASE_URL", "http://localhost:4000/anthropic")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", "http://localhost:4000/openai/v1")
-    monkeypatch.setenv("MEMFORGE_ADMIN_API_PORT", "9876")
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "env-base"))
+    monkeypatch.setenv("APIVE_ENRICHMENT_BASE_URL", "http://localhost:4000/anthropic")
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", "http://localhost:4000/openai/v1")
+    monkeypatch.setenv("APIVE_ADMIN_API_PORT", "9876")
 
     cfg = load_config(base_dir=tmp_path / "ignored")
 
@@ -3306,7 +3306,7 @@ def test_config_env_overrides_startup_runtime_values(monkeypatch, tmp_path):
 def test_cli_logging_uses_stderr_for_stdio_safety(monkeypatch):
     from rich.console import Console
 
-    import memforge.main as main_module
+    import apive.main as main_module
 
     monkeypatch.setattr(main_module, "log_console", Console(stderr=True, force_terminal=True))
     root = logging.getLogger()
@@ -3324,7 +3324,7 @@ def test_cli_logging_uses_stderr_for_stdio_safety(monkeypatch):
 def test_logging_without_a_terminal_writes_one_plain_line_per_record(monkeypatch, capsys):
     from rich.console import Console
 
-    import memforge.main as main_module
+    import apive.main as main_module
 
     monkeypatch.setattr(main_module, "log_console", Console(stderr=True, force_terminal=False))
     root = logging.getLogger()
@@ -3336,13 +3336,13 @@ def test_logging_without_a_terminal_writes_one_plain_line_per_record(monkeypatch
         try:
             raise ValueError("text view requires a complete pinned representation")
         except ValueError:
-            logging.getLogger("memforge.test").exception("Relation discovery work failed")
+            logging.getLogger("apive.test").exception("Relation discovery work failed")
     finally:
         root.handlers = previous_handlers
         root.setLevel(previous_level)
 
     err = capsys.readouterr().err
-    assert " ERROR memforge.test: Relation discovery work failed" in err
+    assert " ERROR apive.test: Relation discovery work failed" in err
     assert "ValueError: text view requires a complete pinned representation" in err
     assert "│" not in err
 
@@ -3351,7 +3351,7 @@ def test_logging_without_a_terminal_writes_one_plain_line_per_record(monkeypatch
 def test_logging_keeps_httpx_request_lines_and_their_signed_queries_out(monkeypatch, capsys, verbose):
     from rich.console import Console
 
-    import memforge.main as main_module
+    import apive.main as main_module
 
     monkeypatch.setattr(main_module, "log_console", Console(stderr=True, force_terminal=False))
     root = logging.getLogger()
@@ -3373,11 +3373,11 @@ def test_logging_keeps_httpx_request_lines_and_their_signed_queries_out(monkeypa
 
 @pytest.mark.asyncio
 async def test_a_conversation_run_syncs_within_its_collection_attempt_and_then_drops_its_bodies(db, tmp_path):
-    from memforge.conversations.collections import CollectedBody, StoredCollections
-    from memforge.conversations.manifest import CollectionManifest
-    from memforge.conversations.records import MessageIdentity
-    from memforge.local_agent.source_contract import local_agent_source_config_revision
-    from memforge.runtime import SourceSyncWorker
+    from apive.conversations.collections import CollectedBody, StoredCollections
+    from apive.conversations.manifest import CollectionManifest
+    from apive.conversations.records import MessageIdentity
+    from apive.local_agent.source_contract import local_agent_source_config_revision
+    from apive.runtime import SourceSyncWorker
 
     source = {
         "id": "src-teams-run",

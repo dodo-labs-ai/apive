@@ -18,9 +18,9 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import Memory, Visibility, content_hash
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.models import Memory, Visibility, content_hash
+from apive.storage.database import Database
 
 OWNER = "alice"
 OTHER = "bob"
@@ -29,7 +29,7 @@ ROLE_HEADER = "x-test-workspace-role"
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    cfg = AppConfig(base_dir=tmp_path / "memforge")
+    cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.server.jwt_secret = "test-secret"
     cfg.llm.enrichment_api_key = ""
     cfg.llm.embedding_api_key = ""
@@ -95,7 +95,7 @@ async def _seed(database: Database) -> _Graph:
 
 @pytest.fixture
 def seeded(tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     database = Database(str(tmp_path / "entities.db"))
     asyncio.run(database.connect())

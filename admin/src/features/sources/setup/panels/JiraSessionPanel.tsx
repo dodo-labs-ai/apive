@@ -17,14 +17,14 @@ const MISSING = { label: "Not signed in", tone: "idle" as Tone };
 
 /** The local command that captures a Jira browser session on the person's computer. */
 function jiraRefreshCommand(baseUrl: string): string {
-  return `memforge adapter auth jira refresh --base-url ${baseUrl || "<jira-base-url>"}`;
+  return `apive adapter auth jira refresh --base-url ${baseUrl || "<jira-base-url>"}`;
 }
 
 /**
  * The Jira browser session a Source reads through: whether one is stored for
  * the site and whose it is (`GET /auth/jira-session`). An existing Source can
  * renew it in place through local sync (a `credential_check` job); either way the copyable
- * `memforge adapter auth jira refresh` command captures it from the
+ * `apive adapter auth jira refresh` command captures it from the
  * computer where the person is signed in to Jira.
  */
 export default function JiraSessionPanel({ sourceType, sourceId, config }: ConfigPanelProps) {
@@ -78,7 +78,7 @@ export default function JiraSessionPanel({ sourceType, sourceId, config }: Confi
       <p className="text-sm text-muted-foreground">
         {session.data?.status === "active"
           ? `Signed in as ${principal || "an unknown user"}${session.data.browser ? ` through ${session.data.browser}` : ""}.`
-          : "MemForge never reads your browser. Capture the session on the computer where you are signed in to Jira, with local sync or this command."}
+          : "Apive never reads your browser. Capture the session on the computer where you are signed in to Jira, with local sync or this command."}
       </p>
       <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
         <code className="min-w-0 flex-1 font-mono text-xs break-all">{command}</code>

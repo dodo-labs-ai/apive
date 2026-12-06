@@ -8,23 +8,23 @@ from pathlib import Path
 
 import pytest
 
-import memforge
-import memforge.genes.teams_provider as teams_provider
-import memforge.main as main
-from memforge.genes.base import Gene
-from memforge.genes.contract import (
+import apive
+import apive.genes.teams_provider as teams_provider
+import apive.main as main
+from apive.genes.base import Gene
+from apive.genes.contract import (
     SourceTypeContractError,
     validate_registered_source_types,
     validate_source_type,
 )
-from memforge.genes.conversation_gene import ConversationGene
-from memforge.genes.document_gene import DocumentGene
-from memforge.genes.family import CollectionFamilyKind
-from memforge.genes.teams_gene import TeamsGene
-from memforge.genes.teams_provider import TeamsConversationProvider
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, LOCAL_AGENT_SYNC_OPERATIONS
-from memforge.genes import documentation_website_gene, jira_gene
-from memforge.models import (
+from apive.genes.conversation_gene import ConversationGene
+from apive.genes.document_gene import DocumentGene
+from apive.genes.family import CollectionFamilyKind
+from apive.genes.teams_gene import TeamsGene
+from apive.genes.teams_provider import TeamsConversationProvider
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION, LOCAL_AGENT_SYNC_OPERATIONS
+from apive.genes import documentation_website_gene, jira_gene
+from apive.models import (
     ConfigCondition,
     ConfigField,
     ConfigFieldType,
@@ -35,8 +35,8 @@ from memforge.models import (
     GeneMetadata,
     ScopeListingKind,
 )
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.source_types import (
+from apive.source_projection_config import canonical_projection_scope
+from apive.source_types import (
     ConversationProviderReference,
     LocalAgentCollection,
     SourceTypeDescriptor,
@@ -243,7 +243,7 @@ def test_an_override_counts_however_it_is_written() -> None:
 
 
 def test_a_subclass_of_a_built_in_gene_inherits_its_contract() -> None:
-    from memforge.genes.jira_gene import JiraGene
+    from apive.genes.jira_gene import JiraGene
 
     class CustomJira(JiraGene):
         pass
@@ -315,8 +315,8 @@ def test_a_refused_built_in_fails_the_import(tmp_path) -> None:
     # descriptor before the genes package loads and validates every type.
     (tmp_path / "probe_gene.py").write_text(
         """
-from memforge.genes.base import Gene
-from memforge.models import GeneConfigSchema, GeneMetadata
+from apive.genes.base import Gene
+from apive.models import GeneConfigSchema, GeneMetadata
 
 
 class Broken(Gene):
@@ -353,12 +353,12 @@ class Broken(Gene):
     probe = f"""
 import sys
 sys.path.insert(0, {str(tmp_path)!r})
-import memforge.source_types as source_types
-from memforge.source_types import SourceTypeDescriptor
+import apive.source_types as source_types
+from apive.source_types import SourceTypeDescriptor
 source_types._DESCRIPTORS["probe"] = SourceTypeDescriptor(source_type="probe", gene="probe_gene:Broken")
-import memforge.genes
+import apive.genes
 """
-    package_root = str(Path(memforge.__file__).parent.parent)
+    package_root = str(Path(apive.__file__).parent.parent)
     result = subprocess.run(
         [sys.executable, "-c", probe],
         capture_output=True,
@@ -445,7 +445,7 @@ async def test_device_collection_opens_the_provider_its_descriptor_names(monkeyp
         collected.append(provider_arg)
         return "collected"
 
-    import memforge.local_agent.conversation_executor as executor
+    import apive.local_agent.conversation_executor as executor
 
     monkeypatch.setattr(executor, "run_device_collection", fake_run_device_collection)
 

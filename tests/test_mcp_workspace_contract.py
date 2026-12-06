@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from memforge import plugin_mcp_proxy as proxy
+from apive import plugin_mcp_proxy as proxy
 
 
 def test_mcp_exposes_workspace_directory_and_optional_workspace_selector() -> None:
@@ -79,11 +79,11 @@ def test_mcp_resolves_an_ordinary_directory_binding_when_selector_is_omitted(
         return {"results": []}
 
     monkeypatch.setenv(
-        "MEMFORGE_API_URL",
+        "APIVE_API_URL",
         "https://cloud.example.com",
     )
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(bindings))
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(bindings))
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     result = proxy._call_tool(
@@ -128,11 +128,11 @@ def test_explicit_workspace_overrides_local_directory_binding(
         return {"results": []}
 
     monkeypatch.setenv(
-        "MEMFORGE_API_URL",
+        "APIVE_API_URL",
         "https://cloud.example.com",
     )
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(bindings))
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(bindings))
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     proxy._call_tool(
@@ -174,11 +174,11 @@ def test_obsolete_hook_workspace_key_does_not_select_a_tool_workspace(
         return {"results": []}
 
     monkeypatch.setenv(
-        "MEMFORGE_API_URL",
+        "APIVE_API_URL",
         "https://cloud.example.com",
     )
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(bindings))
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(bindings))
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     proxy._call_tool(

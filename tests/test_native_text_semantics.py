@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.support_reading import EvidenceCorrespondence
-from memforge.source_adapters.confluence_storage import parse_storage
-from memforge.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, parse_rendered_html
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.support_reading import EvidenceCorrespondence
+from apive.source_adapters.confluence_storage import parse_storage
+from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, parse_rendered_html
 from tests.test_confluence_native_evidence import planned, projection as confluence_projection
 from tests.test_jira_native_evidence import projection as jira_projection
 
@@ -28,7 +28,7 @@ def test_registered_v1_native_contract_preserves_frozen_outputs(case):
 
 @pytest.mark.parametrize("case", FROZEN_EVIDENCE, ids=lambda case: case["source"])
 def test_persisted_v1_evidence_is_readable_under_compatible_extension(case):
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
     row = case['row']
     result = Database._project_memory_evidence_item(row)
     assert result.interpretation_available
@@ -40,7 +40,7 @@ def test_persisted_v1_evidence_is_readable_under_compatible_extension(case):
 @pytest.mark.parametrize('profile', ['markdown', 'plain'])
 def test_standard_text_duplicate_growth_authorizes_only_unique_material(profile):
     from tests.test_evidence_fragments import _revision, MARKDOWN_PROFILE, PLAIN_PROFILE
-    from memforge.source_structure.evidence_fragments import revision_changed_structural_ranges
+    from apive.source_structure.evidence_fragments import revision_changed_structural_ranges
     fmt = MARKDOWN_PROFILE if profile == 'markdown' else PLAIN_PROFILE
     base = _revision('TBD\n\nRule A.\n', fmt)
     target = _revision('TBD\n\nRule A.\n\nTBD\n\nRule B.\n', fmt)

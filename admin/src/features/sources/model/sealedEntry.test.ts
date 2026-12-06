@@ -18,7 +18,7 @@ const VECTOR = {
   },
   browserPublicKey: "BBYLBhUVnrvff9SxGU1CsphsayzMrXmVIbizJikrZBmzk6IOEkrSpW7Op0-NroTY2R0PWsSjPyISJtFoHNElUso",
   iv: "AAECAwQFBgcICQoL",
-  ciphertext: "ubSV4yPk6QmfBrUk9byBCJfQZqZvSPoRbydrkrrEiU0bR3-RPFI",
+  ciphertext: "aU1e4ePPM44dFZKQWkGp-Etuyrc2L0HaHnQWw_HFHpghG6v2lLI",
 };
 
 const BINDING: EntryBinding = {

@@ -20,15 +20,15 @@ export function modelSetupMessage(settings: ModelSettings): ModelSetupMessage | 
     return {
       title: "No generation model is set up",
       body: settings.writable
-        ? "MemForge cannot write memories from your sources until you choose one."
-        : "MemForge cannot write memories from your sources until the deployment environment names one.",
+        ? "Apive cannot write memories from your sources until you choose one."
+        : "Apive cannot write memories from your sources until the deployment environment names one.",
     };
   }
   if (model.state === "ready") return null;
   if (model.validation === null) {
     return {
       title: "The generation model has not been validated yet",
-      body: "MemForge uses it as it is, and validates it in the background after the server starts.",
+      body: "Apive uses it as it is, and validates it in the background after the server starts.",
     };
   }
   if (!model.validation.passed && model.validation.error_code === "token_limits_required") {
@@ -36,8 +36,8 @@ export function modelSetupMessage(settings: ModelSettings): ModelSetupMessage | 
       title: "One more step: set the token limits of the generation model",
       body:
         model.config_source === "deployment"
-          ? "The model answered, but MemForge has no token limits for it. Set them on the server; Settings names the variables."
-          : "The model answered, but MemForge has no token limits for it. Enter them in Settings.",
+          ? "The model answered, but Apive has no token limits for it. Set them on the server; Settings names the variables."
+          : "The model answered, but Apive has no token limits for it. Enter them in Settings.",
     };
   }
   if (!model.validation.passed) {

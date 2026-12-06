@@ -1,12 +1,12 @@
-# MemForge admin UI
+# Apive admin UI
 
-The MemForge admin UI, served at `/`. The V1 admin UI (`admin-ui/`) is served
+The Apive admin UI, served at `/`. The V1 admin UI (`admin-ui/`) is served
 at `/v1/` beside it for one release, then removed.
 
 ## Run
 
 ```bash
-uv run memforge api          # the Admin API on :8765
+uv run apive api          # the Admin API on :8765
 cd admin && npm ci && npm run dev
 ```
 
@@ -45,7 +45,7 @@ feature only through its `index.ts`. ESLint enforces both.
    `src/app/navigation.ts`. Put the paths other pages link to in
    `src/lib/paths.ts`.
 3. If an endpoint the page uses has no response model, add one in
-   `src/memforge/server/admin_api.py` and run `npm run gen:api`. Declare
+   `src/apive/server/admin_api.py` and run `npm run gen:api`. Declare
    fields in `src/api/responses.ts` only where the schema is free-form.
 
 Use colors from `tokens.css` through Tailwind utilities (`bg-surface`,

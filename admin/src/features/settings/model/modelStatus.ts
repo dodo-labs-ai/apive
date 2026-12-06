@@ -25,18 +25,18 @@ const FAILURE_REASONS: Record<string, string> = {
   authentication_failed: "The provider rejected the credentials. Check the API key.",
   model_not_found: "The provider does not know this model. Check the model name.",
   rate_limited: "The provider is limiting requests right now. Try again in a moment.",
-  request_rejected: "The provider rejected the request. The model may not support what MemForge asks of it.",
+  request_rejected: "The provider rejected the request. The model may not support what Apive asks of it.",
   timeout: "The provider did not answer in time.",
-  provider_unreachable: "MemForge could not reach the endpoint. Check the base URL, and that the MemForge server can reach it.",
+  provider_unreachable: "Apive could not reach the endpoint. Check the base URL, and that the Apive server can reach it.",
   provider_error: "The provider answered with an error. Try again later.",
   structured_output_invalid:
-    "The model did not return the structured answer MemForge asked for. Choose a model that returns JSON reliably.",
+    "The model did not return the structured answer Apive asked for. Choose a model that returns JSON reliably.",
   embedding_response_invalid: "The endpoint did not return usable vectors. Check that this is an embedding model.",
   embedding_dimension_mismatch: "The model returned vectors of another size than the output dimensions set here.",
   embedding_dimension_unstable: "The model returned vectors of different sizes from one request to the next.",
   parameter_not_supported_by_route: "This provider does not take the output dimensions setting. Clear it and validate again.",
   token_limits_required:
-    "The model answered, but MemForge has no token limits for it. Enter its context window and maximum output, then validate again.",
+    "The model answered, but Apive has no token limits for it. Enter its context window and maximum output, then validate again.",
   credential_unavailable: "The saved API key is not available to the server. Enter it again.",
   api_key_origin_changed: "The saved API key belongs to another endpoint. Enter the API key for this one.",
   not_configured: "The model settings are incomplete.",
@@ -62,7 +62,7 @@ function failureReasonOf(binding: ModelBinding): string {
     return `The server reads the API key of this model from ${KEY_VARIABLES[binding.kind]}, which is not set.`;
   }
   if (errorCode === "token_limits_required" && binding.config_source === "deployment") {
-    return "The model answered, but MemForge has no token limits for it. Set MEMFORGE_LLM_MAX_INPUT_TOKENS, MEMFORGE_LLM_CONTEXT_WINDOW_TOKENS and MEMFORGE_LLM_MAX_OUTPUT_TOKENS on the server.";
+    return "The model answered, but Apive has no token limits for it. Set APIVE_LLM_MAX_INPUT_TOKENS, APIVE_LLM_CONTEXT_WINDOW_TOKENS and APIVE_LLM_MAX_OUTPUT_TOKENS on the server.";
   }
   return failureReason(errorCode);
 }
@@ -108,7 +108,7 @@ const NEVER_VALIDATED: Record<"active" | "candidate", StatusSummary> = {
   active: {
     tone: "warn",
     headline: "Not validated yet.",
-    detail: "MemForge uses this model as it is, and validates it in the background after the server starts.",
+    detail: "Apive uses this model as it is, and validates it in the background after the server starts.",
   },
   candidate: { tone: "warn", headline: "Saved, but not validated yet.", detail: null },
 };
@@ -126,7 +126,7 @@ export function validationSummary(binding: ModelBinding, role: "active" | "candi
     return {
       tone: "warn",
       headline: `One more step: ${binding.config_source === "deployment" ? "set" : "enter"} the token limits.`,
-      detail: role === "active" ? `${reason} MemForge keeps using this model.` : reason,
+      detail: role === "active" ? `${reason} Apive keeps using this model.` : reason,
     };
   }
   if (!validation.passed) {
@@ -134,7 +134,7 @@ export function validationSummary(binding: ModelBinding, role: "active" | "candi
     return {
       tone: "danger",
       headline: `Validation failed ${when}.`,
-      detail: role === "active" ? `${reason} MemForge keeps using this model.` : reason,
+      detail: role === "active" ? `${reason} Apive keeps using this model.` : reason,
     };
   }
   if (!validation.current || binding.state !== "ready") {
@@ -151,7 +151,7 @@ export function validationSummary(binding: ModelBinding, role: "active" | "candi
 export function validationNotes(kind: ModelKind, validation: ModelValidation | null): string[] {
   if (validation === null || !validation.passed || kind !== "generation") return [];
   return validationFacts(validation).schema_fallback === true
-    ? ["The model does not accept a JSON schema, so MemForge asks it for JSON as text and checks the answer itself."]
+    ? ["The model does not accept a JSON schema, so Apive asks it for JSON as text and checks the answer itself."]
     : [];
 }
 

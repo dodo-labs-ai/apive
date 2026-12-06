@@ -7,32 +7,32 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
-from memforge.config import AppConfig
-from memforge.llm import decision_model
-from memforge.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, decision_task_model
-from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
-from memforge.memory import engine
-from memforge.memory.memory_relation import (
+from apive.config import AppConfig
+from apive.llm import decision_model
+from apive.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, decision_task_model
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.memory import engine
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MEMORY_RELATION_TASK,
     StructuredMemoryRelationClassifier,
 )
-from memforge.memory.entity_resolver import (
+from apive.memory.entity_resolver import (
     ENTITY_ADJUDICATION_CONTRACT,
     ENTITY_ADJUDICATION_TASK,
     EntityResolutionContext,
     EntityResolver,
 )
-from memforge.memory.engine import _lifecycle_decision_task_models, _source_lifecycle_operation_input_hash
-from memforge.models import Entity
-from memforge.memory.refinement_verification import REFINEMENT_VERIFICATION_TASK
-from memforge.memory.relation_classifier import (
+from apive.memory.engine import _lifecycle_decision_task_models, _source_lifecycle_operation_input_hash
+from apive.models import Entity
+from apive.memory.refinement_verification import REFINEMENT_VERIFICATION_TASK
+from apive.memory.relation_classifier import (
     MEMORY_PAIR_REVIEW_CONTRACT,
     PAIR_REVIEW_TASK,
     StructuredMemoryPairClassifier,
 )
-from memforge.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, CHANGE_IMPACT_TASK, RevisionWorkExecutor
-from memforge.runtime import DefaultRuntimeProvider, resolve_models
+from apive.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, CHANGE_IMPACT_TASK, RevisionWorkExecutor
+from apive.runtime import DefaultRuntimeProvider, resolve_models
 from tests.test_change_impact import ImpactClient, cohort, impact_works
 from tests.test_memory_relation_classifier import _Client as RelationClient
 from tests.test_memory_relation_classifier import _pairs
@@ -99,10 +99,10 @@ def test_a_client_that_names_no_decision_model_keeps_the_callers_model(monkeypat
 
 
 def test_decision_model_setting_is_empty_by_default_and_read_from_the_environment(monkeypatch) -> None:
-    monkeypatch.delenv("MEMFORGE_DECISION_MODEL", raising=False)
+    monkeypatch.delenv("APIVE_DECISION_MODEL", raising=False)
     assert AppConfig().llm.decision_model == ""
 
-    monkeypatch.setenv("MEMFORGE_DECISION_MODEL", DECISION_MODEL)
+    monkeypatch.setenv("APIVE_DECISION_MODEL", DECISION_MODEL)
     assert AppConfig().llm.decision_model == DECISION_MODEL
 
 
@@ -112,14 +112,14 @@ class _NoStoredBindings:
 
 
 def _generation_environment(monkeypatch, model: str) -> None:
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_MODEL", model)
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_BASE_URL", "")
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_API_KEY", "fixture-key")
+    monkeypatch.setenv("APIVE_ENRICHMENT_MODEL", model)
+    monkeypatch.setenv("APIVE_ENRICHMENT_BASE_URL", "")
+    monkeypatch.setenv("APIVE_ENRICHMENT_API_KEY", "fixture-key")
 
 
 @pytest.mark.asyncio
 async def test_the_decision_model_comes_from_the_environment_and_shares_the_generation_route(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_DECISION_MODEL", DECISION_MODEL)
+    monkeypatch.setenv("APIVE_DECISION_MODEL", DECISION_MODEL)
     _generation_environment(monkeypatch, MAIN_MODEL)
 
     models = await resolve_models(_NoStoredBindings(), AppConfig())
@@ -133,7 +133,7 @@ async def test_the_decision_model_comes_from_the_environment_and_shares_the_gene
 
 @pytest.mark.asyncio
 async def test_the_decision_model_is_a_model_id_of_the_generation_provider(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_DECISION_MODEL", "claude-haiku")
+    monkeypatch.setenv("APIVE_DECISION_MODEL", "claude-haiku")
     _generation_environment(monkeypatch, "claude-sonnet")
 
     models = await resolve_models(_NoStoredBindings(), AppConfig())
@@ -155,7 +155,7 @@ async def test_the_decision_model_is_a_model_id_of_the_generation_provider(monke
 async def test_a_decision_model_written_as_a_route_of_the_generation_provider_is_that_route(
     monkeypatch, generation_model, decision_setting, decision_route
 ) -> None:
-    monkeypatch.setenv("MEMFORGE_DECISION_MODEL", decision_setting)
+    monkeypatch.setenv("APIVE_DECISION_MODEL", decision_setting)
     _generation_environment(monkeypatch, generation_model)
 
     models = await resolve_models(_NoStoredBindings(), AppConfig())
@@ -168,7 +168,7 @@ async def test_a_decision_model_written_as_a_route_of_the_generation_provider_is
 
 @pytest.mark.asyncio
 async def test_a_decision_model_the_generation_provider_cannot_route_is_left_out(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_DECISION_MODEL", "not-a-route")
+    monkeypatch.setenv("APIVE_DECISION_MODEL", "not-a-route")
     _generation_environment(monkeypatch, MAIN_MODEL)
 
     models = await resolve_models(_NoStoredBindings(), AppConfig())
@@ -178,7 +178,7 @@ async def test_a_decision_model_the_generation_provider_cannot_route_is_left_out
 
 @pytest.mark.asyncio
 async def test_unset_decision_model_builds_a_client_that_runs_every_task_on_the_main_model(monkeypatch) -> None:
-    monkeypatch.delenv("MEMFORGE_DECISION_MODEL", raising=False)
+    monkeypatch.delenv("APIVE_DECISION_MODEL", raising=False)
     _generation_environment(monkeypatch, MAIN_MODEL)
 
     models = await resolve_models(_NoStoredBindings(), AppConfig())
@@ -360,7 +360,7 @@ def test_decision_model_capacity_resolves_for_its_own_route(monkeypatch) -> None
         MAIN_MODEL: {"max_input_tokens": 200_000, "max_output_tokens": 64_000},
         DECISION_MODEL: {"max_input_tokens": 100_000, "max_output_tokens": 8_000},
     }
-    monkeypatch.setattr("memforge.llm.request_budget.litellm.get_model_info", lambda model: capacities[model])
+    monkeypatch.setattr("apive.llm.request_budget.litellm.get_model_info", lambda model: capacities[model])
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model=MAIN_MODEL, base_url=None, api_key=None, timeout_s=1.0, decision_model=DECISION_MODEL,
     ))
@@ -393,8 +393,8 @@ async def test_decision_model_calls_use_their_own_schema_transport_and_report_th
         calls.append(kwargs)
         return _Completion('{"decisions":[]}')
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", fake_acompletion)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_kwargs: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: False)
     telemetry = []
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(

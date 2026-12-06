@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.conversations.coverage import JUST_AFTER, VISIBILITY_MARGIN
-from memforge.conversations.layer import ConversationLayer, ConversationSelection, retention_cutoff
-from memforge.conversations.manifest import (
+from apive.conversations.coverage import JUST_AFTER, VISIBILITY_MARGIN
+from apive.conversations.layer import ConversationLayer, ConversationSelection, retention_cutoff
+from apive.conversations.manifest import (
     CollectionManifest,
     ConversationEvidence,
     ManifestMessage,
@@ -18,8 +18,8 @@ from memforge.conversations.manifest import (
     request_from_payload,
     request_to_payload,
 )
-from memforge.conversations.membership import units_to_read
-from memforge.conversations.port import (
+from apive.conversations.membership import units_to_read
+from apive.conversations.port import (
     ConversationAccess,
     ConversationLabel,
     ConversationRef,
@@ -28,10 +28,10 @@ from memforge.conversations.port import (
     PollOutcome,
     ThreadingModel,
 )
-from memforge.conversations.records import MessageIdentity, record_revision
-from memforge.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
-from memforge.conversations.units import Member, Span, StoredUnit, UnitKind, UnitRef
-from memforge.source_projection import UnitRemovalReason
+from apive.conversations.records import MessageIdentity, record_revision
+from apive.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
+from apive.conversations.units import Member, Span, StoredUnit, UnitKind, UnitRef
+from apive.source_projection import UnitRemovalReason
 from tests import conversation_attempts_fixture as attempts
 
 SOURCE = "src-chat"

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from memforge.memory.audit import AuditContext
-from memforge.memory.lifecycle_plan import LifecycleVectorDeliveryResult, LifecycleVectorDeliveryState
-from memforge.source_activity import SourceActivityLease
-from memforge.storage.database import Database
+from apive.memory.audit import AuditContext
+from apive.memory.lifecycle_plan import LifecycleVectorDeliveryResult, LifecycleVectorDeliveryState
+from apive.source_activity import SourceActivityLease
+from apive.storage.database import Database
 
 
 class OrchestratorMemoryStore:
     """The memory-store operations the sync orchestrator calls, against the relational store only.
 
-    Each method has the signature of ``memforge.memory.store.MemoryStore``. A
+    Each method has the signature of ``apive.memory.store.MemoryStore``. A
     test that inspects search or vector state uses a real ``MemoryStore``.
     """
 

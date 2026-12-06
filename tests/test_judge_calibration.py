@@ -8,15 +8,15 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from memforge.evals.expectation_judge import ExpectationJudgeSpec, ExpectationVerdict
-from memforge.evals import offline_runtime
-from memforge.evals.judge_calibration import (
+from apive.evals.expectation_judge import ExpectationJudgeSpec, ExpectationVerdict
+from apive.evals import offline_runtime
+from apive.evals.judge_calibration import (
     CALIBRATION_SPLITS,
     calibrate,
     load_calibration,
     render_calibration_markdown,
 )
-from memforge.main import cli
+from apive.main import cli
 
 CALIBRATION = Path(__file__).resolve().parents[1] / "evals" / "quality" / "judge-calibration"
 SPEC = ExpectationJudgeSpec(provider="openai_compatible", model="openai/gpt-6-luna")
@@ -121,7 +121,7 @@ def test_the_command_judges_the_chosen_split_with_the_configured_judge(tmp_path,
     _write(tmp_path, "ack-test", _case())
     _write(tmp_path, "ack-dev", _case(split="dev", document="escalation"))
     for name in ("PROVIDER", "MODEL", "ENDPOINT", "API_KEY"):
-        monkeypatch.delenv(f"MEMFORGE_AGENT_EVALUATION_JUDGE_{name}", raising=False)
+        monkeypatch.delenv(f"APIVE_AGENT_EVALUATION_JUDGE_{name}", raising=False)
 
     unconfigured = CliRunner().invoke(cli, ["eval", "judge-calibrate", "--dir", str(tmp_path)])
 

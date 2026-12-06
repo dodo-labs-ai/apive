@@ -8,12 +8,12 @@ import subprocess
 from click.testing import CliRunner
 import pytest
 
-import memforge.main as main
-import memforge.local_agent.service as daemon_service_module
-from memforge.local_agent import device_identity
-from memforge.local_agent.device_identity import DeviceIdentityStore
-from memforge.api_target import build_target
-from memforge.local_agent.service import (
+import apive.main as main
+import apive.local_agent.service as daemon_service_module
+from apive.local_agent import device_identity
+from apive.local_agent.device_identity import DeviceIdentityStore
+from apive.api_target import build_target
+from apive.local_agent.service import (
     KEYRING_SERVICE,
     DaemonCredentialStore,
     DaemonLaunchSpec,
@@ -24,7 +24,7 @@ from memforge.local_agent.service import (
     SystemdUserService,
     service_adapter,
 )
-from memforge.main import cli
+from apive.main import cli
 
 
 @pytest.fixture(autouse=True)
@@ -156,7 +156,7 @@ def test_daemon_credentials_keep_token_out_of_config(tmp_path):
     store = DaemonCredentialStore(config_path, keyring_store=keyring)
 
     target = store.save(
-        api_url="https://memforge.example/",
+        api_url="https://apive.example/",
         api_token="secret-token",
         edition="cloud",
     )
@@ -164,7 +164,7 @@ def test_daemon_credentials_keep_token_out_of_config(tmp_path):
     saved = config_path.read_text(encoding="utf-8")
     assert "secret-token" not in saved
     assert json.loads(saved) == {
-        "api_url": "https://memforge.example",
+        "api_url": "https://apive.example",
         "edition": "cloud",
         "keyring_account": target.keyring_account,
         "version": 1,
@@ -172,9 +172,9 @@ def test_daemon_credentials_keep_token_out_of_config(tmp_path):
     assert config_path.stat().st_mode & 0o777 == 0o600
     assert keyring.values[(KEYRING_SERVICE, target.keyring_account)] == "secret-token"
     assert store.environment() == {
-        "MEMFORGE_API_URL": "https://memforge.example",
-        "MEMFORGE_EDITION": "cloud",
-        "MEMFORGE_API_TOKEN": "secret-token",
+        "APIVE_API_URL": "https://apive.example",
+        "APIVE_EDITION": "cloud",
+        "APIVE_API_TOKEN": "secret-token",
     }
 
     store.delete()
@@ -230,14 +230,14 @@ def test_failed_service_replacement_restores_previous_credential(tmp_path):
 
     with pytest.raises(DaemonServiceError, match="replacement failed: install failed"):
         manager.install(
-            executable="/opt/memforge/bin/memforge",
+            executable="/opt/apive/bin/apive",
             api_url="https://new.example",
             api_token="new-token",
         )
 
     assert store.environment() == {
-        "MEMFORGE_API_URL": "https://old.example",
-        "MEMFORGE_API_TOKEN": "old-token",
+        "APIVE_API_URL": "https://old.example",
+        "APIVE_API_TOKEN": "old-token",
     }
     assert "new-token" not in keyring.values.values()
 
@@ -270,7 +270,7 @@ def test_failed_service_replacement_reports_keyring_rollback_failure(tmp_path):
 
     with pytest.raises(DaemonServiceError, match="rollback failed.*keyring"):
         manager.install(
-            executable="/opt/memforge/bin/memforge",
+            executable="/opt/apive/bin/apive",
             api_url="https://new.example",
             api_token="new-token",
         )
@@ -291,13 +291,13 @@ def test_launchd_adapter_installs_login_service_without_shell_or_secrets(monkeyp
 
     adapter.apply(
         DaemonLaunchSpec.for_executable(
-            "/Users/test/.local/bin/memforge",
+            "/Users/test/.local/bin/apive",
             inherited_path=os.environ["PATH"],
         )
     )
 
     payload = plistlib.loads(adapter.unit_path.read_bytes())
-    assert payload["ProgramArguments"] == ["/Users/test/.local/bin/memforge", "daemon", "_run"]
+    assert payload["ProgramArguments"] == ["/Users/test/.local/bin/apive", "daemon", "_run"]
     assert payload["RunAtLoad"] is True
     assert payload["KeepAlive"] is True
     assert payload["EnvironmentVariables"]["PATH"].split(":") == [
@@ -309,7 +309,7 @@ def test_launchd_adapter_installs_login_service_without_shell_or_secrets(monkeyp
         "/usr/sbin",
         "/sbin",
     ]
-    assert "MEMFORGE_API_TOKEN" not in payload["EnvironmentVariables"]
+    assert "APIVE_API_TOKEN" not in payload["EnvironmentVariables"]
     assert adapter.unit_path.stat().st_mode & 0o777 == 0o600
     assert paths.stdout_log.stat().st_mode & 0o777 == 0o600
     assert paths.stderr_log.stat().st_mode & 0o777 == 0o600
@@ -327,7 +327,7 @@ def test_launchd_adapter_installs_login_service_without_shell_or_secrets(monkeyp
     adapter.restart()
     adapter.uninstall()
 
-    assert ["launchctl", "kickstart", "-k", "gui/501/com.memforge.local-daemon"] in runner.commands
+    assert ["launchctl", "kickstart", "-k", "gui/501/com.apive.local-daemon"] in runner.commands
     assert not adapter.unit_path.exists()
 
 
@@ -344,7 +344,7 @@ def test_launchd_adapter_restores_previous_service_when_replacement_fails(tmp_pa
             credentials=DaemonCredentialStore(tmp_path / "daemon-service.json", keyring_store=FakeKeyring()),
         )
         manager.install(
-            executable="/Users/test/.local/bin/memforge",
+            executable="/Users/test/.local/bin/apive",
             api_url="http://127.0.0.1:8765",
             api_token=None,
         )
@@ -360,7 +360,7 @@ def test_launchd_adapter_waits_until_bootout_removes_the_previous_label(tmp_path
     adapter.unit_path.parent.mkdir(parents=True)
     adapter.unit_path.write_bytes(b"previous plist")
 
-    adapter.apply(DaemonLaunchSpec.for_executable("/Users/test/.local/bin/memforge"))
+    adapter.apply(DaemonLaunchSpec.for_executable("/Users/test/.local/bin/apive"))
 
     assert runner.removal_checks == 2
     assert runner.loaded is True
@@ -395,7 +395,7 @@ def test_launchd_adapter_reports_failed_rollback(tmp_path):
             credentials=DaemonCredentialStore(tmp_path / "daemon-service.json", keyring_store=FakeKeyring()),
         )
         manager.install(
-            executable="/Users/test/.local/bin/memforge",
+            executable="/Users/test/.local/bin/apive",
             api_url="http://127.0.0.1:8765",
             api_token=None,
         )
@@ -414,18 +414,18 @@ def test_verified_replacement_receipt_restores_previous_service_and_credential(t
     manager = DaemonServiceManager(adapter=adapter, credentials=credentials)
 
     replacement = manager.replace(
-        executable="/Users/test/.local/bin/memforge",
+        executable="/Users/test/.local/bin/apive",
         api_url="https://new.example",
         api_token="new-token",
     )
-    assert credentials.environment()["MEMFORGE_API_TOKEN"] == "new-token"
+    assert credentials.environment()["APIVE_API_TOKEN"] == "new-token"
     assert adapter.unit_path.read_bytes() != b"previous plist"
 
     replacement.rollback()
 
     assert credentials.environment() == {
-        "MEMFORGE_API_URL": "https://old.example",
-        "MEMFORGE_API_TOKEN": "old-token",
+        "APIVE_API_URL": "https://old.example",
+        "APIVE_API_TOKEN": "old-token",
     }
     assert adapter.unit_path.read_bytes() == b"previous plist"
     assert runner.loaded is True
@@ -458,12 +458,12 @@ def test_install_rolls_back_when_old_keyring_credential_cannot_be_committed(tmp_
 
     with pytest.raises(DaemonServiceError, match="commit failed.*keyring"):
         manager.install(
-            executable="/Users/test/.local/bin/memforge",
+            executable="/Users/test/.local/bin/apive",
             api_url="https://new.example",
             api_token="new-token",
         )
 
-    assert credentials.environment()["MEMFORGE_API_TOKEN"] == "old-token"
+    assert credentials.environment()["APIVE_API_TOKEN"] == "old-token"
     assert adapter.unit_path.read_bytes() == b"previous plist"
     assert runner.loaded is True
     assert "new-token" not in keyring.values.values()
@@ -474,15 +474,15 @@ def test_systemd_adapter_installs_and_enables_user_service(tmp_path):
     paths = DaemonServicePaths.for_home(tmp_path)
     adapter = SystemdUserService(home=tmp_path, paths=paths, runner=runner)
 
-    adapter.apply(DaemonLaunchSpec.for_executable("/home/test/.local/bin/memforge", inherited_path="/usr/bin:/bin"))
+    adapter.apply(DaemonLaunchSpec.for_executable("/home/test/.local/bin/apive", inherited_path="/usr/bin:/bin"))
 
     unit = adapter.unit_path.read_text(encoding="utf-8")
-    assert 'ExecStart="/home/test/.local/bin/memforge" "daemon" "_run"' in unit
+    assert 'ExecStart="/home/test/.local/bin/apive" "daemon" "_run"' in unit
     assert "Restart=on-failure" in unit
     assert 'Environment="PATH=/home/test/.local/bin:/usr/bin:/bin:/usr/local/bin:/usr/sbin:/sbin"' in unit
-    assert "MEMFORGE_API_TOKEN" not in unit
-    assert ["systemctl", "--user", "enable", "memforge-local-daemon.service"] in runner.commands
-    assert ["systemctl", "--user", "start", "memforge-local-daemon.service"] in runner.commands
+    assert "APIVE_API_TOKEN" not in unit
+    assert ["systemctl", "--user", "enable", "apive-local-daemon.service"] in runner.commands
+    assert ["systemctl", "--user", "start", "apive-local-daemon.service"] in runner.commands
     assert adapter.status()["running"] is True
 
     adapter.stop()
@@ -501,9 +501,9 @@ def test_systemd_adapter_restarts_an_active_service_after_replacement(tmp_path):
     paths = DaemonServicePaths.for_home(tmp_path)
     adapter = SystemdUserService(home=tmp_path, paths=paths, runner=runner)
 
-    adapter.apply(DaemonLaunchSpec.for_executable("/home/test/.local/bin/memforge", inherited_path="/usr/bin:/bin"))
+    adapter.apply(DaemonLaunchSpec.for_executable("/home/test/.local/bin/apive", inherited_path="/usr/bin:/bin"))
 
-    assert ["systemctl", "--user", "restart", "memforge-local-daemon.service"] in runner.commands
+    assert ["systemctl", "--user", "restart", "apive-local-daemon.service"] in runner.commands
 
 
 def test_systemd_adapter_reports_failed_rollback(tmp_path):
@@ -535,7 +535,7 @@ def test_systemd_adapter_reports_failed_rollback(tmp_path):
 
     with pytest.raises(DaemonServiceError, match="rollback.*old reload failed"):
         manager.install(
-            executable="/home/test/.local/bin/memforge",
+            executable="/home/test/.local/bin/apive",
             api_url="http://127.0.0.1:8765",
             api_token=None,
         )
@@ -543,15 +543,15 @@ def test_systemd_adapter_reports_failed_rollback(tmp_path):
 
 def test_systemd_unit_quotes_arguments_and_escapes_specifiers():
     launch = DaemonLaunchSpec.for_executable(
-        "/home/test user/100%/memforge",
+        "/home/test user/100%/apive",
         inherited_path="/usr/bin:/bin",
     )
     unit = SystemdUserService._unit(launch)
 
-    assert 'ExecStart="/home/test user/100%%/memforge" "daemon" "_run"' in unit
+    assert 'ExecStart="/home/test user/100%%/apive" "daemon" "_run"' in unit
 
     with pytest.raises(DaemonServiceError, match="control characters"):
-        DaemonLaunchSpec.for_executable("/home/test\nuser/memforge", inherited_path="/usr/bin:/bin")
+        DaemonLaunchSpec.for_executable("/home/test\nuser/apive", inherited_path="/usr/bin:/bin")
 
 
 class FakeReplacement:
@@ -617,9 +617,9 @@ class FakeServiceManager:
 
     def environment(self):
         return {
-            "MEMFORGE_API_URL": "https://stored.example",
-            "MEMFORGE_EDITION": "cloud",
-            "MEMFORGE_API_TOKEN": "stored-token",
+            "APIVE_API_URL": "https://stored.example",
+            "APIVE_EDITION": "cloud",
+            "APIVE_API_TOKEN": "stored-token",
         }
 
     def logs(self, *, lines: int, follow: bool):
@@ -630,22 +630,22 @@ class FakeServiceManager:
 def test_daemon_cli_installs_active_cloud_target(monkeypatch, tmp_path):
     manager = FakeServiceManager()
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
 
     result = CliRunner().invoke(
         cli,
         ["daemon", "install"],
         env={
-            "MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml"),
-            "MEMFORGE_API_URL": "https://cloud.example",
-            "MEMFORGE_API_TOKEN": "cloud-token",
+            "APIVE_CLI_CONFIG": str(tmp_path / "cli.toml"),
+            "APIVE_API_URL": "https://cloud.example",
+            "APIVE_API_TOKEN": "cloud-token",
         },
     )
 
     assert result.exit_code == 0, result.output
     assert manager.installs == [
         {
-            "executable": "/opt/memforge/bin/memforge",
+            "executable": "/opt/apive/bin/apive",
             "api_url": "https://cloud.example",
             "api_token": "cloud-token",
         }
@@ -667,16 +667,16 @@ def test_daemon_install_refuses_to_compete_with_unmanaged_runner(monkeypatch, tm
         cli,
         ["daemon", "install"],
         env={
-            "MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml"),
-            "MEMFORGE_LOCAL_AGENT_STATE": str(state_path),
-            "MEMFORGE_LOCAL_AGENT_LOCK": str(tmp_path / "daemon.lock"),
-            "MEMFORGE_API_URL": "https://cloud.example.com",
-            "MEMFORGE_API_TOKEN": "cloud-token",
+            "APIVE_CLI_CONFIG": str(tmp_path / "cli.toml"),
+            "APIVE_LOCAL_AGENT_STATE": str(state_path),
+            "APIVE_LOCAL_AGENT_LOCK": str(tmp_path / "daemon.lock"),
+            "APIVE_API_URL": "https://cloud.example.com",
+            "APIVE_API_TOKEN": "cloud-token",
         },
     )
 
     assert result.exit_code == 1
-    assert "foreground or unmanaged MemForge daemon is already running" in result.output
+    assert "foreground or unmanaged Apive daemon is already running" in result.output
     assert manager.installs == []
 
 
@@ -685,12 +685,12 @@ def test_active_target_reuses_exact_daemon_keyring_credential(monkeypatch, tmp_p
     config_path.write_text(
         'active = "dev"\n\n[targets.dev]\n'
         'api_url = "https://cloud.example.com"\n'
-        'token_env = "MEMFORGE_API_TOKEN"\n',
+        'token_env = "APIVE_API_TOKEN"\n',
         encoding="utf-8",
     )
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(config_path))
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(config_path))
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
     monkeypatch.setattr(
         main,
         "_daemon_keyring_api_token",
@@ -713,8 +713,8 @@ def test_daemon_service_run_loads_stored_environment(monkeypatch, tmp_path):
         lambda ctx, **kwargs: received.update(
             {
                 **kwargs,
-                "api_url": os.environ.get("MEMFORGE_API_URL"),
-                "api_token": os.environ.get("MEMFORGE_API_TOKEN"),
+                "api_url": os.environ.get("APIVE_API_URL"),
+                "api_token": os.environ.get("APIVE_API_TOKEN"),
             }
         ),
     )
@@ -722,7 +722,7 @@ def test_daemon_service_run_loads_stored_environment(monkeypatch, tmp_path):
     result = CliRunner().invoke(
         cli,
         ["daemon", "_run"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 0, result.output
@@ -760,7 +760,7 @@ def _this_device_status(status: str, last_seen_at: str | None, *, others: tuple[
 def test_setup_names_this_device_and_waits_for_its_own_report(monkeypatch, tmp_path):
     manager = FakeServiceManager()
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
     other = {
         "device_id": "dev-desktop",
         "name": "Desktop",
@@ -791,7 +791,7 @@ def test_setup_names_this_device_and_waits_for_its_own_report(monkeypatch, tmp_p
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "http://127.0.0.1:8765", "--device-name", "Work laptop"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 0, result.output
@@ -808,10 +808,10 @@ def test_setup_names_this_device_and_waits_for_its_own_report(monkeypatch, tmp_p
 
 def test_setup_configures_target_installs_service_and_verifies_heartbeat(monkeypatch, tmp_path):
     manager = FakeServiceManager()
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
 
     class FakeToolClient:
         def __init__(self, **kwargs):
@@ -836,8 +836,8 @@ def test_setup_configures_target_installs_service_and_verifies_heartbeat(monkeyp
         ["setup", "--api-url", "https://cloud.example.com", "--target-name", "dev"],
         input="cloud-token\ncloud-token\n",
         env={
-            "MEMFORGE_CLI_CONFIG": str(config_path),
-            "MEMFORGE_API_URL": "https://wrong.example.com",
+            "APIVE_CLI_CONFIG": str(config_path),
+            "APIVE_API_URL": "https://wrong.example.com",
         },
     )
 
@@ -863,7 +863,7 @@ def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatc
 
     manager.replace = replace
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
 
     class FakeToolClient:
         def __init__(self, **kwargs):
@@ -885,7 +885,7 @@ def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatc
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "http://127.0.0.1:8765"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 0, result.output
@@ -894,10 +894,10 @@ def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatc
 
 def test_setup_guides_a_new_cloud_user_without_preconfigured_target(monkeypatch, tmp_path):
     manager = FakeServiceManager()
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
 
     class FakeToolClient:
         def __init__(self, **kwargs):
@@ -921,7 +921,7 @@ def test_setup_guides_a_new_cloud_user_without_preconfigured_target(monkeypatch,
         cli,
         ["setup"],
         input="https://memory.example.com\ncloud-token\ncloud-token\n",
-        env={"MEMFORGE_CLI_CONFIG": str(config_path)},
+        env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
     assert result.exit_code == 0, result.output
@@ -938,7 +938,7 @@ def test_setup_preserves_previous_target_when_health_validation_fails(monkeypatc
     original = (
         'active = "old"\n\n[targets.old]\n'
         'api_url = "https://old.example.com"\n'
-        'token_env = "MEMFORGE_API_TOKEN"\n'
+        'token_env = "APIVE_API_TOKEN"\n'
     )
     config_path.write_text(original, encoding="utf-8")
     manager = FakeServiceManager()
@@ -949,14 +949,14 @@ def test_setup_preserves_previous_target_when_health_validation_fails(monkeypatc
             pass
 
         def health(self):
-            return {"error": "MemForge API unavailable"}
+            return {"error": "Apive API unavailable"}
 
     monkeypatch.setattr(main, "ToolClient", UnhealthyToolClient)
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "https://new.example.com"],
         input="new-token\nnew-token\n",
-        env={"MEMFORGE_CLI_CONFIG": str(config_path)},
+        env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
     assert result.exit_code == 1
@@ -971,12 +971,12 @@ def test_setup_rolls_back_service_target_and_device_name_when_fresh_heartbeat_ne
     original = (
         'active = "old"\n\n[targets.old]\n'
         'api_url = "https://old.example.com"\n'
-        'token_env = "MEMFORGE_API_TOKEN"\n'
+        'token_env = "APIVE_API_TOKEN"\n'
     )
     config_path.write_text(original, encoding="utf-8")
     manager = FakeServiceManager()
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
     monkeypatch.setattr(
         main,
         "_wait_for_local_agent_online",
@@ -1002,7 +1002,7 @@ def test_setup_rolls_back_service_target_and_device_name_when_fresh_heartbeat_ne
         cli,
         ["setup", "--api-url", "https://new.example.com", "--device-name", "Desk"],
         input="new-token\nnew-token\n",
-        env={"MEMFORGE_CLI_CONFIG": str(config_path)},
+        env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
     assert result.exit_code == 1
@@ -1015,7 +1015,7 @@ def test_setup_rolls_back_service_target_and_device_name_when_fresh_heartbeat_ne
 def test_setup_rolls_back_service_when_target_commit_fails(monkeypatch, tmp_path):
     manager = FakeServiceManager()
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
     monkeypatch.setattr(
         main,
         "_wait_for_local_agent_online",
@@ -1045,7 +1045,7 @@ def test_setup_rolls_back_service_when_target_commit_fails(monkeypatch, tmp_path
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "http://127.0.0.1:8765"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 1
@@ -1059,13 +1059,13 @@ def test_setup_restores_cli_target_and_service_when_replacement_commit_fails(mon
     original = (
         'active = "old"\n\n[targets.old]\n'
         'api_url = "https://old.example.com"\n'
-        'token_env = "MEMFORGE_API_TOKEN"\n'
+        'token_env = "APIVE_API_TOKEN"\n'
     )
     config_path.write_text(original, encoding="utf-8")
     manager = FakeServiceManager()
     manager.fail_commit = True
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
-    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/memforge/bin/memforge")
+    monkeypatch.setattr(main, "_current_cli_executable", lambda: "/opt/apive/bin/apive")
     monkeypatch.setattr(
         main,
         "_wait_for_local_agent_online",
@@ -1091,7 +1091,7 @@ def test_setup_restores_cli_target_and_service_when_replacement_commit_fails(mon
         cli,
         ["setup", "--api-url", "https://new.example.com"],
         input="new-token\nnew-token\n",
-        env={"MEMFORGE_CLI_CONFIG": str(config_path)},
+        env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
     assert result.exit_code == 1
@@ -1132,7 +1132,7 @@ def test_daemon_status_uses_the_daemons_stored_target_for_server_connection(monk
     result = CliRunner().invoke(
         cli,
         ["daemon", "status"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 0, result.output
@@ -1166,14 +1166,14 @@ def test_daemon_check_exits_nonzero_when_server_heartbeat_is_offline(monkeypatch
     result = CliRunner().invoke(
         cli,
         ["daemon", "check"],
-        env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
     )
 
     assert result.exit_code == 1
     payload = json.loads(result.output)
     assert payload["status"] == "unhealthy"
     assert payload["connection"]["status"] == "offline"
-    assert payload["error"] == "MemForge daemon health check failed."
+    assert payload["error"] == "Apive daemon health check failed."
 
 
 def test_daemon_help_exposes_user_service_lifecycle():

@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.source_types import registered_source_types
+from apive.source_types import registered_source_types
 
 from tests.test_source_authority_api import _app, _connect_database
 

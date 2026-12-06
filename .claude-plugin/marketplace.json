@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "memforge",
-  "description": "MemForge plugin marketplace for agent memory integrations.",
+  "name": "apive",
+  "description": "Apive plugin marketplace for agent memory integrations.",
   "owner": {
-    "name": "MemForge Team"
+    "name": "Apive Team"
   },
   "plugins": [
     {
       "name": "memory",
-      "description": "MemForge MCP memory integration for Claude Code.",
-      "source": "./integrations/claude-code/memforge-memory",
+      "description": "Apive MCP memory integration for Claude Code.",
+      "source": "./integrations/claude-code/apive-memory",
       "category": "productivity"
     }
   ]

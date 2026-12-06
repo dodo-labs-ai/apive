@@ -1,12 +1,12 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from memforge.memory.lifecycle_plan import LifecycleReview, LifecycleReviewStatus
-from memforge.memory.review_decision import (
+from apive.memory.lifecycle_plan import LifecycleReview, LifecycleReviewStatus
+from apive.memory.review_decision import (
     lifecycle_review_decision_fingerprint,
     memory_review_decision_fingerprint,
 )
-from memforge.models import Memory, MemoryReview, content_hash
+from apive.models import Memory, MemoryReview, content_hash
 
 
 def test_memory_review_fingerprint_changes_with_pinned_participant_version() -> None:

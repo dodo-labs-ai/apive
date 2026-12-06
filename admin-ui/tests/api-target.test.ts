@@ -30,7 +30,7 @@ assert.equal(workspaceApi.current(), null);
 assert.equal(currentWorkspaceIsShared(), false, "the standalone workspace has one user");
 assert.equal(currentWorkspaceKey(), "/api/v1#local");
 
-const serverLocalAgentPrefix = readFileSync("../src/memforge/server/local_agent_host_api.py", "utf8").match(
+const serverLocalAgentPrefix = readFileSync("../src/apive/server/local_agent_host_api.py", "utf8").match(
   /LOCAL_AGENT_HOST_PREFIX\s*=\s*"([^"]+)"/,
 )?.[1];
 assert.equal(

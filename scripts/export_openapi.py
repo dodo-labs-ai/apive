@@ -9,8 +9,8 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
-from memforge.config import AppConfig
-from memforge.server.admin_api import create_admin_app
+from apive.config import AppConfig
+from apive.server.admin_api import create_admin_app
 
 
 # Routes that serve GET and HEAD share one operation id in FastAPI's document.

@@ -5,7 +5,7 @@ decode those before validation so a stringified container still parses.
 
 from tests.evidence_display_fixture import evidence_displays
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ProjectionFragmentMemoryCandidate,
     ProjectionFragmentMemoryExtractionResponse,
     RerankResponse,

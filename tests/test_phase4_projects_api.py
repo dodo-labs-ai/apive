@@ -18,15 +18,15 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import (
+from apive.config import AppConfig
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     UNSORTED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 
 def _config(tmp_path: Path) -> AppConfig:
@@ -46,7 +46,7 @@ def _workspace_role(request: Request) -> str:
 
 
 def _make_app(tmp_path: Path, **app_options):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "api.db"))
@@ -567,12 +567,12 @@ class _EmptyCollection:
 
 def test_project_routes_take_vector_adapter_from_runtime_provider(tmp_path, monkeypatch):
     """A runtime provider owns its vector backend; the admin routes never open Chroma."""
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
 
     async def refuse_chroma(*_args, **_kwargs):
         raise AssertionError("admin routes must not open Chroma for a runtime provider")
 
-    monkeypatch.setattr("memforge.retrieval.vector_index.open_vector_index", refuse_chroma)
+    monkeypatch.setattr("apive.retrieval.vector_index.open_vector_index", refuse_chroma)
     collection = _EmptyCollection()
 
     class ProviderOwnedVector:
@@ -620,7 +620,7 @@ def test_delete_unknown_project_returns_404(tmp_path):
 
 
 def test_derive_project_key_collapses_punctuation():
-    from memforge.server.admin_api import _derive_project_key
+    from apive.server.admin_api import _derive_project_key
 
     assert _derive_project_key("Pay & Risk") == "PAY_RISK"
     assert _derive_project_key("   ") == "PROJECT"
@@ -630,7 +630,7 @@ def test_derive_project_key_collapses_punctuation():
 def _local_markdown_source_payload(
     *,
     name: str = "Engineering Notes",
-    root: str = "/tmp/memforge-engineering-notes",
+    root: str = "/tmp/apive-engineering-notes",
     project_binding: dict | None = None,
 ) -> dict:
     payload = {
@@ -762,7 +762,7 @@ def test_rebucket_partial_vector_failure_rolls_back_already_applied():
     record this call already moved must be restored to its original
     metadata. The relational rebucket has not run yet, so a clean
     rollback returns the system to exactly the pre-call state."""
-    from memforge.memory.store import MemoryStore
+    from apive.memory.store import MemoryStore
 
     captured_upserts: list[tuple[str, str]] = []
 
@@ -846,7 +846,7 @@ def test_delete_orders_vector_before_relational_commit(tmp_path):
             )
             project_id = create.json()["id"]
 
-            from memforge.memory.store import MemoryStore
+            from apive.memory.store import MemoryStore
 
             original = MemoryStore.rebucket_project_memories
 
@@ -880,7 +880,7 @@ def test_resolved_projects_endpoint_groups_memories_by_resolved_key(tmp_path):
     `documents.space_or_project` view served by /projects."""
     from datetime import datetime, timezone
 
-    from memforge.models import DocumentRecord
+    from apive.models import DocumentRecord
 
     app, database = _make_app(tmp_path)
 

@@ -17,15 +17,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.local_agent.device_credentials import (
+from apive.local_agent.device_credentials import (
     DEVICE_CREDENTIALS_KEYRING_SERVICE,
     CredentialSite,
     DeviceCredentialStore,
     credential_site,
 )
-from memforge.local_agent.credential_check import SITE_TOKEN_RETRY_SECONDS, SiteTokenChecks
-from memforge.local_agent.device_report import SourceToken, declared_acquisition_contracts
-from memforge.local_agent.sealed_entry import (
+from apive.local_agent.credential_check import SITE_TOKEN_RETRY_SECONDS, SiteTokenChecks
+from apive.local_agent.device_report import SourceToken, declared_acquisition_contracts
+from apive.local_agent.sealed_entry import (
     CREDENTIAL_ENTRY_UNREADABLE,
     CREDENTIAL_KEY_EXPIRED,
     EntryBinding,
@@ -34,13 +34,13 @@ from memforge.local_agent.sealed_entry import (
     run_credential_store,
     seal,
 )
-from memforge.source_types.descriptor import SourceTypeDescriptor
-from memforge.storage.database import Database
+from apive.source_types.descriptor import SourceTypeDescriptor
+from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, device_report
 from tests.test_daemon_service import FakeKeyring
 from tests.test_device_sources import JIRA_COOKIE_CONFIG, JIRA_TOKEN_CONFIG, OWNER, PRINCIPAL_HEADER, _app, _source
 
-SERVER = "https://memforge.example.test"
+SERVER = "https://apive.example.test"
 WORKSPACE = "ws-a"
 NOW = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 JIRA_SITE = CredentialSite(source_type="jira", origin="https://jira.example.test")
@@ -178,7 +178,7 @@ def test_a_sites_token_refused_for_one_source_stays_refused_until_the_site_gets_
     assert logged == [
         "https://jira.example.test refused this device's jira token for Source src-b: "
         "The provider did not accept the credential: 403 Forbidden. "
-        "Enter a token for that Source in its Configure page in MemForge."
+        "Enter a token for that Source in its Configure page in Apive."
     ]
 
     # A new token for the site is checked again for every other Source.
@@ -539,7 +539,7 @@ def test_the_store_job_names_a_succeeded_recent_key_job_of_the_same_source_and_o
 
 
 def test_a_setup_job_is_leased_before_an_older_sync_job(database) -> None:
-    from memforge.local_agent.source_contract import LOCAL_AGENT_SYNC_OPERATIONS
+    from apive.local_agent.source_contract import LOCAL_AGENT_SYNC_OPERATIONS
 
     sync_operation = sorted(LOCAL_AGENT_SYNC_OPERATIONS - {"document_acquisition"})[0]
     for job_id, operation, created in [
@@ -582,7 +582,7 @@ def test_the_device_opens_the_admin_uis_known_answer_vector() -> None:
 
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from memforge.local_agent import sealed_entry
+    from apive.local_agent import sealed_entry
 
     device = ec.derive_private_key(0x1F2E3D4C5B6A79881F2E3D4C5B6A79881F2E3D4C5B6A79881F2E3D4C5B6A7988, ec.SECP256R1())
     binding = EntryBinding(
@@ -595,7 +595,7 @@ def test_the_device_opens_the_admin_uis_known_answer_vector() -> None:
     sealed = {
         "public_key": "BBYLBhUVnrvff9SxGU1CsphsayzMrXmVIbizJikrZBmzk6IOEkrSpW7Op0-NroTY2R0PWsSjPyISJtFoHNElUso",
         "iv": "AAECAwQFBgcICQoL",
-        "ciphertext": "ubSV4yPk6QmfBrUk9byBCJfQZqZvSPoRbydrkrrEiU0bR3-RPFI",
+        "ciphertext": "aU1e4ePPM44dFZKQWkGp-Etuyrc2L0HaHnQWw_HFHpghG6v2lLI",
     }
 
     assert sealed_entry._open(device, sealed, binding) == {"pat": "vector-token"}
@@ -606,10 +606,10 @@ def test_the_device_opens_the_admin_uis_known_answer_vector() -> None:
 def test_the_daemon_runs_both_entry_jobs_with_one_key_and_reports_results_their_models_describe(
     monkeypatch, tmp_path
 ) -> None:
-    from memforge import main
-    from memforge.local_agent import device_credentials as device_credentials_module
-    from memforge.local_agent import sealed_entry
-    from memforge.local_agent.setup_results import SETUP_RESULT_MODELS
+    from apive import main
+    from apive.local_agent import device_credentials as device_credentials_module
+    from apive.local_agent import sealed_entry
+    from apive.local_agent.setup_results import SETUP_RESULT_MODELS
     from tests.test_cli_agent_tools import _cloud_test_client
 
     client = _cloud_test_client()
@@ -618,7 +618,7 @@ def test_the_daemon_runs_both_entry_jobs_with_one_key_and_reports_results_their_
     )
     monkeypatch.setattr(sealed_entry, "DAEMON_ENTRY_KEYS", EntryKeys())
     monkeypatch.setattr(device_credentials_module, "device_credentials", lambda server: store)
-    monkeypatch.setattr("memforge.genes.gene_class", lambda source_type: lambda *, config, source_id: _Gene(config))
+    monkeypatch.setattr("apive.genes.gene_class", lambda source_type: lambda *, config, source_id: _Gene(config))
 
     def run(job_id, operation, payload):
         job = {"job_id": job_id, "workspace_id": WORKSPACE, "operation": operation, "payload": payload}
@@ -640,8 +640,8 @@ def test_a_sealed_token_entry_completes_while_the_daemon_holds_an_acquisition_op
 
     import threading
 
-    from memforge.local_agent.runner import LocalAgentRunner
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.runner import LocalAgentRunner
+    from apive.local_agent.state import LocalAgentStateStore
 
     _source(database, "src-device", executor="device")
     _source(database, "src-acquired", executor="device")

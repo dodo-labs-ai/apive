@@ -1,0 +1,4 @@
+interface:
+  display_name: "Apive Daemon Setup"
+  short_description: "Install and verify the local Apive daemon"
+  default_prompt: "Use $apive-daemon-setup to install and verify my local Apive daemon."

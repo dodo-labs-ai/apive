@@ -178,7 +178,7 @@ export function ReviewQueuePage() {
     <div className="space-y-6">
       <PageHeader
         title="Review queue"
-        description="Decisions MemForge could not make on its own. Open a review to compare the current and proposed memory, then choose what to keep."
+        description="Decisions Apive could not make on its own. Open a review to compare the current and proposed memory, then choose what to keep."
         actions={
           <Button variant="outline" onClick={() => void queue.refetch()} disabled={queue.isFetching}>
             <RefreshCw aria-hidden className={cn(queue.isFetching && "animate-spin")} />

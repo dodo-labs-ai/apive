@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from memforge.config import AppConfig
-from memforge.evals.expectation_judge import (
+from apive.config import AppConfig
+from apive.evals.expectation_judge import (
     EXPECTATION_CRITERION,
     CaseOutputView,
     ExpectationJudgeSpec,
@@ -25,7 +25,7 @@ from memforge.evals.expectation_judge import (
     majority,
     validate_expectations,
 )
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     EXPECTATION_REASON_LIMIT,
     AcceptedGroundTruthRevision,
     AgentEvaluationCaseKind,
@@ -34,15 +34,15 @@ from memforge.evals.offline_evaluation import (
     agent_evaluation_run_from_payload,
     agent_evaluation_run_to_payload,
 )
-from memforge.evals import offline_runtime
-from memforge.evals.offline_run import render_report_markdown
-from memforge.evals.offline_runtime import _expectation_judge, configured_expectation_judge
-from memforge.evals.source_unit_derivation_cases import DerivationCaseRequest, seed_source_unit_derivation_cases
-from memforge.llm.bindings import compile_binding
-from memforge.llm.providers import ModelConfigError
-from memforge.llm.structured import ExpectationJudgmentResponse, ExpectationJudgmentRow, StructuredLlmError
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
+from apive.evals import offline_runtime
+from apive.evals.offline_run import render_report_markdown
+from apive.evals.offline_runtime import _expectation_judge, configured_expectation_judge
+from apive.evals.source_unit_derivation_cases import DerivationCaseRequest, seed_source_unit_derivation_cases
+from apive.llm.bindings import compile_binding
+from apive.llm.providers import ModelConfigError
+from apive.llm.structured import ExpectationJudgmentResponse, ExpectationJudgmentRow, StructuredLlmError
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
 from tests.llm_fixture import FixtureBudgetClient
 from tests.test_derivation_quality_evaluation import ACTOR, CANDIDATE, DOC_ID, RUBRIC, _AnswerExecutor, _synced_document
 
@@ -341,9 +341,9 @@ async def test_admission_pins_the_configured_judge_and_refuses_an_unusable_one(d
         "cohort_id": seeded.cohort_id, "candidate_manifest": CANDIDATE,
         "evaluator_suite": "quick", "evaluator_version": "1",
     }
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
     config = AppConfig(base_dir=tmp_path / "api")
     config.sync.worker_enabled = False
 
@@ -351,7 +351,7 @@ async def test_admission_pins_the_configured_judge_and_refuses_an_unusable_one(d
         transport=httpx.ASGITransport(app=create_admin_app(db=db, config=config)), base_url="http://test",
     ) as client:
         admitted = await client.post("/api/v1/agent-evaluations/runs", json=request)
-        monkeypatch.delenv("MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY")
+        monkeypatch.delenv("APIVE_AGENT_EVALUATION_JUDGE_API_KEY")
         config.agent_evaluation.judge_api_key = ""
         refused = await client.post("/api/v1/agent-evaluations/runs", json=request)
 
@@ -419,37 +419,37 @@ def test_a_judged_summary_reports_quality_and_shows_replay_checks_only_when_one_
 
 
 def test_the_judge_is_test_configuration_compiled_through_the_provider_registry(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
 
     spec, binding = configured_expectation_judge(AppConfig())
 
     assert spec == SPEC
     assert (binding.provider, binding.route) == ("openrouter", "openrouter/anthropic/claude-haiku-5.5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "unregistered")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "unregistered")
     with pytest.raises(ModelConfigError):
         configured_expectation_judge(AppConfig())
-    monkeypatch.delenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL")
+    monkeypatch.delenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL")
     assert configured_expectation_judge(AppConfig()) is None
 
 
 def test_a_judge_whose_provider_reads_its_credentials_from_the_environment_takes_no_key(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "litellm")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "bedrock/anthropic.claude-haiku-5-5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "litellm")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "bedrock/anthropic.claude-haiku-5-5")
 
     with pytest.raises(ModelConfigError, match="expectation judge is not usable") as unkeyed:
         configured_expectation_judge(AppConfig())
     assert unkeyed.value.code == "credential_unavailable"
 
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", " environment ")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", " environment ")
     spec, binding = configured_expectation_judge(AppConfig())
 
     assert spec == ExpectationJudgeSpec(provider="litellm", model="bedrock/anthropic.claude-haiku-5-5")
     assert binding.auth_strategy == "environment"
     assert compile_binding(binding, None).api_key is None
 
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", "none")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", "none")
     with pytest.raises(ModelConfigError) as refused:
         configured_expectation_judge(AppConfig())
     assert refused.value.code == "auth_strategy_not_supported"
@@ -463,9 +463,9 @@ async def test_a_worker_judges_with_the_credentials_of_the_environment_when_the_
             built.append(models)
             return JudgeClient(respond=lambda _prompt: None)
 
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "litellm")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "bedrock/anthropic.claude-haiku-5-5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", "environment")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "litellm")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "bedrock/anthropic.claude-haiku-5-5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_AUTH_STRATEGY", "environment")
     spec = ExpectationJudgeSpec(provider="litellm", model="bedrock/anthropic.claude-haiku-5-5")
     run = agent_evaluation_run_from_payload({
         "run_id": "aer-1", "cohort_id": "aec-1", "candidate_manifest": {}, "candidate_manifest_hash": "h",
@@ -493,9 +493,9 @@ async def test_a_worker_judges_a_run_only_with_the_judge_it_pins_sized_by_its_li
 
     monkeypatch.setattr(offline_runtime, "listed_model", listed_model)
 
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
     pinned = agent_evaluation_run_from_payload({
         "run_id": "aer-1", "cohort_id": "aec-1", "candidate_manifest": {}, "candidate_manifest_hash": "h",
         "evaluator_suite": "quick", "evaluator_version": "1", "replicate_count": 1, "status": "running",
@@ -527,9 +527,9 @@ async def test_a_listing_the_binding_refuses_leaves_the_judge_sized_by_the_deplo
         return SimpleNamespace(context_window_tokens=-1, max_output_tokens=None, native_schema=None)
 
     monkeypatch.setattr(offline_runtime, "listed_model", listed_model)
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
-    monkeypatch.setenv("MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_PROVIDER", "openrouter")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_MODEL", "anthropic/claude-haiku-5.5")
+    monkeypatch.setenv("APIVE_AGENT_EVALUATION_JUDGE_API_KEY", "judge-key")
     run = agent_evaluation_run_from_payload({
         "run_id": "aer-1", "cohort_id": "aec-1", "candidate_manifest": {}, "candidate_manifest_hash": "h",
         "evaluator_suite": "quick", "evaluator_version": "1", "replicate_count": 1, "status": "running",

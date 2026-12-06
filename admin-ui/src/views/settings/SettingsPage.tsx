@@ -51,7 +51,7 @@ export function SettingsPage() {
 
   return (
     <div className="max-w-3xl space-y-4">
-      <PageHeader title="Settings" description="The models MemForge uses to write memories and to search them." />
+      <PageHeader title="Settings" description="The models Apive uses to write memories and to search them." />
 
       <AsyncBoundary
         isLoading={settingsQuery.isLoading}

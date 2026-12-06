@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
-from memforge.memory.health import MemoryIndexHealthChecker
-from memforge.retrieval.vector_metadata import embedding_vector_hash
-from memforge.models import Memory, content_hash
-from memforge.storage.database import Database
+from apive.memory.health import MemoryIndexHealthChecker
+from apive.retrieval.vector_metadata import embedding_vector_hash
+from apive.models import Memory, content_hash
+from apive.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
 
 
@@ -322,14 +322,14 @@ async def test_health_reports_confluence_document_missing_pdf_uri(db: Database):
 async def test_upgrade_rebuilds_fts_entities_written_with_extraction_spelling(tmp_path):
     database = Database(str(tmp_path / "earlier.db"))
     await database.connect()
-    memory = _memory("mem-extraction-spelling", "MemForge syncs Jira", "active")
+    memory = _memory("mem-extraction-spelling", "Apive syncs Jira", "active")
     await database.insert_memory(memory)
-    for canonical_name, display_name in (("memforge", "MemForge"), ("jira", "Jira")):
+    for canonical_name, display_name in (("apive", "Apive"), ("jira", "Jira")):
         entity_id = await database.upsert_entity(canonical_name, display_name)
         await database.link_memory_entity(memory.id, entity_id)
     await database.db.execute(
         "UPDATE memories_fts SET entities_text = ? WHERE memory_id = ?",
-        ("Jira MemForge", memory.id),
+        ("Jira Apive", memory.id),
     )
     await database.db.execute("DELETE FROM schema_migrations WHERE version = 115")
     await database.db.commit()

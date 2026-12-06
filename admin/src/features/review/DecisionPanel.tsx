@@ -65,7 +65,7 @@ export function DecisionPanel({ review, options, onReload }: DecisionPanelProps)
   return (
     <section aria-labelledby="review-decision-title" className="space-y-4 rounded-xl border bg-surface p-5">
       <h2 id="review-decision-title" className="text-base font-semibold text-foreground">
-        Choose what MemForge should do
+        Choose what Apive should do
       </h2>
 
       {viewOnly ? (

@@ -193,13 +193,13 @@ body.dark #stage { background: radial-gradient(1200px 520px at 50% 115%, #1b2233
 <div id="stage">
   <div class="cap" id="c-day"><em>Day one.</em> First ticket.</div>
   <div class="cap" id="c-hook">Your agent doesn't know what <em>your team knows</em>.</div>
-  <div class="cap" id="c-pay">With MemForge, it checks <em>team memory</em> first.</div>
+  <div class="cap" id="c-pay">With Apive, it checks <em>team memory</em> first.</div>
   <div class="cap" id="c-docs">Cited from <em>your docs</em>.</div>
   <div class="cap" id="c-change">Even what <em>changed last week</em>.</div>
   <div class="cap" id="c-sources">Connect your docs once. It syncs <em>on its own</em>.</div>
   <div class="cap" id="c-memory">When a doc changes, <em>memory follows</em>.</div>
 
-  <!-- Terminal: the hook (no memory) and the payoff (with MemForge) -->
+  <!-- Terminal: the hook (no memory) and the payoff (with Apive) -->
   <div class="window term" id="term">
     <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="ttitle">payments-api — claude</div></div>
     <div class="viewport"><div class="cam" id="tcam">
@@ -213,7 +213,7 @@ body.dark #stage { background: radial-gradient(1200px 520px at 50% 115%, #1b2233
     <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div></div>
     <div class="viewport"><div class="cam" id="acam">
       <div class="sidebar">
-        <div class="brand"><img src="/.github/assets/logo.svg" alt="">MemForge</div>
+        <div class="brand"><img src="/.github/assets/logo.svg" alt="">Apive</div>
         <div class="navsec">KNOWLEDGE</div>
         <div class="nav" id="nav-mem" data-i="brain">Memories</div>
         <div class="nav" data-i="tags">Entities</div>
@@ -232,7 +232,7 @@ body.dark #stage { background: radial-gradient(1200px 520px at 50% 115%, #1b2233
       <!-- Sources -->
       <div class="page" id="p-sources">
         <div style="display:flex;justify-content:space-between;align-items:flex-start">
-          <div><div class="h1">Sources</div><div class="desc">Sources are the places MemForge reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search.</div></div>
+          <div><div class="h1">Sources</div><div class="desc">Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search.</div></div>
           <div class="btn pri" id="btn-add"><span data-i="plus"></span>Add source</div>
         </div>
         <div class="toolbar">
@@ -308,10 +308,10 @@ body.dark #stage { background: radial-gradient(1200px 520px at 50% 115%, #1b2233
   </div>
 
   <div id="end">
-    <div class="logo"><img src="/.github/assets/logo.svg" alt="">MemForge</div>
+    <div class="logo"><img src="/.github/assets/logo.svg" alt="">Apive</div>
     <h2>Give every agent your team's<br>brain <em>on day one.</em></h2>
     <p>The open-source memory layer for AI agents. Runs on your machine.</p>
-    <div class="url"><b>★</b>github.com/dodo-labs-ai/mem-forge</div>
+    <div class="url"><b>★</b>github.com/dodo-labs-ai/apive</div>
   </div>
   <div id="veil"></div>
 </div>
@@ -421,7 +421,7 @@ function renderPay(t) {
   const sent = t >= 1.3;
   if (sent) h += `<div class="tuser">&gt; ${esc(QUESTION)}</div>\n`;
   const tool = (at, name, args, res) => (t < at ? "" :
-    `<div class="tline tool"><span class="dot ok">●</span><b>plugin:memory:memforge - ${name}</b> (MCP)<span class="tdim">(${esc(args)})</span></div>`
+    `<div class="tline tool"><span class="dot ok">●</span><b>plugin:memory:apive - ${name}</b> (MCP)<span class="tdim">(${esc(args)})</span></div>`
     + `<div class="tline tdim">  ⎿  ${esc(res)}</div>`);
   h += tool(1.6, "search", 'query: "customer charged twice"', "5 memories, 2 from this project");
   h += tool(2.1, "get_memory", 'memory_id: "mem-7c1e52a09b3f"', "convention · Support playbook");

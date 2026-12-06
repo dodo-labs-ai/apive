@@ -7,19 +7,19 @@ from weakref import WeakValueDictionary
 
 import pytest
 
-from memforge import runtime
-from memforge.genes import notion_gene
-from memforge.genes.notion_gene import NotionGene
-from memforge.pipeline.sync import SourceSyncMode
-from memforge.source_artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
-from memforge.source_projection import (
+from apive import runtime
+from apive.genes import notion_gene
+from apive.genes.notion_gene import NotionGene
+from apive.pipeline.sync import SourceSyncMode
+from apive.source_artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
+from apive.source_projection import (
     ProjectionCoverage,
     ProjectionScopeTransition,
     ProjectionScopeTransitionStatus,
     UnitRemovalReason,
 )
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.storage.database import Database
+from apive.source_projection_config import canonical_projection_scope
+from apive.storage.database import Database
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import TOKEN, NotionFake
 from tests.test_document_absence import Workspace
@@ -48,7 +48,7 @@ class _CommitRecordingEngine(_OrderRecordingMemoryEngine):
 
 @pytest.fixture
 async def workspace(tmp_path, monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
     database = Database(str(tmp_path / "notion.db"), document_store=StubDocumentStore())
     await database.connect()
     NoopMemoryEngine.db = database

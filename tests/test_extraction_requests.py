@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.llm.batch_runner import OUTPUT_CAPACITY_EXCEEDED
-from memforge.llm.structured import (
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.llm.batch_runner import OUTPUT_CAPACITY_EXCEEDED
+from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     OUTPUT_TRUNCATED,
     LiteLlmStructuredClient,
@@ -19,13 +19,13 @@ from memforge.llm.structured import (
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
-from memforge.pipeline.projection_context import (
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
+from apive.pipeline.projection_context import (
     ExtractionAuthority, plan_projection_evidence_work,
 )
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import project_source_item
 from tests.test_projection_context import _committed_snapshot, _normalized_document_projection, _jira_projection, _requests
 from tests.test_projection_fragments import _projection
 from tests.test_revision_work import Client
@@ -82,7 +82,7 @@ def test_large_complete_table_reaches_actual_request_budget(representation, rows
         extractor = MemoryExtractor(model=client.config.model, structured_llm_client=client)
         if window == 8_000:
             # A whole unfit group is diagnosed; independent groups remain planned.
-            with caplog.at_level("WARNING", logger="memforge.pipeline.memory_extractor"):
+            with caplog.at_level("WARNING", logger="apive.pipeline.memory_extractor"):
                 extraction = extraction_plan(projection, whole(projection), extractor=extractor)
             assert len(extraction.skipped_reading_groups) == 1
             assert [f.presentation_text.strip() for f in primary(extraction.requests)] == [
@@ -203,7 +203,7 @@ def test_reading_context_longer_than_20000_characters_is_read_whole():
 
 
 def test_small_real_window_packs_whole_tables_beside_the_route_output_capacity(monkeypatch):
-    monkeypatch.setattr("memforge.llm.structured.litellm.get_model_info",
+    monkeypatch.setattr("apive.llm.structured.litellm.get_model_info",
                         lambda _: {"max_input_tokens": 1000000, "max_output_tokens": 64000})
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model="openai/fixture", base_url=None, api_key=None, timeout_s=1,
@@ -296,7 +296,7 @@ async def test_a_reading_group_beyond_the_route_capacity_alone_is_skipped_locall
 
     extractor = MemoryExtractor(model="fixture", structured_llm_client=OverflowingClient(limit=40000))
     [request] = plan(projection, ExtractionAuthority({body_id(projection): None}), extractor=extractor)
-    with caplog.at_level("WARNING", logger="memforge.pipeline.memory_extractor"):
+    with caplog.at_level("WARNING", logger="apive.pipeline.memory_extractor"):
         result = await extractor.extract_projection_fragment_memories(
             request.catalog, source_type="confluence", revision_context=context,
         )
@@ -309,7 +309,7 @@ async def test_a_reading_group_beyond_the_route_capacity_alone_is_skipped_locall
 
 @pytest.mark.asyncio
 async def test_only_the_reading_group_a_halved_request_cannot_bind_signals_its_rejection():
-    from memforge.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
+    from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
 
     projection = _projection(
         primary_content="Rule one applies.\n\nRule two confuses the model.\n", context_content="Country: US.\n",
@@ -456,7 +456,7 @@ class _TeamsReplyClient(Client):
 
 
 async def _extract_teams_reply(client):
-    from memforge.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
+    from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
 
     initial, target, authority = _teams_reply_window()
     extractor = MemoryExtractor(model="fixture", structured_llm_client=client)
@@ -521,10 +521,10 @@ async def test_teams_reply_selected_as_required_only_is_corrected_to_primary_on_
 
 @pytest.mark.asyncio
 async def test_teams_reply_still_selected_as_required_only_skips_its_reading_group_and_the_document_commits(caplog):
-    from memforge.source_derivation import assemble_source_derivation_results
+    from apive.source_derivation import assemble_source_derivation_results
 
     client = _TeamsReplyClient(corrects=False)
-    with caplog.at_level("WARNING", logger="memforge.pipeline.memory_extractor"):
+    with caplog.at_level("WARNING", logger="apive.pipeline.memory_extractor"):
         extraction, result, _earlier, _reply, signals = await _extract_teams_reply(client)
 
     assert len(client.extraction_prompts) == 2

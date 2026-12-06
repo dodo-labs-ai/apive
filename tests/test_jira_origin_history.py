@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 _SECRET_SENTINEL = "ENC-SECRET-DO-NOT-LEAK"
 
@@ -36,7 +36,7 @@ def _seed_db(db_path: Path, *, with_session: bool = False) -> None:
 
 
 def test_delete_auth_session_removes_row(tmp_path):
-    db_path = tmp_path / "db" / "memforge.db"
+    db_path = tmp_path / "db" / "apive.db"
     _seed_db(db_path, with_session=True)
     db = Database(str(db_path))
     asyncio.run(db.connect())

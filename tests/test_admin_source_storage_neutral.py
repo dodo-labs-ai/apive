@@ -6,16 +6,16 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.evals.agent_evaluation import QualitySignal, bind_quality_signals, evaluate_runtime_events
-from memforge.server.admin_api import ONLINE_EVALUATION_ROW_LIMIT, create_admin_app
-from memforge.source_item_failures import SourceItemFailure
+from apive.config import AppConfig
+from apive.evals.agent_evaluation import QualitySignal, bind_quality_signals, evaluate_runtime_events
+from apive.server.admin_api import ONLINE_EVALUATION_ROW_LIMIT, create_admin_app
+from apive.source_item_failures import SourceItemFailure
 
 FAILED_AT = datetime(2026, 6, 13, 0, 0, 5, tzinfo=timezone.utc)
 
 
 def _config(tmp_path) -> AppConfig:
-    cfg = AppConfig(base_dir=tmp_path / "memforge")
+    cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.llm.enrichment_api_key = ""
     cfg.llm.embedding_api_key = ""
     cfg.sync.worker_enabled = False

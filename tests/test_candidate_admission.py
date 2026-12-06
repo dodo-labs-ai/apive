@@ -4,11 +4,11 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import CandidateAdmissionDecision, CandidateAdmissionResponse, StructuredLlmError
-from memforge.memory.candidate_admission import CandidateAdmissionError, admit_candidates
-from memforge.models import RawMemory
-from memforge.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.llm.structured import CandidateAdmissionDecision, CandidateAdmissionResponse, StructuredLlmError
+from apive.memory.candidate_admission import CandidateAdmissionError, admit_candidates
+from apive.models import RawMemory
+from apive.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from tests.llm_fixture import (
     FIXTURE_CONTEXT_WINDOW,
     FIXTURE_EXTRACTION_OUTPUT_TOKENS,
@@ -292,7 +292,7 @@ async def test_a_candidate_that_alone_exceeds_capacity_is_skipped_locally():
 
 @pytest.mark.asyncio
 async def test_a_candidate_whose_output_alone_exceeds_the_route_output_capacity_is_skipped_locally():
-    from memforge.llm.structured import OUTPUT_TRUNCATED
+    from apive.llm.structured import OUTPUT_TRUNCATED
 
     truncated = candidate(MOST_SPECIFIC)
     judged = candidate(INDEPENDENT)
@@ -330,7 +330,7 @@ async def test_a_candidate_without_selected_evidence_is_an_execution_failure():
 
 @pytest.mark.asyncio
 async def test_a_retried_sync_reuses_completed_admission_requests(tmp_path):
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
 
     path = tmp_path / "admission.db"
     db, root = await prepare_database(path)

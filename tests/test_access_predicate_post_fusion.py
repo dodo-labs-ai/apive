@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 
 import pytest
-from memforge.models import DocumentRecord, Memory, Visibility, content_hash, SHARED_PROJECT_KEY
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.adapters.context import AccessScope
+from apive.models import DocumentRecord, Memory, Visibility, content_hash, SHARED_PROJECT_KEY
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.adapters.context import AccessScope
 
 
 @pytest.mark.asyncio
@@ -77,7 +77,7 @@ async def test_filter_visible_ids_admits_virtual_user_provenance_without_widenin
                 DocumentRecord(
                     doc_id=doc_id,
                     source=source,
-                    source_url=f"memforge://{doc_id}",
+                    source_url=f"apive://{doc_id}",
                     title=doc_id,
                     space_or_project=SHARED_PROJECT_KEY,
                     author="u-1",

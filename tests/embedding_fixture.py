@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
-from memforge.llm.providers import ResolvedInvocation
+from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
+from apive.llm.providers import ResolvedInvocation
 
 EmbeddingTransport = Callable[..., Awaitable[dict[str, Any]]]
 

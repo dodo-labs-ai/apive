@@ -8,11 +8,11 @@ from contextlib import closing
 
 import pytest
 
-from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.source_structure.source_passages import PASSAGE_COMPILER_VERSION, compile_source_passages, passage_id
-from memforge.storage import passages as passage_rows
-from memforge.storage.database import Database
-from memforge.storage.passages import StalePassageRun
+from apive.source_access_transition import SourceAccessTransitionService
+from apive.source_structure.source_passages import PASSAGE_COMPILER_VERSION, compile_source_passages, passage_id
+from apive.storage import passages as passage_rows
+from apive.storage.database import Database
+from apive.storage.passages import StalePassageRun
 from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
 
 REVISED = "# Payroll\n\nPayroll runs every two weeks.\n"

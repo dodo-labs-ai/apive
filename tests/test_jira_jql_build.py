@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from memforge.genes.jira_gene import _build_jql, _delta_clause
+from apive.genes.jira_gene import _build_jql, _delta_clause
 
 
 def _delta() -> str:

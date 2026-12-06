@@ -25,22 +25,22 @@ def _unused_loopback_url() -> str:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_memforge_plugin_config(monkeypatch, tmp_path):
-    # Nothing on this machine may answer the plugin: a MemForge server running
+def _isolate_apive_plugin_config(monkeypatch, tmp_path):
+    # Nothing on this machine may answer the plugin: an Apive server running
     # on the default local port, or a client configured for a real service,
     # would turn every "the service is unreachable" case into a real call.
     # Tests that need a reachable service patch the transport themselves.
-    monkeypatch.setenv("MEMFORGE_API_URL", _unused_loopback_url())
+    monkeypatch.setenv("APIVE_API_URL", _unused_loopback_url())
     # Remote endpoint behavior is not under test in this module; keep its
     # edition explicit so only capability-discovery tests perform I/O.
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
-    monkeypatch.delenv("MEMFORGE_WORKSPACE_ID", raising=False)
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
+    monkeypatch.delenv("APIVE_WORKSPACE_ID", raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "missing-workspace-bindings.json"))
-    monkeypatch.setenv("MEMFORGE_CODEX_CONFIG", str(tmp_path / "missing-codex-config.toml"))
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "missing-workspace-bindings.json"))
+    monkeypatch.setenv("APIVE_CODEX_CONFIG", str(tmp_path / "missing-codex-config.toml"))
     try:
-        from memforge import plugin_config
+        from apive import plugin_config
 
         monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
         plugin_config._target_for_configuration.cache_clear()
@@ -54,21 +54,21 @@ def _normalized_plugin_config_ast(source: str) -> str:
         ast.parse(
             """
 if __package__:
-    from .api_target import MemForgeTarget, build_target
+    from .api_target import ApiveTarget, build_target
     from .capability_discovery import discover_target
 else:
-    from memforge.api_target import MemForgeTarget, build_target
-    from memforge.capability_discovery import discover_target
+    from apive.api_target import ApiveTarget, build_target
+    from apive.capability_discovery import discover_target
 """
         ).body[0],
         ast.parse(
             """
 if __package__:
-    from .memforge_api_target import MemForgeTarget, build_target
-    from .memforge_capability_discovery import discover_target
+    from .apive_api_target import ApiveTarget, build_target
+    from .apive_capability_discovery import discover_target
 else:
-    from memforge_api_target import MemForgeTarget, build_target
-    from memforge_capability_discovery import discover_target
+    from apive_api_target import ApiveTarget, build_target
+    from apive_capability_discovery import discover_target
 """
         ).body[0],
     ]
@@ -80,11 +80,11 @@ else:
             and child.module
             in {
                 "api_target",
-                "memforge.api_target",
-                "memforge_api_target",
+                "apive.api_target",
+                "apive_api_target",
                 "capability_discovery",
-                "memforge.capability_discovery",
-                "memforge_capability_discovery",
+                "apive.capability_discovery",
+                "apive_capability_discovery",
             }
             for child in ast.walk(node)
         )
@@ -119,7 +119,7 @@ def _forbid_network(monkeypatch) -> None:
 
 
 def test_session_start_emits_usage_guidance_without_network_or_local_state(monkeypatch, tmp_path, capsys):
-    from memforge import hook_adapter
+    from apive import hook_adapter
 
     monkeypatch.setenv("HOME", str(tmp_path))
     _forbid_network(monkeypatch)
@@ -130,7 +130,7 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
             {
                 "hook_event_name": "SessionStart",
                 "session_id": "sess-start",
-                "cwd": "/tmp/mem-forge",
+                "cwd": "/tmp/apive",
                 "transcript_path": str(tmp_path / "transcript.jsonl"),
             }
         ),
@@ -145,7 +145,7 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert output["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     context = output["hookSpecificOutput"]["additionalContext"]
     assert context == hook_adapter.SESSION_START_USAGE_GUIDANCE
-    assert "MemForge Usage Guidance" in context
+    assert "Apive Usage Guidance" in context
     assert "MCP search" in context
     assert "list_sources" in context
     assert "source_ids" in context
@@ -158,8 +158,8 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert list(tmp_path.iterdir()) == []
 
 
-def test_session_start_guidance_explains_agentic_memforge_usage(monkeypatch, capsys):
-    from memforge import hook_adapter
+def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys):
+    from apive import hook_adapter
 
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": "SessionStart"}))
 
@@ -185,7 +185,7 @@ def test_session_start_guidance_explains_agentic_memforge_usage(monkeypatch, cap
     ],
 )
 def test_unknown_hook_mode_lets_the_client_continue(monkeypatch, capsys, argv):
-    from memforge import hook_adapter
+    from apive import hook_adapter
 
     _forbid_network(monkeypatch)
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": "Stop"}))
@@ -197,7 +197,7 @@ def test_unknown_hook_mode_lets_the_client_continue(monkeypatch, capsys, argv):
 
 
 def test_unknown_hook_mode_reads_the_whole_hook_input(monkeypatch, capsys):
-    from memforge import hook_adapter
+    from apive import hook_adapter
 
     stdin = io.StringIO(json.dumps({"hook_event_name": "Stop", "transcript_path": "/tmp/t.jsonl"}))
     monkeypatch.setattr(hook_adapter.sys, "stdin", stdin)
@@ -214,7 +214,7 @@ def test_plugin_wrapper_accepts_a_large_payload_for_an_old_hook_mode(client, mod
     # larger than a pipe buffer, so the client's write fails with a broken pipe
     # unless the hook reads it to the end.
     root = Path(__file__).resolve().parents[1]
-    wrapper = root / "integrations" / client / "memforge-memory" / "scripts" / "memforge_hook.py"
+    wrapper = root / "integrations" / client / "apive-memory" / "scripts" / "apive_hook.py"
     payload = json.dumps({"hook_event_name": "Stop", "last_assistant_message": "x" * 1_000_000})
 
     process = subprocess.Popen(
@@ -240,7 +240,7 @@ def test_plugin_wrapper_accepts_a_large_payload_for_an_old_hook_mode(client, mod
 
 @pytest.mark.parametrize("event_name", ["Stop", "PreCompact", "SubagentStop", "UserPromptSubmit"])
 def test_context_mode_adds_nothing_outside_session_start(monkeypatch, capsys, event_name):
-    from memforge import hook_adapter
+    from apive import hook_adapter
 
     _forbid_network(monkeypatch)
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": event_name}))
@@ -251,7 +251,7 @@ def test_context_mode_adds_nothing_outside_session_start(monkeypatch, capsys, ev
 
 @pytest.mark.parametrize("raw_input", ["not json", "[1, 2]", ""])
 def test_unreadable_hook_input_lets_the_client_continue(monkeypatch, capsys, raw_input):
-    from memforge import hook_adapter
+    from apive import hook_adapter
 
     monkeypatch.setattr(hook_adapter.sys, "stdin", io.StringIO(raw_input))
 
@@ -259,14 +259,14 @@ def test_unreadable_hook_input_lets_the_client_continue(monkeypatch, capsys, raw
     assert json.loads(capsys.readouterr().out) == {"continue": True}
 
 
-def test_session_start_ignores_malformed_memforge_configuration(monkeypatch, tmp_path, capsys):
-    from memforge import hook_adapter
+def test_session_start_ignores_malformed_apive_configuration(monkeypatch, tmp_path, capsys):
+    from apive import hook_adapter
 
     malformed = tmp_path / "codex-config.toml"
-    malformed.write_text("[memforge\nMEMFORGE_API_URL = ", encoding="utf-8")
-    monkeypatch.setenv("MEMFORGE_CODEX_CONFIG", str(malformed))
-    monkeypatch.setenv("MEMFORGE_API_URL", "not a url")
-    monkeypatch.setenv("MEMFORGE_HOOK_TIMEOUT_SECONDS", "not-a-number")
+    malformed.write_text("[apive\nAPIVE_API_URL = ", encoding="utf-8")
+    monkeypatch.setenv("APIVE_CODEX_CONFIG", str(malformed))
+    monkeypatch.setenv("APIVE_API_URL", "not a url")
+    monkeypatch.setenv("APIVE_HOOK_TIMEOUT_SECONDS", "not-a-number")
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": "SessionStart"}))
 
     assert hook_adapter.main(["context"]) == 0
@@ -278,16 +278,16 @@ def test_session_start_ignores_malformed_memforge_configuration(monkeypatch, tmp
 def test_codex_and_claude_plugins_include_hooks_and_adapter_wrappers():
     root = Path(__file__).resolve().parents[1]
 
-    codex_root = root / "integrations" / "codex" / "memforge-memory"
-    claude_root = root / "integrations" / "claude-code" / "memforge-memory"
+    codex_root = root / "integrations" / "codex" / "apive-memory"
+    claude_root = root / "integrations" / "claude-code" / "apive-memory"
 
     for plugin_root in (codex_root, claude_root):
         assert (plugin_root / "hooks" / "hooks.json").exists()
-        assert (plugin_root / "scripts" / "memforge_hook.py").exists()
-        assert (plugin_root / "scripts" / "memforge_hook_adapter.py").exists()
-        assert (plugin_root / "scripts" / "memforge_mcp.py").exists()
-        assert (plugin_root / "scripts" / "memforge_repo_identity.py").exists()
-        assert (plugin_root / "scripts" / "memforge_repository_context.py").exists()
+        assert (plugin_root / "scripts" / "apive_hook.py").exists()
+        assert (plugin_root / "scripts" / "apive_hook_adapter.py").exists()
+        assert (plugin_root / "scripts" / "apive_mcp.py").exists()
+        assert (plugin_root / "scripts" / "apive_repo_identity.py").exists()
+        assert (plugin_root / "scripts" / "apive_repository_context.py").exists()
         assert (plugin_root / ".mcp.json").exists()
     assert (codex_root / ".codex-plugin" / "plugin.json").exists()
     assert (claude_root / ".claude-plugin" / "plugin.json").exists()
@@ -304,40 +304,40 @@ def test_codex_and_claude_plugins_include_hooks_and_adapter_wrappers():
         assert entry["matcher"] == "startup|resume|compact"
         [hook] = entry["hooks"]
         command = hook["command"]
-        assert "scripts/memforge_hook.py" in command
+        assert "scripts/apive_hook.py" in command
         assert command.endswith(f'"$script" context --client {client}\'')
         assert "${PLUGIN_ROOT:-}" in command
-        assert "plugins/cache/memforge/memory" not in command
+        assert "plugins/cache/apive/memory" not in command
         assert "version=" not in command
         assert " -nt " not in command
     codex_mcp = json.loads((codex_root / ".mcp.json").read_text())
     claude_mcp = json.loads((claude_root / ".mcp.json").read_text())
 
-    codex_memforge = codex_mcp["mcpServers"]["memforge"]
-    assert codex_memforge["command"] == "python3"
-    assert codex_memforge["args"] == ["scripts/memforge_mcp.py"]
-    assert codex_memforge["cwd"] == "."
-    assert "env_vars" not in codex_memforge
+    codex_apive = codex_mcp["mcpServers"]["apive"]
+    assert codex_apive["command"] == "python3"
+    assert codex_apive["args"] == ["scripts/apive_mcp.py"]
+    assert codex_apive["cwd"] == "."
+    assert "env_vars" not in codex_apive
 
-    claude_memforge = claude_mcp["mcpServers"]["memforge"]
-    assert claude_memforge["command"] == "sh"
-    assert claude_memforge["args"] == [
+    claude_apive = claude_mcp["mcpServers"]["apive"]
+    assert claude_apive["command"] == "sh"
+    assert claude_apive["args"] == [
         "-lc",
         (
             "root=$CLAUDE_PLUGIN_ROOT; "
             'if [ -z "$root" ]; then root=$PLUGIN_ROOT; fi; '
             'if [ -z "$root" ]; then root=.; fi; '
-            'cd "$root" && exec python3 scripts/memforge_mcp.py'
+            'cd "$root" && exec python3 scripts/apive_mcp.py'
         ),
     ]
-    assert "cwd" not in claude_memforge
+    assert "cwd" not in claude_apive
 
 
 def test_plugin_manifests_describe_guidance_and_mcp_tools_without_capture():
     root = Path(__file__).resolve().parents[1]
-    codex_manifest = json.loads((root / "integrations/codex/memforge-memory/.codex-plugin/plugin.json").read_text())
+    codex_manifest = json.loads((root / "integrations/codex/apive-memory/.codex-plugin/plugin.json").read_text())
     claude_manifest = json.loads(
-        (root / "integrations/claude-code/memforge-memory/.claude-plugin/plugin.json").read_text()
+        (root / "integrations/claude-code/apive-memory/.claude-plugin/plugin.json").read_text()
     )
     marketplace = json.loads((root / ".claude-plugin" / "marketplace.json").read_text())
 
@@ -360,7 +360,7 @@ def test_plugin_manifests_describe_guidance_and_mcp_tools_without_capture():
 
 
 def test_mcp_data_tools_accept_repository_context_but_workspace_directory_does_not():
-    from memforge import plugin_mcp_proxy
+    from apive import plugin_mcp_proxy
 
     assert plugin_mcp_proxy.TOOLS
     for tool in plugin_mcp_proxy.TOOLS:
@@ -378,10 +378,10 @@ def test_packaged_plugin_version_is_consistent():
     root = Path(__file__).resolve().parents[1]
     # The plugins and their runtime copies spell the version as semver; the
     # package spells the same version as PEP 440.
-    version = "0.2.0-beta.7"
+    version = "0.3.0-beta.1"
     package = tomllib.loads((root / "pyproject.toml").read_text())
-    canonical_mcp = (root / "src" / "memforge" / "plugin_mcp_proxy.py").read_text()
-    canonical_hook = (root / "src" / "memforge" / "hook_adapter.py").read_text()
+    canonical_mcp = (root / "src" / "apive" / "plugin_mcp_proxy.py").read_text()
+    canonical_hook = (root / "src" / "apive" / "hook_adapter.py").read_text()
 
     assert Version(package["project"]["version"]) == Version(version)
     assert f'SERVER_VERSION = "{version}"' in canonical_mcp
@@ -391,20 +391,20 @@ def test_packaged_plugin_version_is_consistent():
         ("codex", ".codex-plugin"),
         ("claude-code", ".claude-plugin"),
     ):
-        plugin_root = root / "integrations" / client / "memforge-memory"
+        plugin_root = root / "integrations" / client / "apive-memory"
         manifest = json.loads((plugin_root / manifest_dir / "plugin.json").read_text())
         assert manifest["version"] == version
         assert f"version is `{version}`" in (plugin_root / "README.md").read_text()
-        assert f'SERVER_VERSION = "{version}"' in (plugin_root / "scripts" / "memforge_mcp.py").read_text()
-        assert f'PLUGIN_VERSION = "{version}"' in (plugin_root / "scripts" / "memforge_hook_adapter.py").read_text()
+        assert f'SERVER_VERSION = "{version}"' in (plugin_root / "scripts" / "apive_mcp.py").read_text()
+        assert f'PLUGIN_VERSION = "{version}"' in (plugin_root / "scripts" / "apive_hook_adapter.py").read_text()
 
 
 def test_plugin_readmes_key_the_upgrade_note_on_the_earlier_plugin_message():
     root = Path(__file__).resolve().parents[1]
     for client in ("codex", "claude-code"):
-        readme = (root / "integrations" / client / "memforge-memory" / "README.md").read_text()
-        assert "`MemForge hook skipped: /hooks/receipts returned HTTP 410`" in readme
-        assert "`MemForge hook skipped: /hooks/receipts returned HTTP 404`" in readme
+        readme = (root / "integrations" / client / "apive-memory" / "README.md").read_text()
+        assert "`Apive hook skipped: /hooks/receipts returned HTTP 410`" in readme
+        assert "`Apive hook skipped: /hooks/receipts returned HTTP 404`" in readme
         assert "retires that Source" in readme
         assert "create_memory" in readme
         assert "agent-sessions/windows" not in readme
@@ -415,13 +415,13 @@ def test_plugin_readmes_key_the_upgrade_note_on_the_earlier_plugin_message():
     ("plugin_path", "home_cache", "env_root"),
     [
         (
-            "integrations/codex/memforge-memory/hooks/hooks.json",
-            ".codex/plugins/cache/memforge/memory",
+            "integrations/codex/apive-memory/hooks/hooks.json",
+            ".codex/plugins/cache/apive/memory",
             "CODEX_PLUGIN_ROOT",
         ),
         (
-            "integrations/claude-code/memforge-memory/hooks/hooks.json",
-            ".claude/plugins/cache/memforge/memory",
+            "integrations/claude-code/apive-memory/hooks/hooks.json",
+            ".claude/plugins/cache/apive/memory",
             "CLAUDE_PLUGIN_ROOT",
         ),
     ],
@@ -431,16 +431,16 @@ def test_plugin_hook_commands_skip_when_registered_root_is_stale(tmp_path, plugi
     hooks = json.loads((root / plugin_path).read_text())
     command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     marker = tmp_path / "argv.txt"
-    cache_script = tmp_path / home_cache / "0.1.20" / "scripts" / "memforge_hook.py"
+    cache_script = tmp_path / home_cache / "0.1.20" / "scripts" / "apive_hook.py"
     cache_script.parent.mkdir(parents=True)
     cache_script.write_text(
-        "import os, pathlib, sys\npathlib.Path(os.environ['MEMFORGE_TEST_MARKER']).write_text(' '.join(sys.argv[1:]))\n"
+        "import os, pathlib, sys\npathlib.Path(os.environ['APIVE_TEST_MARKER']).write_text(' '.join(sys.argv[1:]))\n"
     )
     env = os.environ.copy()
     env["HOME"] = str(tmp_path)
     env[env_root] = str(tmp_path / "deleted-plugin-root")
     env["PLUGIN_ROOT"] = str(tmp_path / "also-missing")
-    env["MEMFORGE_TEST_MARKER"] = str(marker)
+    env["APIVE_TEST_MARKER"] = str(marker)
 
     result = subprocess.run(
         command,
@@ -454,7 +454,7 @@ def test_plugin_hook_commands_skip_when_registered_root_is_stale(tmp_path, plugi
     )
 
     assert result.returncode == 0
-    assert "MemForge hook script not found" in result.stderr
+    assert "Apive hook script not found" in result.stderr
     assert not marker.exists()
 
 
@@ -472,7 +472,7 @@ def _run_session_start_wrapper(wrapper: Path) -> subprocess.CompletedProcess[str
 
 def test_plugin_wrapper_runs_from_repo_checkout_without_pythonpath():
     root = Path(__file__).resolve().parents[1]
-    wrapper = root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_hook.py"
+    wrapper = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_hook.py"
 
     result = _run_session_start_wrapper(wrapper)
 
@@ -480,7 +480,7 @@ def test_plugin_wrapper_runs_from_repo_checkout_without_pythonpath():
     assert result.stderr == ""
     output = json.loads(result.stdout)
     assert output["continue"] is True
-    assert "MemForge Usage Guidance" in output["hookSpecificOutput"]["additionalContext"]
+    assert "Apive Usage Guidance" in output["hookSpecificOutput"]["additionalContext"]
 
 
 def test_plugin_wrapper_runs_from_copied_package_without_pythonpath(tmp_path):
@@ -488,96 +488,96 @@ def test_plugin_wrapper_runs_from_copied_package_without_pythonpath(tmp_path):
 
     root = Path(__file__).resolve().parents[1]
     for client in ("codex", "claude-code"):
-        source_plugin = root / "integrations" / client / "memforge-memory"
-        copied_plugin = tmp_path / client / "memforge-memory"
+        source_plugin = root / "integrations" / client / "apive-memory"
+        copied_plugin = tmp_path / client / "apive-memory"
         shutil.copytree(source_plugin, copied_plugin)
 
-        result = _run_session_start_wrapper(copied_plugin / "scripts" / "memforge_hook.py")
+        result = _run_session_start_wrapper(copied_plugin / "scripts" / "apive_hook.py")
 
         assert result.returncode == 0
         assert result.stderr == ""
         output = json.loads(result.stdout)
         assert output["continue"] is True
-        assert "MemForge Usage Guidance" in output["hookSpecificOutput"]["additionalContext"]
+        assert "Apive Usage Guidance" in output["hookSpecificOutput"]["additionalContext"]
 
 
 def test_plugin_adapters_match_canonical_adapter():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "memforge" / "hook_adapter.py").read_text()
+    canonical = (root / "src" / "apive" / "hook_adapter.py").read_text()
 
     for adapter in (
-        root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_hook_adapter.py",
-        root / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_hook_adapter.py",
+        root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_hook_adapter.py",
+        root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_hook_adapter.py",
     ):
         assert adapter.read_text() == canonical
 
 
 def test_packaged_repo_identity_matches_canonical_helper():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "memforge" / "repo_identity.py").read_text()
+    canonical = (root / "src" / "apive" / "repo_identity.py").read_text()
 
     for helper in (
-        root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_repo_identity.py",
-        root / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_repo_identity.py",
+        root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repo_identity.py",
+        root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repo_identity.py",
     ):
         assert helper.read_text() == canonical
 
 
 def test_packaged_repository_context_matches_canonical_module():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "memforge" / "repository_context.py").read_text()
+    canonical = (root / "src" / "apive" / "repository_context.py").read_text()
 
     for helper in (
-        root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_repository_context.py",
-        root / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_repository_context.py",
+        root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repository_context.py",
+        root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repository_context.py",
     ):
         assert helper.read_text() == canonical
 
 
 def test_packaged_plugin_config_matches_canonical_target_and_helpers():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "memforge" / "plugin_config.py").read_text()
+    canonical = (root / "src" / "apive" / "plugin_config.py").read_text()
 
     for helper in (
-        root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_plugin_config.py",
-        root / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_plugin_config.py",
+        root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_plugin_config.py",
+        root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_plugin_config.py",
     ):
         assert _normalized_plugin_config_ast(helper.read_text()) == _normalized_plugin_config_ast(canonical)
 
 
 def test_mcp_resource_url_targets_cloud_api(monkeypatch):
-    from memforge import plugin_mcp_proxy
+    from apive import plugin_mcp_proxy
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
 
     assert plugin_mcp_proxy._resource_url("/sources") == ("https://cloud.example.com/api/v1/sources")
 
 
 def test_mcp_roots_keep_the_user_target_despite_repository_workspace_override(monkeypatch, tmp_path):
-    from memforge import plugin_config, plugin_mcp_proxy
+    from apive import plugin_config, plugin_mcp_proxy
 
-    monkeypatch.delenv("MEMFORGE_API_URL")
+    monkeypatch.delenv("APIVE_API_URL")
 
     repository = tmp_path / "repository"
     repository.mkdir()
     (repository / ".git").mkdir()
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text(
         """
-[memforge]
-MEMFORGE_API_URL = "https://cloud.example.com"
-MEMFORGE_EDITION = "cloud"
-MEMFORGE_WORKSPACE_ID = "user_workspace"
+[apive]
+APIVE_API_URL = "https://cloud.example.com"
+APIVE_EDITION = "cloud"
+APIVE_WORKSPACE_ID = "user_workspace"
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("MEMFORGE_CODEX_CONFIG", str(user_config))
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_CODEX_CONFIG", str(user_config))
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
     _provide_mcp_roots(plugin_mcp_proxy, repository)
 
@@ -589,9 +589,9 @@ def test_mcp_tool_call_waits_for_pending_roots_before_selecting_workspace(monkey
     repository = tmp_path / "repository"
     repository.mkdir()
     _init_git_repo_with_origin(repository, "https://github.com/example/repository.git")
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     class FakeResponse:
@@ -616,9 +616,9 @@ def test_mcp_tool_call_waits_for_pending_roots_before_selecting_workspace(monkey
                 return FakeResponse({"data": []})
             return FakeResponse({"results": []})
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     initialize = proxy._handle_rpc_message(
@@ -633,7 +633,7 @@ def test_mcp_tool_call_waits_for_pending_roots_before_selecting_workspace(monkey
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     roots_request = proxy._handle_rpc_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert roots_request["method"] == "roots/list"
 
@@ -687,9 +687,9 @@ def test_mcp_tool_calls_use_explicit_repository_context_for_workspace_without_ro
     repository = tmp_path / "repository"
     repository.mkdir()
     _init_git_repo_with_origin(repository, "https://github.com/example/repository.git")
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured_requests: list[tuple[str, bytes | None]] = []
 
     class FakeResponse:
@@ -714,9 +714,9 @@ def test_mcp_tool_calls_use_explicit_repository_context_for_workspace_without_ro
                 return FakeResponse({"data": []})
             return FakeResponse({"results": []})
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     initialize = proxy._handle_rpc_message(
@@ -731,7 +731,7 @@ def test_mcp_tool_calls_use_explicit_repository_context_for_workspace_without_ro
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
 
     repository_context = {"working_directory": str(repository)}
     list_sources_response = proxy._handle_rpc_message(
@@ -777,17 +777,17 @@ def test_codex_sandbox_cwd_routes_each_tool_call_to_repository_workspace(monkeyp
     repository = tmp_path / "repository"
     repository.mkdir()
     _init_git_repo_with_origin(repository, "https://github.com/example/repository.git")
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured: list[tuple[str, str | None]] = []
 
     def fake_http_json(method, path, body, *, target=None, workspace_id=None):
         captured.append((target.resource_url(path), (body or {}).get("active_repo_identifier")))
         return {"results": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     initialize = proxy._handle_rpc_message(
@@ -839,17 +839,17 @@ def test_explicit_repository_context_beats_codex_sandbox_cwd(monkeypatch, tmp_pa
     ):
         repository.mkdir()
         _init_git_repo_with_origin(repository, f"https://github.com/example/{repository.name}.git")
-        local_config = repository / ".memforge" / "config.toml"
+        local_config = repository / ".apive" / "config.toml"
         local_config.parent.mkdir()
-        local_config.write_text(f'[memforge]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
+        local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     def fake_http_json(method, path, body, *, target=None, workspace_id=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     response = proxy._handle_rpc_message(
@@ -887,17 +887,17 @@ def test_codex_sandbox_cwd_beats_settled_roots(monkeypatch, tmp_path):
     ):
         repository.mkdir()
         _init_git_repo_with_origin(repository, f"https://github.com/example/{repository.name}.git")
-        local_config = repository / ".memforge" / "config.toml"
+        local_config = repository / ".apive" / "config.toml"
         local_config.parent.mkdir()
-        local_config.write_text(f'[memforge]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
+        local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     def fake_http_json(method, path, body, *, target=None, workspace_id=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
     _provide_mcp_roots(proxy, root_repository)
 
@@ -916,17 +916,17 @@ def test_codex_sandbox_cwd_bypasses_pending_roots(monkeypatch, tmp_path):
     repository = tmp_path / "repository"
     repository.mkdir()
     _init_git_repo_with_origin(repository, "https://github.com/example/repository.git")
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     def fake_http_json(method, path, body, *, target=None, workspace_id=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
     proxy._handle_rpc_message(
         {
@@ -980,7 +980,7 @@ def test_invalid_codex_sandbox_cwd_fails_closed(monkeypatch, sandbox_state):
     def fake_http_json(*_args, **_kwargs):
         raise AssertionError("invalid negotiated context must fail before HTTP")
 
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     response = proxy._handle_rpc_message(
@@ -1006,9 +1006,9 @@ def test_explicit_repository_context_bypasses_pending_roots(monkeypatch, tmp_pat
     repository = tmp_path / "repository"
     repository.mkdir()
     _init_git_repo_with_origin(repository, "https://github.com/example/repository.git")
-    local_config = repository / ".memforge" / "config.toml"
+    local_config = repository / ".apive" / "config.toml"
     local_config.parent.mkdir()
-    local_config.write_text('[memforge]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
+    local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     class FakeResponse:
@@ -1028,9 +1028,9 @@ def test_explicit_repository_context_bypasses_pending_roots(monkeypatch, tmp_pat
             captured_urls.append(request.full_url)
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     proxy._handle_rpc_message(
         {
@@ -1079,9 +1079,9 @@ def test_explicit_repository_context_beats_roots_and_uses_normal_fallback_withou
         (root_repository, "root_workspace"),
         (explicit_repository, "explicit_workspace"),
     ):
-        local_config = repository / ".memforge" / "config.toml"
+        local_config = repository / ".apive" / "config.toml"
         local_config.parent.mkdir()
-        local_config.write_text(f'[memforge]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
+        local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
     class FakeResponse:
@@ -1101,9 +1101,9 @@ def test_explicit_repository_context_beats_roots_and_uses_normal_fallback_withou
             captured_urls.append(request.full_url)
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     _provide_mcp_roots(proxy, root_repository)
 
@@ -1139,7 +1139,7 @@ def test_invalid_explicit_repository_context_fails_closed(monkeypatch, repositor
         def open(self, *_args, **_kwargs):
             raise AssertionError("invalid explicit context must fail before HTTP")
 
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool(
@@ -1158,9 +1158,9 @@ def test_concurrent_repository_contexts_keep_workspace_and_attribution_request_l
         repository = tmp_path / name
         repository.mkdir()
         _init_git_repo_with_origin(repository, f"https://github.com/example/{name}.git")
-        local_config = repository / ".memforge" / "config.toml"
+        local_config = repository / ".apive" / "config.toml"
         local_config.parent.mkdir()
-        local_config.write_text(f'[memforge]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
+        local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
         repositories.append((repository, name, workspace_id))
     captured: dict[str, tuple[str, str | None]] = {}
 
@@ -1171,8 +1171,8 @@ def test_concurrent_repository_contexts_keep_workspace_and_attribution_request_l
         )
         return {"results": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -1202,9 +1202,9 @@ def test_concurrent_codex_sandbox_cwds_keep_workspace_and_attribution_request_lo
         repository = tmp_path / name
         repository.mkdir()
         _init_git_repo_with_origin(repository, f"https://github.com/example/{name}.git")
-        local_config = repository / ".memforge" / "config.toml"
+        local_config = repository / ".apive" / "config.toml"
         local_config.parent.mkdir()
-        local_config.write_text(f'[memforge]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
+        local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
         repositories.append((repository, name, workspace_id))
     captured: dict[str, tuple[str, str | None]] = {}
 
@@ -1215,8 +1215,8 @@ def test_concurrent_codex_sandbox_cwds_keep_workspace_and_attribution_request_lo
         )
         return {"results": []}
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://cloud.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "process_workspace")
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "process_workspace")
     monkeypatch.setattr(proxy, "_http_json", fake_http_json)
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -1240,10 +1240,10 @@ def test_concurrent_codex_sandbox_cwds_keep_workspace_and_attribution_request_lo
 def test_plugin_config_parity_normalizer_rejects_mixed_target_import_block():
     source = """
 if __package__:
-    from .api_target import MemForgeTarget, build_target
+    from .api_target import ApiveTarget, build_target
     unrelated_statement = True
 else:
-    from memforge.api_target import MemForgeTarget, build_target
+    from apive.api_target import ApiveTarget, build_target
 """
 
     with pytest.raises(AssertionError, match="target import compatibility block must be exact"):
@@ -1252,19 +1252,19 @@ else:
 
 def test_plugin_mcp_launchers_match_each_other():
     root = Path(__file__).resolve().parents[1]
-    canonical = root / "src" / "memforge" / "plugin_mcp_proxy.py"
-    codex_launcher = root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_mcp.py"
-    claude_launcher = root / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    canonical = root / "src" / "apive" / "plugin_mcp_proxy.py"
+    codex_launcher = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py"
+    claude_launcher = root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_mcp.py"
 
     assert codex_launcher.read_text() == canonical.read_text()
     assert codex_launcher.read_text() == claude_launcher.read_text()
 
 
-def test_packaged_mcp_proxy_starts_in_isolated_python_without_memforge_package():
+def test_packaged_mcp_proxy_starts_in_isolated_python_without_apive_package():
     root = Path(__file__).resolve().parents[1]
-    proxy = root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py"
     manifest = json.loads(
-        (root / "integrations" / "codex" / "memforge-memory" / ".codex-plugin" / "plugin.json").read_text()
+        (root / "integrations" / "codex" / "apive-memory" / ".codex-plugin" / "plugin.json").read_text()
     )
     request = _mcp_initialize_request()
     frame = b"Content-Length: " + str(len(request)).encode() + b"\r\n\r\n" + request
@@ -1291,14 +1291,14 @@ def test_packaged_mcp_proxy_starts_in_isolated_python_without_memforge_package()
     assert result.stderr == b""
     _, payload = result.stdout.split(b"\r\n\r\n", 1)
     response = json.loads(payload)
-    assert response["result"]["serverInfo"]["name"] == "memforge"
+    assert response["result"]["serverInfo"]["name"] == "apive"
     assert response["result"]["serverInfo"]["version"] == manifest["version"]
     assert response["result"]["capabilities"]["tools"]["listChanged"] is False
 
 
 def test_packaged_mcp_emits_deferred_tool_response_after_roots_response(tmp_path):
     root = Path(__file__).resolve().parents[1]
-    proxy = root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py"
     messages = [
         {
             "jsonrpc": "2.0",
@@ -1319,7 +1319,7 @@ def test_packaged_mcp_emits_deferred_tool_response_after_roots_response(tmp_path
         },
         {
             "jsonrpc": "2.0",
-            "id": "memforge-roots-list-1",
+            "id": "apive-roots-list-1",
             "result": {"roots": [{"uri": tmp_path.as_uri(), "name": "test"}]},
         },
     ]
@@ -1343,7 +1343,7 @@ def test_packaged_mcp_emits_deferred_tool_response_after_roots_response(tmp_path
     responses = _mcp_content_length_messages(result.stdout)
     assert [(response.get("method"), response.get("id")) for response in responses] == [
         (None, 1),
-        ("roots/list", "memforge-roots-list-1"),
+        ("roots/list", "apive-roots-list-1"),
         (None, 2),
     ]
     tool_payload = json.loads(responses[-1]["result"]["content"][0]["text"])
@@ -1353,7 +1353,7 @@ def test_packaged_mcp_emits_deferred_tool_response_after_roots_response(tmp_path
 @pytest.mark.parametrize("client", ["codex", "claude-code"])
 def test_packaged_mcp_proxy_starts_when_tomllib_is_unavailable(client):
     root = Path(__file__).resolve().parents[1]
-    proxy = root / "integrations" / client / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy = root / "integrations" / client / "apive-memory" / "scripts" / "apive_mcp.py"
     request = _mcp_initialize_request()
     frame = b"Content-Length: " + str(len(request)).encode() + b"\r\n\r\n" + request
     launcher = """
@@ -1389,12 +1389,12 @@ runpy.run_path(sys.argv[1], run_name="__main__")
     assert result.stderr == b""
     _, payload = result.stdout.split(b"\r\n\r\n", 1)
     response = json.loads(payload)
-    assert response["result"]["serverInfo"]["name"] == "memforge"
+    assert response["result"]["serverInfo"]["name"] == "apive"
 
 
 def test_mcp_proxy_supports_json_line_stdio():
     root = Path(__file__).resolve().parents[1]
-    proxy = root / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py"
     request = _mcp_initialize_request() + b"\n"
 
     result = subprocess.run(
@@ -1409,7 +1409,7 @@ def test_mcp_proxy_supports_json_line_stdio():
     assert result.returncode == 0
     assert result.stderr == b""
     response = json.loads(result.stdout)
-    assert response["result"]["serverInfo"]["name"] == "memforge"
+    assert response["result"]["serverInfo"]["name"] == "apive"
     assert response["result"]["capabilities"]["tools"]["listChanged"] is False
     assert response["result"]["capabilities"]["experimental"] == {"codex/sandbox-state-meta": {}}
 
@@ -1441,7 +1441,7 @@ def test_mcp_proxy_instructions_request_per_call_repository_context_without_gues
 @pytest.mark.parametrize("client", ["codex", "claude-code"])
 def test_mcp_proxy_launchers_request_roots_when_client_supports_roots(client):
     root = Path(__file__).resolve().parents[1]
-    proxy = root / "integrations" / client / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy = root / "integrations" / client / "apive-memory" / "scripts" / "apive_mcp.py"
     initialize = json.dumps(
         {
             "jsonrpc": "2.0",
@@ -1478,7 +1478,7 @@ def test_mcp_proxy_launchers_request_roots_when_client_supports_roots(client):
     assert result.returncode == 0
     assert result.stderr == b""
     messages = _mcp_content_length_messages(result.stdout)
-    assert messages[0]["result"]["serverInfo"]["name"] == "memforge"
+    assert messages[0]["result"]["serverInfo"]["name"] == "apive"
     assert messages[1]["method"] == "roots/list"
 
 
@@ -1496,7 +1496,7 @@ def test_mcp_proxy_retries_roots_request_after_list_changed_while_previous_reque
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     first_roots_request = proxy._handle_rpc_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert first_roots_request["method"] == "roots/list"
 
@@ -1554,8 +1554,8 @@ def test_mcp_proxy_forwards_search_to_service_with_token(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -1593,8 +1593,8 @@ def test_mcp_proxy_forwards_explicit_search_entities(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -1636,8 +1636,8 @@ def test_mcp_proxy_trims_and_dedupes_explicit_search_entities(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -1677,8 +1677,8 @@ def test_mcp_proxy_omits_empty_explicit_search_entities(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -1738,24 +1738,24 @@ def test_mcp_proxy_forwards_list_sources_to_searchable_sources(monkeypatch):
             captured["authorization"] = request.get_header("Authorization")
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool("list_sources", {})
 
     assert result["data"][0]["source_id"] == "src-alpha"
-    assert captured["url"] == "https://memforge.example.com/api/v1/sources/searchable"
+    assert captured["url"] == "https://apive.example.com/api/v1/sources/searchable"
     assert captured["authorization"] == "Bearer token-123"
 
 
 def test_mcp_proxy_adds_client_root_git_remote_as_ranking_hint_only(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
-    repo_root = tmp_path / "memforge-cloud"
+    repo_root = tmp_path / "apive-cloud"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/memforge-cloud.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
 
     class FakeResponse:
         headers = {"content-type": "application/json"}
@@ -1780,16 +1780,16 @@ def test_mcp_proxy_adds_client_root_git_remote_as_ranking_hint_only(monkeypatch,
     proxy._call_tool("search", {"query": "scheduler fix"})
 
     body = json.loads(captured["body"].decode())
-    assert body["active_repo_identifier"] == "github.com/acme/memforge-cloud"
+    assert body["active_repo_identifier"] == "github.com/acme/apive-cloud"
     assert "source_filter" not in body
 
 
 def test_mcp_proxy_uses_explicit_repository_context_as_ranking_hint(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
-    repo_root = tmp_path / "memforge-cloud"
+    repo_root = tmp_path / "apive-cloud"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/memforge-cloud.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
 
     class FakeResponse:
         headers = {"content-type": "application/json"}
@@ -1821,19 +1821,19 @@ def test_mcp_proxy_uses_explicit_repository_context_as_ranking_hint(monkeypatch,
     )
 
     body = json.loads(captured["body"].decode())
-    assert body["active_repo_identifier"] == "github.com/acme/memforge-cloud"
+    assert body["active_repo_identifier"] == "github.com/acme/apive-cloud"
     assert "repository_context" not in body
 
 
 def test_mcp_proxy_explicit_repository_context_selects_one_repo_from_multiple_roots(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
-    active_root = tmp_path / "memforge-cloud"
-    other_root = tmp_path / "mem-forge"
+    active_root = tmp_path / "apive-cloud"
+    other_root = tmp_path / "apive"
     active_root.mkdir()
     other_root.mkdir()
-    _init_git_repo_with_origin(active_root, "https://github.com/acme/memforge-cloud.git")
-    _init_git_repo_with_origin(other_root, "https://github.com/dodo-labs-ai/mem-forge.git")
+    _init_git_repo_with_origin(active_root, "https://github.com/acme/apive-cloud.git")
+    _init_git_repo_with_origin(other_root, "https://github.com/dodo-labs-ai/apive.git")
     _provide_mcp_roots(proxy, active_root, other_root)
 
     class FakeResponse:
@@ -1866,13 +1866,13 @@ def test_mcp_proxy_explicit_repository_context_selects_one_repo_from_multiple_ro
     )
 
     body = json.loads(captured["body"].decode())
-    assert body["active_repo_identifier"] == "github.com/acme/memforge-cloud"
+    assert body["active_repo_identifier"] == "github.com/acme/apive-cloud"
     assert "repository_context" not in body
 
 
 def test_mcp_proxy_rejects_current_repo_filter_when_repo_context_is_unavailable(monkeypatch):
     proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setenv("MEMFORGE_ACTIVE_REPO_IDENTIFIER", "github.example.com/acme/memforge-cloud")
+    monkeypatch.setenv("APIVE_ACTIVE_REPO_IDENTIFIER", "github.example.com/acme/apive-cloud")
 
     class FakeOpener:
         def open(self, *_args, **_kwargs):
@@ -1899,9 +1899,9 @@ def test_mcp_proxy_rejects_current_repo_filter_when_repo_context_is_unavailable(
 
 def test_mcp_proxy_rejects_current_repo_filter_even_when_client_roots_are_available(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
-    repo_root = tmp_path / "memforge-cloud"
+    repo_root = tmp_path / "apive-cloud"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/memforge-cloud.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
     plugin_root = tmp_path / "plugin"
     plugin_root.mkdir()
     monkeypatch.chdir(plugin_root)
@@ -1922,7 +1922,7 @@ def test_mcp_proxy_rejects_current_repo_filter_even_when_client_roots_are_availa
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     roots_request = proxy._handle_rpc_message(
         {
             "jsonrpc": "2.0",
@@ -1936,7 +1936,7 @@ def test_mcp_proxy_rejects_current_repo_filter_even_when_client_roots_are_availa
             {
                 "jsonrpc": "2.0",
                 "id": roots_request["id"],
-                "result": {"roots": [{"uri": repo_root.as_uri(), "name": "memforge-cloud"}]},
+                "result": {"roots": [{"uri": repo_root.as_uri(), "name": "apive-cloud"}]},
             }
         )
         is None
@@ -1962,9 +1962,9 @@ def test_mcp_proxy_rejects_current_repo_filter_even_when_client_roots_are_availa
 
 def test_mcp_proxy_rejects_current_repo_filter_when_cwd_is_git_repo_but_roots_are_missing(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
-    repo_root = tmp_path / "memforge-cloud"
+    repo_root = tmp_path / "apive-cloud"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/memforge-cloud.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
     monkeypatch.chdir(repo_root)
 
     class FakeOpener:
@@ -1993,9 +1993,9 @@ def test_mcp_proxy_rejects_current_repo_filter_when_cwd_is_git_repo_but_roots_ar
 def test_mcp_proxy_ignores_codex_workspace_root_when_roots_are_not_advertised(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
-    repo_root = tmp_path / "memforge-cloud"
+    repo_root = tmp_path / "apive-cloud"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/memforge-cloud.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
     plugin_root = tmp_path / "plugin-cache"
     plugin_root.mkdir()
     monkeypatch.chdir(plugin_root)
@@ -2064,12 +2064,12 @@ def test_mcp_proxy_rejects_current_repo_filter_when_root_has_no_git_remote(monke
 
 def test_mcp_proxy_rejects_current_repo_filter_when_roots_have_multiple_git_remotes(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
-    first_root = tmp_path / "memforge-cloud"
-    second_root = tmp_path / "mem-forge"
+    first_root = tmp_path / "apive-cloud"
+    second_root = tmp_path / "apive"
     first_root.mkdir()
     second_root.mkdir()
-    _init_git_repo_with_origin(first_root, "https://github.com/acme/memforge-cloud.git")
-    _init_git_repo_with_origin(second_root, "https://github.com/dodo-labs-ai/mem-forge.git")
+    _init_git_repo_with_origin(first_root, "https://github.com/acme/apive-cloud.git")
+    _init_git_repo_with_origin(second_root, "https://github.com/dodo-labs-ai/apive.git")
     _provide_mcp_roots(proxy, first_root, second_root)
 
     class FakeOpener:
@@ -2402,9 +2402,9 @@ def test_mcp_proxy_forwards_recent_memory_listing_and_preserves_pagination_contr
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool(
@@ -2515,9 +2515,9 @@ def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -2527,7 +2527,7 @@ def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
     )
 
     assert result == {"results": []}
-    assert captured["url"] == "https://memforge.example.com/api/v1/memories/search"
+    assert captured["url"] == "https://apive.example.com/api/v1/memories/search"
     assert captured["authorization"] == "Bearer token-123"
     assert json.loads(captured["body"].decode()) == {
         "query": "artifact cache",
@@ -2560,9 +2560,9 @@ def test_mcp_proxy_forwards_retire_memory_to_lifecycle_endpoint(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool(
@@ -2576,7 +2576,7 @@ def test_mcp_proxy_forwards_retire_memory_to_lifecycle_endpoint(monkeypatch):
 
     assert result == {"status": "retired", "memory_id": "mem-123"}
     assert captured["method"] == "POST"
-    assert captured["url"] == "https://memforge.example.com/api/v1/memories/mem-123/retire"
+    assert captured["url"] == "https://apive.example.com/api/v1/memories/mem-123/retire"
     assert json.loads(captured["body"].decode()) == {
         "reason": "User confirmed this memory is obsolete.",
         "expected_content_hash": "hash-old",
@@ -2606,39 +2606,39 @@ def test_mcp_proxy_forwards_create_memory_with_plugin_client_context(monkeypatch
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
-    monkeypatch.setenv("MEMFORGE_MCP_CLIENT", "claude-code")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_MCP_CLIENT", "claude-code")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: "github.com/dodo-labs-ai/mem-forge")
+    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: "github.com/dodo-labs-ai/apive")
 
     result = proxy._call_tool(
         "create_memory",
         {
             "content": "Use readable confirmation previews before memory mutations.",
-            "provenance": "User asked to remember this after reviewing the MemForge MCP UX.",
+            "provenance": "User asked to remember this after reviewing the Apive MCP UX.",
             "memory_type": "convention",
         },
     )
 
     assert result == {"status": "inserted", "memory_id": "mem-new"}
     assert captured["method"] == "POST"
-    assert captured["url"] == "https://memforge.example.com/api/v1/memories/create"
+    assert captured["url"] == "https://apive.example.com/api/v1/memories/create"
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
-        "provenance": "User asked to remember this after reviewing the MemForge MCP UX.",
+        "provenance": "User asked to remember this after reviewing the Apive MCP UX.",
         "memory_type": "convention",
         "client": "claude-code",
-        "repo_identifier": "github.com/dodo-labs-ai/mem-forge",
+        "repo_identifier": "github.com/dodo-labs-ai/apive",
     }
 
 
 def test_mcp_proxy_create_memory_uses_explicit_repository_context(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
-    repo_root = tmp_path / "mem-forge"
+    repo_root = tmp_path / "apive"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/dodo-labs-ai/mem-forge.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/dodo-labs-ai/apive.git")
     plugin_root = tmp_path / "plugin-cache"
     plugin_root.mkdir()
     monkeypatch.chdir(plugin_root)
@@ -2666,7 +2666,7 @@ def test_mcp_proxy_create_memory_uses_explicit_repository_context(monkeypatch, t
         "create_memory",
         {
             "content": "Use readable confirmation previews before memory mutations.",
-            "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+            "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
             "memory_type": "convention",
             "repository_context": {
                 "working_directory": str(repo_root),
@@ -2677,10 +2677,10 @@ def test_mcp_proxy_create_memory_uses_explicit_repository_context(monkeypatch, t
     assert result == {"status": "inserted", "memory_id": "mem-new"}
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
-        "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+        "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
         "memory_type": "convention",
         "client": "codex",
-        "repo_identifier": "github.com/dodo-labs-ai/mem-forge",
+        "repo_identifier": "github.com/dodo-labs-ai/apive",
     }
 
 
@@ -2706,7 +2706,7 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_MCP_CLIENT", client)
+    monkeypatch.setenv("APIVE_MCP_CLIENT", client)
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     initialize = proxy._handle_rpc_message(
@@ -2721,7 +2721,7 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     tools = proxy._handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     create_tool = next(tool for tool in tools["result"]["tools"] if tool["name"] == "create_memory")
     assert "repo_root" not in create_tool["inputSchema"]["properties"]
@@ -2736,7 +2736,7 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
                 "name": "create_memory",
                 "arguments": {
                     "content": "Use readable confirmation previews before memory mutations.",
-                    "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+                    "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
                     "memory_type": "convention",
                 },
             },
@@ -2749,7 +2749,7 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
     }
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
-        "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+        "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
         "memory_type": "convention",
         "client": client,
     }
@@ -2759,9 +2759,9 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
 def test_packaged_mcp_proxy_resolves_explicit_repository_context_locally(monkeypatch, tmp_path, client):
     proxy = _load_packaged_mcp_proxy(client, monkeypatch)
     captured = {}
-    repo_root = tmp_path / "mem-forge"
+    repo_root = tmp_path / "apive"
     repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/dodo-labs-ai/mem-forge.git")
+    _init_git_repo_with_origin(repo_root, "https://github.com/dodo-labs-ai/apive.git")
 
     class FakeResponse:
         headers = {"content-type": "application/json"}
@@ -2780,7 +2780,7 @@ def test_packaged_mcp_proxy_resolves_explicit_repository_context_locally(monkeyp
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_MCP_CLIENT", client)
+    monkeypatch.setenv("APIVE_MCP_CLIENT", client)
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     response = proxy._handle_rpc_message(
@@ -2811,7 +2811,7 @@ def test_packaged_mcp_proxy_resolves_explicit_repository_context_locally(monkeyp
         "provenance": "User confirmed the cross-client MCP design.",
         "memory_type": "decision",
         "client": client,
-        "repo_identifier": "github.com/dodo-labs-ai/mem-forge",
+        "repo_identifier": "github.com/dodo-labs-ai/apive",
     }
 
 
@@ -2830,7 +2830,7 @@ def test_mcp_proxy_forwards_create_memory_when_client_roots_request_fails(monkey
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     roots_request = proxy._handle_rpc_message({"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert roots_request["method"] == "roots/list"
     assert (
@@ -2867,7 +2867,7 @@ def test_mcp_proxy_forwards_create_memory_when_client_roots_request_fails(monkey
         "create_memory",
         {
             "content": "Use readable confirmation previews before memory mutations.",
-            "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+            "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
             "memory_type": "convention",
         },
     )
@@ -2875,7 +2875,7 @@ def test_mcp_proxy_forwards_create_memory_when_client_roots_request_fails(monkey
     assert result == {"status": "inserted", "memory_id": "mem-new"}
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
-        "provenance": "User confirmed this convention after reviewing the MemForge MCP UX.",
+        "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
         "memory_type": "convention",
         "client": "codex",
     }
@@ -2889,7 +2889,7 @@ def test_mcp_proxy_rejects_create_memory_without_provenance(monkeypatch):
             raise AssertionError("create_memory should fail before posting without provenance")
 
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FailOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: "github.com/dodo-labs-ai/mem-forge")
+    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: "github.com/dodo-labs-ai/apive")
 
     result = proxy._call_tool(
         "create_memory",
@@ -2925,8 +2925,8 @@ def test_mcp_proxy_forwards_propose_memory_correction_to_lifecycle_endpoint(monk
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool(
@@ -3006,7 +3006,7 @@ def test_mcp_proxy_forwards_memory_review_tools(monkeypatch):
             )
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     assert proxy._call_tool("list_memory_reviews", {"status": "open", "limit": 5}) == {"ok": True}
@@ -3047,7 +3047,7 @@ def test_mcp_proxy_requires_note_before_rejecting_memory_review(monkeypatch):
         def open(self, request, timeout):
             raise AssertionError("reject without note should fail before HTTP")
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     assert proxy._call_tool(
@@ -3081,7 +3081,7 @@ def test_mcp_proxy_validates_and_applies_bounded_review_manifests(monkeypatch):
             calls.append((request.get_method(), request.full_url, json.loads(request.data.decode())))
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     decisions = [
         {
@@ -3185,9 +3185,9 @@ def test_mcp_proxy_rejects_queryless_source_id_time_range(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -3230,9 +3230,9 @@ def test_mcp_proxy_rejects_queryless_offset_compatibility(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -3271,8 +3271,8 @@ def test_mcp_proxy_does_not_guess_has_more_for_windowed_legacy_response(monkeypa
         def open(self, request, timeout):
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -3341,8 +3341,8 @@ def test_mcp_proxy_compacts_search_response_for_agent_context(monkeypatch):
         def open(self, request, timeout):
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -3438,8 +3438,8 @@ def test_mcp_proxy_compacts_get_memory_response_for_agent_context(monkeypatch):
         def open(self, request, timeout):
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool("get_memory", {"memory_id": "mem-1"})
@@ -3557,9 +3557,9 @@ def test_mcp_proxy_forwards_explicit_optional_date_bounds(monkeypatch):
             captured["body"] = request.data
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
 
@@ -3683,9 +3683,9 @@ def test_mcp_proxy_fetches_resource_through_hosted_workspace(monkeypatch):
             captured["authorization"] = request.get_header("Authorization")
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._call_tool(
@@ -3695,7 +3695,7 @@ def test_mcp_proxy_fetches_resource_through_hosted_workspace(monkeypatch):
 
     assert result["text"] == "# Source"
     assert result["url"] == "/api/v1/documents/doc-1/content"
-    assert captured["url"] == "https://memforge.example.com/api/v1/documents/doc-1/content"
+    assert captured["url"] == "https://apive.example.com/api/v1/documents/doc-1/content"
     assert captured["authorization"] == "Bearer token-123"
 
 
@@ -3784,10 +3784,10 @@ def test_mcp_proxy_returns_source_artifact_as_native_image_content(monkeypatch):
 
     class FakeOpener:
         def open(self, request, timeout):
-            assert request.full_url == "http://memforge.test/api/v1/source-artifacts/obsrev-1"
+            assert request.full_url == "http://apive.test/api/v1/source-artifacts/obsrev-1"
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "http://memforge.test")
+    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     response = proxy._handle_rpc_message(
@@ -3851,8 +3851,8 @@ def test_mcp_proxy_downloads_resource_to_local_cache(monkeypatch, tmp_path):
             captured["timeout"] = timeout
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "http://memforge.test")
-    monkeypatch.setenv("MEMFORGE_ARTIFACT_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
+    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._handle_get_resource(
@@ -3863,7 +3863,7 @@ def test_mcp_proxy_downloads_resource_to_local_cache(monkeypatch, tmp_path):
     )
 
     local_path = Path(result["local_path"])
-    assert captured["url"] == "http://memforge.test/api/v1/documents/doc-123/pdf"
+    assert captured["url"] == "http://apive.test/api/v1/documents/doc-123/pdf"
     assert result["mode"] == "file"
     assert result["content_type"] == "application/pdf"
     assert result["size_bytes"] == len(body)
@@ -3902,8 +3902,8 @@ def test_mcp_proxy_file_mode_rejects_truncated_resource(monkeypatch, tmp_path):
         def open(self, request, timeout):
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_API_URL", "http://memforge.test")
-    monkeypatch.setenv("MEMFORGE_ARTIFACT_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
+    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
 
     result = proxy._handle_get_resource(
@@ -3920,7 +3920,7 @@ def test_mcp_proxy_file_mode_rejects_truncated_resource(monkeypatch, tmp_path):
 
 def test_mcp_proxy_rejects_foreign_and_ambiguous_resource_urls(monkeypatch):
     proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://self.example")
+    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
 
     foreign = proxy._handle_get_resource(
         {
@@ -3941,8 +3941,8 @@ def test_mcp_proxy_rejects_foreign_and_ambiguous_resource_urls(monkeypatch):
 
 def _load_plugin_mcp_proxy():
     root = Path(__file__).resolve().parents[1]
-    proxy_path = root / "src" / "memforge" / "plugin_mcp_proxy.py"
-    spec = importlib.util.spec_from_file_location("memforge_mcp_test", proxy_path)
+    proxy_path = root / "src" / "apive" / "plugin_mcp_proxy.py"
+    spec = importlib.util.spec_from_file_location("apive_mcp_test", proxy_path)
     assert spec is not None
     assert spec.loader is not None
     proxy = importlib.util.module_from_spec(spec)
@@ -3952,16 +3952,16 @@ def _load_plugin_mcp_proxy():
 
 def _load_packaged_mcp_proxy(client: str, monkeypatch):
     root = Path(__file__).resolve().parents[1]
-    proxy_path = root / "integrations" / client / "memforge-memory" / "scripts" / "memforge_mcp.py"
+    proxy_path = root / "integrations" / client / "apive-memory" / "scripts" / "apive_mcp.py"
     for name in (
-        "memforge_api_target",
-        "memforge_capability_discovery",
-        "memforge_plugin_config",
-        "memforge_repo_identity",
+        "apive_api_target",
+        "apive_capability_discovery",
+        "apive_plugin_config",
+        "apive_repo_identity",
     ):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.syspath_prepend(str(proxy_path.parent))
-    module_name = f"memforge_mcp_{client.replace('-', '_')}_test"
+    module_name = f"apive_mcp_{client.replace('-', '_')}_test"
     spec = importlib.util.spec_from_file_location(module_name, proxy_path)
     assert spec is not None
     assert spec.loader is not None
@@ -3983,7 +3983,7 @@ def _provide_mcp_roots(proxy, *roots: Path) -> None:
             },
         }
     )
-    assert initialize["result"]["serverInfo"]["name"] == "memforge"
+    assert initialize["result"]["serverInfo"]["name"] == "apive"
     roots_request = proxy._handle_rpc_message(
         {
             "jsonrpc": "2.0",

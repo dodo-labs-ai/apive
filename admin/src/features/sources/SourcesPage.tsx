@@ -144,7 +144,7 @@ export function SourcesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Sources"
-        description="Sources are the places MemForge reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search."
+        description="Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search."
         actions={
           <Button nativeButton={false} render={<Link to={newSourcePath()} />}>
             <Plus />
@@ -172,7 +172,7 @@ export function SourcesPage() {
             </Button>
           }
         >
-          MemForge on <span className="font-semibold">{update.deviceName}</span> needs an update to sync{" "}
+          Apive on <span className="font-semibold">{update.deviceName}</span> needs an update to sync{" "}
           {pluralize(update.sources.length, "source")}.
         </Notice>
       ))}
@@ -213,7 +213,7 @@ export function SourcesPage() {
         <EmptyState
           icon={Files}
           title="No sources yet"
-          description="Add a wiki, issue tracker, repository or folder, and MemForge will turn its content into memories."
+          description="Add a wiki, issue tracker, repository or folder, and Apive will turn its content into memories."
           action={<Button nativeButton={false} render={<Link to={newSourcePath()} />}>Add source</Button>}
         />
       ) : (

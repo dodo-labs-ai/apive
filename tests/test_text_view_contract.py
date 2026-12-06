@@ -5,13 +5,13 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.text_view import TextEvidenceView
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
-from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.support_reading import EvidenceCorrespondence, correspond_evidence
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.text_view import TextEvidenceView
+from apive.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
+from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.support_reading import EvidenceCorrespondence, correspond_evidence
 from tests.test_confluence_native_evidence import projection
 
 
@@ -84,8 +84,8 @@ def test_native_list_lead_in_change_authorizes_only_its_governed_list(source_typ
 
 
 def test_extraction_payload_preserves_view_without_persisting_transient_refs():
-    from memforge.models import MemoryExtractionResult, RawMemory
-    from memforge.source_derivation import memory_extraction_result_from_output_payload, memory_extraction_output_payload
+    from apive.models import MemoryExtractionResult, RawMemory
+    from apive.source_derivation import memory_extraction_result_from_output_payload, memory_extraction_output_payload
     source = projection('<table><tr><th>Rule</th></tr><tr><td>Require approval.</td></tr></table>')
     context = RevisionAssessmentContext(projection=source, base=None, access_context_hash='scope')
     catalog = context.catalog(context.full_fragments)
@@ -131,7 +131,7 @@ def stored_view_row(fragment, revision):
 
 def test_sqlite_delivery_preserves_view_and_history_but_rejects_corrupt_origins():
     import json
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
     revision = projection('<table><tr><th>Rule</th></tr><tr><td>Require approval.</td></tr></table>').observation_revisions[0]
     fragment = next(f for f in build_revision_fragment_index(revision).fragments if f.fragment_type.endswith('table-row'))
     row = stored_view_row(fragment, revision)
@@ -151,7 +151,7 @@ README_BADGES = '<p>\n  <a href="ci.yml"><img alt="CI" src="badge.svg"></a>\n  <
 
 
 def markdown_projection(body, prior=None):
-    from memforge.source_representation import MARKDOWN_STRUCTURAL_PROFILE
+    from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE
     value = projection(f'<p>{hashlib.sha256(body.encode()).hexdigest()}</p>', prior)
     revision = value.observation_revisions[0]
     return replace(value, observation_revisions=(replace(revision, content=body,
@@ -159,7 +159,7 @@ def markdown_projection(body, prior=None):
 
 
 def test_sqlite_delivery_verifies_markdown_evidence_beside_an_image_only_html_block():
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
     body = 'Agents cite the source text they rest on.'
     revision = markdown_projection(f'# Project\n\n{README_BADGES}\n\n{body}\n').observation_revisions[0]
     fragment = next(f for f in build_revision_fragment_index(revision).fragments if f.presentation_text == body)
@@ -179,7 +179,7 @@ def test_markdown_edit_beside_an_image_only_html_block_authorizes_the_changed_pa
 @pytest.mark.parametrize('old_count,new_count', [(1, 2), (2, 1), (2, 0)])
 def test_duplicate_population_reads_all_current_without_inventing_removed_occurrence(source_type, old_count, new_count):
     from tests.test_jira_native_evidence import projection as jira_projection
-    from memforge.source_representation import MARKDOWN_STRUCTURAL_PROFILE, PLAIN_TEXT_PROFILE
+    from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE, PLAIN_TEXT_PROFILE
 
     def make(count, prior=None):
         native = '<p>Same rule.</p>' * count

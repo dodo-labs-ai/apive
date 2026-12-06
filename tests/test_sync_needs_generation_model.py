@@ -10,20 +10,20 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.runtime as runtime
-from memforge.config import AppConfig
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
-from memforge.models import SyncState
-from memforge.runtime import (
+import apive.runtime as runtime
+from apive.config import AppConfig
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.models import SyncState
+from apive.runtime import (
     GENERATION_MODEL_UNAVAILABLE,
     GENERATION_MODEL_UNAVAILABLE_MESSAGE,
     GenerationModelUnavailable,
     SyncService,
 )
-from memforge.scheduler import SyncScheduler
-from memforge.source_runs import SourceRuns
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.scheduler import SyncScheduler
+from apive.source_runs import SourceRuns
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.device_report_fixture import DEVICE_ID, connect_device
 from tests.test_source_authority_api import _confluence_payload, _principal, _workspace_role
 
@@ -41,11 +41,11 @@ REFUSAL = {"detail": {"error": GENERATION_MODEL_UNAVAILABLE, "message": GENERATI
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", SOURCE_KEY)
 
 
 def _config(tmp_path: Path, *, model: bool) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.server.jwt_secret = "test-secret"
     # The generation model the environment names can be called only with a key.
     config.llm.enrichment_api_key = "generation-key" if model else ""
@@ -66,7 +66,7 @@ def database(tmp_path):
 
 
 def _client(tmp_path: Path, database: Database, *, model: bool) -> TestClient:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     return TestClient(
         create_admin_app(

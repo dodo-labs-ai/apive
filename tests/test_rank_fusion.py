@@ -1,4 +1,4 @@
-from memforge.retrieval.rank_fusion import (
+from apive.retrieval.rank_fusion import (
     RankedChannelItem,
     weighted_reciprocal_rank_fusion,
 )

@@ -10,14 +10,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.runtime as runtime
-from memforge.config import AppConfig
-from memforge.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
-from memforge.models import ContentItem, ScopeListingKind, SyncState
-from memforge.pipeline.sync import GeneSyncOrchestrator
-from memforge.source_activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
-from memforge.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
-from memforge.storage.database import Database
+import apive.runtime as runtime
+from apive.config import AppConfig
+from apive.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
+from apive.models import ContentItem, ScopeListingKind, SyncState
+from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
+from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.storage.database import Database
 from tests.device_report_fixture import connect_device, device_report
 from tests.test_document_absence import JIRA_CONFIG, SOURCE_ID, JiraProject, Workspace
 from tests.test_source_authority_api import _app, _confluence_payload, _connect_database, _device_jira_payload

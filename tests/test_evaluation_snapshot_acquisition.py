@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.conversations.port import ConversationAccess, Interval, PollOutcome
-from memforge.evals.source_snapshots import (
+from apive.conversations.port import ConversationAccess, Interval, PollOutcome
+from apive.evals.source_snapshots import (
     SNAPSHOT_CONFIG_FIELD,
     SNAPSHOT_ROOT_VARIABLE,
     SnapshotConversationProvider,
@@ -27,13 +27,13 @@ from memforge.evals.source_snapshots import (
     conversation_snapshots,
     replay_offset,
 )
-from memforge.genes import create_gene, source_lists_scope, source_rediscovers_documents
-from memforge.genes.jira_gene import JiraGene
-from memforge.genes.recorded import AcquisitionRecordMismatch, recorded_gene_class
-from memforge.genes.teams_gene import TeamsGene
-from memforge.local_agent.source_contract import local_agent_job_config, local_agent_sync_operation
-from memforge.models import AbsenceAnswer, ContentItem, ScopeListingKind
-from memforge.source_types import source_type_descriptor
+from apive.genes import create_gene, source_lists_scope, source_rediscovers_documents
+from apive.genes.jira_gene import JiraGene
+from apive.genes.recorded import AcquisitionRecordMismatch, recorded_gene_class
+from apive.genes.teams_gene import TeamsGene
+from apive.local_agent.source_contract import local_agent_job_config, local_agent_sync_operation
+from apive.models import AbsenceAnswer, ContentItem, ScopeListingKind
+from apive.source_types import source_type_descriptor
 from tests.test_source_authority_api import _app, _connect_database
 from tests.test_startup_runtime import TEST_SOURCE_KEY
 
@@ -227,7 +227,7 @@ def test_a_conversation_snapshot_source_keeps_its_own_gene(replay_on) -> None:
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     database = _connect_database(tmp_path)
     try:
         with TestClient(_app(tmp_path, database)) as test_client:

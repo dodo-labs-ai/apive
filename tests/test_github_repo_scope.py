@@ -2,14 +2,14 @@ import json
 
 import pytest
 
-from memforge.github_repo_utils import (
+from apive.github_repo_utils import (
     github_exclude_paths,
     github_include_paths,
     github_path_in_scope,
     normalize_github_scope_paths,
 )
-from memforge.storage.database import Database
-from memforge.source_types.github_repo import DESCRIPTOR as GITHUB_REPO
+from apive.storage.database import Database
+from apive.source_types.github_repo import DESCRIPTOR as GITHUB_REPO
 
 
 def test_repository_exclusions_override_the_base_scope() -> None:

@@ -1,7 +1,7 @@
 """Every documentation site opens: a stand-in for the site check a server Source's creation asks.
 
 Creating a server ``documentation_website`` Source requests its Site URL
-(:func:`memforge.genes.documentation_site.check_site`). A test that creates
+(:func:`apive.genes.documentation_site.check_site`). A test that creates
 one through the API without serving the site itself opens every site::
 
     def test_create(client, monkeypatch):
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.genes import documentation_site
-from memforge.genes.documentation_site import SiteCheck, canonical_site_url
+from apive.genes import documentation_site
+from apive.genes.documentation_site import SiteCheck, canonical_site_url
 
 
 def open_every_site(monkeypatch: pytest.MonkeyPatch) -> None:

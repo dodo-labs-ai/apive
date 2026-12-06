@@ -37,17 +37,17 @@ from tests.revision_client_fixture import (
 )
 
 import pytest
-from memforge.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
+from apive.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
 import pytest_asyncio
 from markdown_it import MarkdownIt
 
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     CandidateAdmissionDecision,
     CandidateAdmissionResponse,
     StructuredLlmError,
 )
-from memforge.evals.agent_evaluation import (
+from apive.evals.agent_evaluation import (
     AgentAssessmentQuery,
     AgentRuntimeEventQuery,
     QualitySignal,
@@ -56,18 +56,18 @@ from memforge.evals.agent_evaluation import (
     evaluate_runtime_events,
     record_quality_signal,
 )
-from memforge.memory.audit import MemoryAuditLogger
-from memforge.memory.candidate_admission import CandidateAdmissionError
-from memforge.memory.destructive_validation import KeptReason
-from memforge.memory.engine import (
+from apive.memory.audit import MemoryAuditLogger
+from apive.memory.candidate_admission import CandidateAdmissionError
+from apive.memory.destructive_validation import KeptReason
+from apive.memory.engine import (
     DeferredProjectedLifecycleHandle,
     MemoryEngine,
     SourceUnitLifecycleDeferred,
     SourceUnitLifecycleExecutionError,
 )
-from memforge.memory.health import MemoryIndexHealthChecker
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import (
+from apive.memory.health import MemoryIndexHealthChecker
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import (
     AuthorityCase,
     CandidateMemory,
     EvidenceContentProvenance,
@@ -83,7 +83,7 @@ from memforge.memory.evidence import (
     evidence_part_set_digest,
     memory_unit_support_assertion_id,
 )
-from memforge.memory.lifecycle_plan import (
+from apive.memory.lifecycle_plan import (
     AuthorityPlanStaleError,
     LifecycleMutation,
     LifecycleMutationType,
@@ -95,27 +95,27 @@ from memforge.memory.lifecycle_plan import (
     LifecycleVectorDeliveryState,
     ReconciliationScope,
 )
-from memforge.memory.lifecycle_planner import (
+from apive.memory.lifecycle_planner import (
     NewMemoryDefaults,
     build_lifecycle_plan,
     lifecycle_access_context_hash,
     lifecycle_plan_id,
 )
-from memforge.memory.relation_candidate_retrieval import RelationCandidateRetriever
-from memforge.memory.relation_candidate_retrieval import (
+from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
+from apive.memory.relation_candidate_retrieval import (
     RelationCandidateSelection,
     RetrievedRelationCandidate,
 )
-from memforge.memory.memory_relation import (
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationClassification,
     MemoryRelationJudgment,
     MemoryRelationLabel,
     MemoryRelationOutcome,
 )
-from memforge.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET, RelationDiscovery
-from memforge.memory.relation_discovery_contract import RelationDiscoveryWorkSelection, RelationDiscoveryWorkState
-from memforge.models import (
+from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET, RelationDiscovery
+from apive.memory.relation_discovery_contract import RelationDiscoveryWorkSelection, RelationDiscoveryWorkState
+from apive.models import (
     ContentItem,
     DocumentRecord,
     Memory,
@@ -127,26 +127,26 @@ from memforge.models import (
     ReconcileOperation,
     content_hash,
 )
-from memforge.source_structure.evidence_fragments import EvidenceFragment
-from memforge.pipeline.projection_evidence import build_projected_claim_evidence
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge import source_derivation as source_derivation_module
-from memforge.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
-from memforge.pipeline.projection_context import (
+from apive.source_structure.evidence_fragments import EvidenceFragment
+from apive.pipeline.projection_evidence import build_projected_claim_evidence
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive import source_derivation as source_derivation_module
+from apive.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
+from apive.pipeline.projection_context import (
     ExtractionAuthority,
     ExtractionPlan,
     ExtractionRequest,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.projection_fragments import (
+from apive.pipeline.projection_fragments import (
     SupportRevalidationLimitation,
     SupportRevalidationLimitationCode,
 )
-from memforge.pipeline.source_projection_adapters import (
+from apive.pipeline.source_projection_adapters import (
     project_source_item,
     project_source_unit_tombstone,
 )
-from memforge.source_projection import (
+from apive.source_projection import (
     AnchorKind,
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,
@@ -154,8 +154,8 @@ from memforge.source_projection import (
     SourceAnchor,
     SourceProjection,
 )
-from memforge.source_artifacts import StoredSourceArtifact
-from memforge.source_derivation import (
+from apive.source_artifacts import StoredSourceArtifact
+from apive.source_derivation import (
     SourceDerivationBatchManifest,
     SourceUnitDerivationRequest,
     SourceUnitDerivationContext,
@@ -163,9 +163,9 @@ from memforge.source_derivation import (
     safe_derivation_error,
     source_derivation_manifest,
 )
-from memforge.source_activity import SourceActivityKind, SourceActivityLease
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.source_activity import SourceActivityKind, SourceActivityLease
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 
 
 def _candidate_retriever(adapters):
@@ -5381,7 +5381,7 @@ async def test_partial_jira_projection_assesses_changes_outside_old_evidence(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     await _set_fixture_source_type(db, "jira")
-    caplog.set_level("INFO", logger="memforge.memory.engine")
+    caplog.set_level("INFO", logger="apive.memory.engine")
     first = _jira_projection(
         run_id="projection-jira-partial-fence-1",
         description="Initial issue description.",
@@ -5678,7 +5678,7 @@ async def test_new_candidate_keeps_disjoint_incumbent_in_semantic_reconciliation
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await _set_fixture_source_type(db, "jira")
-    caplog.set_level("INFO", logger="memforge.memory.engine")
+    caplog.set_level("INFO", logger="apive.memory.engine")
     first = _jira_projection(
         run_id="projection-jira-new-candidate-1",
         description="Initial issue description.",
@@ -5711,7 +5711,7 @@ async def test_new_candidate_keeps_disjoint_incumbent_in_semantic_reconciliation
         source_observation_id=description.id,
     )
     responses = _RecordingAddClient(incumbent.id)
-    from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
 
     async def provider(**kwargs):
         prompt = kwargs["messages"][0]["content"]
@@ -5731,8 +5731,8 @@ async def test_new_candidate_keeps_disjoint_incumbent_in_semantic_reconciliation
             usage=None,
         )
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", provider)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", provider)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_: False)
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(
             model="anthropic/test",
@@ -7476,7 +7476,7 @@ async def test_noop_propagates_bounded_revalidation_operational_limitation(
         )
 
     monkeypatch.setattr(
-        "memforge.pipeline.revision_work.plan_support_revision",
+        "apive.pipeline.revision_work.plan_support_revision",
         raise_limitation,
     )
     adapters = build_sqlite_adapters(db, object())
@@ -9166,7 +9166,7 @@ async def test_direct_memory_write_to_a_user_memory_document_is_allowed(db: Data
         DocumentRecord(
             doc_id="user-memory-direct",
             source="user_memory",
-            source_url="memforge://user-memory/user-memory-direct",
+            source_url="apive://user-memory/user-memory-direct",
             title="User memory",
             space_or_project="UNSORTED",
             author="owner-1",
@@ -9794,7 +9794,7 @@ async def test_reused_evidence_advances_only_support_validation_plan_across_revi
 async def test_an_undecided_claim_keeps_what_was_verified_and_resumes_after_source_advances(
     db, equivalent_candidate, mixed_supports, skip_stage,
 ):
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
 
     skipped_claim = "A7 remains excluded."
     continued_claim = "B8 requires approval."
@@ -10223,7 +10223,7 @@ async def test_a_reprocess_that_no_longer_supports_a_claim_supersedes_it_with_th
 
 @pytest.mark.asyncio
 async def test_unusable_baseline_snapshot_is_assessed_with_diagnostic(db, monkeypatch, caplog):
-    caplog.set_level("WARNING", logger="memforge.memory.engine")
+    caplog.set_level("WARNING", logger="apive.memory.engine")
     claim = "B8 requires approval."
     body = f"{claim}\n\nEdition 1."
     first = _projection(run_id="unusable-v1", body=body)
@@ -10270,7 +10270,7 @@ async def test_unusable_baseline_snapshot_is_assessed_with_diagnostic(db, monkey
 
 @pytest.mark.asyncio
 async def test_transient_support_failure_leaves_revision_uncommitted_and_retry_commits(db):
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
 
     class FlakySupportClient(_CountingSupportClient):
         fail = True

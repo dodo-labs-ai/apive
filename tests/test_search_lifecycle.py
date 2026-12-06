@@ -8,13 +8,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge.config import AppConfig, RetrievalConfig
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.adapters.context import local_owner_scope
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.retrieval.hits import memories_in_item_order
+from apive.config import AppConfig, RetrievalConfig
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.search_assembly import assemble_search_engine
+from apive.storage.adapters.context import local_owner_scope
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -58,7 +58,7 @@ def _memory(mem_id: str, content: str, status: str) -> Memory:
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    return AppConfig(base_dir=tmp_path / "memforge")
+    return AppConfig(base_dir=tmp_path / "apive")
 
 
 async def _document(

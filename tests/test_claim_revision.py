@@ -1,16 +1,16 @@
 import pytest
 from pydantic import ValidationError
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ClaimRevisionDecision,
     SameUnitRelationAssessment,
     RevisionAssessment,
     StructuredLlmError,
 )
-from memforge.models import RawMemory, ReconcileAction
-from memforge.pipeline.reconciler import reconcile_memories
+from apive.models import RawMemory, ReconcileAction
+from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from tests.test_revision_assessment import revisions, memory
 
 
@@ -33,7 +33,7 @@ class Client(RevisionClientFixture):
         self.calls += 1
         self.prompts.append(prompt)
         if self.invalid:
-            from memforge.llm.structured import ClaimRevisionWireResponse
+            from apive.llm.structured import ClaimRevisionWireResponse
             return ClaimRevisionWireResponse(results=[])
         response = ClaimRevisionDecision(
             pair_index=0,
@@ -193,10 +193,10 @@ async def test_refinement_that_drops_unsupported_incumbent_truth_removes_its_sup
 
 @pytest.mark.parametrize("stage", ["support", "admission", "claim", "pair_review"])
 def test_semantic_assessment_contract_change_invalidates_operation_reuse(monkeypatch, stage):
-    from memforge.memory import engine
-    from memforge.memory.engine import _source_lifecycle_operation_input_hash
-    from memforge.memory import relation_classifier
-    from memforge.pipeline import revision_assessment, claim_revision
+    from apive.memory import engine
+    from apive.memory.engine import _source_lifecycle_operation_input_hash
+    from apive.memory import relation_classifier
+    from apive.pipeline import revision_assessment, claim_revision
 
     _, target = revisions("Two reviewers required.\n", "Two reviewers from distinct teams required.\n")
     inputs = dict(
@@ -254,7 +254,7 @@ async def test_each_failed_revision_condition_keeps_the_old_memory(condition):
 @pytest.mark.asyncio
 async def test_large_pair_group_subdivides_without_losing_pairs():
     from dataclasses import replace
-    from memforge.pipeline.claim_revision import assess_claim_pairs
+    from apive.pipeline.claim_revision import assess_claim_pairs
 
     class BudgetClient(Client):
         def request_fits(self, prompt, **kwargs):
@@ -280,8 +280,8 @@ async def test_large_pair_group_subdivides_without_losing_pairs():
 @pytest.mark.asyncio
 async def test_chunked_incumbents_merge_relations_and_uncertainty_per_chunk():
     from dataclasses import replace
-    from memforge.llm.structured import ClaimRevisionWireResponse
-    from memforge.pipeline.claim_revision import assess_claim_pairs
+    from apive.llm.structured import ClaimRevisionWireResponse
+    from apive.pipeline.claim_revision import assess_claim_pairs
 
     class ChunkClient(Client):
         def request_fits(self, prompt, **kwargs):
@@ -309,7 +309,7 @@ async def test_chunked_incumbents_merge_relations_and_uncertainty_per_chunk():
 
 @pytest.mark.asyncio
 async def test_small_output_cap_can_assess_one_complete_pair():
-    from memforge.llm.request_budget import RequestBudget
+    from apive.llm.request_budget import RequestBudget
     client = Client("equivalent")
     client.request_budget = lambda model=None: RequestBudget("fixture", 16000, 16000, 1024, .8, "fixture")
     client.request_fits = lambda prompt, *, reserve_correction=True, **kwargs: client.request_budget().fits(
@@ -321,7 +321,7 @@ async def test_small_output_cap_can_assess_one_complete_pair():
 
 @pytest.mark.asyncio
 async def test_conflicting_current_refiners_skip_their_incumbent():
-    from memforge.llm.structured import SameUnitPairResponse, SameUnitPairDecision
+    from apive.llm.structured import SameUnitPairResponse, SameUnitPairDecision
     class Conflicting(Client):
         async def assess_claim_revisions(self, prompt, **kwargs):
             response = await super().assess_claim_revisions(prompt, **kwargs)
@@ -364,7 +364,7 @@ async def test_a_revision_applies_only_when_its_pair_alone_is_verified():
 
 @pytest.mark.asyncio
 async def test_a_revision_that_cannot_be_verified_stays_uncertain():
-    from memforge.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
+    from apive.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
 
     class Unanswerable(Client):
         async def verify_refinements(self, prompt, **kwargs):
@@ -413,10 +413,10 @@ async def test_only_a_revision_otherwise_certain_is_verified(relation, direction
 
 
 def _refinement_ledger(*memory_ids):
-    from memforge.pipeline.reconciler import RelationLine
-    from memforge.pipeline.support_relation_coordinator import RelationLedgerEntry, RevisionCompositionProof
-    from memforge.memory.evidence import RelationDirection
-    from memforge.memory.relation_classifier import SameUnitRelationType
+    from apive.pipeline.reconciler import RelationLine
+    from apive.pipeline.support_relation_coordinator import RelationLedgerEntry, RevisionCompositionProof
+    from apive.memory.evidence import RelationDirection
+    from apive.memory.relation_classifier import SameUnitRelationType
 
     return RelationLine(
         entries=tuple(
@@ -437,7 +437,7 @@ def _named(memory_id, claim):
 @pytest.mark.asyncio
 async def test_the_callers_coverage_verdict_decides_whether_revisions_are_verified():
     """Verification follows the caller's verdict on the Relation line's coverage, the one DestructiveValidation reads."""
-    from memforge.pipeline.reconciler import join_support_and_relation
+    from apive.pipeline.reconciler import join_support_and_relation
 
     results = {}
     for complete in (True, False):
@@ -459,8 +459,8 @@ async def test_the_callers_coverage_verdict_decides_whether_revisions_are_verifi
 
 @pytest.mark.asyncio
 async def test_each_pair_takes_its_own_answer():
-    from memforge.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
-    from memforge.pipeline.reconciler import join_support_and_relation
+    from apive.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
+    from apive.pipeline.reconciler import join_support_and_relation
 
     class PerClaim(Client):
         async def verify_refinements(self, prompt, **kwargs):

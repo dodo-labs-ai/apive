@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from memforge.github_repo_utils import GitHubTreeEntryResolver
+from apive.github_repo_utils import GitHubTreeEntryResolver
 
 
 def _sha(label: str) -> str:

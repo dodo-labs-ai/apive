@@ -6,8 +6,8 @@ import hashlib
 import httpx
 import pytest
 
-from memforge.genes import github_repo_gene
-from memforge.genes.github_repo_gene import GitHubRepoGene
+from apive.genes import github_repo_gene
+from apive.genes.github_repo_gene import GitHubRepoGene
 from tests.connector_http_fixture import FakeConnectorHttp
 
 
@@ -350,7 +350,7 @@ async def test_text_larger_than_four_mib_keeps_existing_input_range(cloud_collec
 
 @pytest.mark.asyncio
 async def test_unknown_lengths_still_bound_actual_stream_bytes(cloud_collection, monkeypatch):
-    monkeypatch.setattr("memforge.github_repo_utils.GITHUB_BLOB_MAX_BYTES", 5)
+    monkeypatch.setattr("apive.github_repo_utils.GITHUB_BLOB_MAX_BYTES", 5)
     gene, session = cloud_collection
     session.size = None
     original_get = session.get

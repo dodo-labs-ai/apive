@@ -2,9 +2,9 @@
 
 import json
 import pytest
-from memforge.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
-from memforge.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, RevisionWorkExecutor
-from memforge.storage.database import Database
+from apive.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
+from apive.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, RevisionWorkExecutor
+from apive.storage.database import Database
 from tests.test_derivation_work import prepare_database
 from tests.revision_client_fixture import change_impact_payload
 from tests.test_revision_work import Client, continued, payload, supported, work_items
@@ -56,9 +56,9 @@ async def test_three_range_dependency_and_sqlite_resume(tmp_path, failure):
 @pytest.mark.asyncio
 async def test_artifact_bytes_bound_to_first_assessment_and_carried_refs():
     from types import SimpleNamespace
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-    from memforge.pipeline.projection_images import load_projection_images
-    from memforge.pipeline.support_reading import SupportWorkItem
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.projection_images import load_projection_images
+    from apive.pipeline.support_reading import SupportWorkItem
     from tests.test_revision_assessment import old_support, memory
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
@@ -159,24 +159,24 @@ class UnaffectedClient(Client):
 ])
 async def test_completed_assessments_cannot_commit_after_concurrent_state_change(tmp_path, drift, client_type):
     """Support Assessment and Change Impact receipts pass the commit gate only without concurrent change."""
-    from memforge.memory.lifecycle_plan import (
+    from apive.memory.lifecycle_plan import (
         LifecyclePlan,
         ReconciliationScope,
         CoverageProof,
         StaleGuard,
     )
-    from memforge.storage.database import _lifecycle_memory_version
-    from memforge.source_derivation import source_unit_derivation_context_from_payload
+    from apive.storage.database import _lifecycle_memory_version
+    from apive.source_derivation import source_unit_derivation_context_from_payload
 
     text = "Two reviewers approve US releases.\n\n" + "\n\n".join(
         f"Routine note {i}: maintain settings." for i in range(150)
     )
     from tests.test_derivation_work import staged_fixture
     from tests.test_revision_assessment import old_support, memory
-    from memforge.pipeline.support_reading import SupportWorkItem
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-    from memforge.pipeline.source_projection_adapters import project_source_item
-    from memforge.models import ContentItem, RawContent, NormalizedContent
+    from apive.pipeline.support_reading import SupportWorkItem
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.source_projection_adapters import project_source_item
+    from apive.models import ContentItem, RawContent, NormalizedContent
     from datetime import datetime, timezone
 
     base, _ = staged_fixture()

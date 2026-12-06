@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.llm.bindings import build_binding, compile_binding, embedding_identity
-from memforge.llm.embedding_profile import EmbeddingIdentity
-from memforge.llm.providers import (
+from apive.llm.bindings import build_binding, compile_binding, embedding_identity
+from apive.llm.embedding_profile import EmbeddingIdentity
+from apive.llm.providers import (
     KEYLESS_API_KEY,
     PROVIDER_DESCRIPTORS,
     ModelConfigError,

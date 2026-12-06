@@ -18,23 +18,23 @@ from pathlib import Path
 
 import pytest
 
-from memforge.conversations.membership import PlannedUnit
-from memforge.conversations.port import Interval
-from memforge.conversations.projection import unit_content_item, unit_payload, unit_raw_content
-from memforge.conversations.records import MessageIdentity, record_revision
-from memforge.conversations.units import Member, UnitKind
-from memforge.evals.source_snapshots import (
+from apive.conversations.membership import PlannedUnit
+from apive.conversations.port import Interval
+from apive.conversations.projection import unit_content_item, unit_payload, unit_raw_content
+from apive.conversations.records import MessageIdentity, record_revision
+from apive.conversations.units import Member, UnitKind
+from apive.evals.source_snapshots import (
     SNAPSHOT_CONFIG_FIELD,
     SNAPSHOT_ROOT_VARIABLE,
     item_dirs,
     revision_dirs,
 )
-from memforge.genes import create_gene, gene_exports_pdf
-from memforge.genes.family import CollectionFamilyKind
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_projection import SourceProjection
-from memforge.source_types import SourceTypeDescriptor, registered_source_types
+from apive.genes import create_gene, gene_exports_pdf
+from apive.genes.family import CollectionFamilyKind
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_projection import SourceProjection
+from apive.source_types import SourceTypeDescriptor, registered_source_types
 from tests.test_compose_smoke import smoke
 
 QUICK = Path(__file__).resolve().parents[1] / "evals" / "quality" / "quick"

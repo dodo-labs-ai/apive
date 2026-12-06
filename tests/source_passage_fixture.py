@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from memforge.source_adapters.contracts import MARKDOWN_STRUCTURAL_PROFILE
-from memforge.source_projection import (
+from apive.source_adapters.contracts import MARKDOWN_STRUCTURAL_PROFILE
+from apive.source_projection import (
     ProjectionCoverage,
     SourceObservation,
     SourceObservationRevision,
@@ -12,7 +12,7 @@ from memforge.source_projection import (
     SourceUnitRevision,
     UnitTitle,
 )
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 GUIDE = "# Payroll\n\nPayroll runs monthly.\n\n## Approvals\n\nA7 needs two approvers.\n"
 

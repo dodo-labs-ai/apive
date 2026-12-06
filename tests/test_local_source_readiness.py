@@ -1,4 +1,4 @@
-from memforge.local_agent.readiness import connection_status_from_browser_session
+from apive.local_agent.readiness import connection_status_from_browser_session
 
 
 def test_active_browser_session_maps_to_provider_neutral_ready_status():

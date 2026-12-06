@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import RawMemory
-from memforge.storage.database import Database
+from apive.models import RawMemory
+from apive.storage.database import Database
 from tests.coordination_fixture import (
     DOC_ID,
     JIRA_DOCUMENT,

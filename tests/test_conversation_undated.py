@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from memforge.conversations.layer import _returned
-from memforge.conversations.manifest import ManifestMessage
-from memforge.conversations.membership import PlannedUnit
-from memforge.conversations.port import ConversationLabel
-from memforge.conversations.projection import normalize_unit, unit_content_item, unit_payload, unit_raw_content
-from memforge.conversations.records import MessageIdentity, record_revision
-from memforge.conversations.undated import UNDATED_MEMBER_TIMES_KEY
-from memforge.conversations.units import Member, UnitKind
-from memforge.source_adapters.conversation import project_native
-from memforge.source_time import SOURCE_UPDATED_AT_KEY
+from apive.conversations.layer import _returned
+from apive.conversations.manifest import ManifestMessage
+from apive.conversations.membership import PlannedUnit
+from apive.conversations.port import ConversationLabel
+from apive.conversations.projection import normalize_unit, unit_content_item, unit_payload, unit_raw_content
+from apive.conversations.records import MessageIdentity, record_revision
+from apive.conversations.undated import UNDATED_MEMBER_TIMES_KEY
+from apive.conversations.units import Member, UnitKind
+from apive.source_adapters.conversation import project_native
+from apive.source_time import SOURCE_UPDATED_AT_KEY
 
 CHAT = "c1"
 RECORD_SCHEMA = "teams-message:2"

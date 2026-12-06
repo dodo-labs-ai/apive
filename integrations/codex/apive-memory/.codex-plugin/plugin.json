@@ -1,0 +1,25 @@
+{
+  "name": "memory",
+  "version": "0.3.0-beta.1",
+  "description": "Apive memory for Codex: session-start guidance and MCP memory tools.",
+  "author": {
+    "name": "Apive Team"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["memory", "codex", "apive"],
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Apive Memory",
+    "shortDescription": "Connects Codex to Apive memory through MCP tools.",
+    "longDescription": "Connects Codex to a local or cloud Apive instance. A session-start hook adds Apive usage guidance, and bundled MCP tools support memory search, provenance inspection, confirmed memory creation, correction proposals, Reviews, and source artifact retrieval.",
+    "developerName": "Apive Team",
+    "category": "Productivity",
+    "capabilities": ["Hooks", "Read", "Write"],
+    "defaultPrompt": [
+      "Use Apive memory before editing this repo.",
+      "Check recent memory changes for this project."
+    ]
+  }
+}

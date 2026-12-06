@@ -25,16 +25,16 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from memforge.conversations.coverage import JUST_AFTER, proven_interval
-from memforge.conversations.layer import ConversationLayer, ConversationSelection, retention_cutoff
-from memforge.conversations.manifest import (
+from apive.conversations.coverage import JUST_AFTER, proven_interval
+from apive.conversations.layer import ConversationLayer, ConversationSelection, retention_cutoff
+from apive.conversations.manifest import (
     CollectionManifest,
     CollectionRequest,
     ConversationEvidence,
     PollEvidence,
     RequestedConversation,
 )
-from memforge.conversations.port import (
+from apive.conversations.port import (
     ConversationAccess,
     ConversationLabel,
     ConversationRef,

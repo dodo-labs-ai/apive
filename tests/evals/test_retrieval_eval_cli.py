@@ -4,7 +4,7 @@ import json
 
 from click.testing import CliRunner
 
-from memforge.main import cli
+from apive.main import cli
 
 
 def test_retrieval_eval_cli_runs_packaged_case_set_as_json() -> None:
@@ -51,7 +51,7 @@ def test_retrieval_eval_cli_text_output_is_quiet_summary() -> None:
 
 
 def test_retrieval_eval_cli_can_fail_on_hard_failures(monkeypatch) -> None:
-    from memforge.evals.retrieval.runner import HardFailure, RetrievalEvalReport
+    from apive.evals.retrieval.runner import HardFailure, RetrievalEvalReport
 
     async def fake_run_sqlite_case_set(*args, **kwargs) -> RetrievalEvalReport:
         return RetrievalEvalReport(
@@ -62,7 +62,7 @@ def test_retrieval_eval_cli_can_fail_on_hard_failures(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(
-        "memforge.evals.retrieval.runner.run_sqlite_case_set",
+        "apive.evals.retrieval.runner.run_sqlite_case_set",
         fake_run_sqlite_case_set,
     )
 

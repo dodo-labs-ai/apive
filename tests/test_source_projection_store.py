@@ -9,13 +9,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 
-from memforge.memory.lifecycle_plan import (
+from apive.memory.lifecycle_plan import (
     CoverageProof,
     LifecyclePlan,
     ReconciliationScope,
     StaleGuard,
 )
-from memforge.source_projection import (
+from apive.source_projection import (
     AnchorKind,
     DeltaAxis,
     EvidenceCoordinateSpace,
@@ -36,10 +36,10 @@ from memforge.source_projection import (
     SourceUnitRevision,
     source_projection_to_payload,
 )
-from memforge.models import DocumentRecord, Memory, MemorySource
-from memforge.source_activity import SourceActivityConflict, SourceActivityKind
-from memforge.storage.database import Database, MIGRATIONS
-from memforge.source_representation import representation_profile_for_observation_contract
+from apive.models import DocumentRecord, Memory, MemorySource
+from apive.source_activity import SourceActivityConflict, SourceActivityKind
+from apive.storage.database import Database, MIGRATIONS
+from apive.source_representation import representation_profile_for_observation_contract
 
 
 MARKDOWN_PROFILE = EvidenceRepresentationProfile(
@@ -901,7 +901,7 @@ async def test_synthetic_document_write_does_not_require_configured_source(db: D
     document = DocumentRecord(
         doc_id="user-memory-1",
         source="user_memory",
-        source_url="memforge://user-memory/user-memory-1",
+        source_url="apive://user-memory/user-memory-1",
         title="User memory",
         space_or_project="UNSORTED",
         author="owner-1",

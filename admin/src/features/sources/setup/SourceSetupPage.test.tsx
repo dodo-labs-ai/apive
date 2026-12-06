@@ -937,9 +937,9 @@ test("Where it runs on My computer creates the source on the chosen computer wit
 });
 
 test.each([
-  ["no device", [], "Set up MemForge on your computer", "memforge setup"],
-  ["an offline device chosen", [makeDevice({ status: "offline" })], "Start MemForge on that computer", "memforge daemon start"],
-  ["a device that needs an update chosen", [makeDevice({ acquisition_contracts: { confluence: 1 } })], "Update MemForge on that computer", "memforge upgrade"],
+  ["no device", [], "Set up Apive on your computer", "apive setup"],
+  ["an offline device chosen", [makeDevice({ status: "offline" })], "Start Apive on that computer", "apive daemon start"],
+  ["a device that needs an update chosen", [makeDevice({ acquisition_contracts: { confluence: 1 } })], "Update Apive on that computer", "apive upgrade"],
 ])("Where it runs disables Create source with %s and shows the step that makes it ready", async (_, devices, step, command) => {
   renderSetup("/sources/new/confluence?step=connection", {
     routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(devices) },
@@ -970,7 +970,7 @@ test("Save changes says beside it that it waits for the chosen computer the sett
 
   await screen.findByLabelText("Source name");
   await chooseMyComputer();
-  expect(await screen.findByText("Start MemForge on that computer")).toBeInTheDocument();
+  expect(await screen.findByText("Start Apive on that computer")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(
     screen.getByText("Save changes waits for the computer that runs this source. Its status is in the Confluence site section."),
@@ -1615,7 +1615,7 @@ test("a chosen computer that is offline keeps its card and the typed token, and 
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(within(card).getByText("Offline")).toBeInTheDocument();
   expect(within(card).getByRole("status")).toHaveTextContent("Save changes waits until Alex's MacBook is online.");
-  expect(within(card).getByText("memforge daemon start")).toBeInTheDocument();
+  expect(within(card).getByText("apive daemon start")).toBeInTheDocument();
   expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 });
@@ -1630,8 +1630,8 @@ test("a chosen computer that needs an update keeps its card and the typed token,
   await chooseMyComputer();
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(within(card).getByText("Needs an update")).toBeInTheDocument();
-  expect(within(card).getByRole("status")).toHaveTextContent("Save changes waits until Alex's MacBook runs this server's MemForge version.");
-  expect(within(card).getByText("memforge upgrade")).toBeInTheDocument();
+  expect(within(card).getByRole("status")).toHaveTextContent("Save changes waits until Alex's MacBook runs this server's Apive version.");
+  expect(within(card).getByText("apive upgrade")).toBeInTheDocument();
   expect(within(card).getByLabelText("Personal Access Token")).toHaveValue("typed-token-123");
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 });
@@ -2275,7 +2275,7 @@ test("a device source whose computer is offline moves to another of the person's
   await userEvent.click(within(step).getByRole("button", { name: "Change computer" }));
   // The current computer is chosen, and offline: save waits until another is chosen.
   expect(await screen.findByRole("radio", { name: /Alex's MacBook/ })).toBeChecked();
-  expect(screen.getByText("Start MemForge on that computer")).toBeInTheDocument();
+  expect(screen.getByText("Start Apive on that computer")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("radio", { name: /Alex's desktop/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -2488,7 +2488,7 @@ test("a site that needs a GitHub sign-in stops step 1, and Use the repository op
   await pasteSiteUrl(PAGES_PAGE);
 
   expect(await screen.findByText("This site needs a GitHub sign-in")).toBeInTheDocument();
-  expect(screen.getByText("MemForge reads it from its repository.")).toBeInTheDocument();
+  expect(screen.getByText("Apive reads it from its repository.")).toBeInTheDocument();
   await next();
   expect(screen.getByRole("heading", { name: "Documentation site" })).toBeInTheDocument();
   const siteUrl = screen.getByLabelText("Site URL");
@@ -2509,10 +2509,10 @@ test("a site that needs a GitHub sign-in stops step 1, and Use the repository op
 
 test.each([
   [
-    "a sign-in MemForge cannot use",
+    "a sign-in Apive cannot use",
     { outcome: "sign_in", site_url: null, sitemap_url: null, repo_url: null, status: 401 },
     "This site needs a sign-in",
-    "MemForge cannot use a sign-in for a website. Enter the URL of a site that opens without one.",
+    "Apive cannot use a sign-in for a website. Enter the URL of a site that opens without one.",
   ],
   [
     "no answer",
@@ -2572,7 +2572,7 @@ test("Create returns to step 1 when Site URL was changed since to a site that do
 
 test("a create the server refuses because the site no longer opens shows the site check's answer once, at Site URL", async () => {
   let answer: Record<string, unknown> = SITE_OPENS;
-  const refusal = "This site needs a sign-in, which MemForge cannot use for a website.";
+  const refusal = "This site needs a sign-in, which Apive cannot use for a website.";
   const { calls } = renderSetup("/sources/new/documentation_website", {
     routes: {
       ...documentationSiteRoutes(SITE_OPENS),
@@ -2698,7 +2698,7 @@ test("a check the server could not run says so in plain words, never the server'
   await pasteSiteUrl(DOCS_ROOT);
 
   expect(await screen.findByText("Could not check the site")).toBeInTheDocument();
-  expect(screen.getByText("MemForge could not run the check. Check again.")).toBeInTheDocument();
+  expect(screen.getByText("Apive could not run the check. Check again.")).toBeInTheDocument();
   expect(screen.queryByText(/Internal Server Error/)).not.toBeInTheDocument();
   // A check that could not run says nothing about the URL, so Site URL stays valid and is described by the status.
   const siteUrl = screen.getByLabelText("Site URL");

@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from memforge.llm.structured import StructuredLlmError, failure_retryable
-from memforge.memory.engine import SourceUnitLifecycleExecutionError
-from memforge.models import (
+from apive.llm.structured import StructuredLlmError, failure_retryable
+from apive.memory.engine import SourceUnitLifecycleExecutionError
+from apive.models import (
     AbsenceAnswer,
     ContentItem,
     GeneMetadata,
@@ -22,12 +22,12 @@ from memforge.models import (
     ScopeListing,
     ScopeListingKind,
 )
-from memforge.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
-from memforge.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from memforge.source_activity import SourceActivityConflict
-from memforge.source_derivation import DERIVATION_DETERMINISTIC_FAILURE
-from memforge.source_item_failures import FailedItemRetry
-from memforge.storage.database import Database
+from apive.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.source_activity import SourceActivityConflict
+from apive.source_derivation import DERIVATION_DETERMINISTIC_FAILURE
+from apive.source_item_failures import FailedItemRetry
+from apive.storage.database import Database
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.memory_store_fixture import OrchestratorMemoryStore
 from tests.gene_fixture import FakeGene
@@ -578,7 +578,7 @@ async def test_a_different_recovery_failure_or_a_success_starts_the_count_again(
     engine.failure = lambda: StructuredLlmError("provider unavailable", terminal_category="provider_error")
     assert (await harness.sync()).last_sync_status == "failed"
     recorded = (await _ledger(db))["PAY-1"]
-    assert (recorded.error_class, recorded.failures_in_release) == ("memforge.llm.structured.StructuredLlmError", 1)
+    assert (recorded.error_class, recorded.failures_in_release) == ("apive.llm.structured.StructuredLlmError", 1)
 
     engine.stage = "reconciliation"
     assert (await harness.sync()).last_sync_status == "failed"
@@ -733,7 +733,7 @@ async def test_the_migration_supersedes_unapplied_derivations_staged_with_a_sour
 
 
 def _jira_gene(handler):
-    from memforge.genes.jira_gene import JiraGene
+    from apive.genes.jira_gene import JiraGene
 
     gene = JiraGene(
         config={"base_url": "https://jira.example.test", "pat": "token", "projects": ["PAY"]}, source_id=SOURCE_ID,
@@ -807,7 +807,7 @@ def _labelled(page_id: str, *labels: str) -> dict:
 
 
 async def _rediscover_confluence(config: dict, pages: dict[str, dict]) -> dict[str, ContentItem | None]:
-    from memforge.genes.confluence_gene import ConfluenceGene
+    from apive.genes.confluence_gene import ConfluenceGene
 
     expands: list[str] = []
 
@@ -875,7 +875,7 @@ async def test_confluence_rediscovers_the_pages_its_tree_discovery_reaches():
 
 
 def test_only_sources_with_a_provider_to_ask_rediscover_their_documents():
-    from memforge.genes import source_rediscovers_documents
+    from apive.genes import source_rediscovers_documents
 
     assert source_rediscovers_documents("jira", {})
     assert source_rediscovers_documents("confluence", {})

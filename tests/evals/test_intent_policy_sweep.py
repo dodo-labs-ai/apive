@@ -6,9 +6,9 @@ import pytest
 def test_default_rrf_damping_preserves_cross_language_vector_recall_against_consensus_distractors() -> None:
     """A top vector-only hit must remain usable when lexical channels cannot cross languages."""
 
-    from memforge.config import DEFAULT_RRF_K, RetrievalConfig
-    from memforge.retrieval.intents import fusion_weights
-    from memforge.retrieval.rank_fusion import (
+    from apive.config import DEFAULT_RRF_K, RetrievalConfig
+    from apive.retrieval.intents import fusion_weights
+    from apive.retrieval.rank_fusion import (
         RankedChannelItem,
         weighted_reciprocal_rank_fusion,
     )
@@ -49,8 +49,8 @@ def test_default_rrf_damping_preserves_cross_language_vector_recall_against_cons
 
 
 def test_bounded_sweep_selects_production_policy_for_every_ranked_intent() -> None:
-    from memforge.evals.retrieval.policy_sweep import run_bounded_intent_policy_sweep
-    from memforge.retrieval.intents import RANKED_RETRIEVAL_INTENTS, fusion_weights
+    from apive.evals.retrieval.policy_sweep import run_bounded_intent_policy_sweep
+    from apive.retrieval.intents import RANKED_RETRIEVAL_INTENTS, fusion_weights
 
     result = run_bounded_intent_policy_sweep()
 
@@ -90,8 +90,8 @@ def test_bounded_sweep_selects_production_policy_for_every_ranked_intent() -> No
 
 @pytest.mark.asyncio
 async def test_full_golden_eval_remains_a_hard_gate_after_policy_selection(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     report = await run_sqlite_case_set(
         load_case_set("retrieval-core-v1"),

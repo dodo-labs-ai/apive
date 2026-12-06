@@ -9,10 +9,10 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 import pytest
 
-from memforge.config import AppConfig
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.release import installed_version
-from memforge.server import admin_api, local_agent_host_api
+from apive.config import AppConfig
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.release import installed_version
+from apive.server import admin_api, local_agent_host_api
 from tests.device_report_fixture import device_report
 
 
@@ -23,7 +23,7 @@ SERVER = {"version": installed_version(), "acquisition_contracts": declared_acqu
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     return config
@@ -115,7 +115,7 @@ def test_status_reports_each_device_of_the_caller_by_its_latest_report(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from memforge.storage import database
+    from apive.storage import database
 
     app = admin_api.create_admin_app(config=_config(tmp_path), principal_resolver=_principal)
     first = datetime(2026, 11, 26, 9, 0, tzinfo=timezone.utc)
@@ -224,7 +224,7 @@ def test_a_lease_or_heartbeat_without_a_device_report_names_the_update(tmp_path:
         assert answer.status_code == 422, answer.text
         detail = answer.json()["detail"]
         assert detail["error"] == "device_report_required"
-        assert f"Install MemForge {installed_version()}" in detail["message"]
+        assert f"Install Apive {installed_version()}" in detail["message"]
     assert status.json()["devices"] == []
 
 

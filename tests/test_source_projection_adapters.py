@@ -7,27 +7,27 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.genes.github_repo_gene import github_renamed_from
-from memforge.github_repo_utils import build_github_repo_doc_id
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.pipeline.source_projection_adapters import (
+from apive.genes.github_repo_gene import github_renamed_from
+from apive.github_repo_utils import build_github_repo_doc_id
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.pipeline.source_projection_adapters import (
     _canonical_hash,
     _stable_id,
     project_source_item,
     project_source_unit_tombstone,
 )
-from memforge.source_projection import (
+from apive.source_projection import (
     DeltaAxis,
     EvidenceCoordinateSpace,
     ProjectionCoverage,
     SourceRelationType,
 )
-from memforge.source_representation import (
+from apive.source_representation import (
     representation_contract_for_profile,
     representation_profile_for_observation_contract,
 )
-from memforge.source_artifacts import StoredSourceArtifact
-from memforge.storage.database import Database
+from apive.source_artifacts import StoredSourceArtifact
+from apive.storage.database import Database
 from tests.conversation_fixture import teams_unit_payload
 
 

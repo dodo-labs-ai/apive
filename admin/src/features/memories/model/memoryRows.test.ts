@@ -111,7 +111,7 @@ describe("sources", () => {
     expect(sourceSummary([])).toBeNull();
   });
 
-  test("fall back to a name for sources MemForge records and to the type's display name", () => {
+  test("fall back to a name for sources Apive records and to the type's display name", () => {
     const labels = { jira: "Jira" };
     expect(sourceName({ source_id: "user_memory", source_type: "user_memory", name: null }, labels)).toBe("Added manually");
     expect(sourceName({ source_id: "src-j", source_type: "jira", name: null }, labels)).toBe("Jira");

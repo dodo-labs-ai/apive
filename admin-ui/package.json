@@ -1,5 +1,5 @@
 {
-  "name": "memforge-admin",
+  "name": "apive-admin",
   "private": true,
   "version": "0.1.0",
   "description": "Deprecated (admin-ui-v1): the V1 admin UI, served at /v1/ until it is removed.",

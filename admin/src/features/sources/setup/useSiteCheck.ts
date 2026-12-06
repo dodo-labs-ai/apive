@@ -30,9 +30,9 @@ export function siteCheckRefuses(state: SiteCheckState | null): boolean {
 const ON_COMPUTER: LocalSetupJobOptions = {
   messages: {
     offline: "Start local sync on the computer that runs this source.",
-    failed: "Update MemForge on that computer.",
+    failed: "Update Apive on that computer.",
   },
-  describeFailure: (detail) => (detail.includes(UNSUPPORTED_OPERATION) ? "Update MemForge on that computer." : undefined),
+  describeFailure: (detail) => (detail.includes(UNSUPPORTED_OPERATION) ? "Update Apive on that computer." : undefined),
 };
 
 function placeKey(url: string, { executor, deviceId }: SiteCheckPlace): string {

@@ -19,16 +19,16 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge import source_types
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.local_agent.document_acquisition import AcquiredListing, AcquisitionManifest
-from memforge.local_agent.source_contract import ACQUISITION_CONTRACT_CHANGED, LOCAL_AGENT_JOB_MAX_ATTEMPTS
-from memforge.models import ScopeListingKind
-from memforge.pipeline.device_acquisition import enqueue_document_acquisition_job
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.document_store import LocalDocumentStore
-from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
+import apive.server.admin_api as admin_api
+from apive import source_types
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.local_agent.document_acquisition import AcquiredListing, AcquisitionManifest
+from apive.local_agent.source_contract import ACQUISITION_CONTRACT_CHANGED, LOCAL_AGENT_JOB_MAX_ATTEMPTS
+from apive.models import ScopeListingKind
+from apive.pipeline.device_acquisition import enqueue_document_acquisition_job
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.document_store import LocalDocumentStore
+from apive.local_agent.device_report import DeviceSourceReadiness, NotReadyReason
 from tests.device_report_fixture import DEVICE_ID, device_report
 from tests.test_device_acquisition import SOURCE_ID, WORKSPACE, WikiGene, _connect, _own, wiki  # noqa: F401
 from tests.test_local_adapter_api import _config
@@ -263,12 +263,12 @@ def test_an_attempt_requeued_under_a_changed_contract_does_not_spend_the_retry_b
 
 
 def test_the_daemon_ends_an_attempt_the_server_refused_under_a_changed_contract() -> None:
-    import memforge.main as main
-    from memforge.local_agent.runner import CloudJobLeaseLost
+    import apive.main as main
+    from apive.local_agent.runner import CloudJobLeaseLost
 
     with pytest.raises(CloudJobLeaseLost, match=ACQUISITION_CONTRACT_CHANGED):
         main._raise_if_local_agent_lease_not_current(
-            {"error": "MemForge API request failed", "status_code": 409, "detail": ACQUISITION_CONTRACT_CHANGED}
+            {"error": "Apive API request failed", "status_code": 409, "detail": ACQUISITION_CONTRACT_CHANGED}
         )
 
 

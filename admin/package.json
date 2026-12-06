@@ -1,9 +1,9 @@
 {
-  "name": "@memforge/admin",
+  "name": "@apive/admin",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "MemForge admin UI, served at /.",
+  "description": "Apive admin UI, served at /.",
   "exports": {
     "./app": "./src/app/render.tsx",
     "./ui": "./src/ui/index.ts",

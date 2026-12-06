@@ -273,7 +273,7 @@ export function presentSourceSyncActivity(
       return { message: "This site needs a sign-in", detail: "Read it from its repository.", siteSignIn: signIn };
     }
     if (signIn) {
-      return { message: "This site needs a sign-in", detail: "MemForge cannot use a sign-in for a website.", siteSignIn: signIn };
+      return { message: "This site needs a sign-in", detail: "Apive cannot use a sign-in for a website.", siteSignIn: signIn };
     }
     const limit = repositoryFileLimit(activity.error);
     if (limit) return {
@@ -503,7 +503,7 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
 
 // The errors a documentation website run fails with when a request meets a sign-in.
 const GITHUB_SITE_SIGN_IN = /^This site needs a sign-in\. Read it from its repository(?: at (https:\/\/\S+?))?\.$/;
-const OTHER_SITE_SIGN_IN = "This site needs a sign-in, which MemForge cannot use for a website.";
+const OTHER_SITE_SIGN_IN = "This site needs a sign-in, which Apive cannot use for a website.";
 
 function siteSignIn(error: SourceSyncActivity["error"]): SiteSignIn | null {
   const message = error?.message?.trim() ?? "";

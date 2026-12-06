@@ -113,8 +113,8 @@ describe("sourceAttention", () => {
       { title: "This site needs a sign-in", action: "use_repository", actionLabel: "Use the repository", repoUrl: "" },
     ],
     [
-      "This site needs a sign-in, which MemForge cannot use for a website.",
-      { title: "This site needs a sign-in", detail: "MemForge cannot use a sign-in for a website.", action: null, actionLabel: null },
+      "This site needs a sign-in, which Apive cannot use for a website.",
+      { title: "This site needs a sign-in", detail: "Apive cannot use a sign-in for a website.", action: null, actionLabel: null },
     ],
   ])("a documentation website run that met a sign-in says so: %s", (message, expected) => {
     const attention = sourceAttention({

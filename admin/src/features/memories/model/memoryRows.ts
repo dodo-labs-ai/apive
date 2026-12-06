@@ -126,7 +126,7 @@ export function sourceSummary(sources: readonly MemorySourceRef[]): { first: Mem
   return first ? { first, more: rest.length } : null;
 }
 
-/** Sources MemForge itself records: people add and correct Memories without a configured source. */
+/** Sources Apive itself records: people add and correct Memories without a configured source. */
 const VIRTUAL_SOURCE_NAMES: Readonly<Record<string, string>> = {
   user_memory: "Added manually",
   user_correction: "Correction",

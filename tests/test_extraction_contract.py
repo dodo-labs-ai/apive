@@ -6,21 +6,21 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import (
+from apive.models import (
     ContentItem,
     DocumentRecord,
     MemoryExtractionResult,
     NormalizedContent,
     RawContent,
 )
-from memforge.pipeline.extraction_contract import (
+from apive.pipeline.extraction_contract import (
     DURABLE_MEMORY_QUALITY_RULES,
     PROJECTION_EXTRACTION_CONTRACT_VERSION,
 )
-from memforge.pipeline.memory_extractor import PROJECTION_FRAGMENT_EXTRACTION_PROMPT
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.sync import _memory_extraction_error
-from memforge.source_derivation import (
+from apive.pipeline.memory_extractor import PROJECTION_FRAGMENT_EXTRACTION_PROMPT
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.sync import _memory_extraction_error
+from apive.source_derivation import (
     SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
     SourceUnitDeriver,
@@ -28,8 +28,8 @@ from memforge.source_derivation import (
     require_source_derivation_ready_for_commit,
     source_derivation_manifest,
 )
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.projection_context import (
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.projection_context import (
     PROJECTION_AUTHORITY_SEGMENTATION_POLICY_VERSION,
     ExtractionAuthority,
     ExtractionPlan,
@@ -37,9 +37,9 @@ from memforge.pipeline.projection_context import (
     ProjectionEvidencePlanningFailureCode,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.revision_assessment import REVISION_INPUT_POLICY, RevisionAssessmentContext
-from memforge.release import installed_version
-from memforge.storage.database import Database
+from apive.pipeline.revision_assessment import REVISION_INPUT_POLICY, RevisionAssessmentContext
+from apive.release import installed_version
+from apive.storage.database import Database
 from tests.llm_fixture import NoopMemoryExtractor
 
 
@@ -108,8 +108,8 @@ def test_extraction_prompt_carries_the_durable_memory_quality_contract() -> None
     assert DURABLE_MEMORY_QUALITY_RULES in PROJECTION_FRAGMENT_EXTRACTION_PROMPT
     for rule in required_rules:
         assert rule in DURABLE_MEMORY_QUALITY_RULES
-    from memforge.memory.candidate_admission import _ADMISSION_INSTRUCTIONS
-    from memforge.pipeline.memory_value import MEMORY_VALUE_DEFINITION
+    from apive.memory.candidate_admission import _ADMISSION_INSTRUCTIONS
+    from apive.pipeline.memory_value import MEMORY_VALUE_DEFINITION
 
     assert MEMORY_VALUE_DEFINITION in DURABLE_MEMORY_QUALITY_RULES
     assert MEMORY_VALUE_DEFINITION in _ADMISSION_INSTRUCTIONS
@@ -120,8 +120,8 @@ def test_extraction_prompt_carries_the_durable_memory_quality_contract() -> None
 
 @pytest.mark.parametrize("failure", ("missing_result", "typed_failure"))
 def test_unit_aggregation_refuses_incomplete_work_and_preserves_typed_failure(failure):
-    from memforge.models import RawMemory
-    from memforge.source_derivation import assemble_source_derivation_results, safe_derivation_error
+    from apive.models import RawMemory
+    from apive.source_derivation import assemble_source_derivation_results, safe_derivation_error
     from tests.test_projection_fragments import _projection
 
     projection = _projection()
@@ -145,8 +145,8 @@ def test_unit_aggregation_refuses_incomplete_work_and_preserves_typed_failure(fa
 
 @pytest.mark.parametrize("stage", ("planning", "execution"))
 def test_accounted_local_skips_preserve_successful_extraction(stage):
-    from memforge.models import RawMemory
-    from memforge.source_derivation import assemble_source_derivation_results
+    from apive.models import RawMemory
+    from apive.source_derivation import assemble_source_derivation_results
     from tests.test_projection_fragments import _projection
 
     projection = _projection()
@@ -162,7 +162,7 @@ def test_accounted_local_skips_preserve_successful_extraction(stage):
 
 
 def test_complete_empty_claim_response_is_valid_unit_success():
-    from memforge.source_derivation import assemble_source_derivation_results
+    from apive.source_derivation import assemble_source_derivation_results
     from tests.test_projection_fragments import _projection
 
     projection = _projection()
@@ -483,7 +483,7 @@ async def test_missing_v9_authority_base_is_durable_and_skips_the_llm(
         runtime_event_trace_sink=RuntimeSink(),
         agent_assessment_sink=AssessmentSink(),
     )
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "deployment-a")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "deployment-a")
 
     result = await deriver.derive(request)
     replay = await deriver.derive(request)
@@ -555,7 +555,7 @@ async def test_missing_v9_authority_base_is_durable_and_skips_the_llm(
     ]
 
     # Another deployment is another release: it derives the Unit under its own identity.
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "deployment-b")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "deployment-b")
     redeployed = await deriver.derive(request)
 
     assert redeployed.derivation.id != result.derivation.id
@@ -596,7 +596,7 @@ def test_planning_failure_without_identifiers_is_its_code() -> None:
 
 @pytest.mark.parametrize("reads_images", (True, False))
 def test_images_a_model_cannot_read_protect_the_memories_they_support(reads_images):
-    from memforge.source_derivation import assemble_source_derivation_results
+    from apive.source_derivation import assemble_source_derivation_results
     from tests.test_projection_context import _confluence_projection_with_images
 
     projection = _confluence_projection_with_images(2)

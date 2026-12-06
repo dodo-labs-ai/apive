@@ -9,21 +9,21 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge.local_agent import device_credentials
-from memforge.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION, SiteTokenChecks
-from memforge.local_agent.device_lease import DeviceLeaseAnswers
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.local_agent.runner import LocalAgentRunner
-from memforge.local_agent.sealed_entry import CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION
-from memforge.local_agent.source_contract import (
+import apive.server.admin_api as admin_api
+from apive.local_agent import device_credentials
+from apive.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION, SiteTokenChecks
+from apive.local_agent.device_lease import DeviceLeaseAnswers
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.local_agent.runner import LocalAgentRunner
+from apive.local_agent.sealed_entry import CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION
+from apive.local_agent.source_contract import (
     LOCAL_AGENT_SETUP_LANE,
     LOCAL_AGENT_SYNC_LANE,
     LOCAL_AGENT_SYNC_OPERATIONS,
     local_agent_lane,
 )
-from memforge.local_agent.state import LocalAgentStateStore
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.local_agent.state import LocalAgentStateStore
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 from tests.device_report_fixture import device_report
 from tests.test_daemon_service import FakeKeyring
 from tests.test_device_acquisition import _connect
@@ -298,7 +298,7 @@ def test_the_setup_lane_ends_when_answers_stop_naming_lanes_and_starts_when_they
     lease = server.lease
 
     def leasing(*, limit, wait_seconds, lease_seconds, lane):
-        if threading.current_thread().name == "memforge-setup-lane":
+        if threading.current_thread().name == "apive-setup-lane":
             setup_lanes.add(threading.current_thread())
         return lease(limit=limit, wait_seconds=wait_seconds, lease_seconds=lease_seconds, lane=lane)
 

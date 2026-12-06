@@ -8,24 +8,24 @@ from dataclasses import replace
 
 import pytest
 
-import memforge.main as main
-from memforge.local_agent import device_credentials, device_identity
-from memforge.local_agent.credential_check import SiteTokenChecks, run_credential_check
-from memforge.local_agent.device_credentials import (
+import apive.main as main
+from apive.local_agent import device_credentials, device_identity
+from apive.local_agent.credential_check import SiteTokenChecks, run_credential_check
+from apive.local_agent.device_credentials import (
     DEVICE_CREDENTIALS_KEYRING_SERVICE,
     CredentialSite,
     DeviceCredentialsMissing,
     DeviceCredentialStore,
     check_browser_session,
 )
-from memforge.local_agent.device_lease import DeviceLeaseAnswers
-from memforge.local_agent.device_identity import DeviceIdentityStore
-from memforge.local_agent.device_report import (
+from apive.local_agent.device_lease import DeviceLeaseAnswers
+from apive.local_agent.device_identity import DeviceIdentityStore
+from apive.local_agent.device_report import (
     DeviceReport,
     NotReadyReason,
     declared_acquisition_contracts,
 )
-from memforge.release import installed_version
+from apive.release import installed_version
 from tests.test_daemon_service import FakeKeyring
 
 
@@ -224,7 +224,7 @@ def test_the_device_gene_runs_with_the_sources_secrets_and_its_origins_browser_s
 
 
 def test_the_browser_session_is_checked_against_the_provider_on_the_device(monkeypatch) -> None:
-    from memforge.auth import browser_session
+    from apive.auth import browser_session
 
     checked: list[tuple] = []
 
@@ -283,7 +283,7 @@ def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agr
     assert len(logged) == 4
     assert "src-moved" in logged[0]
     assert logged[1] == "Deleted this device's token for https://wiki.example.test: none of its Sources here uses it."
-    assert "9.9.9" in logged[2] and "memforge upgrade" in logged[2]
+    assert "9.9.9" in logged[2] and "apive upgrade" in logged[2]
     assert "match the server's again" in logged[3]
 
 
@@ -291,7 +291,7 @@ def test_the_device_deletes_released_credentials_and_logs_only_when_contract_agr
 
 
 def _capture_provider(monkeypatch):
-    from memforge.auth import browser_session
+    from apive.auth import browser_session
 
     async def capture(base_url, *, browser, tls_config):
         return browser_session.CapturedBrowserSession(
@@ -423,7 +423,7 @@ def test_a_device_sources_failed_sign_in_says_why_in_a_sentence_without_the_toke
     refused, _ = _check(payload, opened=gene(answered))
     rejected, _ = _check(payload, opened=gene({"healthy": False, "status_code": 400, "error": "400 Bad Request."}))
     unreachable, _ = _check(payload, opened=gene(fault=httpx.ConnectError("nodename nor servname provided")))
-    with caplog.at_level(logging.ERROR, logger="memforge.local_agent.credential_check"):
+    with caplog.at_level(logging.ERROR, logger="apive.local_agent.credential_check"):
         faulted, _ = _check(payload, opened=gene(fault=KeyError("device-pat")))
 
     assert refused.error == (
@@ -481,7 +481,7 @@ def test_a_credential_check_with_a_sites_token_records_an_acceptance_or_a_refusa
     assert store.holds_credentials("src-other", "jira", JIRA_TOKEN_CONFIG)
 
 
-# -- The device's Sources in `memforge daemon status` --
+# -- The device's Sources in `apive daemon status` --
 
 
 class _StatusClient:
@@ -551,7 +551,7 @@ def test_daemon_status_lists_each_source_this_device_runs_as_ready_or_waiting_wi
         {"id": "src-desk", "name": "Desk", "type": "jira", "config": JIRA_TOKEN_CONFIG, "execution_device_id": "dev-x"}
     )
 
-    result = CliRunner().invoke(main.cli, ["daemon", "status"], env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "c.toml")})
+    result = CliRunner().invoke(main.cli, ["daemon", "status"], env={"APIVE_CLI_CONFIG": str(tmp_path / "c.toml")})
 
     assert result.exit_code == 0, result.output
     states = {entry["id"]: entry for entry in json.loads(result.output)["sources"]}
@@ -560,7 +560,7 @@ def test_daemon_status_lists_each_source_this_device_runs_as_ready_or_waiting_wi
     assert "Configure" in states["src-token"]["instruction"]
     assert states["src-cookie"]["state"] == "waits_for_credential"
     assert "Sign in" in states["src-cookie"]["instruction"]
-    assert (states["src-notion"]["state"], states["src-notion"]["command"]) == ("waits_for_update", "memforge upgrade")
+    assert (states["src-notion"]["state"], states["src-notion"]["command"]) == ("waits_for_update", "apive upgrade")
     assert states["src-public"]["state"] == "ready"
     assert (states["src-folder"]["state"], states["src-folder"]["missing"]) == (
         "misses_location",

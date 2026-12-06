@@ -1,4 +1,4 @@
-"""The provider request contract: what MemForge sends each model provider, and how it reads the reply.
+"""The provider request contract: what Apive sends each model provider, and how it reads the reply.
 
 ``MATRIX`` holds one row for every provider descriptor, and one for every
 LiteLLM route the generic route descriptor is claimed to reach. A row states,
@@ -33,28 +33,28 @@ from litellm.caching.llm_caching_handler import LLMClientCache
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from pydantic import ConfigDict
 
-from memforge.llm.bindings import build_binding, compile_binding
-from memforge.llm.embedding import (
+from apive.llm.bindings import build_binding, compile_binding
+from apive.llm.embedding import (
     EmbeddingDeadlineExceeded,
     EmbeddingProviderError,
     EmbeddingRuntime,
     EmbeddingSettings,
 )
-from memforge.llm.providers import (
+from apive.llm.providers import (
     PROVIDER_DESCRIPTORS,
     AuthStrategy,
     ModelKind,
     ResolvedInvocation,
     provider_descriptor,
 )
-from memforge.llm.structured import (
+from apive.llm.structured import (
     LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmError,
     StructuredResponseModel,
     failure_retryable,
 )
-from memforge.llm.transport import NoRedirectAsyncClient
+from apive.llm.transport import NoRedirectAsyncClient
 from tests.model_endpoint_fixture import InMemorySharedClient, OllamaLookups, send_every_new_client_to
 from tests.stalling_endpoint_fixture import GIVES_UP_AFTER_S, STALL_MODES, stalling_endpoint
 
@@ -140,7 +140,7 @@ STATUS_CLASSIFICATION: Mapping[int, StatusClassification] = {
     503: _TRANSIENT,
 }
 
-# Keyword arguments MemForge gives the SDK that are the SDK's to read, never a
+# Keyword arguments Apive gives the SDK that are the SDK's to read, never a
 # provider's.
 _SDK_ONLY_FIELDS = ("allowed_openai_params", "extra_body", "api_key", "api_base")
 

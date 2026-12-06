@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from memforge import plugin_mcp_proxy as proxy
-from memforge.plugin_mcp_proxy import _compact_memory_response, _compact_search_result
+from apive import plugin_mcp_proxy as proxy
+from apive.plugin_mcp_proxy import _compact_memory_response, _compact_search_result
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -234,11 +234,11 @@ def _capture_requests(monkeypatch, tmp_path) -> list[dict[str, object]]:
             return FakeResponse()
 
     # The edition is explicit so the proxy performs no capability discovery.
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "bindings.json"))
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://memforge.example.com")
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "token-123")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "team_alpha")
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "bindings.json"))
+    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
+    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
     monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
     return captured
 
@@ -259,7 +259,7 @@ def test_dismiss_and_restore_forward_to_the_relation_dismissal_route(monkeypatch
     )
     proxy._call_tool("restore_memory_relation", {"memory_id": "mem-older", "counterpart_memory_id": "mem-newer"})
 
-    route = "https://memforge.example.com/api/v1/memories/mem-older/relations/mem-newer/dismissal"
+    route = "https://apive.example.com/api/v1/memories/mem-older/relations/mem-newer/dismissal"
     assert captured == [
         {
             "method": "POST",
@@ -285,8 +285,8 @@ def test_dismiss_requires_both_content_hashes() -> None:
 
 
 def test_packaged_mcp_proxies_match_the_canonical_source() -> None:
-    canonical = (ROOT / "src" / "memforge" / "plugin_mcp_proxy.py").read_text()
+    canonical = (ROOT / "src" / "apive" / "plugin_mcp_proxy.py").read_text()
 
     for client in ("codex", "claude-code"):
-        packaged = ROOT / "integrations" / client / "memforge-memory" / "scripts" / "memforge_mcp.py"
+        packaged = ROOT / "integrations" / client / "apive-memory" / "scripts" / "apive_mcp.py"
         assert packaged.read_text() == canonical

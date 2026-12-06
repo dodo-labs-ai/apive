@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.toolkit.config import (
+from apive.genes.base import SourceConfigurationError
+from apive.genes.toolkit.config import (
     bearer_headers,
     bool_config,
     int_config,
@@ -20,7 +20,7 @@ from memforge.genes.toolkit.config import (
     validate_bool_fields,
     validate_tls_ca_bundle,
 )
-from memforge.models import ConfigField, ConfigFieldType
+from apive.models import ConfigField, ConfigFieldType
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 
 

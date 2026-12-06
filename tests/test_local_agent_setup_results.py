@@ -15,16 +15,16 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-import memforge.auth.teams_auth as teams_auth
-import memforge.local_agent.teams_browse as teams_browse
-from memforge import main
-from memforge.auth import jira_capture
-from memforge.auth.jira_auth import JIRA_PRINCIPAL_CHANGED_CODE
-from memforge.genes.teams_client import AuthenticationError
-from memforge.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION
-from memforge.local_agent.sealed_entry import CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION
-from memforge.local_agent.setup_results import SETUP_RESULT_MODELS, CredentialCheckResult, LocalMarkdownPickRootResult
-from memforge.server.admin_api import LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES
+import apive.auth.teams_auth as teams_auth
+import apive.local_agent.teams_browse as teams_browse
+from apive import main
+from apive.auth import jira_capture
+from apive.auth.jira_auth import JIRA_PRINCIPAL_CHANGED_CODE
+from apive.genes.teams_client import AuthenticationError
+from apive.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION
+from apive.local_agent.sealed_entry import CREDENTIAL_KEY_OPERATION, CREDENTIAL_STORE_OPERATION
+from apive.local_agent.setup_results import SETUP_RESULT_MODELS, CredentialCheckResult, LocalMarkdownPickRootResult
+from apive.server.admin_api import LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES
 from tests.test_cli_agent_tools import FakeToolClient, _cloud_test_client
 from tests.test_source_authority_api import _app, _connect_database
 
@@ -119,7 +119,7 @@ def _capture(*, fail: Exception | None = None):
         return jira_capture.JiraCaptureResult(
             origin=base_url,
             cookie_header="SESSION=interactive",
-            browser="MemForge Chrome profile",
+            browser="Apive Chrome profile",
             principal={"accountId": "jira-user"},
         )
 

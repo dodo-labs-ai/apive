@@ -9,12 +9,12 @@ from weakref import WeakValueDictionary
 import httpx
 import pytest
 
-from memforge.genes import notion_gene
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.notion_api import NOTION_VERSION, NotionRequestBlockedError
-from memforge.genes.notion_gene import NotionGene
-from memforge.genes.toolkit import pacing
-from memforge.models import AbsenceAnswer, ContentItem, ScopeListingKind
+from apive.genes import notion_gene
+from apive.genes.base import SourceConfigurationError
+from apive.genes.notion_api import NOTION_VERSION, NotionRequestBlockedError
+from apive.genes.notion_gene import NotionGene
+from apive.genes.toolkit import pacing
+from apive.models import AbsenceAnswer, ContentItem, ScopeListingKind
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import TOKEN, NotionFake, dashed
 
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def own_rate_limiters(monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 async def connect(fake: NotionFake, **config) -> tuple[NotionGene, FakeConnectorHttp]:
@@ -415,7 +415,7 @@ async def test_a_linked_view_lists_nothing_and_is_counted(caplog) -> None:
     view = fake.add_linked_view(root)
     gene, _http = await connect(fake, root_pages=[root])
 
-    with caplog.at_level("INFO", logger="memforge.genes.notion_gene"):
+    with caplog.at_level("INFO", logger="apive.genes.notion_gene"):
         assert await listed(gene) == docs(root)
 
     assert fake.count("GET", f"/v1/databases/{view}") == 1
@@ -632,7 +632,7 @@ async def test_a_preview_stops_at_its_limit_and_records_no_listing() -> None:
     root = fake.add_page("Root")
     for index in range(5):
         fake.add_page(f"Child {index}", parent=("page", root))
-    gene, _http = await connect(fake, root_pages=[root], _memforge_preview_limit=2)
+    gene, _http = await connect(fake, root_pages=[root], _apive_preview_limit=2)
 
     found = [item async for item in gene.discover(None)]
 
@@ -643,7 +643,7 @@ async def test_a_preview_stops_at_its_limit_and_records_no_listing() -> None:
 async def test_list_scope_refuses_a_preview() -> None:
     fake = NotionFake()
     root = fake.add_page("Root")
-    gene, _http = await connect(fake, root_pages=[root], _memforge_preview_limit=2)
+    gene, _http = await connect(fake, root_pages=[root], _apive_preview_limit=2)
 
     with pytest.raises(RuntimeError, match="preview"):
         await gene.list_scope()

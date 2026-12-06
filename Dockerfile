@@ -11,9 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    MEMFORGE_BASE_DIR=/data \
-    MEMFORGE_ADMIN_API_PORT=8765 \
-    MEMFORGE_CORS_ORIGINS=http://localhost:5174,http://127.0.0.1:5174 \
+    APIVE_BASE_DIR=/data \
+    APIVE_ADMIN_API_PORT=8765 \
+    APIVE_CORS_ORIGINS=http://localhost:5174,http://127.0.0.1:5174 \
     PATH=/app/.venv/bin:$PATH
 
 WORKDIR /app
@@ -57,12 +57,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         uv sync --locked --no-dev; \
     fi
 
-RUN useradd --create-home --uid 10001 memforge \
+RUN useradd --create-home --uid 10001 apive \
     && mkdir -p /data \
-    && chown -R memforge:memforge /data
+    && chown -R apive:apive /data
 
-USER memforge
+USER apive
 
 EXPOSE 8765
 
-CMD ["memforge", "api", "--host", "0.0.0.0", "--port", "8765"]
+CMD ["apive", "api", "--host", "0.0.0.0", "--port", "8765"]

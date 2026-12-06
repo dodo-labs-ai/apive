@@ -1,0 +1,9 @@
+{
+  "name": "memory",
+  "version": "0.3.0-beta.1",
+  "description": "Apive memory for Claude Code: session-start guidance and MCP memory tools.",
+  "author": {
+    "name": "Apive Team"
+  },
+  "license": "Apache-2.0"
+}

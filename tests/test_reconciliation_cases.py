@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     AcceptedGroundTruthRevision,
     AgentEvaluationRole,
     DeterministicCheckLabel,
@@ -21,10 +21,10 @@ from memforge.evals.offline_evaluation import (
     SourceUnitReconciliationReplayExecutor,
     deterministic_checks,
 )
-from memforge.evals.expectation_judge import case_output_view
-from memforge.evals.reconciliation_cases import ReconciliationCaseRequest, seed_reconciliation_cases
-from memforge.models import DocumentRecord
-from memforge.storage.database import Database
+from apive.evals.expectation_judge import case_output_view
+from apive.evals.reconciliation_cases import ReconciliationCaseRequest, seed_reconciliation_cases
+from apive.models import DocumentRecord
+from apive.storage.database import Database
 from tests.test_claim_revision import Client
 
 ACTOR = "dev"
@@ -179,8 +179,8 @@ async def test_each_of_several_incumbents_gets_its_own_outcome(db) -> None:
 
 
 async def test_a_failed_join_applies_nothing(db, monkeypatch) -> None:
-    from memforge.evals import offline_evaluation
-    from memforge.pipeline.reconciler import ReconciliationFailure, ReconciliationResult
+    from apive.evals import offline_evaluation
+    from apive.pipeline.reconciler import ReconciliationFailure, ReconciliationResult
 
     async def failing_join(*_args, **_kwargs):
         return ReconciliationResult(operations=[], failure=ReconciliationFailure(
@@ -259,10 +259,10 @@ async def test_a_malformed_situation_is_rejected(db, change, message) -> None:
 async def test_the_seed_route_is_for_a_maintenance_operator_and_reports_skips(db, tmp_path) -> None:
     import httpx
 
-    from memforge.config import AppConfig
-    from memforge.server.admin_api import create_admin_app
+    from apive.config import AppConfig
+    from apive.server.admin_api import create_admin_app
 
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     body = {
         "selection_policy_version": "reconciliation-v1",
@@ -286,15 +286,15 @@ async def test_the_seed_route_is_for_a_maintenance_operator_and_reports_skips(db
 async def test_the_seed_route_imports_a_case_and_rejects_a_malformed_one(db, tmp_path, monkeypatch) -> None:
     import httpx
 
-    from memforge.config import AppConfig
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.database import Database as StoredDatabase
+    from apive.config import AppConfig
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.database import Database as StoredDatabase
 
     documents = Documents()
     for name in ("get_document", "list_documents", "find_source_unit_by_document_id"):
         monkeypatch.setattr(StoredDatabase, name, lambda _self, *args, _name=name, **kwargs: getattr(documents, _name)(
             *args, **kwargs))
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     app = create_admin_app(
         db=db, config=config, principal_resolver=lambda _request: ACTOR,

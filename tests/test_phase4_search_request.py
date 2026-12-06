@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from memforge.server.admin_api import MemorySearchRequest, RecentMemoryListRequest
+from apive.server.admin_api import MemorySearchRequest, RecentMemoryListRequest
 
 ADMIN_SEARCH_REQUEST_FIXTURE = (
     Path(__file__).resolve().parents[1]
@@ -87,16 +87,16 @@ def test_source_filter_accepts_exact_repository_facets():
     req = MemorySearchRequest(
         query="agent memory last week",
         include_private=True,
-        active_repo_identifier="github.example.com/acme/memforge-cloud",
+        active_repo_identifier="github.example.com/acme/apive-cloud",
         source_filter={
-            "repo_identifiers": ["github.example.com/acme/memforge-cloud"],
+            "repo_identifiers": ["github.example.com/acme/apive-cloud"],
         },
     )
 
     assert req.include_private is True
-    assert req.active_repo_identifier == "github.example.com/acme/memforge-cloud"
+    assert req.active_repo_identifier == "github.example.com/acme/apive-cloud"
     assert req.source_filter is not None
-    assert req.source_filter.repo_identifiers == ["github.example.com/acme/memforge-cloud"]
+    assert req.source_filter.repo_identifiers == ["github.example.com/acme/apive-cloud"]
 
 
 def test_source_filter_accepts_exact_source_ids():

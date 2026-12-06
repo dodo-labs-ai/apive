@@ -14,8 +14,8 @@ import time
 import httpx
 import pytest
 
-from memforge.genes.atlassian_auth import AtlassianRequestLimiter
-from memforge.genes.toolkit.pacing import CrossLoopLock, RateLimiter
+from apive.genes.atlassian_auth import AtlassianRequestLimiter
+from apive.genes.toolkit.pacing import CrossLoopLock, RateLimiter
 
 WAIT_SECONDS = 5.0
 

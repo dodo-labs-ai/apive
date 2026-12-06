@@ -803,7 +803,7 @@ function JiraEffectiveQueryPanel({ jql }: { jql: string }) {
     <div className="rounded-lg border bg-muted/30 p-3 text-xs">
       <div className="text-sm font-medium text-foreground">Effective query at sync</div>
       <p className="mt-1 text-muted-foreground">
-        Your JQL runs as-is. MemForge inserts an incremental updated-since filter before your
+        Your JQL runs as-is. Apive inserts an incremental updated-since filter before your
         ORDER BY so each sync only fetches changed issues.
       </p>
       <code className="mt-2 block break-all rounded-md border bg-background p-2 font-mono text-[11px] text-foreground">
@@ -835,7 +835,7 @@ function JiraBrowserSessionPanel({
           "Missing";
   const principal = session?.principal_name || session?.principal_id || "unknown user";
   const errorText = error ? extractSaveError(error) : session?.last_error || "";
-  const command = `memforge adapter auth jira refresh --base-url ${baseUrl || "<jira-base-url>"}`;
+  const command = `apive adapter auth jira refresh --base-url ${baseUrl || "<jira-base-url>"}`;
   const handleCopy = () => {
     if (typeof navigator === "undefined" || !navigator.clipboard) return;
     void navigator.clipboard.writeText(command);
@@ -851,7 +851,7 @@ function JiraBrowserSessionPanel({
       <p className="mt-1 text-xs text-muted-foreground">
         {isActive
           ? `Signed in as ${principal}${session?.browser ? ` via ${session.browser}` : ""}`
-          : "MemForge never reads your browser. Capture the session from the machine where you're signed in to Jira, using the local CLI adapter; it appears here once captured."}
+          : "Apive never reads your browser. Capture the session from the machine where you're signed in to Jira, using the local CLI adapter; it appears here once captured."}
       </p>
       {session?.origin && (
         <p className="mt-1 break-all text-xs text-muted-foreground">{session.origin}</p>
@@ -994,7 +994,7 @@ function VerifySetupPanel({
         </p>
       ) : !data && !error && !isPending ? (
         <p className="text-xs text-muted-foreground">
-          Confirm that MemForge can reach the source and see the intended content.
+          Confirm that Apive can reach the source and see the intended content.
         </p>
       ) : null}
       {error != null && (

@@ -19,7 +19,7 @@ const LOCAL_SYNC_LABELS: Record<LocalSyncState, string> = {
 
 /**
  * `/sources/new`: the source types a person can add, each opening its setup
- * page, and the coding agents whose plugin adds MemForge memory tools.
+ * page, and the coding agents whose plugin adds Apive memory tools.
  */
 export function AddSourcePage() {
   const types = useSourceTypes();
@@ -28,7 +28,7 @@ export function AddSourcePage() {
   return (
     <div className="space-y-6">
       <BackLink label="Sources" render={<Link to={SOURCES_PATH} />} />
-      <PageHeader title="Add source" description="Choose where MemForge reads from. Each sync turns new and changed content into memories." />
+      <PageHeader title="Add source" description="Choose where Apive reads from. Each sync turns new and changed content into memories." />
       {types.isError ? (
         <ErrorNotice title="Could not load source types" message={errorMessage(types.error)} onRetry={() => void types.refetch()} />
       ) : null}

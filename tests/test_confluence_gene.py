@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from memforge.genes import confluence_gene
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.confluence_gene import ConfluenceGene, PREVIEW_DISCOVERY_LIMIT_CONFIG_KEY
-from memforge.models import AbsenceAnswer, ConfigCondition, ContentItem
-from memforge.source_artifacts import RawSourceArtifact, SourceArtifactContractError
+from apive.genes import confluence_gene
+from apive.genes.base import SourceConfigurationError
+from apive.genes.confluence_gene import ConfluenceGene, PREVIEW_DISCOVERY_LIMIT_CONFIG_KEY
+from apive.models import AbsenceAnswer, ConfigCondition, ContentItem
+from apive.source_artifacts import RawSourceArtifact, SourceArtifactContractError
 from tests.connector_http_fixture import AnsweringClient, FakeConnectorHttp
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 
@@ -19,8 +19,8 @@ from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca
 @pytest.fixture(autouse=True)
 def unpaced_origin_requests(monkeypatch):
     """Give each test its own origin limiters that leave no gap between requests."""
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
-    monkeypatch.setattr("memforge.genes.confluence_gene.CONFLUENCE_REQUEST_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.confluence_gene.CONFLUENCE_REQUEST_INTERVAL_SECONDS", 0.0)
 
 
 def test_confluence_schema_hides_runtime_transport_fields_from_ui():

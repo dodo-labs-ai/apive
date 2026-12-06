@@ -6,11 +6,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.evidence import RelationDirection
-from memforge.memory.relation_classifier import SameUnitRelationType
-from memforge.models import Memory, RawMemory, ReconcileAction, content_hash
-from memforge.pipeline.revision_assessment import SupportAssessment
-from memforge.pipeline.support_relation_coordinator import (
+from apive.memory.evidence import RelationDirection
+from apive.memory.relation_classifier import SameUnitRelationType
+from apive.models import Memory, RawMemory, ReconcileAction, content_hash
+from apive.pipeline.revision_assessment import SupportAssessment
+from apive.pipeline.support_relation_coordinator import (
     MemorySupport,
     RecheckReading,
     RelationLedgerEntry,
@@ -258,7 +258,7 @@ def test_an_unjudged_claim_is_kept_and_its_related_candidates_are_consumed(resul
 
 
 def test_an_unjudged_candidate_withholds_every_destructive_action_of_the_unit() -> None:
-    from memforge.memory.destructive_validation import KeptReason, validate_destructive_operations
+    from apive.memory.destructive_validation import KeptReason, validate_destructive_operations
 
     unjudged, contradicting, unrelated = (
         _candidate("mem-gone claim, restated."), _candidate("One reviewer."), _candidate("Retention is seven years."),

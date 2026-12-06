@@ -1,15 +1,15 @@
 /**
- * The coding agents with a MemForge memory plugin, and how each one installs
+ * The coding agents with an Apive memory plugin, and how each one installs
  * it. The plugin gives the agent MCP memory tools: it searches Memories and
  * saves one private Memory when the user asks it to remember something and
  * confirms. It captures nothing on its own and creates no Source, so nothing
  * is configured in the admin UI beyond these commands.
  */
 
-/** The GitHub repository that serves the MemForge plugin marketplace. */
-const PLUGIN_MARKETPLACE = "dodo-labs-ai/mem-forge";
+/** The GitHub repository that serves the Apive plugin marketplace. */
+const PLUGIN_MARKETPLACE = "dodo-labs-ai/apive";
 /** The plugin, as `<plugin>@<marketplace>`. */
-const PLUGIN = "memory@memforge";
+const PLUGIN = "memory@apive";
 
 export interface AgentPluginSetup {
   /** The client id the plugin reports, which picks the brand mark: "codex" or "claude-code". */

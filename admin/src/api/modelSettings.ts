@@ -17,7 +17,7 @@ export type ModelSettings = Schemas["ModelSettingsResponse"];
  * latest rebuild of it went.
  */
 export type VectorIndex = Schemas["VectorIndexResponse"];
-/** The two models MemForge calls: one writes memories, one embeds them for search. */
+/** The two models Apive calls: one writes memories, one embeds them for search. */
 export type ModelKind = ModelBinding["kind"];
 
 export const MODEL_KINDS: readonly ModelKind[] = ["generation", "embedding"];

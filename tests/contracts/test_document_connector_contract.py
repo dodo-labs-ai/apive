@@ -13,11 +13,11 @@ from weakref import WeakValueDictionary
 import httpx
 import pytest
 
-from memforge.genes import create_gene
-from memforge.genes.document_gene import DocumentGene
-from memforge.local_agent.source_contract import local_agent_sync_operation
-from memforge.models import AbsenceAnswer, ScopeListingKind
-from memforge.source_types import source_type_descriptor
+from apive.genes import create_gene
+from apive.genes.document_gene import DocumentGene
+from apive.local_agent.source_contract import local_agent_sync_operation
+from apive.models import AbsenceAnswer, ScopeListingKind
+from apive.source_types import source_type_descriptor
 from tests.contracts.document_fakes import (
     CHANGED_SINCE,
     DocumentConnectorFakes,
@@ -100,8 +100,8 @@ def own_origin_limiters(monkeypatch):
 
     The fakes' stub sleep skips the limiters' gaps.
     """
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 # ---------------------------------------------------------------------------

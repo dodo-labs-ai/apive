@@ -17,17 +17,17 @@ import litellm
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.llm import bindings
-from memforge.llm.bindings import resolve_active_binding
-from memforge.llm.providers import ModelConfigError, ResolvedInvocation
-from memforge.model_settings import CandidateDraft, ModelSettings
-from memforge.models import Memory, content_hash
-from memforge.runtime import DefaultRuntimeProvider, SourceSyncWorker, resolve_models
-from memforge.server import model_settings_api
-from memforge.server.admin_api import create_admin_app
-from memforge.vector_corpora import MEMORY_CORPUS
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.llm import bindings
+from apive.llm.bindings import resolve_active_binding
+from apive.llm.providers import ModelConfigError, ResolvedInvocation
+from apive.model_settings import CandidateDraft, ModelSettings
+from apive.models import Memory, content_hash
+from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker, resolve_models
+from apive.server import model_settings_api
+from apive.server.admin_api import create_admin_app
+from apive.vector_corpora import MEMORY_CORPUS
+from apive.storage.database import Database
 from tests.stalling_endpoint_fixture import GIVES_UP_AFTER_S, STALL_MODES, stalling_endpoint
 from tests.test_model_bindings import _database_with_llm_config
 
@@ -38,7 +38,7 @@ ENVIRONMENT_KEY = "environment-secret-key-3333"
 OTHER_KEY = "replacement-secret-key-4444"
 ALL_KEYS = (GENERATION_KEY, EMBEDDING_KEY, ENVIRONMENT_KEY, OTHER_KEY)
 API = "/api/v1/model-settings"
-EXPECTED_REPLY = {"probe": {"label": "memforge", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
+EXPECTED_REPLY = {"probe": {"label": "apive", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
 # The number the image of every capability check shows here.
 IMAGE_DIGITS = "7319"
 
@@ -52,7 +52,7 @@ COMPATIBLE_EMBEDDING = {
 
 @pytest.fixture(autouse=True)
 def secret_key(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", SECRET_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", SECRET_KEY)
 
 
 @pytest.fixture
@@ -99,9 +99,9 @@ class Providers:
         self.generation_gate: threading.Event | None = None
         self.dimension = 3
         self.image_reply: dict[str, Any] = {"digits": IMAGE_DIGITS}
-        monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", self.complete)
-        monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
-        monkeypatch.setattr("memforge.llm.capability._new_probe_digits", lambda: IMAGE_DIGITS)
+        monkeypatch.setattr("apive.llm.structured.litellm.acompletion", self.complete)
+        monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
+        monkeypatch.setattr("apive.llm.capability._new_probe_digits", lambda: IMAGE_DIGITS)
         monkeypatch.setattr("litellm.aembedding", self.embed)
 
     async def complete(self, **request: Any) -> Any:
@@ -598,7 +598,7 @@ async def test_a_candidate_may_keep_the_environment_key_of_the_active_binding_on
     with pytest.raises(ModelConfigError) as refused:
         await settings.save_candidate(db, "generation", CandidateDraft(**OPENAI_GENERATION))
 
-    assert view.candidate.binding.secret_ref == "env:MEMFORGE_ENRICHMENT_API_KEY"
+    assert view.candidate.binding.secret_ref == "env:APIVE_ENRICHMENT_API_KEY"
     assert view.candidate.key.source == "environment"
     assert refused.value.code == "api_key_origin_changed"
 
@@ -972,7 +972,7 @@ async def test_a_candidate_saved_again_while_it_is_checked_is_not_promoted(
         await settings.save_candidate(db, "generation", CandidateDraft(provider="openai", model_id="gpt-5"))
         return await answer(**request)
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", save_again_then_answer)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", save_again_then_answer)
     with pytest.raises(ModelConfigError) as refused:
         await settings.validate_candidate(db, "generation")
 
@@ -1187,7 +1187,7 @@ async def _translated_generation(db: Database) -> None:
         kind="generation",
         provider="anthropic",
         model_id="claude-sonnet-4",
-        secret_ref="env:MEMFORGE_ENRICHMENT_API_KEY",
+        secret_ref="env:APIVE_ENRICHMENT_API_KEY",
         config_source="settings",
     )
     await db.put_model_binding("generation", "active", bindings.binding_record(binding))
@@ -1315,7 +1315,7 @@ async def test_a_starting_server_translates_earlier_settings_with_the_configurat
     )
     assert embedding["api_key"] == {"is_set": True, "source": "saved", "last4": "2222"}
     database_bytes = b"".join(
-        file.read_bytes() for file in Path(config.storage.db_path).parent.glob("memforge.db*")
+        file.read_bytes() for file in Path(config.storage.db_path).parent.glob("apive.db*")
     )
     assert EMBEDDING_KEY.encode() not in database_bytes
 
@@ -1426,7 +1426,7 @@ async def test_a_checked_deployment_binding_needs_revalidation_once_its_environm
 
 
 def test_a_key_that_cannot_be_encrypted_is_refused_and_not_stored(db, tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", "not-a-usable-secret-key")
+    monkeypatch.setenv("APIVE_SECRET_KEY", "not-a-usable-secret-key")
     client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})

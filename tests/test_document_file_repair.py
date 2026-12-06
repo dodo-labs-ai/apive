@@ -5,12 +5,12 @@ import sqlite3
 
 import pytest
 
-from memforge.storage.document_file_repair import (
+from apive.storage.document_file_repair import (
     materialize_document_file_repair,
     plan_document_file_repair,
     record_document_file_repair,
 )
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.document_store import LocalDocumentStore
 
 
 def recorded(tmp_path):

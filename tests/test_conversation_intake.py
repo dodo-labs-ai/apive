@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.conversations.collections import CollectedBody, StoredCollections
-from memforge.conversations.intake import AgentUpgradeRequired, CollectionIntake, CollectionRejected
-from memforge.conversations.layer import ConversationLayer, ConversationSelection
-from memforge.conversations.manifest import (
+from apive.conversations.collections import CollectedBody, StoredCollections
+from apive.conversations.intake import AgentUpgradeRequired, CollectionIntake, CollectionRejected
+from apive.conversations.layer import ConversationLayer, ConversationSelection
+from apive.conversations.manifest import (
     CollectionManifest,
     CollectionRequest,
     ConversationEvidence,
@@ -20,7 +20,7 @@ from memforge.conversations.manifest import (
     manifest_to_payload,
     predates_record_schema,
 )
-from memforge.conversations.port import (
+from apive.conversations.port import (
     ConversationAccess,
     ConversationLabel,
     ConversationRef,
@@ -29,9 +29,9 @@ from memforge.conversations.port import (
     PollOutcome,
     ThreadingModel,
 )
-from memforge.conversations.reader import SourceProjectionUnitReader
-from memforge.conversations.records import MessageIdentity, record_revision
-from memforge.storage.database import Database
+from apive.conversations.reader import SourceProjectionUnitReader
+from apive.conversations.records import MessageIdentity, record_revision
+from apive.storage.database import Database
 
 SOURCE = "src-chat"
 ATTEMPT = "job-1:attempt:1"
@@ -248,7 +248,7 @@ async def test_a_poll_that_returned_a_message_must_name_the_time_its_read_is_com
     regular, backfill = await _issue_with_backfill(database)
     payload, _ = _polled(regular, backfill, outcome=outcome, complete_from=None, returned=True)
 
-    with pytest.raises(CollectionRejected, match="complete .*; upgrade the MemForge agent that collected it"):
+    with pytest.raises(CollectionRejected, match="complete .*; upgrade the Apive agent that collected it"):
         await _receive(database, payload)
 
 

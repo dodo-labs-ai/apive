@@ -1,6 +1,6 @@
 # Quickstart
 
-This guide starts MemForge on your machine, connects Codex or Claude Code, adds
+This guide starts Apive on your machine, connects Codex or Claude Code, adds
 a first source, and shows how agents read memory and its evidence.
 
 ## 1. Start The Stack
@@ -12,9 +12,9 @@ Requirements:
   default) and, for vector search, an embedding endpoint (OpenAI by default)
 
 ```bash
-git clone https://github.com/dodo-labs-ai/mem-forge.git
-cd mem-forge
-git checkout -q "$(git describe --tags --abbrev=0 --match 'memforge-ai-v*')"
+git clone https://github.com/dodo-labs-ai/apive.git
+cd apive
+git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
 cp .env.example .env
 ```
 
@@ -35,7 +35,7 @@ directly at `http://localhost:8765`. For this release the container also
 serves the previous admin UI at `http://localhost:5174/v1/`, and a link to a
 page under `/v2/` redirects to the same page at `/`.
 
-Runtime data is stored in the `memforge-data` Docker volume. Remove that volume
+Runtime data is stored in the `apive-data` Docker volume. Remove that volume
 only when you intentionally want a clean local instance. To move to a new
 release, see [Upgrading](#upgrading).
 
@@ -45,7 +45,7 @@ release, see [Upgrading](#upgrading).
 
 | Checkout | What `docker compose up` does |
 | --- | --- |
-| A release | Pulls that release's `ghcr.io/dodo-labs-ai/memforge-api` and `memforge-admin-ui` images, built for `linux/amd64` and `linux/arm64`, unless you already have them. |
+| A release | Pulls that release's `ghcr.io/dodo-labs-ai/apive-api` and `apive-admin-ui` images, built for `linux/amd64` and `linux/arm64`, unless you already have them. |
 | A release whose `compose.yaml` names no image, as every release up to 0.2.0b4 does | Builds the checkout, unless images from an earlier build exist. Compose then runs those without a message, so add `--build` to run this checkout. |
 | `main` or any other commit | Tries a tag that is never published, `dev-` and the Compose project's name, so the pull fails and Compose builds the checkout. |
 
@@ -72,8 +72,8 @@ a shared or remote service.
 A client running in another container has its own `localhost`; give it an
 explicit host/container route instead of widening the published host binding.
 
-If either port is already in use, set `MEMFORGE_API_HOST_PORT` or
-`MEMFORGE_ADMIN_UI_HOST_PORT` in `.env` and restart with the same
+If either port is already in use, set `APIVE_API_HOST_PORT` or
+`APIVE_ADMIN_UI_HOST_PORT` in `.env` and restart with the same
 `docker compose up` command.
 
 ### Restricted or slow registry networks
@@ -83,7 +83,7 @@ mirror to `.env`, where the last value of a setting counts. No public mirror has
 been verified for these images. The image tag stays the one your checkout names:
 
 ```bash
-printf '\nMEMFORGE_IMAGE_REGISTRY=<mirror host>/dodo-labs-ai\n' >> .env
+printf '\nAPIVE_IMAGE_REGISTRY=<mirror host>/dodo-labs-ai\n' >> .env
 docker compose up
 ```
 
@@ -92,7 +92,7 @@ build fail to pull from Docker Hub, set a mirror prefix in `.env` before
 rebuilding:
 
 ```bash
-sed -i.bak 's#^MEMFORGE_DOCKERHUB_PREFIX=.*#MEMFORGE_DOCKERHUB_PREFIX=docker.m.daocloud.io/library/#' .env
+sed -i.bak 's#^APIVE_DOCKERHUB_PREFIX=.*#APIVE_DOCKERHUB_PREFIX=docker.m.daocloud.io/library/#' .env
 docker compose up --build
 ```
 
@@ -139,7 +139,7 @@ HTML layout for source evidence PDFs.
 
 ## 2. Configure Models
 
-MemForge uses two models:
+Apive uses two models:
 
 - A **generation model** reads your sources and writes memories. Without one,
   a sync stores source content but produces no memories.
@@ -159,7 +159,7 @@ and fill in what it asks for:
 | Other provider (LiteLLM route) | Another provider LiteLLM reaches with an API key, such as Voyage AI for embeddings | The model as a LiteLLM route such as `voyage/voyage-3`, and an API key or the provider's own environment variables |
 
 Providers that need extra Python packages, for example AWS Bedrock or Google
-Vertex AI, are not included: MemForge does not ship those packages, so their
+Vertex AI, are not included: Apive does not ship those packages, so their
 LiteLLM routes do not work.
 
 Fields you can leave blank are marked *(optional)*; the others are required,
@@ -178,7 +178,7 @@ the field to narrow the list.
 
 ### Save and validate
 
-**Save and validate** stores your edit without changing the model MemForge is
+**Save and validate** stores your edit without changing the model Apive is
 using, then sends one small real request to the model:
 
 - The generation model must return a short structured answer.
@@ -188,7 +188,7 @@ When the request succeeds, your edit becomes the model in use, and the next
 sync and search use it. An embedding model that changes what the vectors mean
 is the one exception: it is validated and then waits for a reindex (see
 [Changing the embedding model](#changing-the-embedding-model)). When the
-request fails, MemForge keeps using the previous model and shows why (for
+request fails, Apive keeps using the previous model and shows why (for
 example a rejected API key or an unknown model), so a typing mistake cannot
 break a working setup. The failed edit stays in the form until you correct it
 or choose **Discard changes**.
@@ -203,7 +203,7 @@ Each model shows one of three states:
 | State | Meaning |
 | --- | --- |
 | Ready | The model passed its latest check. |
-| Not validated | The model has not passed a check yet. Settings that came from `.env` or from an earlier MemForge version start here and are checked in the background when the server starts. |
+| Not validated | The model has not passed a check yet. Settings that came from `.env` or from an earlier Apive version start here and are checked in the background when the server starts. |
 | Needs revalidation | The model passed a check before, but something changed since (its settings, its API key or the installed LiteLLM version), or its latest check failed. It stays in use; open Settings and choose **Validate again**. |
 
 ### Changing the embedding model
@@ -239,30 +239,30 @@ until then it still counts as running.
 The same rebuild runs from the command line:
 
 ```bash
-memforge maintenance reindex --check   # shows the index and what a rebuild would do
-memforge maintenance reindex --apply   # rebuilds the index and switches to it
+apive maintenance reindex --check   # shows the index and what a rebuild would do
+apive maintenance reindex --apply   # rebuilds the index and switches to it
 ```
 
 **When a reindex is required.** If the embedding model in use is not the one
-the index was built with, MemForge does not mix the two: search answers
+the index was built with, Apive does not mix the two: search answers
 without its semantic channel, creating a memory is refused with the code
 `reindex_required` (`vector_index_missing` when the stored vectors fit no
 index) until the index is rebuilt, vector updates that were already queued
 wait, and the health endpoint and Settings say that a reindex is required.
 Every other page of the admin UI shows a notice that vector search is off,
 with a link to Settings, also while the reindex that ends this state runs.
-This happens when you change `MEMFORGE_EMBEDDING_MODEL` or
-`MEMFORGE_EMBEDDING_BASE_URL` in `.env` for an installation that already has
+This happens when you change `APIVE_EMBEDDING_MODEL` or
+`APIVE_EMBEDDING_BASE_URL` in `.env` for an installation that already has
 memories. Run the reindex with **Rebuild search index** on the card of the
 embedding model, or put the previous values back.
 
 **Upgrading.** An installation that already has vectors keeps them. The first
-time its embedding model answers, MemForge checks that the stored vectors have
+time its embedding model answers, Apive checks that the stored vectors have
 the length the model returns and adopts them as the index in use, marked as
 adopted because the model they came from is assumed rather than known. If the
 lengths differ, a reindex is required.
 
-**Similarity thresholds.** The thresholds MemForge uses to recognize
+**Similarity thresholds.** The thresholds Apive uses to recognize
 duplicates and near matches were tuned on OpenAI `text-embedding-3-small`.
 They apply unchanged to every other model, and Settings marks such a model as
 *thresholds not calibrated*: expect duplicate detection to be somewhat more or
@@ -273,7 +273,7 @@ less strict than with the tuned model.
 A key you enter in Settings is stored encrypted in the local database and is
 never shown again; Settings displays only its last four characters. A saved
 key belongs to the address it was saved for. If you point a model at a
-different host, port or scheme, enter the key again: MemForge does not send a
+different host, port or scheme, enter the key again: Apive does not send a
 saved key to a new address.
 
 Choose **No authentication** for a local server that needs no key.
@@ -291,14 +291,14 @@ contain a user name or a password.
 
 ### Models on your own machine
 
-If MemForge runs in Docker and your model server runs on your Mac, use
+If Apive runs in Docker and your model server runs on your Mac, use
 `http://host.docker.internal:<port>` instead of `http://localhost:<port>`.
 Inside the container, `localhost` points back to the container itself.
 
-MemForge sizes its requests to the token limits of the generation model: its
+Apive sizes its requests to the token limits of the generation model: its
 context window and the most it can write in one answer. LiteLLM knows these
 limits for most hosted models, from the model table packaged with the LiteLLM
-version MemForge installs; MemForge never downloads a newer table. For a model
+version Apive installs; Apive never downloads a newer table. For a model
 it has no limits for, which is common for local models and for a hosted model
 released after that LiteLLM version, validation stops with the code
 `token_limits_required` and Settings shows one more step: enter the
@@ -306,7 +306,7 @@ released after that LiteLLM version, validation stops with the code
 model, and validate again. Take the numbers from the model card or from your
 model server; a context window of 32768 and a maximum output of 4096 are
 typical for a local model. Ollama runs every request in the context window
-the request asks for, so for Ollama this step appears for every model, and MemForge
+the request asks for, so for Ollama this step appears for every model, and Apive
 asks for the window you enter: set it no larger than the model supports and
 your machine can hold. A larger window takes more memory; while a request
 runs, `ollama ps` shows the window under CONTEXT and, under PROCESSOR, whether
@@ -326,23 +326,23 @@ You can also set the limits in `.env`. A limit entered in Settings is the one
 used; the `.env` values apply to whatever Settings leaves empty:
 
 ```bash
-MEMFORGE_LLM_MAX_INPUT_TOKENS=32768
-MEMFORGE_LLM_CONTEXT_WINDOW_TOKENS=32768
-MEMFORGE_LLM_MAX_OUTPUT_TOKENS=4096
+APIVE_LLM_MAX_INPUT_TOKENS=32768
+APIVE_LLM_CONTEXT_WINDOW_TOKENS=32768
+APIVE_LLM_MAX_OUTPUT_TOKENS=4096
 ```
 
 A route LiteLLM has no limits for, such as an alias on a hosted LiteLLM
 gateway, can instead take the limits of the model it serves. Name that model
-for each such route in `MEMFORGE_LLM_METADATA_MODELS`, a JSON object from
+for each such route in `APIVE_LLM_METADATA_MODELS`, a JSON object from
 route to LiteLLM model:
 
 ```bash
-MEMFORGE_LLM_METADATA_MODELS='{"litellm_proxy/team-claude-sonnet": "anthropic/claude-sonnet-4-6"}'
+APIVE_LLM_METADATA_MODELS='{"litellm_proxy/team-claude-sonnet": "anthropic/claude-sonnet-4-6"}'
 ```
 
 The route is then sized and its requests counted as that model's, and a limit
 set in Settings or `.env` still lowers what LiteLLM gives. A value that is not
-such an object stops MemForge at startup with an error naming the variable.
+such an object stops Apive at startup with an error naming the variable.
 
 Every request asks for the most the model can write, up to a quarter of the
 context window. A provider bills only what the model writes, but some, such as
@@ -354,13 +354,13 @@ lets more of them run at once.
 
 Documents can hold images, such as screenshots in a Jira issue or a diagram on
 a Confluence page. Many generation models read them, and many, especially
-local ones, read text only. When you validate a generation model, MemForge also
+local ones, read text only. When you validate a generation model, Apive also
 sends it a small image of a number and asks for the number back, so it learns
 which kind of model it has. A model set in `.env` is checked the same way each
-time the server starts; `memforge sync` run from the command line does not
+time the server starts; `apive sync` run from the command line does not
 check it, so sync from the **Sources** page when that model reads text only.
 
-With a model that reads text only, MemForge still stores every image and
+With a model that reads text only, Apive still stores every image and
 still reads the text of every document, but sends the model no images.
 Memories that an image-reading model drew from an image are kept as they are
 when such a document changes, instead of the model judging them without the
@@ -380,8 +380,8 @@ documents again**, which says first how many model calls it takes. Or use the
 command line:
 
 ```bash
-memforge sources reprocess <source-id> --all --dry-run
-memforge sources reprocess <source-id> --all
+apive sources reprocess <source-id> --all --dry-run
+apive sources reprocess <source-id> --all
 ```
 
 ### Configuring models in `.env`
@@ -389,12 +389,12 @@ memforge sources reprocess <source-id> --all
 You can name the models in `.env` instead of Settings:
 
 ```bash
-MEMFORGE_ENRICHMENT_MODEL=...
-MEMFORGE_ENRICHMENT_BASE_URL=...
-MEMFORGE_ENRICHMENT_API_KEY=...
-MEMFORGE_EMBEDDING_MODEL=...
-MEMFORGE_EMBEDDING_BASE_URL=...
-MEMFORGE_EMBEDDING_API_KEY=...
+APIVE_ENRICHMENT_MODEL=...
+APIVE_ENRICHMENT_BASE_URL=...
+APIVE_ENRICHMENT_API_KEY=...
+APIVE_EMBEDDING_MODEL=...
+APIVE_EMBEDDING_BASE_URL=...
+APIVE_EMBEDDING_API_KEY=...
 ```
 
 These values apply to a model until you save and validate one in Settings;
@@ -411,7 +411,7 @@ Restart the stack after editing `.env`:
 docker compose up
 ```
 
-`memforge config show` prints the model each kind is using, where its settings
+`apive config show` prints the model each kind is using, where its settings
 come from and its state. It never prints a key.
 
 ## 3. Install Agent Plugins
@@ -421,14 +421,14 @@ is required; the marketplace is fetched from GitHub.
 
 ```bash
 # Codex
-codex plugin marketplace add dodo-labs-ai/mem-forge
-codex plugin add memory@memforge
+codex plugin marketplace add dodo-labs-ai/apive
+codex plugin add memory@apive
 ```
 
 ```text
 # Claude Code (run inside an active Claude Code session)
-/plugin marketplace add dodo-labs-ai/mem-forge
-/plugin install memory@memforge
+/plugin marketplace add dodo-labs-ai/apive
+/plugin install memory@apive
 ```
 
 Start a new Codex or Claude Code session after installing the plugin, and keep
@@ -437,21 +437,21 @@ Docker running while the agent client is open.
 Optional Codex check:
 
 ```bash
-codex mcp get memforge --json
+codex mcp get apive --json
 ```
 
-The MCP server should be named `memforge`.
+The MCP server should be named `apive`.
 
 Each plugin does two things:
 
-- **Usage guidance.** A `SessionStart` hook adds short MemForge usage guidance
+- **Usage guidance.** A `SessionStart` hook adds short Apive usage guidance
   to each new, resumed or compacted session. It makes no network call and
   stores nothing.
 - **Memory tools.** A plugin-local MCP proxy speaks stdio to the agent and
-  calls the MemForge API over HTTP(S). Search and provenance logic stay in the
+  calls the Apive API over HTTP(S). Search and provenance logic stay in the
   service, while `get_resource(mode="file")` writes a real file on the agent
-  machine under `~/.memforge-agent/artifacts`. The proxy does not need the
-  `memforge` CLI.
+  machine under `~/.apive-agent/artifacts`. The proxy does not need the
+  `apive` CLI.
 
 The plugins capture nothing on their own. To keep a decision or a correction,
 ask the agent to remember it: it shows a preview, and after you confirm it
@@ -459,13 +459,13 @@ saves one private memory with the `create_memory` tool.
 
 ### Plugin routing
 
-By default the plugins use `http://127.0.0.1:8765`. Set `MEMFORGE_API_URL` and
-optional `MEMFORGE_API_TOKEN` only when pointing the plugin at another MemForge
+By default the plugins use `http://127.0.0.1:8765`. Set `APIVE_API_URL` and
+optional `APIVE_API_TOKEN` only when pointing the plugin at another Apive
 service:
 
 ```bash
-export MEMFORGE_API_URL=https://api.example.memforge
-export MEMFORGE_API_TOKEN=...
+export APIVE_API_URL=https://api.example.apive
+export APIVE_API_TOKEN=...
 ```
 
 For Claude Code, put these values in the top-level `env` object in
@@ -474,7 +474,7 @@ For Claude Code, put these values in the top-level `env` object in
 MCP offers `list_workspaces`; every other tool accepts an optional
 `workspace_id`. Installed clients resolve a user-confirmed local project
 binding and send it as an explicit selector. Omission is safe only when exactly
-one accessible workspace remains. Self-hosted MemForge exposes the single
+one accessible workspace remains. Self-hosted Apive exposes the single
 workspace id `local`.
 
 ## 4. Add A Source
@@ -516,7 +516,7 @@ https://wiki.company.example/wiki/spaces/PAY/pages/5695886009/Flexible+Payroll
 https://confluence.example.com
 ```
 
-When a page URL is pasted, MemForge infers the space key, page ID, REST API
+When a page URL is pasted, Apive infers the space key, page ID, REST API
 path, and page-tree sync scope. `spaces` is required only for whole-space sync.
 Plain Confluence roots first try `/wiki/rest/api` and then `/rest/api`; use the
 advanced REST API path field only for deployments that serve Confluence below a
@@ -530,12 +530,12 @@ with `brew install pango`. The Docker image already includes them.
 
 A Jira source authenticates with a personal access token by default. In Jira
 Data Center or Server, create one under your profile's **Personal Access
-Tokens**, and paste it into **Personal Access Token**; MemForge sends it as a
+Tokens**, and paste it into **Personal Access Token**; Apive sends it as a
 bearer token, so the source works from the Docker quickstart with no local
 daemon.
 
 Choose **Browser session** instead for deployments where a personal access
-token is not available. MemForge then reads Jira with your signed-in browser's
+token is not available. Apive then reads Jira with your signed-in browser's
 session: **Sign in**, in the source's Configure page, captures it through the
 local daemon on your computer. A source that runs on **My computer** takes
 either: enter its token in Configure, where it is sealed to that computer, or
@@ -564,7 +564,7 @@ with `POST /api/v1/sources` and this body (`access_policy` is `"private"` or
  "config": {"token": "<token>", "root_pages": ["<page URL or ID>"], "databases": []}}
 ```
 
-MemForge collects every page under those roots: child pages, pages inside
+Apive collects every page under those roots: child pages, pages inside
 toggles and columns, and the rows of each database, with a row's properties
 kept apart from its body. It never uses Notion's search. A full sync reads
 every page, so a Notion source syncs once a day unless you choose another
@@ -575,7 +575,7 @@ page, or one moved out of the roots, is kept as it was.
 
 A documentation website source reads the pages of a site that opens without a
 sign-in, GitHub Pages included. Paste any page's address into **Site URL**:
-MemForge requests it without a credential, the way a reader's browser does,
+Apive requests it without a credential, the way a reader's browser does,
 and finds the site's root and sitemap. Then choose **Whole site**, **One
 section** or **Selected pages** under **Pages to sync**.
 
@@ -599,7 +599,7 @@ After a source has synced, ask:
 
 ```text
 I'm about to change how Jira sources sync.
-Check MemForge for the decisions, conventions, and source evidence that matter.
+Check Apive for the decisions, conventions, and source evidence that matter.
 If a memory points to a backing page or PDF, inspect it when the original context
 could change your recommendation.
 ```
@@ -621,14 +621,14 @@ revision.
 To fetch backing evidence:
 
 ```text
-Search MemForge for "<topic>". Call get_memory for the relevant memory, then
+Search Apive for "<topic>". Call get_memory for the relevant memory, then
 call get_resource with mode="file" on its resource_url or pinned artifact.url
 and show the local_path. Use content_url or pdf_url when you want current content.
 ```
 
 These URLs are served by the API, so they work even when service storage lives
 inside a Docker volume. `local_path` is written by the local plugin under
-`~/.memforge-agent/artifacts`, not by the Docker container.
+`~/.apive-agent/artifacts`, not by the Docker container.
 
 You can also ask the agent to create, correct or retire a memory; the plugin
 tells the agent to confirm with you before it writes.
@@ -639,37 +639,37 @@ Install the host-side CLI in an isolated environment when you want to query the
 service from a terminal or run local-source adapters from this machine:
 
 ```bash
-pipx install --python python3.12 --pip-args=--pre memforge-ai
-memforge --help
+pipx install --python python3.12 --pip-args=--pre apive
+apive --help
 ```
 
-MemForge is in beta, and installers skip beta releases unless asked:
+Apive is in beta, and installers skip beta releases unless asked:
 `--pip-args=--pre` selects the newest release, beta included, rather than the
-older stable one. `--python` chooses a Python version that all of MemForge's
+older stable one. `--python` chooses a Python version that all of Apive's
 dependencies publish builds for. Move an earlier install to the newest release
-with `pipx upgrade --pip-args=--pre memforge-ai`.
+with `pipx upgrade --pip-args=--pre apive`.
 
-`memforge-ai` is the Python distribution name; the installed command and import
-package remain `memforge`.
+`apive` is the Python distribution name; the installed command and import
+package remain `apive`.
 
 Configure the current target and install the local collection daemon as a login
 user service with one guided command:
 
 ```bash
 # Guided setup; press Enter to use the local self-hosted target
-memforge setup
+apive setup
 
 # Or configure a hosted target; the token is prompted and saved in the OS keyring
-memforge setup --api-url https://memory.example.com
+apive setup --api-url https://memory.example.com
 ```
 
 With no active target, the guided command prompts for the API URL and offers
-the local self-hosted endpoint as its default. MemForge discovers the exact
+the local self-hosted endpoint as its default. Apive discovers the exact
 origin's edition, authentication requirement, API base, and health path from
-`/.well-known/memforge`; it does not infer service type from the hostname.
+`/.well-known/apive`; it does not infer service type from the hostname.
 
 The setup command manages launchd on macOS and the systemd user manager on
-Linux. Use `memforge daemon status`, `check`, `restart`, `logs`, `stop`,
+Linux. Use `apive daemon status`, `check`, `restart`, `logs`, `stop`,
 `start`, and `uninstall` for subsequent operations; you do not need to write
 native service files or keep a terminal open. Status and check include the
 server-observed heartbeat, so you can prove connectivity before scheduling or
@@ -678,49 +678,49 @@ triggering a source sync.
 ## 7. Query Memory From The CLI
 
 The CLI mirrors the MCP read flow for local debugging and scripted checks. It
-calls the MemForge API instead of reading SQLite directly.
+calls the Apive API instead of reading SQLite directly.
 
 ```bash
-memforge
-memforge search "docker artifact provenance"
-memforge get-memory mem-123
-memforge get-resource /api/v1/documents/doc-456/pdf --mode file
+apive
+apive search "docker artifact provenance"
+apive get-memory mem-123
+apive get-resource /api/v1/documents/doc-456/pdf --mode file
 ```
 
-Running `memforge` with no subcommand opens the interactive Clack menu. Keep
-Node.js available on `PATH`; MemForge installs the packaged menu dependencies
-into `~/.cache/memforge/interactive-cli` on first use, so no manual
+Running `apive` with no subcommand opens the interactive Clack menu. Keep
+Node.js available on `PATH`; Apive installs the packaged menu dependencies
+into `~/.cache/apive/interactive-cli` on first use, so no manual
 `npm install` step is required.
 
 `get-resource --mode file` writes to the same client-local artifact cache used
-by the MCP proxy: `~/.memforge-agent/artifacts`.
+by the MCP proxy: `~/.apive-agent/artifacts`.
 
-The CLI uses `MEMFORGE_API_URL` and optional `MEMFORGE_API_TOKEN` when set;
+The CLI uses `APIVE_API_URL` and optional `APIVE_API_TOKEN` when set;
 otherwise it targets the local Admin API port from config.
 
 You can configure the same per-source automatic sync from the CLI:
 
 ```bash
-memforge sources schedule src-123 --every-minutes 60
-memforge sources schedule-show src-123
-memforge sources schedule src-123 --disable
+apive sources schedule src-123 --every-minutes 60
+apive sources schedule-show src-123
+apive sources schedule src-123 --disable
 ```
 
 To run a one-off sync of every configured source, or of one source by name:
 
 ```bash
-memforge sync
-memforge sync --source "Source name"
+apive sync
+apive sync --source "Source name"
 ```
 
 ## Upgrading
 
-Check out the new release and start it. The `memforge-data` volume, with your
+Check out the new release and start it. The `apive-data` volume, with your
 memories, sources and settings, is kept:
 
 ```bash
 git fetch origin --tags
-git checkout -q "$(git describe --tags --abbrev=0 --match 'memforge-ai-v*' origin/main)"
+git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*' origin/main)"
 docker compose up -d
 ```
 
@@ -739,7 +739,7 @@ yet, it upgrades the data before it serves anything:
 
 1. It takes a **recovery point**: a copy of the database, made with the SQLite
    backup API, and of the vector index, saved under `/data/backups` in the
-   volume. The copy is made only while no other MemForge process has the data
+   volume. The copy is made only while no other Apive process has the data
    open. The newest recovery point of each of the three most recent schema
    versions is kept, and so are the newest three taken before a restore;
    older ones are deleted.
@@ -763,29 +763,29 @@ means restoring the recovery point taken before the upgrade.
 List the recovery points. While the stack runs:
 
 ```bash
-docker compose exec api memforge backup list
+docker compose exec api apive backup list
 ```
 
 When the `api` container is not running, for example after an upgrade it
 refused or that failed:
 
 ```bash
-docker compose run --rm api memforge backup list
+docker compose run --rm api apive backup list
 ```
 
 Each recovery point shows the schema version of the data it holds and the
 release that took it before upgrading. A restore replaces the database and
-vector index with the recovery point and is refused while MemForge runs, so
+vector index with the recovery point and is refused while Apive runs, so
 stop the `api` service first:
 
 ```bash
 docker compose stop api
-docker compose run --rm api memforge backup restore <ID>
+docker compose run --rm api apive backup restore <ID>
 ```
 
 The restore asks for confirmation (`--yes` skips it) and keeps the data it
 replaces as a new recovery point, so it can be undone the same way. If a
-restore stops before it finishes, MemForge refuses to start until the same
+restore stops before it finishes, Apive refuses to start until the same
 restore is run again. Then start the release you want to run. To go back to
 the release before the upgrade, check it out and start it, adding `--build` if
 its `compose.yaml` names no image:
@@ -797,25 +797,25 @@ docker compose up -d
 
 Starting the newer release again instead upgrades the restored data again.
 
-Recovery points live in the same `memforge-data` volume: they undo an upgrade,
+Recovery points live in the same `apive-data` volume: they undo an upgrade,
 but do not protect against losing the volume. They hold the database and the
 vector index, not the source documents under `/data/documents`, which no
 upgrade changes and a restore leaves as they are; sync a source again to
 refresh its documents.
 
-From source, run the same commands with `uv run memforge backup list` and
-`uv run memforge backup restore <ID>` after stopping `memforge api`.
+From source, run the same commands with `uv run apive backup list` and
+`uv run apive backup restore <ID>` after stopping `apive api`.
 
 ## 8. Development From Source
 
-Use the source path when you are changing MemForge itself rather than just
+Use the source path when you are changing Apive itself rather than just
 running it. Requirements: Python 3.12 or newer, Node.js 22.12+ (or 20.19+), and `uv`
 for Python dependency management.
 
 ```bash
 uv sync --extra dev
 cp .env.example .env
-uv run memforge api
+uv run apive api
 ```
 
 In another terminal, start the admin UI at `http://localhost:5175`:
@@ -853,14 +853,14 @@ npm run build
 The same checks run in GitHub Actions. See
 [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.
 
-By default, source-mode runtime data lives under `.memforge/` when you use the
+By default, source-mode runtime data lives under `.apive/` when you use the
 example environment file. That folder is ignored by git. In source mode, prefix
-CLI commands with `uv run`, for example `uv run memforge sync`.
+CLI commands with `uv run`, for example `uv run apive sync`.
 
 Project layout:
 
 ```text
-src/memforge/        Python service, CLI, pipeline, genes, plugin MCP proxy
+src/apive/        Python service, CLI, pipeline, genes, plugin MCP proxy
 admin/               React admin console, served at /
 admin-ui/            V1 console, served at /v1/ for one release
 integrations/        Codex and Claude Code plugin packages

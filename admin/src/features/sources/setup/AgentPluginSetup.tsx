@@ -22,7 +22,7 @@ function PluginSetupDialog({
         <DialogHeader>
           <DialogTitle>Set up {setup.name}</DialogTitle>
           <DialogDescription>
-            The MemForge plugin gives {setup.name} memory tools: it searches your memories while it works, and when you
+            The Apive plugin gives {setup.name} memory tools: it searches your memories while it works, and when you
             ask it to remember something it saves one private memory after you confirm. It records nothing on its own,
             and nothing else is set up here.
           </DialogDescription>
@@ -35,8 +35,8 @@ function PluginSetupDialog({
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            To reach a MemForge other than the default, set <code className="font-mono">MEMFORGE_API_URL</code>, and{" "}
-            <code className="font-mono">MEMFORGE_API_TOKEN</code> when that server asks for a token. The plugin README
+            To reach an Apive other than the default, set <code className="font-mono">APIVE_API_URL</code>, and{" "}
+            <code className="font-mono">APIVE_API_TOKEN</code> when that server asks for a token. The plugin README
             explains how it chooses a workspace.
           </p>
         </div>
@@ -48,7 +48,7 @@ function PluginSetupDialog({
 
 /**
  * The type picker's "Coding agent integrations": Codex and Claude Code, each
- * opening the commands that install its MemForge plugin. The plugin adds MCP
+ * opening the commands that install its Apive plugin. The plugin adds MCP
  * memory tools and creates no Source, so the picker offers no setup page.
  */
 export function AgentPluginSetupSection() {
@@ -61,7 +61,7 @@ export function AgentPluginSetupSection() {
           Coding agent integrations
         </h2>
         <p className="text-sm text-muted-foreground">
-          Let your coding agent search MemForge and save what you ask it to remember.
+          Let your coding agent search Apive and save what you ask it to remember.
         </p>
       </div>
       <ul aria-label="Coding agents" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -80,7 +80,7 @@ export function AgentPluginSetupSection() {
                 <span className="font-medium text-foreground">{setup.name}</span>
               </span>
               <span className="text-sm text-muted-foreground">
-                Install the MemForge plugin to give {setup.name} memory tools.
+                Install the Apive plugin to give {setup.name} memory tools.
               </span>
             </button>
           </li>

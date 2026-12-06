@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
 
-from memforge.server.admin_api import (
+from apive.server.admin_api import (
     EntityAliasAddedResponse,
     EntityAliasListResponse,
     EntityMergeResponse,
@@ -79,7 +79,7 @@ DECLARED = [
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
 
 @pytest.fixture

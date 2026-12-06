@@ -7,8 +7,8 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from memforge import source_artifacts
-from memforge.source_artifacts import (
+from apive import source_artifacts
+from apive.source_artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
     SourceArtifactDownload,
@@ -16,7 +16,7 @@ from memforge.source_artifacts import (
     source_artifact_revision_from_metadata,
     materialize_source_artifacts,
 )
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.document_store import LocalDocumentStore
 
 
 def _artifact(provider_key: str, payload: bytes, **overrides) -> RawSourceArtifact:

@@ -25,9 +25,9 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from memforge.auth.teams_browser_session import CHAT_API_AUDIENCE, GRAPH_API_AUDIENCE
-from memforge.genes.teams_client import TeamsChatClient
-from memforge.genes.teams_provider import DEFAULT_POLL_BUDGET_SECONDS, TeamsConversationProvider
+from apive.auth.teams_browser_session import CHAT_API_AUDIENCE, GRAPH_API_AUDIENCE
+from apive.genes.teams_client import TeamsChatClient
+from apive.genes.teams_provider import DEFAULT_POLL_BUDGET_SECONDS, TeamsConversationProvider
 from tests.contracts.conversation_fakes import (
     NOW,
     ConversationProviderFakes,

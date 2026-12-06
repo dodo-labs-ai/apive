@@ -8,18 +8,18 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from memforge.genes.base import SourceConfigurationError
-from memforge.llm.embedding import EmbeddingDeadlineExceeded, EmbeddingProviderError
-from memforge.llm.structured import StructuredLlmError, failure_retryable
-from memforge.memory.candidate_admission import CandidateAdmissionError
-from memforge.memory.engine import SourceUnitLifecycleExecutionError
-from memforge.memory.relation_classifier import MemoryPairClassificationError
-from memforge.models import RawMemory
-from memforge.pipeline.projection_images import ProjectionImageLoadError
-from memforge.pipeline.sync import MAX_RETRIES
-from memforge.source_activity import SourceActivityConflict
-from memforge.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure
-from memforge.storage.database import Database
+from apive.genes.base import SourceConfigurationError
+from apive.llm.embedding import EmbeddingDeadlineExceeded, EmbeddingProviderError
+from apive.llm.structured import StructuredLlmError, failure_retryable
+from apive.memory.candidate_admission import CandidateAdmissionError
+from apive.memory.engine import SourceUnitLifecycleExecutionError
+from apive.memory.relation_classifier import MemoryPairClassificationError
+from apive.models import RawMemory
+from apive.pipeline.projection_images import ProjectionImageLoadError
+from apive.pipeline.sync import MAX_RETRIES
+from apive.source_activity import SourceActivityConflict
+from apive.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure
+from apive.storage.database import Database
 from tests.coordination_fixture import AUDIT, DOC_ID, ONE, RETENTION, TWO, ScriptedClient, coordination_engine, seeded_page
 from tests.test_projected_lifecycle_integration import db as db, _selected
 from tests.test_stored_input_currency import JiraProvider, SOURCE_ID, doc_id, synced
@@ -244,7 +244,7 @@ async def test_the_lifecycle_engine_carries_the_classification_and_stage_of_a_pl
     def failing_validation(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr("memforge.memory.engine.validate_destructive_operations", failing_validation)
+    monkeypatch.setattr("apive.memory.engine.validate_destructive_operations", failing_validation)
     projection = page.next(TWO, RETENTION, AUDIT)
     with pytest.raises(SourceUnitLifecycleExecutionError) as raised:
         await coordination_engine(db, ScriptedClient()).prepare_and_commit_projected_lifecycle(

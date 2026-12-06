@@ -4,13 +4,13 @@ import sqlite3
 
 import pytest
 
-from memforge.models import Memory
-from memforge.storage.database import Database
+from apive.models import Memory
+from apive.storage.database import Database
 
 
 @pytest.mark.asyncio
 async def test_upgrade_drops_the_memory_extraction_context_column_and_keeps_the_memory(tmp_path) -> None:
-    db_path = tmp_path / "memforge.db"
+    db_path = tmp_path / "apive.db"
     db = Database(str(db_path))
     await db.connect()
     await db.insert_memory(

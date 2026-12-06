@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
 
 
 @pytest.fixture
@@ -17,11 +17,11 @@ def client_for(tmp_path: Path) -> Iterator:
     databases: list[Database] = []
 
     def build(cors_origins: str | None = None) -> TestClient:
-        config = AppConfig(base_dir=tmp_path / "memforge")
+        config = AppConfig(base_dir=tmp_path / "apive")
         config.sync.worker_enabled = False
         if cors_origins is not None:
             config.server.cors_origins = cors_origins
-        database = Database(str(tmp_path / "memforge.sqlite"))
+        database = Database(str(tmp_path / "apive.sqlite"))
         asyncio.run(database.connect())
         databases.append(database)
         return TestClient(create_admin_app(db=database, config=config))
@@ -55,8 +55,8 @@ def test_default_answers_only_the_admin_ui_loopback_origins(client_for) -> None:
 
 
 def test_configured_origins_replace_the_default(client_for) -> None:
-    with client_for(" https://memforge.example , ") as client:
-        assert _preflight(client, "https://memforge.example").status_code == 200
+    with client_for(" https://apive.example , ") as client:
+        assert _preflight(client, "https://apive.example").status_code == 200
         assert _preflight(client, "http://localhost:5174").status_code == 400
 
 

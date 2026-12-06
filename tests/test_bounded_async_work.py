@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from memforge.pipeline.bounded_work import collect_bounded
+from apive.pipeline.bounded_work import collect_bounded
 
 
 @pytest.mark.asyncio

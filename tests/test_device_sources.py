@@ -6,7 +6,7 @@ it, and its browser sessions serve server Sources only. A device's lease
 answer names the Sources that device executes, so it reports its readiness
 for them and deletes the credentials of any other, and the status answer
 names the owner's device Sources with their execution devices for
-``memforge daemon status``. A ``credential_check`` job checks a device
+``apive daemon status``. A ``credential_check`` job checks a device
 Source's credential on its execution device, or captures a server Source's
 browser session.
 """
@@ -21,13 +21,13 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge.auth.jira_auth import JiraAuthSessionService
-from memforge.config import AppConfig
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.release import installed_version
-from memforge.runtime import SourceSyncBoundaryError, run_source_sync
-from memforge.storage.database import Database
+import apive.server.admin_api as admin_api
+from apive.auth.jira_auth import JiraAuthSessionService
+from apive.config import AppConfig
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.release import installed_version
+from apive.runtime import SourceSyncBoundaryError, run_source_sync
+from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, device_report
 
 PRINCIPAL_HEADER = "X-Test-Principal"
@@ -41,7 +41,7 @@ def _principal(request: Request) -> str:
 
 
 def _config(tmp_path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     return config

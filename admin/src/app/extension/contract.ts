@@ -46,7 +46,7 @@ export interface ExtensionReservedRouteRedirect {
 }
 
 /**
- * What a packaging such as MemForge Cloud adds to the admin UI. Everything is
+ * What a packaging such as Apive Cloud adds to the admin UI. Everything is
  * additive: extension routes cannot shadow product pages, and extension
  * navigation renders at the bottom of the sidebar below a divider.
  */

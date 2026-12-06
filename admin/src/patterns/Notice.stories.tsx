@@ -46,7 +46,7 @@ export const WarningWithAction: Story = {
     tone: "warn",
     icon: GitBranch,
     title: "This site needs a GitHub sign-in",
-    children: "MemForge reads it from its repository.",
+    children: "Apive reads it from its repository.",
     action: (
       <Button size="sm" variant="outline">
         Use the repository

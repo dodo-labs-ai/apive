@@ -10,8 +10,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from memforge.config import AppConfig
-from memforge.runtime import SyncService
+from apive.config import AppConfig
+from apive.runtime import SyncService
 
 GENERATION_KEY = "test-generation-key"
 

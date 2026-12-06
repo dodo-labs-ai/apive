@@ -14,9 +14,9 @@ from types import SimpleNamespace
 
 from pydantic import BaseModel
 
-from memforge.llm.request_budget import RequestBudget
-from memforge.llm.structured import CandidateAdmissionResponse
-from memforge.models import MemoryExtractionResult
+from apive.llm.request_budget import RequestBudget
+from apive.llm.structured import CandidateAdmissionResponse
+from apive.models import MemoryExtractionResult
 
 # Large enough that the context window never binds before the input limit.
 FIXTURE_CONTEXT_WINDOW = 1_000_000
@@ -130,8 +130,8 @@ class NoopMemoryExtractor:
 
 def fixture_request_planner(projection, *, access_context_hash: str, extractor=None, doc_type: str = "document"):
     """The production extraction request planner for one projection, with unbounded fixture capacity."""
-    from memforge.pipeline.extraction_requests import plan_extraction_requests
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.extraction_requests import plan_extraction_requests
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
 
     async def plan(authority):
         return plan_extraction_requests(

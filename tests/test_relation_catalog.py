@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.llm.relation_catalog import RelationCoverage, RequestCatalog, request_ref
+from apive.llm.relation_catalog import RelationCoverage, RequestCatalog, request_ref
 
 
 def test_prefixes_overflow_and_conflicting_snapshots():

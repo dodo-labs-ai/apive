@@ -8,19 +8,19 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.models import ContentItem, NormalizedContent
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.memory_extractor import ExtractionReading
-from memforge.pipeline.projection_context import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.models import ContentItem, NormalizedContent
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.pipeline.memory_extractor import ExtractionReading
+from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     plan_projection_evidence_work,
     whole_revision_extraction_authority,
 )
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.support_reading import EvidenceCorrespondence, correspond_evidence
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.support_reading import EvidenceCorrespondence, correspond_evidence
 from tests.conversation_fixture import teams_unit_raw
 from tests.test_confluence_native_evidence import projection as confluence_projection
 

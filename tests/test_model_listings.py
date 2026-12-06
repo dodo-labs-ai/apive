@@ -2,8 +2,8 @@
 
 import pytest
 
-from memforge.llm.model_listings import DeclaredModel, ModelListing
-from memforge.llm.providers import PROVIDER_DESCRIPTORS, ProviderDescriptor
+from apive.llm.model_listings import DeclaredModel, ModelListing
+from apive.llm.providers import PROVIDER_DESCRIPTORS, ProviderDescriptor
 
 # One listing per provider, in the shape the provider answers with, and what
 # it declares for each kind. A provider added to PROVIDER_DESCRIPTORS with a

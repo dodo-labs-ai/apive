@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.evals.external_annotation import LangfuseAnnotationAdapter
-from memforge.evals.offline_evaluation import (
+from apive.evals.external_annotation import LangfuseAnnotationAdapter
+from apive.evals.offline_evaluation import (
     AgentEvaluationAnnotationTask,
     AgentEvaluationCaseKind,
     ExternalAnnotationTask,
@@ -37,7 +37,7 @@ class _ScoreConfigs:
         assert config_id == "config-1"
         return SimpleNamespace(
             id=config_id,
-            name="MemForge semantic intent",
+            name="Apive semantic intent",
             project_id="project-1",
             data_type="CATEGORICAL",
             is_archived=False,

@@ -33,7 +33,7 @@ data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
-.memforge/
+.apive/
 
 # Local agent/editor config
 docs/local/

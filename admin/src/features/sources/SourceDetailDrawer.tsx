@@ -183,7 +183,7 @@ export function SourceDetailDrawer({
         <DrawerSection title={failedItemsTitle(failedItems.count)}>
           {failedItems.retryingAfterUpgrade > 0 ? (
             <Notice tone="live" icon={RefreshCw} title={retryingAfterUpgradeTitle(failedItems.retryingAfterUpgrade)}>
-              MemForge was upgraded. The sync on its way retries each item that failed before the upgrade once with the
+              Apive was upgraded. The sync on its way retries each item that failed before the upgrade once with the
               new version.
             </Notice>
           ) : null}

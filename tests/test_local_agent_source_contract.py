@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from memforge.local_agent.source_contract import (
+from apive.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
     LOCAL_AGENT_SYNC_OPERATIONS,
     SourceSyncRunReceiptError,
@@ -25,7 +25,7 @@ from memforge.local_agent.source_contract import (
     source_sync_run_id_from_completion,
     source_execution_descriptor,
 )
-from memforge.server.source_admin_service import source_ownership_and_capabilities
+from apive.server.source_admin_service import source_ownership_and_capabilities
 
 
 def _canonical_payload_hash(payload: dict[str, object]) -> str:

@@ -184,7 +184,7 @@ export function makeVectorIndex(overrides: Partial<VectorIndex> = {}): VectorInd
 }
 
 /**
- * A generation model as the server reads it from its `MEMFORGE_*` variables
+ * A generation model as the server reads it from its `APIVE_*` variables
  * when they name a route and a base URL but no key: a LiteLLM route sent to
  * that base URL with the provider's credentials from the server environment.
  * Such a model is not stored, so it has no time of saving.

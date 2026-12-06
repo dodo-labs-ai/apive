@@ -25,7 +25,7 @@ test("shows the stored session and the command that captures one", async () => {
   expect(screen.getByText("Signed in as Ada Lovelace through chrome.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
-  expect(writeText).toHaveBeenCalledWith(`memforge adapter auth jira refresh --base-url ${BASE_URL}`);
+  expect(writeText).toHaveBeenCalledWith(`apive adapter auth jira refresh --base-url ${BASE_URL}`);
   expect(new URL(calls[0]!.url).searchParams.get("base_url")).toBe(BASE_URL);
 });
 

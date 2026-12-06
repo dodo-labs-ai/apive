@@ -6,9 +6,9 @@ import json
 
 import aiosqlite
 
-from memforge.conversations.units import UnitKind
-from memforge.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
-from memforge.storage.database import MIGRATIONS, SCHEMA, Database
+from apive.conversations.units import UnitKind
+from apive.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
+from apive.storage.database import MIGRATIONS, SCHEMA, Database
 
 THREAD_KEY = (
     "teams-thread:v1:eyJjb252ZXJzYXRpb25faWQiOiIxOTpjaGF0QHRocmVhZC52MiIsInJvb3Rfb3JfYW5jaG9yX21lc3NhZ2VfaWQiOiJyb290"

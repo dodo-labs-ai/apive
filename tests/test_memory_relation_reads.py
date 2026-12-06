@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge.config import AppConfig
-from memforge.memory.memory_relation import (
+from apive.retrieval.hits import memories_in_item_order
+from apive.config import AppConfig
+from apive.memory.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
     MemoryRelationDecider,
     MemoryRelationLabel,
@@ -22,7 +22,7 @@ from memforge.memory.memory_relation import (
     pair_key,
     recorded_relation_label,
 )
-from memforge.memory.memory_relation_reader import (
+from apive.memory.memory_relation_reader import (
     RelationGraph,
     RelationRole,
     dismiss_relation,
@@ -34,14 +34,14 @@ from memforge.memory.memory_relation_reader import (
     relation_notice,
     relation_role,
 )
-from memforge.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
-from memforge.storage.filters import MemoryTimeRange
-from memforge.retrieval.search import SearchEngine
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
-from memforge.storage.database import Database
+from apive.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
+from apive.storage.filters import MemoryTimeRange
+from apive.retrieval.search import SearchEngine
+from apive.search_assembly import assemble_search_engine
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 
 OTHER_USER_ID = "someone-else"
@@ -601,7 +601,7 @@ def _engine(db: Database, tmp_path: Path, vector_ids: list[str]) -> SearchEngine
         keyword=adapters.keyword,
         vector=adapters.vector,
         embedding=unconfigured_embedding(),
-        config=AppConfig(base_dir=tmp_path / "memforge").retrieval,
+        config=AppConfig(base_dir=tmp_path / "apive").retrieval,
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
     return engine
@@ -769,7 +769,7 @@ async def test_search_returns_both_memories_of_an_equivalent_pair_each_naming_th
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return config
 
@@ -780,7 +780,7 @@ def _dismissal_path(memory_id: str, counterpart_id: str) -> str:
 
 @pytest.mark.asyncio
 async def test_admin_memory_detail_dismissal_and_restore(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     first, second = await _pair(db)
     body = {
@@ -825,8 +825,8 @@ async def test_admin_memory_detail_dismissal_and_restore(db, tmp_path):
 
 @pytest.mark.asyncio
 async def test_admin_search_reports_the_updated_memory_as_outdated(db, tmp_path, monkeypatch):
-    from memforge import runtime
-    from memforge.server.admin_api import create_admin_app
+    from apive import runtime
+    from apive.server.admin_api import create_admin_app
 
     older = _memory("mem-older", "Payroll closes on the 20th.")
     newer = _memory("mem-newer", "Salary cutoff moved to the 25th.")
@@ -848,7 +848,7 @@ async def test_admin_search_reports_the_updated_memory_as_outdated(db, tmp_path,
 
 @pytest.mark.asyncio
 async def test_admin_detail_lists_dismissals_only_with_a_visible_other_memory(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     visible = _memory("mem-dismissed-visible")
     private = _memory("mem-dismissed-private", visibility="private", owner_user_id=OTHER_USER_ID)
@@ -876,7 +876,7 @@ async def test_admin_detail_lists_dismissals_only_with_a_visible_other_memory(db
 
 @pytest.mark.asyncio
 async def test_admin_dismissal_needs_both_memories_visible(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     visible = _memory("mem-admin-visible")
     private = _memory("mem-admin-private", visibility="private", owner_user_id=OTHER_USER_ID)
@@ -900,7 +900,7 @@ async def test_admin_dismissal_needs_both_memories_visible(db, tmp_path):
 
 @pytest.mark.asyncio
 async def test_admin_relation_view_lists_current_pairs(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     first, second = await _pair(db)
     third = _memory("mem-rel-c")

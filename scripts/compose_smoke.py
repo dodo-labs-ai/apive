@@ -251,18 +251,18 @@ class McpSession:
             {
                 "HOME": str(home),
                 "CLAUDE_PLUGIN_ROOT": str(plugin_dir),
-                "MEMFORGE_API_URL": api,
-                "MEMFORGE_MCP_CLIENT": "claude-code",
-                "MEMFORGE_ARTIFACT_CACHE_DIR": str(home / "artifacts"),
+                "APIVE_API_URL": api,
+                "APIVE_MCP_CLIENT": "claude-code",
+                "APIVE_ARTIFACT_CACHE_DIR": str(home / "artifacts"),
                 "NO_PROXY": "*",
             }
         )
-        env.pop("MEMFORGE_API_TOKEN", None)
+        env.pop("APIVE_API_TOKEN", None)
         home.mkdir(parents=True, exist_ok=True)
         self._timeout = timeout
         self._next_id = 0
         self._process = subprocess.Popen(
-            [sys.executable, "scripts/memforge_mcp.py"],
+            [sys.executable, "scripts/apive_mcp.py"],
             cwd=plugin_dir,
             env=env,
             stdin=subprocess.PIPE,
@@ -329,7 +329,7 @@ class McpSession:
             {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {},
-                "clientInfo": {"name": "memforge-compose-smoke", "version": "1"},
+                "clientInfo": {"name": "apive-compose-smoke", "version": "1"},
             },
         )
         self.notify("notifications/initialized")
@@ -566,7 +566,7 @@ def judge_env(plan: KindPlan | None, environ: dict[str, str]) -> str:
         if "'" in value or "\n" in value:
             # The value may be the key itself, so it is not repeated.
             raise PlanError(f"the judge's {name.lower()} holds a quote or a line break, which the env file cannot carry")
-    return "\n".join(f"MEMFORGE_AGENT_EVALUATION_JUDGE_{name}='{value}'" for name, value in values.items())
+    return "\n".join(f"APIVE_AGENT_EVALUATION_JUDGE_{name}='{value}'" for name, value in values.items())
 
 
 def shell_plan(plan: ModelPlan | None, judge: KindPlan | None = None) -> str:
@@ -1106,7 +1106,7 @@ def check_persisted(api: str, state: State) -> str:
 
 # The modules the extraction prompt is built from; a run names their content hash.
 _EXTRACTION_PROMPT_MODULES = tuple(
-    Path(__file__).resolve().parents[1] / "src" / "memforge" / "pipeline" / name
+    Path(__file__).resolve().parents[1] / "src" / "apive" / "pipeline" / name
     for name in ("memory_extractor.py", "extraction_contract.py", "memory_value.py")
 )
 

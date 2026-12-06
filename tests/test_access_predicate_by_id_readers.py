@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import (
+from apive.config import AppConfig
+from apive.models import (
     DocumentRecord,
     Memory,
     MemorySource,
@@ -28,8 +28,8 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
 
 
 WORKSPACE = Visibility.WORKSPACE.value
@@ -71,7 +71,7 @@ def _memory(
 @pytest.fixture
 async def seeded_app(tmp_path):
     """A FastAPI app seeded with one workspace row, U1's private, and U2's private."""
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "by_id_readers.db"))
@@ -182,7 +182,7 @@ PENDING_REVIEW = MemoryStatus.PENDING_REVIEW.value
 @pytest.fixture
 async def lifecycle_app(tmp_path):
     """Workspace and private Memories in every lifecycle status, for the caller and another user."""
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     database = Database(str(tmp_path / "lifecycle_readers.db"))
     await database.connect()

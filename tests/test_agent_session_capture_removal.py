@@ -21,11 +21,11 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from memforge.config import AppConfig
-from memforge.memory.evidence import EvidenceContentProvenance, EvidenceUnit
-from memforge.memory.lifecycle_service import MemoryLifecycleService
-from memforge.memory.store import MemoryStore
-from memforge.models import (
+from apive.config import AppConfig
+from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+from apive.memory.lifecycle_service import MemoryLifecycleService
+from apive.memory.store import MemoryStore
+from apive.models import (
     ContentItem,
     DocumentRecord,
     Memory,
@@ -34,11 +34,11 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database, MigrationFailed, latest_schema_version
-from memforge.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database, MigrationFailed, latest_schema_version
+from apive.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
 from tests.embedding_fixture import stand_in_embedding
 from tests.legacy_capture_tables import CAPTURE_TABLES, CAPTURE_TABLES_SCHEMA
 from tests.unit_support_fixture import primary_reference, record_unit_support
@@ -298,7 +298,7 @@ def _make_prior_release(path: Path) -> None:
                    doc_id, source_id, client, session_id, trigger, workspace, history_window_kind,
                    submitted_at, document_hash, source_kind, document_uri, updated_at
                ) VALUES ('window-1', ?, 'codex', 'session-1', 'Stop', '/workspace', 'summary',
-                         ?, 'hash', 'generated_agent_window_summary', 'memforge://window-1', ?)""",
+                         ?, 'hash', 'generated_agent_window_summary', 'apive://window-1', ?)""",
             (AGENT_SOURCE, now, now),
         )
         connection.execute(
@@ -339,7 +339,7 @@ def base_dir(tmp_path) -> Path:
 
 @pytest.fixture
 def db_path(base_dir) -> Path:
-    path = base_dir / "db" / "memforge.db"
+    path = base_dir / "db" / "apive.db"
     path.parent.mkdir(parents=True)
     return path
 
@@ -350,7 +350,7 @@ def points(base_dir, db_path) -> RecoveryPoints:
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.server.jwt_secret = "test-secret"
     config.llm.enrichment_api_key = ""
     config.llm.embedding_api_key = ""
@@ -359,7 +359,7 @@ def _config(tmp_path: Path) -> AppConfig:
 
 
 def _app(tmp_path: Path, db: Database):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     def principal(request: Request) -> str:
         return request.headers.get("x-test-user", OWNER)
@@ -498,7 +498,7 @@ async def test_an_agent_session_source_with_an_open_access_change_stops_the_upgr
     assert "op-open" in message
     assert "delete the Source in the admin UI" in message
     assert f"recovery point {point.id}" in message
-    assert f"memforge backup restore {point.id}" in message
+    assert f"apive backup restore {point.id}" in message
     assert _schema(db_path) == REMOVAL - 1
     assert set(CAPTURE_TABLES) <= _capture_objects(db_path)
     assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (AGENT_SOURCE,)) == source_status

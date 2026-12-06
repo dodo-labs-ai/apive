@@ -1,6 +1,6 @@
 """Each document type's acquisition returns what its declared acquisition contract says (ADR 0058).
 
-A device acquires with the MemForge version it has installed, and the server
+A device acquires with the Apive version it has installed, and the server
 interprets with its own; the two agree while their ``acquisition_contract``
 for the type is equal. This suite keeps, per type and contract, a digest of
 what the device's acquisition hands the server for each configuration its
@@ -10,7 +10,7 @@ declares a new contract, whose digests are then added to
 ``fixtures/acquisition_contracts.json``; so a contract cannot change by
 accident.
 
-Set ``MEMFORGE_PRINT_ACQUISITION_CONTRACTS=1`` to print the current digests.
+Set ``APIVE_PRINT_ACQUISITION_CONTRACTS=1`` to print the current digests.
 """
 
 from __future__ import annotations
@@ -26,16 +26,16 @@ from weakref import WeakValueDictionary
 
 import pytest
 
-from memforge.local_agent.acquisition_daemon import acquire_document_source
-from memforge.local_agent.document_acquisition import (
+from apive.local_agent.acquisition_daemon import acquire_document_source
+from apive.local_agent.document_acquisition import (
     AcquiredInputPackage,
     AcquisitionAnswers,
     AcquisitionManifest,
     AcquisitionRequests,
 )
-from memforge.models import ContentItem
-from memforge.source_artifacts import RawSourceArtifact
-from memforge.source_types import source_type_descriptor
+from apive.models import ContentItem
+from apive.source_artifacts import RawSourceArtifact
+from apive.source_types import source_type_descriptor
 from tests.contracts.document_fakes import document_source_types, fakes_for
 
 GOLDENS = Path(__file__).parent.parent / "fixtures" / "acquisition_contracts.json"
@@ -77,8 +77,8 @@ class _StoppedClock(datetime):
 
 @pytest.fixture(autouse=True)
 def own_origin_limiters(monkeypatch):
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 @pytest.fixture(autouse=True)
@@ -164,7 +164,7 @@ def test_every_acquiring_type_has_digests_for_its_declared_contract() -> None:
 @pytest.mark.parametrize(("source_type", "config_name"), CASES)
 async def test_acquisition_returns_what_its_declared_contract_recorded(source_type, config_name) -> None:
     digest = await acquired_digest(source_type, config_name)
-    if os.environ.get("MEMFORGE_PRINT_ACQUISITION_CONTRACTS"):
+    if os.environ.get("APIVE_PRINT_ACQUISITION_CONTRACTS"):
         print(f"ACQUISITION {_contract_key(source_type)} {config_name} {digest}")
     goldens = json.loads(GOLDENS.read_text())
 

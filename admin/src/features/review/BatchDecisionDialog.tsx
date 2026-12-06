@@ -47,7 +47,7 @@ function OutcomeCounts({ results }: { results: DecisionResult[] }) {
 }
 
 /**
- * Confirms one decision for several reviews. MemForge first checks each
+ * Confirms one decision for several reviews. Apive first checks each
  * review against its current state, then applies the ones that are still
  * ready and reports why it skipped the others.
  */
@@ -95,7 +95,7 @@ export function BatchDecisionDialog({ decision, reviews, onOpenChange, onApplied
           <DialogDescription>
             {applied
               ? "Each review below shows what happened to it."
-              : "MemForge checks each review against its current state. Only ready reviews are applied."}
+              : "Apive checks each review against its current state. Only ready reviews are applied."}
           </DialogDescription>
         </DialogHeader>
 

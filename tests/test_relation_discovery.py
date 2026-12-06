@@ -5,37 +5,37 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.memory.memory_relation import (
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationClassification,
     MemoryRelationJudgment,
     MemoryRelationLabel,
 )
-from memforge.memory.evidence import (
+from apive.memory.evidence import (
     CandidateMemory,
     EvidenceContentProvenance,
     EvidenceUnit,
     LifecycleAction,
 )
-from memforge.memory.memory_relation_reader import read_memory_relations
-from memforge.memory.relation_candidate_retrieval import (
+from apive.memory.memory_relation_reader import read_memory_relations
+from apive.memory.relation_candidate_retrieval import (
     RelationCandidateRetriever,
     RelationCandidateSelection,
     RetrievedRelationCandidate,
 )
-from memforge.memory.relation_classifier import MemoryPairClassificationError
-from memforge.memory.relation_discovery import (
+from apive.memory.relation_classifier import MemoryPairClassificationError
+from apive.memory.relation_discovery import (
     DEFAULT_RELATION_DISCOVERY_BUDGET,
     RelationDiscovery,
     RelationDiscoveryBudget,
 )
-from memforge.memory.relation_discovery_contract import (
+from apive.memory.relation_discovery_contract import (
     RelationDiscoveryRequest,
     RelationDiscoveryWork,
     RelationDiscoveryWorkState,
     RelationDiscoveryWorkStatus,
 )
-from memforge.models import (
+from apive.models import (
     ContentItem,
     DocumentRecord,
     Memory,
@@ -45,15 +45,15 @@ from memforge.models import (
     RawMemory,
     content_hash,
 )
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.release import current_release
-from memforge.source_projection import SourceProjection
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
-from memforge.storage.adapters.protocols import (
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.release import current_release
+from apive.source_projection import SourceProjection
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID, AccessScope
+from apive.storage.adapters.protocols import (
     build_active_memory_unit_support_states,
 )
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.coordination_fixture import DOC_ID, FIRST_REVISION_AT, JIRA_DOCUMENT, SOURCE_ID, ScriptedClient, coordination_engine
 from tests.relation_evidence_fixture import primary_evidence_unit_fixture, primary_observation_revision_fixture
 from tests.test_projected_lifecycle_integration import _selected, _set_fixture_source_type
@@ -522,7 +522,7 @@ async def test_relation_discovery_reports_exhausted_work_after_attempting_work()
 
 @pytest.mark.asyncio
 async def test_a_slice_exhausts_work_whose_lease_expired_on_its_last_attempt(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
     challenger = _memory("challenger", "Current claim")
     store = _Store(challenger, ())
     store.leased = True

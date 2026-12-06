@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     AcceptedGroundTruthRevision,
     AgentEvaluationCaseKind,
     AgentEvaluationRole,
@@ -21,14 +21,14 @@ from memforge.evals.offline_evaluation import (
     SourceUnitSupportReplayExecutor,
     deterministic_checks,
 )
-from memforge.evals.source_unit_support_cases import SupportCaseRequest, seed_source_unit_support_cases
-from memforge.derivation_work import DerivationWork
-from memforge.memory.evidence import EvidencePartKind, EvidenceReference
-from memforge.models import DocumentRecord
-from memforge.pipeline.revision_work import RevisionWorkExecutor, SupportRecheck
-from memforge.pipeline.support_work import plan_support_work
-from memforge.source_derivation import SourceDerivationAttempt, SourceUnitDerivationContext
-from memforge.storage.database import Database
+from apive.evals.source_unit_support_cases import SupportCaseRequest, seed_source_unit_support_cases
+from apive.derivation_work import DerivationWork
+from apive.memory.evidence import EvidencePartKind, EvidenceReference
+from apive.models import DocumentRecord
+from apive.pipeline.revision_work import RevisionWorkExecutor, SupportRecheck
+from apive.pipeline.support_work import plan_support_work
+from apive.source_derivation import SourceDerivationAttempt, SourceUnitDerivationContext
+from apive.storage.database import Database
 from tests.test_revision_assessment import memory, old_support, revisions
 from tests.test_revision_work import CHANGED, RULE, Client, Store
 
@@ -275,10 +275,10 @@ async def test_an_update_that_cannot_be_pinned_exactly_is_skipped_with_its_reaso
 async def test_the_seed_route_is_for_a_maintenance_operator_and_reports_skips(db, tmp_path) -> None:
     import httpx
 
-    from memforge.config import AppConfig
-    from memforge.server.admin_api import create_admin_app
+    from apive.config import AppConfig
+    from apive.server.admin_api import create_admin_app
 
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     body = {"selection_policy_version": "support-v1", "cases": [{"doc_id": DOC_ID, "rubric": RUBRIC}]}
     responses = {}

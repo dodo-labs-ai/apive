@@ -35,14 +35,14 @@ interface PendingEditNoticeProps {
  */
 export function PendingEditNotice({ edit, inUse, providers, vectorSearchOn = true, listFill }: PendingEditNoticeProps) {
   const stillInUse =
-    inUse === null ? null : <p>{`MemForge keeps using ${providerLabel(inUse.provider, providers)} ${inUse.model_id}.`}</p>;
+    inUse === null ? null : <p>{`Apive keeps using ${providerLabel(inUse.provider, providers)} ${inUse.model_id}.`}</p>;
 
   if (edit.waits_for_reindex) {
     return (
       <Notice tone="live" icon={RefreshCw} title="These settings passed validation and wait for the search index">
         <p>
           Vectors of this model cannot be compared with the ones stored so far, so the search index is rebuilt before
-          MemForge uses the model. The rebuild embeds every memory again; meanwhile{" "}
+          Apive uses the model. The rebuild embeds every memory again; meanwhile{" "}
           {vectorSearchOn ? "search keeps working" : "search ranks by matching words, as it does now"}, and source syncs
           and changes to memories wait.
         </p>

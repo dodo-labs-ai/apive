@@ -20,24 +20,24 @@ import pytest
 from rich.console import Console
 from click.testing import CliRunner
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge import runtime
-from memforge.config import AppConfig
-from memforge.llm.bindings import embedding_profile, resolve_active_binding
-from memforge.llm.providers import ModelConfigError
-from memforge.memory import reindex
-from memforge.memory.repair import MemoryIndexRepairer
-from memforge.model_settings import CandidateDraft, ModelSettings
-from memforge.retrieval.passage_vectors import passage_vector_metadata
-from memforge.retrieval.vector_index import STORED_VECTORS_COLLECTION, index_collections
-from memforge.runtime import DefaultRuntimeProvider, SourceSyncActivityConflict, SourceSyncWorker, SyncService
-from memforge.scheduler import SyncScheduler
-from memforge.server.admin_api import create_admin_app
-from memforge.source_activity import SourceActivityConflict, SourceActivityKind
-from memforge.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
-from memforge.storage.adapters.sqlite import SqlitePassageStore
-from memforge.storage.database import Database
-from memforge.vector_index_errors import ReindexInProgress, is_reindex_refusal
+from apive.retrieval.hits import memories_in_item_order
+from apive import runtime
+from apive.config import AppConfig
+from apive.llm.bindings import embedding_profile, resolve_active_binding
+from apive.llm.providers import ModelConfigError
+from apive.memory import reindex
+from apive.memory.repair import MemoryIndexRepairer
+from apive.model_settings import CandidateDraft, ModelSettings
+from apive.retrieval.passage_vectors import passage_vector_metadata
+from apive.retrieval.vector_index import STORED_VECTORS_COLLECTION, index_collections
+from apive.runtime import DefaultRuntimeProvider, SourceSyncActivityConflict, SourceSyncWorker, SyncService
+from apive.scheduler import SyncScheduler
+from apive.server.admin_api import create_admin_app
+from apive.source_activity import SourceActivityConflict, SourceActivityKind
+from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
+from apive.storage.adapters.sqlite import SqlitePassageStore
+from apive.storage.database import Database
+from apive.vector_index_errors import ReindexInProgress, is_reindex_refusal
 from tests.source_passage_fixture import page_projection
 from tests.test_vector_index import (
     ENDPOINT,
@@ -86,7 +86,7 @@ CONTENTS = {
 
 @pytest.fixture(autouse=True)
 def secret_key(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", SECRET_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", SECRET_KEY)
 
 
 class Rejection(Exception):
@@ -764,7 +764,7 @@ async def test_a_reindex_keeps_its_lease_while_one_batch_takes_long(db, config, 
 async def test_a_reindex_command_asked_to_terminate_records_the_reindex_as_interrupted(
     db, config, settings, models
 ) -> None:
-    from memforge.main import _cancelling_on_sigterm
+    from apive.main import _cancelling_on_sigterm
 
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
@@ -998,7 +998,7 @@ async def test_the_expiry_job_leaves_expired_memories_to_its_next_run_during_a_r
     scheduler = SyncScheduler(db, SyncService(db, config))
     indexes, target, record = await _hold_rebuild(settings, db)
 
-    with caplog.at_level("INFO", logger="memforge.scheduler"):
+    with caplog.at_level("INFO", logger="apive.scheduler"):
         await scheduler._retire_expired_memories()
     finished = await indexes.rebuild(record, target)
 
@@ -1140,14 +1140,14 @@ async def test_the_embedding_candidate_cannot_change_during_a_reindex(db, config
 
 
 async def test_index_repair_does_not_run_during_a_reindex(db, config, settings, models, monkeypatch) -> None:
-    from memforge.main import cli
+    from apive.main import cli
 
     await _installation(db, config, settings)
     await _candidate_b(db, settings)
     indexes, _target, _record = await _hold_rebuild(settings, db)
     index = await indexes.in_use()
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(config.base_dir))
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "")
+    monkeypatch.setenv("APIVE_BASE_DIR", str(config.base_dir))
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "")
 
     with pytest.raises(ReindexInProgress):
         await MemoryIndexRepairer(
@@ -1543,7 +1543,7 @@ async def test_the_workers_vector_runtime_is_built_again_after_another_process_r
 async def test_the_servers_search_engine_is_built_again_after_another_process_reindexed(
     db, config, settings, models, monkeypatch
 ) -> None:
-    from memforge.server import admin_api
+    from apive.server import admin_api
 
     monkeypatch.setattr(admin_api, "_SEARCH_ENGINE_REBUILD_S", 0.0)
     await _installation(db, config, settings)
@@ -1566,14 +1566,14 @@ async def test_the_servers_search_engine_is_built_again_after_another_process_re
 
 
 def _cli(config: AppConfig, db: Database, monkeypatch, *arguments: str, embedding_model: str = ""):
-    from memforge.main import cli
+    from apive.main import cli
 
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(config.base_dir))
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", embedding_model)
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", ENDPOINT if embedding_model else "")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_API_KEY", "embedding-key" if embedding_model else "")
+    monkeypatch.setenv("APIVE_BASE_DIR", str(config.base_dir))
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", embedding_model)
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", ENDPOINT if embedding_model else "")
+    monkeypatch.setenv("APIVE_EMBEDDING_API_KEY", "embedding-key" if embedding_model else "")
     # A fixed width keeps tables and messages on one line whatever the terminal.
-    monkeypatch.setattr("memforge.main.console", Console(width=200))
+    monkeypatch.setattr("apive.main.console", Console(width=200))
     return CliRunner().invoke(cli, ["maintenance", "reindex", *arguments])
 
 

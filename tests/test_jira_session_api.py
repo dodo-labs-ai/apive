@@ -7,9 +7,9 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
 
-from memforge.auth import jira_auth
-from memforge.config import AppConfig
-from memforge.server.admin_api import _require_secure_or_loopback
+from apive.auth import jira_auth
+from apive.config import AppConfig
+from apive.server.admin_api import _require_secure_or_loopback
 
 TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 
@@ -17,7 +17,7 @@ TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     # Encryption key for storing the cookie at rest.
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
     # Force the authoritative validator to a fixed principal map (no network).
     async def fake_validate(origin, cookie_header, tls_config=None):
@@ -31,7 +31,7 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(jira_auth, "validate_jira_cookie_session", fake_validate)
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = AppConfig(base_dir=tmp_path / "mem")
     cfg.server.jwt_secret = "test-secret"
@@ -119,5 +119,5 @@ def test_gate_allows_plaintext_when_trusted_flag_set(monkeypatch):
     request = _fake_request("130.214.163.68", "http")
     with pytest.raises(HTTPException):
         _require_secure_or_loopback(request)
-    monkeypatch.setenv("MEMFORGE_ALLOW_PLAINTEXT_SESSION_UPLOAD", "1")
+    monkeypatch.setenv("APIVE_ALLOW_PLAINTEXT_SESSION_UPLOAD", "1")
     _require_secure_or_loopback(request)  # no exception now

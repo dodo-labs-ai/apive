@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.store import MemoryStore
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.memory.store import MemoryStore
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import stand_in_embedding
 
 

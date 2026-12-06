@@ -14,31 +14,31 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.llm.structured import ChangeImpactWireResponse
-from memforge.memory.candidate_admission import admit_candidates
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.models import ContentItem, NormalizedContent, RawContent, RawMemory
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.memory_extractor import MemoryExtractor
-from memforge.pipeline.projection_context import (
+from apive.llm.structured import ChangeImpactWireResponse
+from apive.memory.candidate_admission import admit_candidates
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.models import ContentItem, NormalizedContent, RawContent, RawMemory
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.memory_extractor import MemoryExtractor
+from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     ExtractionAuthority,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.revision_work import RevisionWorkExecutor
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.support_reading import (
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.revision_work import RevisionWorkExecutor
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.support_reading import (
     EvidenceCorrespondence,
     SupportRoute,
     SupportWorkItem,
     plan_support_revision,
 )
-from memforge.pipeline.stored_document import reprocess_preview
-from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION, unit_title_block
-from memforge.source_projection import render_unit_title
-from memforge.source_projection import (
+from apive.pipeline.stored_document import reprocess_preview
+from apive.pipeline.unit_title import UNIT_TITLE_DEFINITION, unit_title_block
+from apive.source_projection import render_unit_title
+from apive.source_projection import (
     AnchorKind,
     DeltaAxis,
     ProjectionCoverage,
@@ -49,14 +49,14 @@ from memforge.source_projection import (
     source_projection_from_payload,
     source_projection_to_payload,
 )
-from memforge.source_representation import (
+from apive.source_representation import (
     UNIT_TITLE_OBSERVATION_PROFILE,
     current_representation_of,
     in_current_representation,
     shown_as_reading_context,
 )
-from memforge.storage import database as database_module
-from memforge.storage.database import Database
+from apive.storage import database as database_module
+from apive.storage.database import Database
 from tests.llm_fixture import NoopMemoryExtractor
 from tests.revision_client_fixture import change_impact_response, continued, supported
 from tests.test_candidate_admission import AdmissionClient

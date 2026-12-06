@@ -1,7 +1,7 @@
 """Every rubric of the public quality cohort takes the forms its case kind allows.
 
 The expectation judge reads each case kind through a closed set of sentence
-forms (``memforge.evals.expectation_judge``). A contributor's new case fills
+forms (``apive.evals.expectation_judge``). A contributor's new case fills
 one of them; this test refuses, without a model, an expectation in another
 form or about an old memory its reconciliation case does not hold.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from memforge.evals.expectation_judge import validate_expectations
+from apive.evals.expectation_judge import validate_expectations
 
 QUICK = Path(__file__).resolve().parents[1] / "evals" / "quality" / "quick"
 _COHORT = json.loads((QUICK / "cohort.json").read_text(encoding="utf-8"))

@@ -22,8 +22,8 @@ interface DeviceUpdateDialogProps {
 }
 
 /**
- * Asks the execution owner to update MemForge on one of their devices. It
- * names the server's version, which `memforge upgrade` installs, and the
+ * Asks the execution owner to update Apive on one of their devices. It
+ * names the server's version, which `apive upgrade` installs, and the
  * Sources that wait for it. While open it reads the source list again, and
  * it closes itself once the device reports a matching acquisition contract,
  * which arrives with the daemon's next heartbeat after its restart. An
@@ -50,11 +50,11 @@ export function DeviceUpdateDialog({ update, sources, onCheckAgain, onOpenChange
     <Dialog open={update !== null && progress !== "updated"} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Update MemForge on {shown?.deviceName}</DialogTitle>
+          <DialogTitle>Update Apive on {shown?.deviceName}</DialogTitle>
           <DialogDescription>
             {progress === "offline"
-              ? `${shown?.deviceName} is offline. Start the computer, or start MemForge on it, and then update it.`
-              : `This computer runs MemForge ${shown?.installedVersion ?? "an older version"}. The server runs ${shown?.requiredVersion}, and these sources sync only with the same reading format:`}
+              ? `${shown?.deviceName} is offline. Start the computer, or start Apive on it, and then update it.`
+              : `This computer runs Apive ${shown?.installedVersion ?? "an older version"}. The server runs ${shown?.requiredVersion}, and these sources sync only with the same reading format:`}
           </DialogDescription>
         </DialogHeader>
         {progress === "offline" ? (

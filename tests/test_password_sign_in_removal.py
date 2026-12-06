@@ -9,8 +9,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from memforge.config import AppConfig
-from memforge.storage.database import Database, latest_schema_version
+from apive.config import AppConfig
+from apive.storage.database import Database, latest_schema_version
 
 REMOVAL = 132
 
@@ -67,12 +67,12 @@ async def test_upgrade_drops_the_users_table_and_its_password_hashes(tmp_path) -
 
 
 async def test_the_password_sign_in_route_is_gone(tmp_path) -> None:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     db = Database(str(tmp_path / "api.db"))
     await db.connect()
     try:
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         def principal(_request: Request) -> str:
             return "user-1"

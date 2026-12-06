@@ -1,4 +1,4 @@
-name: memforge
+name: apive
 
 # The image tag belongs to this checkout. A release commit names its own version,
 # so a clone of that release pulls its images. Every other commit names a dev tag
@@ -7,31 +7,31 @@ name: memforge
 # `docker compose up --build` always builds the checkout.
 services:
   api:
-    image: ${MEMFORGE_IMAGE_REGISTRY:-ghcr.io/dodo-labs-ai}/memforge-api:dev-${COMPOSE_PROJECT_NAME}
+    image: ${APIVE_IMAGE_REGISTRY:-ghcr.io/dodo-labs-ai}/apive-api:0.3.0b1
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        DOCKERHUB_PREFIX: ${MEMFORGE_DOCKERHUB_PREFIX:-}
-        DEBIAN_MIRROR: ${MEMFORGE_DEBIAN_MIRROR:-}
-        DEBIAN_SECURITY_MIRROR: ${MEMFORGE_DEBIAN_SECURITY_MIRROR:-}
-        PYPI_INDEX_URL: ${MEMFORGE_PYPI_INDEX_URL:-}
+        DOCKERHUB_PREFIX: ${APIVE_DOCKERHUB_PREFIX:-}
+        DEBIAN_MIRROR: ${APIVE_DEBIAN_MIRROR:-}
+        DEBIAN_SECURITY_MIRROR: ${APIVE_DEBIAN_SECURITY_MIRROR:-}
+        PYPI_INDEX_URL: ${APIVE_PYPI_INDEX_URL:-}
     env_file:
       - path: .env
         required: false
     environment:
-      MEMFORGE_BASE_DIR: /data
-      MEMFORGE_ADMIN_API_PORT: 8765
-      MEMFORGE_CORS_ORIGINS: http://localhost:5174,http://127.0.0.1:5174
+      APIVE_BASE_DIR: /data
+      APIVE_ADMIN_API_PORT: 8765
+      APIVE_CORS_ORIGINS: http://localhost:5174,http://127.0.0.1:5174
       # Session uploads may use plaintext HTTP because this Compose profile
       # publishes both services strictly on host loopback.
-      MEMFORGE_ALLOW_PLAINTEXT_SESSION_UPLOAD: ${MEMFORGE_ALLOW_PLAINTEXT_SESSION_UPLOAD:-1}
+      APIVE_ALLOW_PLAINTEXT_SESSION_UPLOAD: ${APIVE_ALLOW_PLAINTEXT_SESSION_UPLOAD:-1}
     ports:
       # The authentication-free OSS beta is a same-host profile. Port numbers
       # may change, but the host binding is deliberately not configurable.
-      - "127.0.0.1:${MEMFORGE_API_HOST_PORT:-8765}:8765"
+      - "127.0.0.1:${APIVE_API_HOST_PORT:-8765}:8765"
     volumes:
-      - memforge-data:/data
+      - apive-data:/data
     healthcheck:
       test:
         [
@@ -46,19 +46,19 @@ services:
       start_period: 20s
 
   admin-ui:
-    image: ${MEMFORGE_IMAGE_REGISTRY:-ghcr.io/dodo-labs-ai}/memforge-admin-ui:dev-${COMPOSE_PROJECT_NAME}
+    image: ${APIVE_IMAGE_REGISTRY:-ghcr.io/dodo-labs-ai}/apive-admin-ui:0.3.0b1
     build:
       context: .
       dockerfile: admin/Dockerfile
       args:
-        DOCKERHUB_PREFIX: ${MEMFORGE_DOCKERHUB_PREFIX:-}
-        NPM_REGISTRY: ${MEMFORGE_NPM_REGISTRY:-}
+        DOCKERHUB_PREFIX: ${APIVE_DOCKERHUB_PREFIX:-}
+        NPM_REGISTRY: ${APIVE_NPM_REGISTRY:-}
     depends_on:
       api:
         condition: service_healthy
     ports:
       # Keep the authentication-free Admin UI unreachable from the LAN.
-      - "127.0.0.1:${MEMFORGE_ADMIN_UI_HOST_PORT:-5174}:8080"
+      - "127.0.0.1:${APIVE_ADMIN_UI_HOST_PORT:-5174}:8080"
 
 volumes:
-  memforge-data:
+  apive-data:

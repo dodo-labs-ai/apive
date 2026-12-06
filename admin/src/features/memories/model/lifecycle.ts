@@ -8,7 +8,7 @@ type LifecycleFields = Pick<
   "status" | "retirement_reason" | "retired_at" | "replacement_reason" | "superseded_at" | "superseded_by"
 >;
 
-/** Retirement reasons MemForge records itself, in words. A person's own reason is shown as written. */
+/** Retirement reasons Apive records itself, in words. A person's own reason is shown as written. */
 const RETIREMENT_REASON_LABELS: Readonly<Record<string, string>> = {
   source_deleted: "Source document removed from current indexed source",
   admin_hidden: "Manually hidden by admin",

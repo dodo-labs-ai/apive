@@ -1,22 +1,22 @@
 # Architecture overview
 
-MemForge is a self-hosted service that turns a team's documents into short,
+Apive is a self-hosted service that turns a team's documents into short,
 source-cited memories and serves them to agents over MCP. Agents also save the
 memories a user asks them to keep, after the user confirms each one.
 This page names the parts and follows the data between them, for people who run
-MemForge or contribute to it.
+Apive or contribute to it.
 
 ## Components
 
 | Component | What it does | Code |
 | --- | --- | --- |
-| API service | A FastAPI application that owns sources, sync, memories, reviews and settings | `src/memforge/server` |
-| Source connectors | One per source type, registered through a descriptor that shared code reads. The code calls a connector a *gene*. Each fetches documents and hands them over in one common form | `src/memforge/genes`, `src/memforge/source_types` |
-| Pipeline | Extracts memories from each document with an LLM, keeps the Evidence each memory rests on, and rechecks memories when their source changes | `src/memforge/pipeline` |
-| Storage | SQLite for documents, memories and sync state, with FTS5 for keyword search, and Chroma for vectors | `src/memforge/storage` |
-| Retrieval | Source passages and memories are ranked in parallel, passages by vector and keyword channels and memories also by entity, then fused into one list: a passage with the memories it supports, or a memory alone | `src/memforge/retrieval` |
-| Agent plugins | Claude Code and Codex plugins. A `SessionStart` hook adds MemForge usage guidance, and a local MCP proxy forwards tool calls to the API | `integrations` |
-| Local daemon | Runs on your computer: reads the Sources that run there with their own connector (a local folder, or Jira, GitHub and wiki Sources set to run on My computer) and Teams chats, and hands what it read to the API | `src/memforge/local_agent` |
+| API service | A FastAPI application that owns sources, sync, memories, reviews and settings | `src/apive/server` |
+| Source connectors | One per source type, registered through a descriptor that shared code reads. The code calls a connector a *gene*. Each fetches documents and hands them over in one common form | `src/apive/genes`, `src/apive/source_types` |
+| Pipeline | Extracts memories from each document with an LLM, keeps the Evidence each memory rests on, and rechecks memories when their source changes | `src/apive/pipeline` |
+| Storage | SQLite for documents, memories and sync state, with FTS5 for keyword search, and Chroma for vectors | `src/apive/storage` |
+| Retrieval | Source passages and memories are ranked in parallel, passages by vector and keyword channels and memories also by entity, then fused into one list: a passage with the memories it supports, or a memory alone | `src/apive/retrieval` |
+| Agent plugins | Claude Code and Codex plugins. A `SessionStart` hook adds Apive usage guidance, and a local MCP proxy forwards tool calls to the API | `integrations` |
+| Local daemon | Runs on your computer: reads the Sources that run there with their own connector (a local folder, or Jira, GitHub and wiki Sources set to run on My computer) and Teams chats, and hands what it read to the API | `src/apive/local_agent` |
 | Admin UI | The web UI for sources, memories, reviews, projects and settings, served at `/` by `admin`. The previous UI, `admin-ui`, is served at `/v1/` for one release | `admin`, `admin-ui` |
 
 ## How data moves
@@ -60,11 +60,11 @@ describes the procedure.
 
 ## Adding a source
 
-A source type is two pieces: a connector (a Gene) in `src/memforge/genes`, and
-a descriptor in `src/memforge/source_types`. Every connector describes itself
+A source type is two pieces: a connector (a Gene) in `src/apive/genes`, and
+a descriptor in `src/apive/source_types`. Every connector describes itself
 and its configuration fields, authenticates, discovers the content in scope,
 fetches each item and normalizes it into the common form
-(`src/memforge/genes/base.py`). The module docstrings named below are the
+(`src/apive/genes/base.py`). The module docstrings named below are the
 full guide, and the existing connectors are the reference.
 
 **Choose the family.** The Gene's base class decides how a sync run collects
@@ -76,7 +76,7 @@ the source and how it learns that something is gone:
   scope to find the Documents that are gone. Confluence, Jira, GitHub and local
   folders work this way.
 - `ConversationGene` (`genes/conversation_gene.py`) is for messages in channels
-  and chats. The shared conversation layer (`src/memforge/conversations`) cuts
+  and chats. The shared conversation layer (`src/apive/conversations`) cuts
   messages into thread and window Units and decides what to remove. The
   connector supplies a provider that implements the port in
   `conversations/port.py`. Teams works this way.
@@ -144,7 +144,7 @@ less. On a device the Gene runs as it does on the server, so its listing and
 answers are the same; the server interprets what the device read with the
 same rules.
 
-**Startup validation.** Once every type has registered, loading `memforge.genes`
+**Startup validation.** Once every type has registered, loading `apive.genes`
 checks each one against its family's contract (`genes/contract.py`). A type
 that breaks it stops the service with a `SourceTypeContractError` naming the
 type and the missing piece: a collecting Gene outside both families, an

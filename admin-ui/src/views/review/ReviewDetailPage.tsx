@@ -243,7 +243,7 @@ export function ReviewDetailPage() {
       {pending && approveAction && rejectAction && (
         <Card className="border-2">
           <CardHeader>
-            <CardTitle className="text-base">Choose what MemForge should do</CardTitle>
+            <CardTitle className="text-base">Choose what Apive should do</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">

@@ -26,14 +26,14 @@ from weakref import WeakValueDictionary
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.genes import github_repo_gene, jira_gene, local_markdown_gene
-from memforge.genes.github_repo_gene import GitHubRepoGene
-from memforge.genes.jira_gene import JiraGene
-from memforge.genes.local_markdown_gene import LocalMarkdownGene
-from memforge.github_repo_utils import build_github_repo_doc_id, parse_github_repo_url
-from memforge.models import Memory, slugify
-from memforge.pipeline.package_migration import (
+from apive.config import AppConfig
+from apive.genes import github_repo_gene, jira_gene, local_markdown_gene
+from apive.genes.github_repo_gene import GitHubRepoGene
+from apive.genes.jira_gene import JiraGene
+from apive.genes.local_markdown_gene import LocalMarkdownGene
+from apive.github_repo_utils import build_github_repo_doc_id, parse_github_repo_url
+from apive.models import Memory, slugify
+from apive.pipeline.package_migration import (
     AWAITS_PACKAGE_MIGRATION,
     apply_package_migration,
     package_path_sources,
@@ -92,10 +92,10 @@ def _generation_model(monkeypatch):
 def _isolated(monkeypatch):
     from tests.test_daemon_service import FakeKeyring
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     monkeypatch.setitem(sys.modules, "keyring", FakeKeyring())
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 @pytest.fixture
@@ -566,7 +566,7 @@ def test_a_moved_local_markdown_source_keeps_its_documents_and_runs_on_its_devic
 
     # The owner's daemon walks the folder; it uploads and the server extracts
     # only the file edited after the migration.
-    from memforge.tool_client import ToolClient
+    from apive.tool_client import ToolClient
 
     uploaded: list[str] = []
     upload = ToolClient.upload_acquired_input
@@ -611,7 +611,7 @@ def test_a_moved_jira_source_keeps_its_support_and_extracts_only_the_issue_that_
     assert asyncio.run(package_path_sources(jira.db)) == []
 
     # PAY-2 is edited after the migration; nothing else changes.
-    from memforge.local_agent.device_credentials import device_credentials
+    from apive.local_agent.device_credentials import device_credentials
 
     # The package path signed in with the browser session; the owner signs in on the device.
     assert moved["config"]["auth_mode"] == "browser_cookie"
@@ -638,7 +638,7 @@ def test_a_moved_jira_source_keeps_its_support_and_extracts_only_the_issue_that_
 def _jira_accepts_the_device_session(monkeypatch) -> None:
     from dataclasses import replace
 
-    from memforge.auth import browser_session
+    from apive.auth import browser_session
 
     async def accept(origin, cookie_header, tls_config):
         return {"name": OWNER}
@@ -650,7 +650,7 @@ def _jira_accepts_the_device_session(monkeypatch) -> None:
 
 def test_a_moved_github_local_push_source_extracts_only_the_file_that_changed(github, monkeypatch):
     from tests.github_api_fixture import git_blob_sha
-    from memforge.local_agent.device_credentials import credential_site, device_credentials
+    from apive.local_agent.device_credentials import credential_site, device_credentials
 
     source_id = _on_the_package_path(github, monkeypatch)
     held = github.documents(source_id)
@@ -684,7 +684,7 @@ def test_a_moved_github_local_push_source_extracts_only_the_file_that_changed(gi
 def test_an_interrupted_migration_continues_where_it_stopped(jira, monkeypatch):
     source_id = _on_the_package_path(jira, monkeypatch)
     jira.extractor.fragment_calls.clear()
-    from memforge.pipeline import sync as sync_module
+    from apive.pipeline import sync as sync_module
 
     processed = sync_module.GeneSyncOrchestrator._process_item
     calls = {"count": 0}
@@ -721,7 +721,7 @@ def test_an_interrupted_local_markdown_migration_continues_where_it_stopped(note
     source_id = _on_the_package_path(notes, monkeypatch)
     held = notes.documents(source_id)
     notes.extractor.fragment_calls.clear()
-    from memforge.pipeline import sync as sync_module
+    from apive.pipeline import sync as sync_module
 
     processed = sync_module.GeneSyncOrchestrator._process_item
     calls = {"count": 0}
@@ -759,8 +759,8 @@ def test_a_source_left_on_the_package_path_does_not_sync_until_it_moves(jira, mo
 
     from datetime import timedelta
 
-    from memforge.runtime import SyncService
-    from memforge.scheduler import SyncScheduler
+    from apive.runtime import SyncService
+    from apive.scheduler import SyncScheduler
 
     source_id = _on_the_package_path(jira, monkeypatch)
     held = jira.documents(source_id)
@@ -833,21 +833,21 @@ def installation(tmp_path, monkeypatch):
 
     from rich.console import Console
 
-    from memforge.storage.database import Database
-    from memforge.storage.document_store import LocalDocumentStore
+    from apive.storage.database import Database
+    from apive.storage.document_store import LocalDocumentStore
     from tests.test_sync_bookkeeping import ProjectionFragmentRecordingExtractor
 
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "mem"))
-    for name in ("MEMFORGE_STORAGE_DB_PATH", "MEMFORGE_STORAGE_CHROMA_PATH", "MEMFORGE_STORAGE_DOCS_PATH"):
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "mem"))
+    for name in ("APIVE_STORAGE_DB_PATH", "APIVE_STORAGE_CHROMA_PATH", "APIVE_STORAGE_DOCS_PATH"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("memforge.main.console", Console(width=400))
+    monkeypatch.setattr("apive.main.console", Console(width=400))
     config = AppConfig()
     extractor = ProjectionFragmentRecordingExtractor()
 
     async def build_sync_runtime(self, db, config, **kwargs):
         return _Runtime(db, LocalDocumentStore(config.storage.docs_path), extractor)
 
-    monkeypatch.setattr("memforge.runtime.DefaultRuntimeProvider.build_sync_runtime", build_sync_runtime)
+    monkeypatch.setattr("apive.runtime.DefaultRuntimeProvider.build_sync_runtime", build_sync_runtime)
     provider = github_repo_fakes._Provider(ProviderListing.COMPLETE)
 
     async def install() -> None:
@@ -881,7 +881,7 @@ def installation(tmp_path, monkeypatch):
 
 
 def _installed_source(config: AppConfig) -> dict:
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
 
     async def read() -> dict:
         db = Database(str(config.storage.db_path))
@@ -897,8 +897,8 @@ def _installed_source(config: AppConfig) -> dict:
 def test_the_command_checks_then_applies_after_taking_a_recovery_point(installation):
     from click.testing import CliRunner
 
-    from memforge.main import cli
-    from memforge.storage.recovery_points import PRE_MIGRATION, RecoveryPoints
+    from apive.main import cli
+    from apive.storage.recovery_points import PRE_MIGRATION, RecoveryPoints
 
     checked = CliRunner().invoke(cli, ["maintenance", "migrate-device-packages", "--json"])
 
@@ -913,7 +913,7 @@ def test_the_command_checks_then_applies_after_taking_a_recovery_point(installat
     assert applied.exit_code == 0, applied.output
     [point] = RecoveryPoints.for_config(installation).list()
     assert point.reason == PRE_MIGRATION
-    assert f"memforge backup restore {point.id}" in applied.output
+    assert f"apive backup restore {point.id}" in applied.output
     assert "moved to the device" in applied.output
     moved = _installed_source(installation)
     assert moved["executor"] == "device" and "connection_mode" not in moved["config"]
@@ -921,12 +921,12 @@ def test_the_command_checks_then_applies_after_taking_a_recovery_point(installat
     assert again.exit_code == 0 and "No Source is on a device package path" in again.output
 
 
-def test_the_command_applies_nothing_while_memforge_has_the_data_open(installation):
+def test_the_command_applies_nothing_while_apive_has_the_data_open(installation):
     from click.testing import CliRunner
 
-    from memforge.main import cli
-    from memforge.storage.database import Database
-    from memforge.storage.recovery_points import RecoveryPoints
+    from apive.main import cli
+    from apive.storage.database import Database
+    from apive.storage.recovery_points import RecoveryPoints
 
     async def hold_then_apply():
         running = Database(str(installation.storage.db_path), recovery_points=RecoveryPoints.for_config(installation))
@@ -941,7 +941,7 @@ def test_the_command_applies_nothing_while_memforge_has_the_data_open(installati
     result = asyncio.run(hold_then_apply())
 
     assert result.exit_code == 1
-    assert "Another MemForge process has the data" in " ".join(result.output.split())
+    assert "Another Apive process has the data" in " ".join(result.output.split())
     assert _installed_source(installation)["executor"] == "server"
     assert RecoveryPoints.for_config(installation).list() == []
 
@@ -949,10 +949,10 @@ def test_the_command_applies_nothing_while_memforge_has_the_data_open(installati
 def test_the_check_names_each_cause_that_refuses_a_source(installation):
     from click.testing import CliRunner
 
-    from memforge.main import cli
+    from apive.main import cli
 
     # The Source now names another repository than the files it holds.
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
 
     async def rename_repository() -> None:
         db = Database(str(installation.storage.db_path))

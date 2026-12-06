@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memforge.auth.jira_auth import JiraAuthSessionMissingError
+from apive.auth.jira_auth import JiraAuthSessionMissingError
 
 
 class _Client:
@@ -19,7 +19,7 @@ class _Client:
 
 
 async def _capture_good(base_url, *, browser=None):
-    from memforge.auth.jira_capture import JiraCaptureResult
+    from apive.auth.jira_capture import JiraCaptureResult
 
     return JiraCaptureResult(
         origin=base_url, cookie_header="SESSION=good", browser="Chrome", principal={"accountId": "u1"}
@@ -31,7 +31,7 @@ async def _capture_dead(base_url, *, browser=None):
 
 
 async def test_tick_uploads_changed_cookie():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     client = _Client()
     action, new_hash = await run_watch_tick(
@@ -48,7 +48,7 @@ async def test_tick_uploads_changed_cookie():
 
 
 async def test_tick_skips_unchanged_cookie():
-    from memforge.main import run_watch_tick, _cookie_hash
+    from apive.main import run_watch_tick, _cookie_hash
 
     client = _Client()
     same = _cookie_hash("SESSION=good")
@@ -66,7 +66,7 @@ async def test_tick_skips_unchanged_cookie():
 
 
 async def test_tick_marks_expired_when_session_dead():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     client = _Client()
     action, new_hash = await run_watch_tick(
@@ -83,7 +83,7 @@ async def test_tick_marks_expired_when_session_dead():
 
 def _principal_changed():
     return {
-        "error": "MemForge API request failed",
+        "error": "Apive API request failed",
         "status_code": 409,
         "code": "jira_principal_changed",
         "detail": {
@@ -96,7 +96,7 @@ def _principal_changed():
 
 
 async def test_tick_flags_principal_conflict():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     client = _Client(upload_result=_principal_changed())
     action, _ = await run_watch_tick(
@@ -111,9 +111,9 @@ async def test_tick_flags_principal_conflict():
 
 
 async def test_tick_reports_transport_error_on_upload_failure():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
-    client = _Client(upload_result={"error": "MemForge API unavailable", "detail": "connection refused"})
+    client = _Client(upload_result={"error": "Apive API unavailable", "detail": "connection refused"})
     action, new_hash = await run_watch_tick(
         base_url="https://jira.example.test",
         browser=None,
@@ -128,12 +128,12 @@ async def test_tick_reports_transport_error_on_upload_failure():
 
 
 async def test_tick_does_not_report_workspace_selection_conflict_as_principal_change():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     messages = []
     client = _Client(
         upload_result={
-            "error": "MemForge API request failed",
+            "error": "Apive API request failed",
             "status_code": 409,
             "code": "workspace_selection_required",
             "detail": "Select a workspace for this request.",
@@ -156,7 +156,7 @@ async def test_tick_does_not_report_workspace_selection_conflict_as_principal_ch
 
 
 async def test_tick_uploads_to_every_workspace_and_reports_each_result():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     messages = []
     accepted = _Client()
@@ -179,7 +179,7 @@ async def test_tick_uploads_to_every_workspace_and_reports_each_result():
 
 
 async def test_tick_marks_every_workspace_expired():
-    from memforge.main import run_watch_tick
+    from apive.main import run_watch_tick
 
     first, second = _Client(), _Client()
     action, _ = await run_watch_tick(

@@ -14,7 +14,7 @@ export function SettingsPage() {
   const providers = useModelProviders();
   return (
     <div className="max-w-3xl space-y-5">
-      <PageHeader title="Settings" description="The models MemForge uses to write memories and to search them." />
+      <PageHeader title="Settings" description="The models Apive uses to write memories and to search them." />
       {settings.isError ? (
         <LoadError query={settings} />
       ) : providers.isError ? (

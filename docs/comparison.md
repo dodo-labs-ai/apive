@@ -1,16 +1,16 @@
-# How MemForge Compares
+# How Apive Compares
 
-MemForge builds team memory from the docs, tickets and chat your team already
+Apive builds team memory from the docs, tickets and chat your team already
 has, keeps it current as they change, and cites the source behind each memory
 it extracts. The tools below solve related problems in different ways, and for some jobs they
 are the better choice.
 
 ## Which one fits
 
-- **MemForge:** your agents need what your team already wrote in its wikis,
+- **Apive:** your agents need what your team already wrote in its wikis,
   tickets, repositories and chat, with a source behind each extracted memory. The
   open-source edition is for one person on one machine; a
-  [shared Team Cloud Edition](https://github.com/dodo-labs-ai/mem-forge/discussions/13)
+  [shared Team Cloud Edition](https://github.com/dodo-labs-ai/apive/discussions/13)
   is on the way.
 - **Mem0:** your application needs a memory API for what its users and agents
   say.
@@ -22,7 +22,7 @@ are the better choice.
 
 ## Side by side
 
-| | MemForge | Mem0 | Zep / Graphiti | claude-mem | Unblocked |
+| | Apive | Mem0 | Zep / Graphiti | claude-mem | Unblocked |
 | --- | --- | --- | --- | --- | --- |
 | Built from | Your team's wikis, tickets, repositories, chat and local files, and memories an agent saves when you ask | Content your application sends; its Claude Code plugin also captures coding sessions | Data sent through APIs, loaders or MCP | Coding-agent sessions | Code, tickets, docs, conversations and other tools |
 | When knowledge changes | Rechecks memories against the new revision, keeps history, links conflicts | Adds facts with temporal context; update and delete are separate APIs | Facts have validity periods; old facts can be invalidated | Records new session observations | Weighs recency, expertise and code across sources; shows both sides of a real conflict, with citations |

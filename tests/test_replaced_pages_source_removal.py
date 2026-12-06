@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from memforge.storage.database import _REPLACED_PAGES_SOURCE_TYPE, Database, latest_schema_version
-from memforge.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
+from apive.storage.database import _REPLACED_PAGES_SOURCE_TYPE, Database, latest_schema_version
+from apive.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
 from tests.test_agent_session_capture_removal import OBSERVED, OWNER, _document, _memory, _support
 
 REMOVAL = 135
@@ -171,7 +171,7 @@ def _metadata_sources(path: Path) -> list[str]:
 
 @pytest.fixture
 def db_path(tmp_path) -> Path:
-    path = tmp_path / "mem" / "db" / "memforge.db"
+    path = tmp_path / "mem" / "db" / "apive.db"
     path.parent.mkdir(parents=True)
     return path
 
@@ -197,7 +197,7 @@ async def test_the_upgrade_deletes_every_source_of_the_replaced_type_after_its_r
     assert _keyword_matches(db_path, "smoke") == [SHARED_MEMORY]
     assert _metadata_sources(db_path) == sorted([PAGES_SOURCE, WIKI_SOURCE])
 
-    with caplog.at_level(logging.WARNING, logger="memforge.storage.database"):
+    with caplog.at_level(logging.WARNING, logger="apive.storage.database"):
         await _open(db_path, points)
 
     [point] = points.list()
@@ -247,7 +247,7 @@ async def test_the_removal_runs_once(db_path, points, caplog) -> None:
         connection.commit()
     caplog.clear()
 
-    with caplog.at_level(logging.WARNING, logger="memforge.storage.database"):
+    with caplog.at_level(logging.WARNING, logger="apive.storage.database"):
         await _open(db_path, points)
 
     assert _rows(db_path, "SELECT status FROM sources WHERE id = ?", (REPLACED[1][0],)) == [("active",)]

@@ -9,10 +9,10 @@ import pytest
 from rich.console import Console
 from click.testing import CliRunner
 
-from memforge.config import load_config
-from memforge.llm.bindings import binding_record, build_binding, new_stored_secret
-from memforge.main import cli
-from memforge.storage.database import Database
+from apive.config import load_config
+from apive.llm.bindings import binding_record, build_binding, new_stored_secret
+from apive.main import cli
+from apive.storage.database import Database
 from tests.test_model_bindings import _database_with_llm_config
 
 ENVIRONMENT_KEY = "environment-secret-key-3333"
@@ -21,13 +21,13 @@ SAVED_KEY = "saved-secret-key-1111"
 
 @pytest.fixture(autouse=True)
 def installation(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "mem"))
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30=")
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "mem"))
+    monkeypatch.setenv("APIVE_SECRET_KEY", "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30=")
     # A fixed width keeps tables and messages on one line whatever the terminal.
-    monkeypatch.setattr("memforge.main.console", Console(width=200))
-    for name in ("MEMFORGE_ENRICHMENT_MODEL", "MEMFORGE_ENRICHMENT_BASE_URL", "MEMFORGE_ENRICHMENT_API_KEY"):
+    monkeypatch.setattr("apive.main.console", Console(width=200))
+    for name in ("APIVE_ENRICHMENT_MODEL", "APIVE_ENRICHMENT_BASE_URL", "APIVE_ENRICHMENT_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "")
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "")
 
 
 def _show() -> str:
@@ -45,8 +45,8 @@ def test_config_show_reports_a_first_run_as_not_configured(tmp_path) -> None:
 
 
 def test_config_show_describes_the_model_the_environment_names(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_MODEL", "claude-sonnet-4")
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_API_KEY", ENVIRONMENT_KEY)
+    monkeypatch.setenv("APIVE_ENRICHMENT_MODEL", "claude-sonnet-4")
+    monkeypatch.setenv("APIVE_ENRICHMENT_API_KEY", ENVIRONMENT_KEY)
 
     output = _show()
 
@@ -59,7 +59,7 @@ def test_config_show_describes_the_model_the_environment_names(monkeypatch) -> N
 
 
 def test_config_show_describes_the_model_saved_in_settings(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_API_KEY", ENVIRONMENT_KEY)
+    monkeypatch.setenv("APIVE_ENRICHMENT_API_KEY", ENVIRONMENT_KEY)
 
     async def save() -> None:
         database = Database(load_config().storage.db_path)

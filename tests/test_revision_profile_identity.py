@@ -14,25 +14,25 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge import source_representation
-from memforge.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.source_structure import evidence_fragments
-from memforge.source_structure.evidence_fragments import EvidenceFragmentKind
-from memforge.pipeline.projection_context import ExtractionAuthority
-from memforge.pipeline.revision_work import RevisionWorkExecutor
-from memforge.pipeline.source_projection_adapters import _stable_id, project_source_item
-from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute, plan_support_revision
-from memforge.source_adapters import jira as jira_adapter
-from memforge.source_adapters import contracts
-from memforge.source_adapters.contracts import (
+from apive import source_representation
+from apive.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.source_structure import evidence_fragments
+from apive.source_structure.evidence_fragments import EvidenceFragmentKind
+from apive.pipeline.projection_context import ExtractionAuthority
+from apive.pipeline.revision_work import RevisionWorkExecutor
+from apive.pipeline.source_projection_adapters import _stable_id, project_source_item
+from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute, plan_support_revision
+from apive.source_adapters import jira as jira_adapter
+from apive.source_adapters import contracts
+from apive.source_adapters.contracts import (
     MARKDOWN_RST_TITLES_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
     canonical_record_profile,
 )
-from memforge.source_artifacts import StoredSourceArtifact
-from memforge.source_projection import ProjectionIdentityConflict
-from memforge.storage.database import Database
+from apive.source_artifacts import StoredSourceArtifact
+from apive.source_projection import ProjectionIdentityConflict
+from apive.storage.database import Database
 from tests.test_displayed_framing import _comment, _issue
 from tests.test_reading_equivalence import _plan, _support_item
 from tests.test_reading_order_and_record_framing import CONVERSATION, _messages, _window, prior_of

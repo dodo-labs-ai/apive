@@ -1,6 +1,6 @@
 ---
 name: admin-ui-design
-description: "Layout, type, status-message, action and copy rules for the MemForge admin UI (admin/), drawn from GOV.UK, Primer, Carbon, Atlassian and NN/g guidance. Use before designing or changing an admin page, form, panel, notice, button group or UI copy, and when reviewing admin UI changes or screenshots."
+description: "Layout, type, status-message, action and copy rules for the Apive admin UI (admin/), drawn from GOV.UK, Primer, Carbon, Atlassian and NN/g guidance. Use before designing or changing an admin page, form, panel, notice, button group or UI copy, and when reviewing admin UI changes or screenshots."
 ---
 
 # Admin UI design

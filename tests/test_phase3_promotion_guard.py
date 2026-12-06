@@ -1,8 +1,8 @@
 import pytest
-from memforge.memory.audit import MemoryAuditLogger
-from memforge.models import Memory, Visibility, content_hash, SHARED_PROJECT_KEY
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.memory.audit import MemoryAuditLogger
+from apive.models import Memory, Visibility, content_hash, SHARED_PROJECT_KEY
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 
 
 @pytest.mark.asyncio

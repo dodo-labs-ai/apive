@@ -9,11 +9,11 @@ import httpx
 import pytest
 from bs4 import BeautifulSoup
 
-from memforge.genes import confluence_pdf
-from memforge.genes.atlassian_auth import AtlassianRequestLimiter
-from memforge.genes.confluence_pdf import fetch_confluence_pdf_material
-from memforge.genes.toolkit.http import ConnectorHttpClient
-from memforge.genes.toolkit.pdf import PdfImage, PdfMaterial, render_pdf_material
+from apive.genes import confluence_pdf
+from apive.genes.atlassian_auth import AtlassianRequestLimiter
+from apive.genes.confluence_pdf import fetch_confluence_pdf_material
+from apive.genes.toolkit.http import ConnectorHttpClient
+from apive.genes.toolkit.pdf import PdfImage, PdfMaterial, render_pdf_material
 
 COMPLETE_PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 
@@ -136,7 +136,7 @@ async def test_the_material_holds_the_export_html_and_its_same_origin_images():
     assert client.calls[1][0] == "https://wiki.example.test/wiki/download/attachments/123/chart.png"
     document = await _rendered_document(material)
     assert "/wiki/download/attachments/123/chart.png" not in document
-    assert BeautifulSoup(document, "html.parser").find("img")["src"] == "memforge-material:/image/0"
+    assert BeautifulSoup(document, "html.parser").find("img")["src"] == "apive-material:/image/0"
 
 
 @pytest.mark.asyncio
@@ -166,7 +166,7 @@ async def test_a_lazy_image_is_read_from_its_lazy_source():
         "/wiki/download/attachments/123/lazy.png": PdfImage(b"lazy-png-bytes", "image/png")
     }
     img = BeautifulSoup(await _rendered_document(material), "html.parser").find("img")
-    assert img["src"] == "memforge-material:/image/0"
+    assert img["src"] == "apive-material:/image/0"
     assert img.get("data-image-src") is None
 
 
@@ -197,7 +197,7 @@ async def test_a_lazy_source_wins_over_a_data_placeholder():
 
     assert list(material.images) == ["/wiki/download/attachments/123/lazy.png"]
     document = await _rendered_document(material)
-    assert BeautifulSoup(document, "html.parser").find("img")["src"] == "memforge-material:/image/0"
+    assert BeautifulSoup(document, "html.parser").find("img")["src"] == "apive-material:/image/0"
     assert "data:image/gif;base64,placeholder" not in document
 
 
@@ -266,7 +266,7 @@ async def test_a_plain_http_image_on_the_same_host_is_not_read():
 
 @pytest.mark.asyncio
 async def test_an_oversized_image_stops_streaming_and_is_left_out(monkeypatch):
-    monkeypatch.setattr("memforge.genes.confluence_pdf.MAX_IMAGE_BYTES", 5)
+    monkeypatch.setattr("apive.genes.confluence_pdf.MAX_IMAGE_BYTES", 5)
     client = RecordingClient()
     chunks_yielded = 0
     client.get = _page_with('<p><img src="/wiki/download/attachments/123/huge.png"></p>')
@@ -306,7 +306,7 @@ async def test_an_oversized_image_stops_streaming_and_is_left_out(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_images_are_read_with_bounded_concurrency(monkeypatch):
-    monkeypatch.setattr("memforge.genes.confluence_pdf.IMAGE_DOWNLOAD_CONCURRENCY", 2)
+    monkeypatch.setattr("apive.genes.confluence_pdf.IMAGE_DOWNLOAD_CONCURRENCY", 2)
     client = RecordingClient()
     active_streams = 0
     max_active_streams = 0
@@ -352,7 +352,7 @@ async def test_images_are_read_with_bounded_concurrency(monkeypatch):
 
     assert max_active_streams == 2
     assert len(material.images) == 4
-    assert (await _rendered_document(material)).count("memforge-material:/image/") == 4
+    assert (await _rendered_document(material)).count("apive-material:/image/") == 4
 
 
 @pytest.mark.asyncio
@@ -594,8 +594,8 @@ async def test_images_that_hang_until_their_timeout_stay_within_the_image_budget
 
 @pytest.mark.asyncio
 async def test_a_download_still_running_at_the_image_deadline_is_cancelled(monkeypatch):
-    monkeypatch.setattr("memforge.genes.confluence_pdf.PDF_IMAGE_BUDGET_SECONDS", 0.1)
-    monkeypatch.setattr("memforge.genes.confluence_pdf.IMAGE_FETCH_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr("apive.genes.confluence_pdf.PDF_IMAGE_BUDGET_SECONDS", 0.1)
+    monkeypatch.setattr("apive.genes.confluence_pdf.IMAGE_FETCH_TIMEOUT_SECONDS", 0.01)
 
     class TrickleForever(httpx.AsyncByteStream):
         async def __aiter__(self):

@@ -10,7 +10,7 @@ export const AUTH_LABELS: Record<AuthStrategy, string> = {
 export const AUTH_HINTS: Partial<Record<AuthStrategy, string>> = {
   none: "No key is sent. Use this for a server that does not ask for one.",
   environment:
-    "MemForge sends no key of its own. The provider's credentials are read from the environment variables of the MemForge server.",
+    "Apive sends no key of its own. The provider's credentials are read from the environment variables of the Apive server.",
 };
 
 /** Marks the label of a field that can be left blank; a field without the mark has to be filled in. */

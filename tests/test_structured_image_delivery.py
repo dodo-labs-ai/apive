@@ -11,17 +11,17 @@ import pytest
 from litellm.exceptions import ServiceUnavailableError
 import json
 
-from memforge.llm.batch_runner import _failure_from_error
-from memforge.llm.structured import (
+from apive.llm.batch_runner import _failure_from_error
+from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from memforge.llm.structured import _json_text_prompt, _structured_user_content
-from memforge.llm.structured_image_delivery import ArtifactImageDelivery, DOCUMENTED_BOUNDS, digest, pixel_digest
-from memforge.llm.structured_images import StructuredLlmImage, StructuredLlmImageError, prepare_structured_llm_images
-from memforge.raster_views import complete_rectangles, native_fits
+from apive.llm.structured import _json_text_prompt, _structured_user_content
+from apive.llm.structured_image_delivery import ArtifactImageDelivery, DOCUMENTED_BOUNDS, digest, pixel_digest
+from apive.llm.structured_images import StructuredLlmImage, StructuredLlmImageError, prepare_structured_llm_images
+from apive.raster_views import complete_rectangles, native_fits
 from tests.test_projection_fragments import BINARY_PROFILE, _compile, _projection
 
 MODEL = "litellm_proxy/team-claude-sonnet"
@@ -313,7 +313,7 @@ async def test_falsey_completion_transport_is_not_the_default_provider(monkeypat
             )])
 
     # Defensive provider-boundary interception keeps a regression offline.
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", forbidden_default)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", forbidden_default)
     response = await client(FalseyTransport()).evaluate_revision_work(
         "fixture prompt", response_format=Reply, model=MODEL,
     )

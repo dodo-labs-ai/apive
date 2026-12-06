@@ -4,16 +4,16 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.conversations.coverage import ConversationCoverage, ProvenInterval
-from memforge.conversations.membership import (
+from apive.conversations.coverage import ConversationCoverage, ProvenInterval
+from apive.conversations.membership import (
     ConversationState,
     ReturnedMessage,
     plan_conversation,
 )
-from memforge.conversations.port import ConversationLabel, ConversationRef, ThreadingModel
-from memforge.conversations.records import MessageIdentity, record_revision
-from memforge.conversations.units import Member, StoredUnit, UnitKind, UnitRef, thread_unit_key, window_unit_key
-from memforge.source_projection import UnitRemovalReason
+from apive.conversations.port import ConversationLabel, ConversationRef, ThreadingModel
+from apive.conversations.records import MessageIdentity, record_revision
+from apive.conversations.units import Member, StoredUnit, UnitKind, UnitRef, thread_unit_key, window_unit_key
+from apive.source_projection import UnitRemovalReason
 
 SOURCE = "src-chat"
 RECORD_SCHEMA = "conversation-message:1"

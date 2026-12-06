@@ -6,13 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.evals.agent_evaluation import AgentAssessment
-from memforge.evals.external_annotation import (
+from apive.evals.agent_evaluation import AgentAssessment
+from apive.evals.external_annotation import (
     ExternalAnnotationExchange,
     ImportedAnnotation,
     LangfuseAnnotationBinding,
 )
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     AgentEvaluationCase,
     AgentEvaluationCaseKind,
     AgentEvaluationCohortItem,
@@ -27,7 +27,7 @@ from memforge.evals.offline_evaluation import (
     SourceUnitDerivationReplayExecutor,
     StructuredOfflineSemanticJudge,
 )
-from memforge.models import (
+from apive.models import (
     ContentItem,
     DocumentRecord,
     MemoryExtractionResult,
@@ -35,14 +35,14 @@ from memforge.models import (
     RawContent,
     RawMemory,
 )
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_derivation import (
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_derivation import (
     SourceUnitDerivationContext,
     source_unit_derivation_context_to_payload,
 )
-from memforge.source_projection import source_projection_to_payload
-from memforge.llm.structured import OfflineSemanticJudgeResponse
-from memforge.storage.database import Database
+from apive.source_projection import source_projection_to_payload
+from apive.llm.structured import OfflineSemanticJudgeResponse
+from apive.storage.database import Database
 from tests.llm_fixture import FixtureBudgetClient, fixture_request_planner
 
 
@@ -733,7 +733,7 @@ async def test_human_calibration_is_policy_gated_and_adjudication_preserves_labe
     )
     semantic_spec = SemanticJudgeSpec(
         criterion="semantic_intent",
-        evaluator_name="memforge.semantic.shadow",
+        evaluator_name="apive.semantic.shadow",
         evaluator_version="semantic-rubric-v1",
         prompt_hash=SEMANTIC_JUDGE_PROMPT_HASH,
         provider="litellm",
@@ -832,7 +832,7 @@ async def test_semantic_judge_is_shadowed_and_exact_assessment_is_reused(db) -> 
     )
     judge_spec = SemanticJudgeSpec(
         criterion="semantic_intent",
-        evaluator_name="memforge.semantic.shadow",
+        evaluator_name="apive.semantic.shadow",
         evaluator_version="semantic-rubric-v1",
         prompt_hash=SEMANTIC_JUDGE_PROMPT_HASH,
         provider="litellm",
@@ -1016,7 +1016,7 @@ def _semantic_judge_request(spec: SemanticJudgeSpec) -> SemanticJudgeRequest:
 def _semantic_judge_spec() -> SemanticJudgeSpec:
     return SemanticJudgeSpec(
         criterion="memory_worthy_recall",
-        evaluator_name="memforge.semantic.shadow",
+        evaluator_name="apive.semantic.shadow",
         evaluator_version="memory-recall-v1",
         prompt_hash=SEMANTIC_JUDGE_PROMPT_HASH,
         provider="litellm",
@@ -1064,7 +1064,7 @@ def test_non_human_assessment_rejects_human_review_provenance() -> None:
             label="pass",
             reason_code="typed_output_valid",
             annotator_kind="code",
-            evaluator_name="memforge.deterministic.offline_contract",
+            evaluator_name="apive.deterministic.offline_contract",
             evaluator_version="1",
             content_policy_id="aep-policy",
             created_at=datetime.now(timezone.utc),
@@ -1290,7 +1290,7 @@ async def test_offline_case_curation_enforces_private_source_owner(db) -> None:
 def test_offline_v9_evidence_resolution_verifies_exact_resolved_parts() -> None:
     import hashlib
 
-    from memforge.evals.offline_evaluation import _derivation_evidence_resolves
+    from apive.evals.offline_evaluation import _derivation_evidence_resolves
 
     content = "Deployment requires approval."
     raw_digest = hashlib.sha256(content.encode()).hexdigest()

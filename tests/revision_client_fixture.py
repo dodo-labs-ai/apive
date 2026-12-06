@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ClaimRevisionDecision,
     SameUnitRelationAssessment,
     RevisionAssessment,
@@ -87,7 +87,7 @@ def change_impact_payload(prompt):
 
 def change_impact_response(prompt, judge=lambda work, payload: "affected"):
     """One Change Impact row per work, labelled by ``judge(work, payload)``."""
-    from memforge.llm.structured import ChangeImpactWireResponse
+    from apive.llm.structured import ChangeImpactWireResponse
 
     payload = change_impact_payload(prompt)
     return ChangeImpactWireResponse.model_validate({"results": [
@@ -109,7 +109,7 @@ def legacy_groups(prompt):
 
 
 def sparse_response(prompt, decisions):
-    from memforge.llm.structured import ClaimRevisionWireResponse
+    from apive.llm.structured import ClaimRevisionWireResponse
     data = catalog_payload(prompt)
     rows = [dict(candidate_id=c["id"], relations=[], uncertain_existing_ids=[]) for c in data["new_claims"]]
     count = len(data["existing_claims"])
@@ -133,7 +133,7 @@ class RevisionClientFixture:
     reads_images = True
 
     def request_budget(self, model=None):
-        from memforge.llm.request_budget import RequestBudget
+        from apive.llm.request_budget import RequestBudget
         return RequestBudget(model or "fixture", 200000, 200000, 64000, 0.8, "fixture")
 
     def request_fits(self, prompt, **kwargs):
@@ -150,7 +150,7 @@ class RevisionClientFixture:
 
     async def verify_refinements(self, prompt, **kwargs):
         """Answer the one verified pair with ``refinement_answer``."""
-        from memforge.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
+        from apive.llm.structured import RefinementVerificationDecision, RefinementVerificationResponse
 
         self.verified_prompts = [*getattr(self, "verified_prompts", ()), prompt]
         return RefinementVerificationResponse(
@@ -172,7 +172,7 @@ class RevisionClientFixture:
         claim's work fields, its prior Evidence as text, and the carried witnesses
         merged back into the current candidates, after the request's Unit Title.
         """
-        from memforge.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
+        from apive.llm.structured import ChangeImpactWireResponse, SupportAssessmentWireResponse
 
         if response_format is ChangeImpactWireResponse:
             return change_impact_response(prompt, self.judge_change_impact)
@@ -317,7 +317,7 @@ class RevisionClientFixture:
         )
         audit = await self.judge_support(old_prompt, **kwargs)
         if len(audit.decisions) != 1:
-            from memforge.pipeline.reconciler import ReconciliationContractError
+            from apive.pipeline.reconciler import ReconciliationContractError
 
             raise ReconciliationContractError(
                 "support_response_incomplete", "fixture support response omitted requested claim"
@@ -425,6 +425,6 @@ def _source(group):
 
 def pinned(memory_id: str, supported: bool, reason: str = ""):
     """One incumbent's completed Support read, as a (memory ID, Memory-level result) pair."""
-    from memforge.pipeline.support_relation_coordinator import MemorySupport, SupportResult
+    from apive.pipeline.support_relation_coordinator import MemorySupport, SupportResult
 
     return memory_id, MemorySupport(SupportResult.SUPPORTED if supported else SupportResult.UNSUPPORTED, reason)

@@ -7,15 +7,15 @@ from datetime import datetime, timezone
 from click.testing import CliRunner
 import pytest
 
-import memforge.main as main
-from memforge.api_target import build_host_target, build_target
-import memforge.local_agent.runner as local_agent_runner
-from memforge.local_agent.runner import CloudJobLeaseLost, LocalAgentRunner, _CloudJobLeaseHeartbeat
-from memforge.local_agent.setup_results import TeamsBrowseResult
-from memforge.local_agent.source_contract import SourceSyncRunReceiptError
-from memforge.local_agent.state import LocalAgentStateStore
-from memforge.main import cli
-from memforge.tool_client import ToolClient
+import apive.main as main
+from apive.api_target import build_host_target, build_target
+import apive.local_agent.runner as local_agent_runner
+from apive.local_agent.runner import CloudJobLeaseLost, LocalAgentRunner, _CloudJobLeaseHeartbeat
+from apive.local_agent.setup_results import TeamsBrowseResult
+from apive.local_agent.source_contract import SourceSyncRunReceiptError
+from apive.local_agent.state import LocalAgentStateStore
+from apive.main import cli
+from apive.tool_client import ToolClient
 
 
 def test_local_agent_state_records_result_and_daemon_heartbeat(tmp_path):
@@ -32,15 +32,15 @@ def test_local_agent_state_records_result_and_daemon_heartbeat(tmp_path):
     store.record_daemon_heartbeat(
         pid=123,
         started_at="2026-07-10T00:00:00+00:00",
-        command=["memforge", "adapter", "daemon", "run"],
-        target={"api_url": "https://memforge.example.test"},
+        command=["apive", "adapter", "daemon", "run"],
+        target={"api_url": "https://apive.example.test"},
     )
 
     state = store.load()
     assert state["tasks"]["cloud-jobs:lease"]["run_count"] == 1
     assert state["tasks"]["cloud-jobs:lease"]["last_status"] == "success"
     assert state["daemon"]["pid"] == 123
-    assert state["daemon"]["target"] == {"api_url": "https://memforge.example.test"}
+    assert state["daemon"]["target"] == {"api_url": "https://apive.example.test"}
 
 
 def test_local_agent_state_quarantines_corrupt_json(tmp_path):
@@ -57,7 +57,7 @@ def test_local_agent_state_quarantines_corrupt_json(tmp_path):
 
 
 def test_local_agent_state_quarantines_version_mismatch(tmp_path):
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.state import LocalAgentStateStore
 
     state_path = tmp_path / "agent-state.json"
     state_path.write_text(json.dumps({"version": 999, "tasks": {"old": {}}}), encoding="utf-8")
@@ -70,7 +70,7 @@ def test_local_agent_state_quarantines_version_mismatch(tmp_path):
 
 
 def test_local_agent_state_compacts_large_payloads(tmp_path):
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.state import LocalAgentStateStore
 
     store = LocalAgentStateStore(tmp_path / "agent-state.json")
 
@@ -98,7 +98,7 @@ def test_local_agent_state_compacts_large_payloads(tmp_path):
 
 
 def test_local_agent_state_preserves_sync_audit_summary(tmp_path):
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.state import LocalAgentStateStore
 
     store = LocalAgentStateStore(tmp_path / "agent-state.json")
 
@@ -119,7 +119,7 @@ def test_local_agent_state_preserves_sync_audit_summary(tmp_path):
                 "skipped_existing": [],
                 "sync_started": True,
                 "source_sync_run_id": "run-teams-1",
-                "audit_log_path": "/Users/example/.memforge/teams-sync-audit.jsonl",
+                "audit_log_path": "/Users/example/.apive/teams-sync-audit.jsonl",
             },
         },
     )
@@ -134,7 +134,7 @@ def test_local_agent_state_preserves_sync_audit_summary(tmp_path):
 
 
 def test_local_agent_state_records_running_without_incrementing_run_count(tmp_path):
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.state import LocalAgentStateStore
 
     store = LocalAgentStateStore(tmp_path / "agent-state.json")
     store.record_result(
@@ -204,7 +204,7 @@ def test_an_oss_local_agent_job_uses_the_unscoped_api_client():
 
 def test_cloud_local_agent_job_requires_and_applies_workspace_scope():
     client = ToolClient(
-        target=build_host_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_host_target(origin="https://apive.example.com", edition="cloud"),
         api_token="cloud-token",
     )
     job = {
@@ -254,7 +254,7 @@ def test_teams_browse_job_reauths_when_no_local_session(monkeypatch):
         return {"favorites": [], "teams": [], "group_chats": [], "individual_chats": []}
 
     monkeypatch.setattr(
-        "memforge.local_agent.teams_browse.browse_teams_conversations",
+        "apive.local_agent.teams_browse.browse_teams_conversations",
         fake_browse_teams_conversations,
     )
     monkeypatch.setattr(main, "_current_teams_chat_token_hashes", lambda: {"old-token-hash"})
@@ -285,7 +285,7 @@ def test_teams_browse_job_reauths_when_no_local_session(monkeypatch):
 
 
 def test_teams_sync_job_reauths_when_no_local_session(monkeypatch, tmp_path):
-    from memforge.local_agent.conversation_executor import DeviceCollectionResult
+    from apive.local_agent.conversation_executor import DeviceCollectionResult
 
     calls = {"collect": 0}
     auth_jobs: list[dict] = []
@@ -308,7 +308,7 @@ def test_teams_sync_job_reauths_when_no_local_session(monkeypatch, tmp_path):
 
     class FakeClient:
         target = build_target(
-            origin="https://memforge.example.com",
+            origin="https://apive.example.com",
             edition="cloud",
         )
 
@@ -348,23 +348,23 @@ def test_teams_sync_job_reauths_when_no_local_session(monkeypatch, tmp_path):
 
 
 def test_local_agent_state_records_daemon_heartbeat(tmp_path):
-    from memforge.local_agent.state import LocalAgentStateStore
+    from apive.local_agent.state import LocalAgentStateStore
 
     store = LocalAgentStateStore(tmp_path / "agent-state.json")
 
     payload = store.record_daemon_heartbeat(
         pid=12345,
         started_at="2026-07-09T00:00:00+00:00",
-        command=["memforge", "adapter", "daemon", "run"],
+        command=["apive", "adapter", "daemon", "run"],
         target={
-            "api_url": "https://memforge.example.test",
+            "api_url": "https://apive.example.test",
             "api_token_configured": True,
         },
     )
 
     assert payload["daemon"]["pid"] == 12345
     assert payload["daemon"]["started_at"] == "2026-07-09T00:00:00+00:00"
-    assert payload["daemon"]["command"] == ["memforge", "adapter", "daemon", "run"]
+    assert payload["daemon"]["command"] == ["apive", "adapter", "daemon", "run"]
     assert payload["daemon"]["target"]["api_token_configured"] is True
     assert payload["daemon"]["updated_at"]
     assert LocalAgentStateStore(tmp_path / "agent-state.json").load()["daemon"]["pid"] == 12345
@@ -466,7 +466,7 @@ def test_local_agent_rejected_initial_heartbeat_never_runs_handler(tmp_path):
             completed.append((job_id, attempt_count, status, result, error)) or {"ok": True}
         ),
         cloud_job_heartbeat=lambda job_id, attempt_count, lease_seconds: {
-            "error": "MemForge API request failed",
+            "error": "Apive API request failed",
             "status_code": 409,
             "detail": '{"detail":"local_agent_lease_not_current"}',
         },
@@ -637,7 +637,7 @@ def test_local_agent_heartbeat_rejection_fences_further_handler_work():
         [
             {"ok": True},
             {
-                "error": "MemForge API request failed",
+                "error": "Apive API request failed",
                 "status_code": 404,
                 "detail": '{"detail":"local_agent_job_not_found"}',
             },
@@ -856,13 +856,13 @@ def test_adapter_daemon_once_exits_nonzero_when_job_fails(monkeypatch):
 
 
 def test_adapter_daemon_status_uses_environment_target_provenance(monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    monkeypatch.setenv("MEMFORGE_API_URL", "https://environment.example.com")
-    monkeypatch.setenv("MEMFORGE_EDITION", "cloud")
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_ID", "ws-environment")
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.setenv("APIVE_API_URL", "https://environment.example.com")
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
+    monkeypatch.setenv("APIVE_WORKSPACE_ID", "ws-environment")
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
     monkeypatch.setenv("ACME_TOKEN", "inactive-profile-token")
     (tmp_path / "cli.toml").write_text(
         'active = "acme"\n\n[targets.acme]\n'
@@ -879,19 +879,19 @@ def test_adapter_daemon_status_uses_environment_target_provenance(monkeypatch, t
         "edition": "cloud",
         "api_url": "https://environment.example.com",
         "active_target": "",
-        "token_env": "MEMFORGE_API_TOKEN",
+        "token_env": "APIVE_API_TOKEN",
         "api_token_configured": False,
     }
-    assert payload["recommendations"] == ["Set MEMFORGE_API_TOKEN before starting the daemon."]
+    assert payload["recommendations"] == ["Set APIVE_API_TOKEN before starting the daemon."]
 
 
 def test_adapter_daemon_status_does_not_recommend_token_for_local_oss(monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_WORKSPACE_ID", raising=False)
-    monkeypatch.delenv("MEMFORGE_API_TOKEN", raising=False)
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_WORKSPACE_ID", raising=False)
+    monkeypatch.delenv("APIVE_API_TOKEN", raising=False)
 
     result = CliRunner().invoke(cli, ["adapter", "daemon", "status"])
 
@@ -902,17 +902,17 @@ def test_adapter_daemon_status_does_not_recommend_token_for_local_oss(monkeypatc
 
 
 def test_adapter_daemon_status_allows_cloud_target_without_global_workspace(monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_WORKSPACE_ID", raising=False)
-    monkeypatch.setenv("MEMFORGE_API_TOKEN", "daemon-token")
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_STATE", str(tmp_path / "state.json"))
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_WORKSPACE_ID", raising=False)
+    monkeypatch.setenv("APIVE_API_TOKEN", "daemon-token")
     (tmp_path / "cli.toml").write_text(
         'active = "cloud"\n\n[targets.cloud]\n'
-        'api_url = "https://memforge-dev.example.com"\n'
+        'api_url = "https://apive-dev.example.com"\n'
         'edition = "cloud"\n'
-        'token_env = "MEMFORGE_API_TOKEN"\n',
+        'token_env = "APIVE_API_TOKEN"\n',
         encoding="utf-8",
     )
 
@@ -943,11 +943,11 @@ def test_adapter_daemon_status_verbose_includes_raw_state(monkeypatch, tmp_path)
         ),
         encoding="utf-8",
     )
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_STATE", str(state_path))
-    monkeypatch.setenv("MEMFORGE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    monkeypatch.delenv("MEMFORGE_API_URL", raising=False)
-    monkeypatch.delenv("MEMFORGE_WORKSPACE_ID", raising=False)
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_STATE", str(state_path))
+    monkeypatch.setenv("APIVE_LOCAL_AGENT_LOCK", str(tmp_path / "daemon.lock"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.delenv("APIVE_API_URL", raising=False)
+    monkeypatch.delenv("APIVE_WORKSPACE_ID", raising=False)
 
     result = CliRunner().invoke(cli, ["adapter", "daemon", "status", "--verbose"])
 

@@ -8,9 +8,9 @@ from weakref import WeakValueDictionary
 import httpx
 import pytest
 
-from memforge.genes import notion_gene
-from memforge.genes.notion_gene import NotionGene
-from memforge.models import AbsenceAnswer, ContentItem
+from apive.genes import notion_gene
+from apive.genes.notion_gene import NotionGene
+from apive.models import AbsenceAnswer, ContentItem
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import TOKEN, NotionFake
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def own_rate_limiters(monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 async def connect(fake: NotionFake, **config) -> NotionGene:

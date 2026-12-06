@@ -69,8 +69,8 @@ test("a coding agent shows the commands that install its memory-tools plugin", a
   const dialog = await screen.findByRole("dialog", { name: "Set up Claude Code" });
   expect(within(dialog).getByText(/records nothing on its own/)).toBeInTheDocument();
   expect(within(dialog).queryByText(/session windows/)).not.toBeInTheDocument();
-  expect(within(dialog).getByText("/plugin marketplace add dodo-labs-ai/mem-forge")).toBeInTheDocument();
-  expect(within(dialog).getByText("/plugin install memory@memforge")).toBeInTheDocument();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Copy /plugin install memory@memforge" }));
-  expect(writeText).toHaveBeenCalledWith("/plugin install memory@memforge");
+  expect(within(dialog).getByText("/plugin marketplace add dodo-labs-ai/apive")).toBeInTheDocument();
+  expect(within(dialog).getByText("/plugin install memory@apive")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Copy /plugin install memory@apive" }));
+  expect(writeText).toHaveBeenCalledWith("/plugin install memory@apive");
 });

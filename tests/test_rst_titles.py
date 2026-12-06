@@ -6,20 +6,20 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.source_structure.evidence_fragments import (
+from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_fragments import (
     _markdown_parser,
     build_revision_fragment_index,
     compile_fragments,
     revision_changed_structural_ranges,
 )
-from memforge.source_structure.revision_reading import build_revision_reading_index
-from memforge.source_adapters.contracts import (
+from apive.source_structure.revision_reading import build_revision_reading_index
+from apive.source_adapters.contracts import (
     MARKDOWN_RST_TITLES_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
     file_evidence_profile,
 )
-from memforge.source_representation import (
+from apive.source_representation import (
     declared_representation_profiles,
     representation_profile_for_observation_contract,
 )

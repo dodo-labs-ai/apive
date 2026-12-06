@@ -8,7 +8,7 @@ type EvaluationCase = Schemas["AgentEvaluationCaseResponse"];
 type SourceHealth = Schemas["AgentEvaluationSourceHealthResponse"];
 type Assessment = Schemas["AgentAssessmentResponse"];
 
-const EVALUATOR = { evaluator_name: "memforge.deterministic.runtime_contract", evaluator_version: "3" };
+const EVALUATOR = { evaluator_name: "apive.deterministic.runtime_contract", evaluator_version: "3" };
 
 export function makeCoverage(overrides: Partial<Coverage> = {}): Coverage {
   return {

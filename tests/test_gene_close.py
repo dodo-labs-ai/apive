@@ -9,12 +9,12 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge import runtime
-from memforge.config import AppConfig
-from memforge.storage.database import Database
-from memforge.genes import confluence_gene, documentation_website_gene, github_repo_gene, jira_gene
-from memforge.genes.base import SourceConfigurationError
-from memforge.models import ContentItem, SyncState
+from apive import runtime
+from apive.config import AppConfig
+from apive.storage.database import Database
+from apive.genes import confluence_gene, documentation_website_gene, github_repo_gene, jira_gene
+from apive.genes.base import SourceConfigurationError
+from apive.models import ContentItem, SyncState
 from tests.contracts.document_fakes import ProviderListing
 from tests.contracts.document_fakes import confluence as confluence_fakes
 from tests.contracts.document_fakes import documentation_website as documentation_website_fakes
@@ -67,7 +67,7 @@ class ClientGene(FakeGene):
 @pytest.fixture(autouse=True)
 def fresh_client_genes(monkeypatch):
     monkeypatch.setattr(ClientGene, "built", [])
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
 
 
 def _closed(gene: ClientGene) -> bool:
@@ -85,7 +85,7 @@ async def test_close_releases_the_client_once_and_logs_it(caplog) -> None:
     await gene.close()  # before authenticate: nothing to release
     await gene.authenticate()
 
-    with caplog.at_level(logging.DEBUG, logger="memforge.genes.base"):
+    with caplog.at_level(logging.DEBUG, logger="apive.genes.base"):
         await gene.close()
         await gene.close()
 
@@ -239,7 +239,7 @@ async def test_a_failed_close_keeps_the_run_result(database, tmp_path, monkeypat
 
     register_test_source_type(monkeypatch, "closing", UnclosableGene)
 
-    with caplog.at_level(logging.WARNING, logger="memforge.runtime"):
+    with caplog.at_level(logging.WARNING, logger="apive.runtime"):
         state = await _run(database, tmp_path, _Orchestrator())
 
     assert state.last_sync_status == "success"
@@ -298,7 +298,7 @@ async def test_an_excluded_scope_gene_is_closed_when_authenticate_fails(monkeypa
 
 
 def _admin_client(database, tmp_path) -> TestClient:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = AppConfig(base_dir=tmp_path / "mem")
     config.server.jwt_secret = "test-secret"

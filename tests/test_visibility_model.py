@@ -1,4 +1,4 @@
-from memforge.models import Memory, Visibility, content_hash
+from apive.models import Memory, Visibility, content_hash
 
 
 def test_visibility_enum_values():

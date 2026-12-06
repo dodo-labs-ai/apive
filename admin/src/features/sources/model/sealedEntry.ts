@@ -4,12 +4,12 @@
  * relays it without holding it in plain form.
  *
  * The scheme is pinned in the design record and in
- * `memforge.local_agent.sealed_entry`, which opens what this seals:
+ * `apive.local_agent.sealed_entry`, which opens what this seals:
  *
  * 1. ECDH P-256 between a fresh key pair of this page and the device's
  *    public key gives the raw 32-byte shared secret.
  * 2. HKDF-SHA256 derives an AES-256-GCM key from it, with the UTF-8 key job
- *    id as salt and, as info, the label `memforge device credential v1`
+ *    id as salt and, as info, the label `apive device credential v1`
  *    followed by this page's and then the device's uncompressed public key.
  * 3. The token fields, as compact JSON, are sealed with a random 96-bit IV;
  *    the additional data is the canonical JSON of the entry's binding.
@@ -19,7 +19,7 @@
  * `credential_store` job.
  */
 
-const INFO_LABEL = new TextEncoder().encode("memforge device credential v1");
+const INFO_LABEL = new TextEncoder().encode("apive device credential v1");
 const ECDH_P256 = { name: "ECDH", namedCurve: "P-256" } as const;
 
 /** What a sealed token is for; the device builds the same binding from its job and refuses any other. */

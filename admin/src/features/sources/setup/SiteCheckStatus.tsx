@@ -77,7 +77,7 @@ function siteCheckStatus({ state, onComputer, awaitsComputer, onUseRepository, o
     if (configIssuesOf(state.error)) return null;
     return (
       <Notice tone="danger" icon={AlertTriangle} title="Could not check the site" action={checkAgain}>
-        {onComputer ? errorMessage(state.error) : "MemForge could not run the check. Check again."}
+        {onComputer ? errorMessage(state.error) : "Apive could not run the check. Check again."}
       </Notice>
     );
   }

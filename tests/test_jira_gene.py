@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from memforge.genes import atlassian_auth, jira_gene
-from memforge.genes.jira_gene import JiraGene, JiraQueryRejected
-from memforge.genes.toolkit.http import ConnectorHttpClient
-from memforge.models import AbsenceAnswer, ConfigCondition, ContentItem
-from memforge.source_artifacts import RawSourceArtifact, SourceArtifactContractError
+from apive.genes import atlassian_auth, jira_gene
+from apive.genes.jira_gene import JiraGene, JiraQueryRejected
+from apive.genes.toolkit.http import ConnectorHttpClient
+from apive.models import AbsenceAnswer, ConfigCondition, ContentItem
+from apive.source_artifacts import RawSourceArtifact, SourceArtifactContractError
 from tests.connector_http_fixture import AnsweringClient, FakeConnectorHttp
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 
@@ -20,7 +20,7 @@ from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca
 @pytest.fixture(autouse=True)
 def own_origin_limiters(monkeypatch):
     """Give each test its own Atlassian origin limiters, so no pacing carries over from another test."""
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
 
 
 def _search_page(issues: list[dict], *, total: int | None = None, start_at: int = 0) -> dict:
@@ -520,7 +520,7 @@ def _histories(count: int) -> list[dict]:
 
 
 def _project_jira(raw, normalized):
-    from memforge.pipeline.source_projection_adapters import project_source_item
+    from apive.pipeline.source_projection_adapters import project_source_item
 
     return project_source_item(
         source_id="src-jira",
@@ -596,7 +596,7 @@ async def test_every_issue_read_projects_the_whole_embedded_changelog_without_ex
     read_issue,
     expected_calls,
 ):
-    from memforge.source_projection import ProjectionCoverage
+    from apive.source_projection import ProjectionCoverage
 
     gene = JiraGene(
         config={"base_url": "https://jira.example.test", "projects": ["PAY"], "include_comments": True},
@@ -620,7 +620,7 @@ async def test_every_issue_read_projects_the_whole_embedded_changelog_without_ex
 
 @pytest.mark.asyncio
 async def test_limited_changelog_keeps_returned_histories_and_projects_partial_coverage():
-    from memforge.source_projection import ProjectionCoverage
+    from apive.source_projection import ProjectionCoverage
 
     class LimitedChangelogClient(RecordingAsyncClient):
         async def answer(self, method: str, url: str, **kwargs):
@@ -1119,7 +1119,7 @@ async def test_atlassian_limiter_paces_after_request_exception(monkeypatch):
 
 
 def test_atlassian_limiter_is_shared_by_base_host():
-    from memforge.genes.atlassian_auth import atlassian_request_limiter, release_atlassian_request_limiter
+    from apive.genes.atlassian_auth import atlassian_request_limiter, release_atlassian_request_limiter
 
     first = atlassian_request_limiter("https://jira.example.test", min_interval_seconds=0.75, owner_id="src-one")
     second = atlassian_request_limiter(
@@ -1552,7 +1552,7 @@ async def test_confirming_unlisted_issues_keeps_every_issue_jira_still_has():
 
 @pytest.mark.asyncio
 async def test_confirming_unlisted_issues_searches_in_batches_of_one_page():
-    from memforge.genes.jira_gene import JIRA_INVENTORY_MAX_RESULTS
+    from apive.genes.jira_gene import JIRA_INVENTORY_MAX_RESULTS
 
     batch_sizes: list[int] = []
 
@@ -1602,7 +1602,7 @@ async def test_complete_hydrated_comments_without_rendering_fetch_attested_comme
     gene = JiraGene(config={"base_url": "https://jira.example.test", "include_comments": True}, source_id="src")
     gene._client = CommentClient(base_url="https://jira.example.test")
     gene._hydrated_issues = {"PAY-123": issue}
-    from memforge.models import ContentItem
+    from apive.models import ContentItem
     item = ContentItem(item_id="jira-PAY-123", title="Rule", source_url=None, last_modified=datetime.now(timezone.utc), extra={"issue_key": "PAY-123"})
     raw = await gene.fetch(item)
     assert json.loads(raw.body)["_comments"] == [rendered]

@@ -7,27 +7,27 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.health import MemoryIndexHealthChecker
-from memforge.memory.relation_discovery_contract import (
+from apive.memory.health import MemoryIndexHealthChecker
+from apive.memory.relation_discovery_contract import (
     RELATION_DISCOVERY_LEASE_EXPIRED,
     RELATION_DISCOVERY_LEASE_EXPIRED_ERROR,
     RelationDiscoveryRequest,
     RelationDiscoveryWorkSelection,
     RelationDiscoveryWorkState,
 )
-from memforge.models import (
+from apive.models import (
     DocumentRecord,
     Memory,
     MemorySource,
     Visibility,
     content_hash,
 )
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.storage.database import Database
-from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
-from memforge.storage.adapters.protocols import RelationalStore
-from memforge.storage.adapters.sqlite.relational import SqliteRelationalStore
-from memforge.storage.admin_memory import MemoryAdminListFilters
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.database import Database
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.protocols import RelationalStore
+from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
+from apive.storage.admin_memory import MemoryAdminListFilters
 
 # A retry time already due, so the failed work is leased again at once.
 _RETRY_DUE_AT = "2000-01-01T00:00:00+00:00"
@@ -1800,7 +1800,7 @@ async def test_source_id_invariant_rejects_unresolved_blank_provenance(db):
 
 @pytest.mark.asyncio
 async def test_count_source_memories_returns_zero_when_no_search_visible_statuses(db, monkeypatch):
-    monkeypatch.setattr("memforge.storage.database.allowed_search_statuses", lambda _include=False: ())
+    monkeypatch.setattr("apive.storage.database.allowed_search_statuses", lambda _include=False: ())
 
     assert await db.count_source_memories("src-exact") == 0
 
@@ -1817,7 +1817,7 @@ async def test_add_memory_source_links_provenance(db):
 
 @pytest.mark.asyncio
 async def test_relation_work_migration_backfills_codes_and_classifier_versions(db: Database) -> None:
-    from memforge.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+    from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
 
     await _enqueue_relation_work(db)
     await db.upsert_evidence_unit(

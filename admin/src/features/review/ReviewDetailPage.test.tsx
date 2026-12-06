@@ -134,7 +134,7 @@ test("a decided review shows who decided, when and why, and no decision panel", 
 
   expect(await screen.findByText("Keep current state recorded")).toBeInTheDocument();
   expect(screen.getByText("“The handbook is still correct for 2026.”")).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Choose what MemForge should do" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Choose what Apive should do" })).not.toBeInTheDocument();
 });
 
 test("an expired proposal explains why it can no longer be applied and offers no decision", async () => {
@@ -142,7 +142,7 @@ test("an expired proposal explains why it can no longer be applied and offers no
 
   expect(await screen.findByText("This proposal expired.")).toBeInTheDocument();
   expect(screen.getByText(/can no longer be applied/)).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Choose what MemForge should do" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Choose what Apive should do" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /recheck/i })).not.toBeInTheDocument();
 });
 

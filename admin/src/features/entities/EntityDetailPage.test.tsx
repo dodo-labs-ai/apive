@@ -49,7 +49,7 @@ test("shows aliases and the linked memory count", async () => {
   const manual = within(aliases).getByText("Cutoff").closest("li")!;
   expect(within(manual).getByText("Added by an admin")).toBeInTheDocument();
   const found = within(aliases).getByText("Payroll cut-off").closest("li")!;
-  expect(within(found).getByText("Found by MemForge")).toBeInTheDocument();
+  expect(within(found).getByText("Found by Apive")).toBeInTheDocument();
 });
 
 test("adds and removes an alias", async () => {

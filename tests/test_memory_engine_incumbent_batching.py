@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.memory.engine import MemoryEngine
-from memforge.models import Memory
+from apive.memory.engine import MemoryEngine
+from apive.models import Memory
 
 
 class _IncumbentStore:

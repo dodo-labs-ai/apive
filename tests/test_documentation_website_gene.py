@@ -9,17 +9,17 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from memforge.genes import GENE_REGISTRY, documentation_website_gene
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.documentation_website_gene import (
+from apive.genes import GENE_REGISTRY, documentation_website_gene
+from apive.genes.base import SourceConfigurationError
+from apive.genes.documentation_website_gene import (
     DocumentationSiteSignIn,
     DocumentationWebsiteGene,
     page_doc_id,
 )
-from memforge.genes.toolkit.config import SourceConfigInvalid
-from memforge.models import ConfigCondition, ConfigFieldType, ContentItem, ScopeListingKind
-from memforge.source_artifacts import SourceArtifactContractError
-from memforge.source_types import source_type_descriptor
+from apive.genes.toolkit.config import SourceConfigInvalid
+from apive.models import ConfigCondition, ConfigFieldType, ContentItem, ScopeListingKind
+from apive.source_artifacts import SourceArtifactContractError
+from apive.source_types import source_type_descriptor
 from tests.connector_http_fixture import FakeConnectorHttp
 
 Answer = Callable[[httpx.Request], httpx.Response]
@@ -604,7 +604,7 @@ async def test_any_other_sign_in_fails_the_run_with_the_site_checks_reason(answe
         await discovered(gene)
 
     assert signed_in.value.outcome == "sign_in"
-    assert str(signed_in.value) == "This site needs a sign-in, which MemForge cannot use for a website."
+    assert str(signed_in.value) == "This site needs a sign-in, which Apive cannot use for a website."
 
 
 @pytest.mark.asyncio

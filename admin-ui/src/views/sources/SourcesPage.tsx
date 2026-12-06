@@ -103,7 +103,7 @@ const LOCAL_AGENT_SYNC_POLL_ATTEMPTS = 1_800;
 const LOCAL_AGENT_SYNC_POLL_INTERVAL_MS = 2_000;
 const LOCAL_AGENT_WAITING_MESSAGE = "Waiting for local daemon to sync this source.";
 const LOCAL_AGENT_TIMEOUT_MESSAGE =
-  "Local daemon did not pick up this job. Start it with `memforge adapter daemon run` and try again.";
+  "Local daemon did not pick up this job. Start it with `apive adapter daemon run` and try again.";
 const LOCAL_AGENT_SYNC_FAILED_MESSAGE = "Local daemon could not sync this source.";
 const JIRA_SIGN_IN_FAILED_MESSAGE = "Jira sign-in failed.";
 const SOURCE_EVALUATION_STALE_MS = 60_000;
@@ -1257,7 +1257,7 @@ function AddSourceDialog({
           <DialogHeader>
             <DialogTitle>Connect a new source</DialogTitle>
             <DialogDescription>
-              Choose how MemForge reaches the source, then configure what to sync.
+              Choose how Apive reaches the source, then configure what to sync.
             </DialogDescription>
           </DialogHeader>
 

@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.storage.filters import MemorySourceFilter
-from memforge.storage.adapters.protocols import KeywordSearch
+from apive.storage.filters import MemorySourceFilter
+from apive.storage.adapters.protocols import KeywordSearch
 
 from tests.contracts._support import (
     AdaptersFactory,

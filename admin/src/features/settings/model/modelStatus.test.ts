@@ -54,7 +54,7 @@ describe("validationSummary", () => {
     expect(validationSummary(failed, "active", NOW)).toEqual({
       tone: "danger",
       headline: "Validation failed 5 min ago.",
-      detail: "The provider rejected the credentials. Check the API key. MemForge keeps using this model.",
+      detail: "The provider rejected the credentials. Check the API key. Apive keeps using this model.",
     });
     expect(validationSummary(failed, "candidate", NOW).detail).toBe("The provider rejected the credentials. Check the API key.");
   });
@@ -68,7 +68,7 @@ describe("validationSummary", () => {
       });
 
     expect(validationSummary(failed({ is_set: false, source: "environment", last4: null }), "candidate", NOW).detail).toBe(
-      "The server reads the API key of this model from MEMFORGE_ENRICHMENT_API_KEY, which is not set.",
+      "The server reads the API key of this model from APIVE_ENRICHMENT_API_KEY, which is not set.",
     );
     expect(validationSummary(failed({ is_set: false, source: "saved", last4: null }), "candidate", NOW).detail).toBe(
       "The saved API key is not available to the server. Enter it again.",
@@ -84,11 +84,11 @@ describe("validationSummary", () => {
       tone: "warn",
       headline: "One more step: enter the token limits.",
       detail:
-        "The model answered, but MemForge has no token limits for it. Enter its context window and maximum output, then validate again.",
+        "The model answered, but Apive has no token limits for it. Enter its context window and maximum output, then validate again.",
     });
     expect(validationSummary(deployed, "active", NOW).headline).toBe("One more step: set the token limits.");
     expect(validationSummary(deployed, "active", NOW).detail).toBe(
-      "The model answered, but MemForge has no token limits for it. Set MEMFORGE_LLM_MAX_INPUT_TOKENS, MEMFORGE_LLM_CONTEXT_WINDOW_TOKENS and MEMFORGE_LLM_MAX_OUTPUT_TOKENS on the server. MemForge keeps using this model.",
+      "The model answered, but Apive has no token limits for it. Set APIVE_LLM_MAX_INPUT_TOKENS, APIVE_LLM_CONTEXT_WINDOW_TOKENS and APIVE_LLM_MAX_OUTPUT_TOKENS on the server. Apive keeps using this model.",
     );
   });
 

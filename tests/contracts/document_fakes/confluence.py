@@ -20,9 +20,9 @@ from email.utils import format_datetime
 
 import httpx
 
-from memforge.genes import confluence_gene
-from memforge.genes.confluence_gene import ConfluenceGene
-from memforge.models import ContentItem
+from apive.genes import confluence_gene
+from apive.genes.confluence_gene import ConfluenceGene
+from apive.models import ContentItem
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,

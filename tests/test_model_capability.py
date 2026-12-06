@@ -11,14 +11,14 @@ import httpx
 import litellm
 import pytest
 
-from memforge.llm.capability import (
+from apive.llm.capability import (
     CapabilityCheckResponse,
     ImageReadingResponse,
     check_embedding,
     check_generation,
 )
-from memforge.llm.providers import ResolvedInvocation
-from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.llm.providers import ResolvedInvocation
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
 
 GENERATION = ResolvedInvocation(
     route="openai/check-model",
@@ -30,7 +30,7 @@ EMBEDDING = ResolvedInvocation(
     api_base="https://embed.example.test/v1",
     api_key="embedding-secret-key",
 )
-EXPECTED_REPLY = {"probe": {"label": "memforge", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
+EXPECTED_REPLY = {"probe": {"label": "apive", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
 # The number the image of every check shows here.
 IMAGE_DIGITS = "4821"
 
@@ -55,12 +55,12 @@ class Provider:
         self._steps = list(steps)
         self._images = images
         self.requests: list[dict[str, Any]] = []
-        monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", self)
+        monkeypatch.setattr("apive.llm.structured.litellm.acompletion", self)
         monkeypatch.setattr(
-            "memforge.llm.structured.litellm.supports_response_schema",
+            "apive.llm.structured.litellm.supports_response_schema",
             lambda **_kwargs: native_schema,
         )
-        monkeypatch.setattr("memforge.llm.capability._new_probe_digits", lambda: IMAGE_DIGITS)
+        monkeypatch.setattr("apive.llm.capability._new_probe_digits", lambda: IMAGE_DIGITS)
 
     async def __call__(self, **request: Any) -> Any:
         self.requests.append(request)
@@ -175,10 +175,10 @@ async def test_a_model_without_native_schema_support_is_checked_with_the_schema_
 @pytest.mark.parametrize(
     "reply",
     [
-        {"probe": {"label": "memforge", "confirmed": False, "items": ["alpha", "beta", "gamma"]}},
+        {"probe": {"label": "apive", "confirmed": False, "items": ["alpha", "beta", "gamma"]}},
         {"probe": {"label": "something else", "confirmed": True, "items": ["alpha", "beta", "gamma"]}},
-        {"probe": {"label": "memforge", "confirmed": True, "items": ["gamma", "beta", "alpha"]}},
-        {"probe": {"label": "memforge", "confirmed": True, "items": []}},
+        {"probe": {"label": "apive", "confirmed": True, "items": ["gamma", "beta", "alpha"]}},
+        {"probe": {"label": "apive", "confirmed": True, "items": []}},
     ],
     ids=["boolean", "string", "list_order", "list_empty"],
 )
@@ -194,7 +194,7 @@ async def test_a_schema_valid_reply_with_other_values_fails(monkeypatch, reply) 
 async def test_a_reply_that_never_matches_the_schema_fails(monkeypatch) -> None:
     provider = Provider(
         monkeypatch,
-        _completion({"probe": {"label": "memforge", "confirmed": "yes"}}),
+        _completion({"probe": {"label": "apive", "confirmed": "yes"}}),
         _completion("I cannot produce JSON."),
         _completion({"probe": {"label": 7, "confirmed": True, "items": "alpha"}}),
     )
@@ -263,8 +263,8 @@ async def test_a_generation_check_that_outlasts_its_deadline_times_out(monkeypat
     async def never_answers(**_request: Any) -> Any:
         await asyncio.sleep(60)
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", never_answers)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", never_answers)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
 
     check = await check_generation(_client(timeout_s=0.05))
 
@@ -545,7 +545,7 @@ async def test_an_unreachable_embedding_endpoint_is_reported_as_unreachable(monk
     async def no_pause(_seconds: float) -> None:
         return None
 
-    monkeypatch.setattr("memforge.llm.embedding.asyncio.sleep", no_pause)
+    monkeypatch.setattr("apive.llm.embedding.asyncio.sleep", no_pause)
     provider = EmbeddingProvider(ConnectionError("refused"), ConnectionError("refused"))
 
     check = await check_embedding(EMBEDDING, transport=provider)

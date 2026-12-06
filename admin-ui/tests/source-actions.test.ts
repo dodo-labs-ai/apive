@@ -452,7 +452,7 @@ assert.match(
 );
 assert.match(
   sourceSetupSource,
-  /memforge adapter auth jira refresh --base-url/,
+  /apive adapter auth jira refresh --base-url/,
   "Jira browser-session guidance should use the refresh subcommand that uploads the local browser session",
 );
 assert.match(

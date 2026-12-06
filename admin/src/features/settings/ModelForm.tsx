@@ -597,7 +597,7 @@ export function ModelForm({ kind, title, settings, providers, vectorIndex, onUns
         ) : null}
         {rebuilt && !changed && !locked ? (
           <Notice tone="ok" icon={CircleCheck} title="Search index rebuilt">
-            MemForge now uses this model.
+            Apive now uses this model.
           </Notice>
         ) : null}
         {save.isError ? <ErrorNotice title="Couldn't save" message={errorMessage(save.error)} /> : null}

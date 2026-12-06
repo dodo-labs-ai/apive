@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.models import DocumentRecord, Memory, SyncState, content_hash
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.models import DocumentRecord, Memory, SyncState, content_hash
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.test_sync_bookkeeping import _hold_document, _release_document
 
 
@@ -123,8 +123,8 @@ class TestSupportAwareRetirement:
 
     @pytest.mark.asyncio
     async def test_artifact_cleanup_removes_exact_file_and_completes_outbox_task(self, db, tmp_path):
-        from memforge.storage.document_store import LocalDocumentStore
-        from memforge.storage.source_cleanup import SourceArtifactCleanupService
+        from apive.storage.document_store import LocalDocumentStore
+        from apive.storage.source_cleanup import SourceArtifactCleanupService
 
         source_id = "src-cleanup"
         now = datetime.now(timezone.utc)
@@ -177,12 +177,12 @@ class TestSupportAwareRetirement:
 
     @pytest.mark.asyncio
     async def test_artifact_cleanup_completes_uri_not_owned_by_current_store(self, db, tmp_path):
-        from memforge.storage.document_store import LocalDocumentStore
-        from memforge.storage.source_cleanup import SourceArtifactCleanupService
+        from apive.storage.document_store import LocalDocumentStore
+        from apive.storage.source_cleanup import SourceArtifactCleanupService
 
         source_id = "src-legacy-artifact"
         now = datetime.now(timezone.utc)
-        stale_uri = "/old-container/.memforge/documents/src-legacy-artifact/page.md"
+        stale_uri = "/old-container/.apive/documents/src-legacy-artifact/page.md"
         await db.upsert_source(
             source_id,
             "confluence",

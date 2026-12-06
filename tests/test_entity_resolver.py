@@ -7,16 +7,16 @@ from dataclasses import dataclass
 
 import pytest
 
-from memforge.llm.structured import EntityBatchValidationDecision, EntityBatchValidationResponse, StructuredLlmError
-from memforge.memory.entity_resolver import (
+from apive.llm.structured import EntityBatchValidationDecision, EntityBatchValidationResponse, StructuredLlmError
+from apive.memory.entity_resolver import (
     EntityResolutionContext,
     EntityResolutionPolicy,
     EntityResolver,
     validate_alias,
 )
-from memforge.models import Entity, EntityAlias, canonicalize_entity_name
-from memforge.storage.database import Database
-from memforge.storage.adapters.protocols import EntityResolutionScope, EntityUpsert
+from apive.models import Entity, EntityAlias, canonicalize_entity_name
+from apive.storage.database import Database
+from apive.storage.adapters.protocols import EntityResolutionScope, EntityUpsert
 from tests.llm_fixture import FixtureBudgetClient
 from tests.embedding_fixture import embedding_from_texts, fixed_vector_embedding
 
@@ -210,10 +210,10 @@ def _entity_batch_response(
 async def test_resolve_many_batches_lookup_embedding_and_ambiguity():
     pay = Entity(id=1, canonical_name="payroll service", display_name="Payroll Service")
     auth = Entity(id=2, canonical_name="authentication service", display_name="Authentication Service")
-    known = Entity(id=3, canonical_name="memforge", display_name="MemForge")
+    known = Entity(id=3, canonical_name="apive", display_name="Apive")
     store = FakeEntityStore(
         EntityResolutionContext(
-            exact_matches={"memforge": known},
+            exact_matches={"apive": known},
             alias_matches={},
             candidates={
                 "pay service": (pay,),
@@ -242,7 +242,7 @@ async def test_resolve_many_batches_lookup_embedding_and_ambiguity():
 
     result = await resolver.resolve_many(
         {
-            "MemForge": ("MemForge stores Memories.",),
+            "Apive": ("Apive stores Memories.",),
             "pay-service": ("pay-service posts payroll runs to the ledger.",),
             "pay service": ("Payroll runs retry through pay service.", "pay-service posts payroll runs to the ledger."),
             "auth_svc": ("auth_svc issues session tokens.",),
@@ -261,7 +261,7 @@ async def test_resolve_many_batches_lookup_embedding_and_ambiguity():
         ],
         "auth svc": ["auth_svc issues session tokens."],
     }
-    assert result.entity_id("MemForge") == 3
+    assert result.entity_id("Apive") == 3
     assert result.entity_id("pay-service") == 1
     assert result.entity_id("auth_svc") == 2
     assert result.entity_id("new component") == 100
@@ -483,7 +483,7 @@ async def test_resolve_many_keeps_provider_error_type():
 
 @pytest.mark.asyncio
 async def test_sqlite_entity_resolution_context_is_bounded_and_bulk(db):
-    exact_id = await db.upsert_entity("memforge", "MemForge")
+    exact_id = await db.upsert_entity("apive", "Apive")
     candidate_id = await db.upsert_entity("payroll service", "Payroll Service")
     await db.insert_alias(
         alias="MF",
@@ -493,12 +493,12 @@ async def test_sqlite_entity_resolution_context_is_bounded_and_bulk(db):
     )
 
     context = await db.load_entity_resolution_context(
-        ("memforge", "mf", "pay service", "missing"),
+        ("apive", "mf", "pay service", "missing"),
         candidate_limit=2,
         scope=_SCOPE,
     )
 
-    assert context.exact_matches["memforge"].id == exact_id
+    assert context.exact_matches["apive"].id == exact_id
     assert context.alias_matches["mf"].canonical_id == exact_id
     assert [item.id for item in context.candidates["pay service"]] == [candidate_id]
     assert context.candidates["missing"] == ()

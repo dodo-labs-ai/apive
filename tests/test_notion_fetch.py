@@ -9,11 +9,11 @@ from weakref import WeakValueDictionary
 import httpx
 import pytest
 
-from memforge.genes import notion_gene
-from memforge.genes.notion_files import notion_file_reference
-from memforge.genes.notion_gene import NotionGene, notion_raw_envelope
-from memforge.models import ContentItem, RawContent, require_attested_content
-from memforge.source_artifacts import RawSourceArtifact
+from apive.genes import notion_gene
+from apive.genes.notion_files import notion_file_reference
+from apive.genes.notion_gene import NotionGene, notion_raw_envelope
+from apive.models import ContentItem, RawContent, require_attested_content
+from apive.source_artifacts import RawSourceArtifact
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import FILE_HOST, TOKEN, NotionFake, dashed, new_id
 
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def own_rate_limiters(monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
+    monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
 async def connect(fake: NotionFake, root: str) -> tuple[NotionGene, FakeConnectorHttp]:
@@ -538,7 +538,7 @@ async def test_a_file_referenced_twice_yields_one_artifact() -> None:
     assert artifact.parent_provider_key == f"{row}:body"
 
 
-async def test_a_file_of_a_type_memforge_does_not_store_stays_a_reference_without_an_artifact() -> None:
+async def test_a_file_of_a_type_apive_does_not_store_stays_a_reference_without_an_artifact() -> None:
     fake = NotionFake()
     page = fake.add_page("Archive")
     url = fake.add_file("bundle.zip", b"PK", content_type="application/zip")

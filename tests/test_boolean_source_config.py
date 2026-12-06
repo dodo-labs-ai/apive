@@ -14,16 +14,16 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.genes import GENE_REGISTRY
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.confluence_gene import ConfluenceGene
-from memforge.genes.documentation_website_gene import DocumentationWebsiteGene
-from memforge.genes.family import CollectionFamilyKind, gene_family
-from memforge.genes.jira_gene import JiraGene, _issue_payload_from_search
-from memforge.models import ConfigFieldType
-from memforge.server.admin_api import create_admin_app
-from memforge.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
-from memforge.storage.database import Database
+from apive.genes import GENE_REGISTRY
+from apive.genes.base import SourceConfigurationError
+from apive.genes.confluence_gene import ConfluenceGene
+from apive.genes.documentation_website_gene import DocumentationWebsiteGene
+from apive.genes.family import CollectionFamilyKind, gene_family
+from apive.genes.jira_gene import JiraGene, _issue_payload_from_search
+from apive.models import ConfigFieldType
+from apive.server.admin_api import create_admin_app
+from apive.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
+from apive.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 from tests.generation_model_fixture import runtime_with_model
 
@@ -159,7 +159,7 @@ def _create_confluence(tmp_path, include_children: object):
 
 @pytest.mark.parametrize("value", ["maybe", "2", 2])
 def test_admin_source_create_refuses_an_odd_boolean_naming_the_field(tmp_path, monkeypatch, value):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
     response = _create_confluence(tmp_path, value)
 
@@ -172,7 +172,7 @@ def test_admin_source_create_refuses_an_odd_boolean_naming_the_field(tmp_path, m
 
 @pytest.mark.parametrize("value", [False, "No", "1", 0])
 def test_admin_source_create_accepts_a_boolean(tmp_path, monkeypatch, value):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
     response = _create_confluence(tmp_path, value)
 
@@ -181,7 +181,7 @@ def test_admin_source_create_accepts_a_boolean(tmp_path, monkeypatch, value):
 
 @pytest.fixture
 async def db(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     database = Database(str(tmp_path / "boolean-config.db"))
     await database.connect()
     yield database
@@ -236,7 +236,7 @@ async def test_reprocess_dry_run_refuses_a_stored_odd_boolean(tmp_path, db):
 
 @pytest.mark.asyncio
 async def test_a_run_meeting_a_stored_odd_boolean_fails_without_a_retry(tmp_path, db):
-    from memforge.runtime import SourceSyncWorker
+    from apive.runtime import SourceSyncWorker
 
     await _docs_source(db, "src-odd-docs", sitemap_authoritative="sometimes")
     run = await db.enqueue_source_sync_run(source_id="src-odd-docs", trigger="request")
