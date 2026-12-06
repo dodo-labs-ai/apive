@@ -1850,8 +1850,7 @@ def sync(ctx, source: str | None):
                 )
                 summary = (
                     f"  [{status_color}]Done:[/] {state.docs_processed} discovered, "
-                    f"{state.docs_updated} updated, {state.docs_failed} failed, "
-                    f"{state.memories_extracted} memories extracted"
+                    f"{state.docs_updated} updated, {state.docs_failed} failed"
                 )
                 if state.skipped_reading_group_count:
                     summary += (
@@ -2283,7 +2282,7 @@ def sources_reprocess(
 
 
 # ---------------------------------------------------------------------------
-# memories group
+# adapter group
 # ---------------------------------------------------------------------------
 
 

@@ -661,8 +661,8 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
 
     database = RuntimeHealthComponent(status="ok")
     try:
-        memory_count = await db.count_memories()
-        database.detail = f"{memory_count} memories"
+        passage_count = await SqlitePassageStore(db).count()
+        database.detail = f"{passage_count} source passages"
     except Exception as exc:
         database = RuntimeHealthComponent(status="error", detail=str(exc))
         overall = "degraded"

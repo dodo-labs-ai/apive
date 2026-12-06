@@ -204,6 +204,9 @@ async def test_the_reindex_command_offers_the_rebuild_for_a_changed_environment_
     db, tmp_path, models, monkeypatch
 ) -> None:
     config = _environment_config(tmp_path)
+    unchecked = await asyncio.to_thread(_cli, config, monkeypatch, "--check", embedding_model="embed-a")
+    assert unchecked.exit_code == 0, unchecked.output
+    assert "the embedding model has not passed a check yet" in unchecked.output
     # The first run checks embed-a, which settles the first index.
     await asyncio.to_thread(_cli, config, monkeypatch, "--apply", embedding_model="embed-a")
     assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
