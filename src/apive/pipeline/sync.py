@@ -1,10 +1,13 @@
 """Gene Sync Orchestrator — the heart of Apive's data pipeline.
 
-Coordinates the full lifecycle of syncing data from a gene (external source)
-into the memory layer:
+Coordinates the full lifecycle of syncing data from a gene (external source):
 
-    authenticate -> discover -> fetch -> normalize -> store ->
-    extract claim-sized memories -> reconcile lifecycle -> detect deletions
+    authenticate -> discover -> fetch -> normalize -> store -> project ->
+    commit (through the derivation consumer, when there is one) -> detect deletions
+
+What a deployment derives from each projected revision belongs to its
+:class:`~apive.pipeline.derivation.DerivationConsumer`; without one, the
+projection alone commits the revision.
 
 Concurrency is managed via an asyncio.Semaphore (for LLM/embedding calls)
 and an asyncio.Lock (for SQLite writes). Each content item is processed
@@ -39,9 +42,7 @@ from apive.genes import gene_exports_pdf, source_rediscovers_documents
 from apive.genes.conversation_gene import CollectionAttempt
 from apive.genes.recorded import AcquisitionFailed, AcquisitionRecordMismatch
 from apive.llm.structured import (
-    LiteLlmStructuredClient,
     StructuredLlmMetricsCollector,
-    StructuredLlmImage,
     structured_llm_metrics_scope,
 )
 from apive.llm.structured import failure_retryable as retries_failure
@@ -51,7 +52,6 @@ from apive.models import (
     ContentItem,
     DocumentRecord,
     FailedDoc,
-    MemoryExtractionResult,
     NormalizedContent,
     RawContent,
     SourceUnitInput,
@@ -69,14 +69,18 @@ from apive.pipeline.source_projection_adapters import (
     DEFAULT_SOURCE_PROJECTION_ADAPTER,
     project_source_unit_tombstone,
 )
-from apive.storage.memory_records.lifecycle_plan import (
-    AUTHORITATIVE_SOURCE_UNIT_REMOVAL_REASON,
-    ReconciliationScope,
-)
-from apive.memory.engine import SourceUnitLifecycleDeferred, SourceUnitLifecycleExecutionError
-from apive.memory.lifecycle_planner import (
-    lifecycle_access_context_hash,
-    lifecycle_plan_id,
+from apive.pipeline.derivation import (
+    DerivationConsumer,
+    DerivationDeferred,
+    DerivationFailed,
+    DocumentDeletion,
+    ResumeOutcome,
+    StagedRevision,
+    SyncRunContext,
+    UnitDiagnostics,
+    UnitSummary,
+    retained_error,
+    run_item_failure,
 )
 from apive.project_binding import resolve_project_key
 from apive.source_projection import (
@@ -87,29 +91,11 @@ from apive.source_projection import (
     SourceProjection,
     SourceProjectionAdapter,
     SourceRemoval,
-    utc_datetime,
 )
 from apive.source_artifacts import (
     StoredSourceArtifact,
     materialize_source_artifacts,
 )
-from apive.source_derivation import (
-    DERIVATION_DETERMINISTIC_FAILURE,
-    DERIVATION_INPUT_SUPERSEDED,
-    DERIVATION_RELEASE_SUPERSEDED,
-    SourceDerivationAttempt,
-    SourceUnitDerivationContext,
-    SourceUnitDerivationRequest,
-    SourceUnitDeriver,
-    aggregate_extraction_metrics,
-    plan_source_derivation_recovery_commit,
-    safe_derivation_error,
-)
-from apive.pipeline.extraction_contract import (
-    CONTRACT_SUPERSEDED,
-    PROJECTION_EXTRACTION_CONTRACT_VERSION,
-)
-from apive.pipeline.projection_context import CommittedSourceUnitSnapshot
 from apive.pipeline.collection_family import (
     ExcludedScopeGeneFactory,
     collection_family,
@@ -118,19 +104,13 @@ from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
     StoredSourceDocument,
-    document_content_item,
     project_stored_input,
     stored_unit_input,
 )
-from apive.pipeline.projection_images import (
-    load_projection_images,
-)
 from apive.release import current_release
-from apive.source_access import memory_visibility_for_source_id
 from apive.source_activity import SourceActivityLease
 from apive.source_item_failures import (
     REMOVAL_STAGE,
-    UNRECORDED_RELEASE,
     FailedItemRetry,
     RunItemFailure,
     SourceItemFailure,
@@ -146,10 +126,7 @@ from apive.source_time import SOURCE_UPDATED_AT_KEY, parse_source_time, reported
 if TYPE_CHECKING:
     from apive.evals.agent_evaluation import RuntimeEventTraceSink
     from apive.genes.base import Gene
-    from apive.memory.engine import MemoryEngine
-    from apive.memory.store import MemoryStore
     from apive.models import ContentItem
-    from apive.pipeline.memory_extractor import MemoryExtractor
     from apive.storage.database import Database
     from apive.storage.document_store import DocumentStore
 
@@ -196,14 +173,6 @@ class SourceSyncMode(str, Enum):
 # ---------------------------------------------------------------------------
 
 
-def _aggregate_extraction_metrics(
-    results: list[MemoryExtractionResult],
-) -> dict[str, object]:
-    """Aggregate content-free LLM cost signals across one bounded extraction fan-out."""
-
-    return aggregate_extraction_metrics(results)
-
-
 @dataclass(frozen=True, slots=True)
 class ExtractionAdmission:
     """Content-free observation of one admitted extraction work item."""
@@ -211,45 +180,6 @@ class ExtractionAdmission:
     queue_wait_ms: int
     multimodal: bool
     active_multimodal: int
-
-
-@dataclass(frozen=True, slots=True)
-class _SourceDerivationRecovery:
-    """Per-Unit recovery results shared by counting and deferred convergence."""
-
-    results: tuple[dict[str, Any], ...]
-
-    @property
-    def completed_results(self) -> tuple[dict[str, Any], ...]:
-        return tuple(
-            result
-            for result in self.results
-            if result.get("deferred_lifecycle") is None and not result["failed"]
-        )
-
-    @property
-    def failed_results(self) -> tuple[dict[str, Any], ...]:
-        return tuple(result for result in self.results if result["failed"])
-
-    @property
-    def deferred_results(self) -> tuple[dict[str, Any], ...]:
-        return tuple(
-            result
-            for result in self.results
-            if result.get("deferred_lifecycle") is not None
-        )
-
-    @property
-    def processed(self) -> int:
-        return sum(bool(result["processed"]) for result in self.results)
-
-    @property
-    def updated(self) -> int:
-        return sum(bool(result["updated"]) for result in self.results)
-
-    @property
-    def memories_extracted(self) -> int:
-        return sum(int(result["memories_extracted"]) for result in self.results)
 
 
 class ExtractionWorkPool:
@@ -589,18 +519,6 @@ def summarize_failed_documents(docs_failed: int, failed_docs: list[FailedDoc]) -
 _MAX_RETAINED_DOCUMENT_ERROR_CHARS = 512
 
 
-class MemoryExtractionFailure(RuntimeError):
-    """Extraction exhausted its own retry policy; do not replay the document.
-
-    ``error_code`` is the content-free code of the failure, when extraction
-    reported one.
-    """
-
-    def __init__(self, message: str, *, error_code: str | None = None) -> None:
-        super().__init__(message)
-        self.error_code = error_code
-
-
 def _fail_deferred_commits_nothing_can_unblock(
     results: list[dict[str, Any]], run_source_unit_ids: set[str],
 ) -> None:
@@ -625,7 +543,7 @@ def _fail_deferred_commits_nothing_can_unblock(
         waiting |= newly_waiting
     for unit_id, result in deferred.items():
         if unit_id not in waiting:
-            result["terminal_error"] = _retained_document_error(result["deferred_lifecycle"])
+            result["terminal_error"] = retained_error(result["deferred_lifecycle"])
             result["terminal_failure"] = result["deferred_lifecycle"]
             result["deferred_lifecycle"] = None
 
@@ -646,76 +564,6 @@ def _answered_by_acquisition_record(exc: BaseException) -> bool:
         seen.add(id(current))
         current = current.__cause__
     return False
-
-
-def _retained_document_error(exc: BaseException) -> str:
-    """Project an exception into bounded state without retaining its traceback."""
-
-    if len(exc.args) == 1 and isinstance(exc.args[0], str):
-        detail = exc.args[0]
-        if 0 < len(detail) <= _MAX_RETAINED_DOCUMENT_ERROR_CHARS:
-            stripped = detail.strip()
-            if stripped:
-                return stripped
-    return f"{type(exc).__name__}: error details omitted"
-
-
-def _failure_stage(exc: BaseException, stage: str) -> str:
-    """The step at which a Document failed: the lifecycle's own stage when it reports one."""
-
-    if isinstance(exc, SourceUnitLifecycleExecutionError) and exc.stage is not None:
-        return exc.stage
-    return stage
-
-
-def _failure_class(exc: BaseException) -> str:
-    """The qualified class of a failure.
-
-    It is the class of the failure a lifecycle error wraps, and the class a
-    failure names as its own ``failure_class``, as an error an acquisition
-    record answers with names the error acquisition raised.
-    """
-
-    if isinstance(exc, SourceUnitLifecycleExecutionError) and exc.__cause__ is not None:
-        exc = exc.__cause__
-    declared = getattr(exc, "failure_class", None)
-    if isinstance(declared, str) and declared:
-        return declared
-    return f"{type(exc).__module__}.{type(exc).__qualname__}"
-
-
-def _run_item_failure(
-    exc: BaseException,
-    *,
-    document_id: str,
-    title: str | None,
-    stage: str,
-    store: Any,
-    source_unit_id: str | None = None,
-    item: ContentItem | None = None,
-) -> RunItemFailure:
-    """One Document's failure, classified for the failure ledger."""
-
-    error_code = getattr(exc, "error_code", None)
-    return RunItemFailure(
-        document_id=document_id,
-        stage=_failure_stage(exc, stage),
-        error_class=_failure_class(exc),
-        message=_retained_document_error(exc),
-        retryable=retries_failure(exc, store=store),
-        title=title,
-        error_code=error_code if isinstance(error_code, str) else None,
-        source_unit_id=source_unit_id,
-        item=item,
-    )
-
-
-def _derivation_item(context: SourceUnitDerivationContext) -> ContentItem:
-    """The item that asks for a staged derivation's Document again."""
-
-    if context.unit_input is not None:
-        return context.unit_input.item
-    return document_content_item(context.document)
 
 
 STAGED_DERIVATION_STATUSES = ("pending", "retryable_failure", "completed")
@@ -762,52 +610,9 @@ def _same_provider_revision(item: ContentItem, failed: ContentItem | None) -> bo
     return failed is not None and (item.version, item.last_modified) == (failed.version, failed.last_modified)
 
 
-def _memory_extraction_error(
-    *,
-    doc_id: str,
-    extraction: MemoryExtractionResult,
-) -> MemoryExtractionFailure:
-    _error_type, error_code, _fields = safe_derivation_error(extraction)
-    message = f"memory extraction failed for {doc_id}: {extraction.error_type}"
-    detail = extraction.error or ""
-    if detail and len(detail) <= _MAX_RETAINED_DOCUMENT_ERROR_CHARS:
-        stripped = detail.strip()
-        if stripped:
-            message = f"{message}: {stripped}"
-    return MemoryExtractionFailure(message, error_code=error_code)
-
-
-def _skipped_reading_group_count(extraction: MemoryExtractionResult) -> int:
-    """The ReadingGroups a successful extraction left unread."""
-
-    return int((extraction.metadata or {}).get("skipped_reading_group_count", 0) or 0)
-
-
 # ---------------------------------------------------------------------------
 # GeneSyncOrchestrator
 # ---------------------------------------------------------------------------
-
-
-@dataclass
-class _SourceUnitExecutionDiagnostics:
-    """Result of one diagnostic scope, never a durable lifecycle state."""
-
-    source_unit_id: str | None = None
-    status: str = "failed"
-    error_class: str | None = None
-    # The content-free code of the failure, when the failing step reported one.
-    error_code: str | None = None
-    # The step of the Document's work that ran last: ``fetch``, ``normalize``,
-    # ``projection``, ``derivation`` or ``lifecycle``.
-    stage: str = "derivation"
-    # The ReadingGroups the derivation left unread: the model's answer for the
-    # group was rejected, or the group does not fit the model.
-    skipped_reading_group_count: int = 0
-
-    def bind_source_unit(self, source_unit_id: str) -> None:
-        if self.source_unit_id is not None and self.source_unit_id != source_unit_id:
-            raise ValueError("a diagnostic scope cannot span different Source Units")
-        self.source_unit_id = source_unit_id
 
 
 class GeneSyncOrchestrator:
@@ -815,67 +620,48 @@ class GeneSyncOrchestrator:
 
     Lifecycle per sync run::
 
-        orchestrator = GeneSyncOrchestrator(db, doc_store, memory_extractor, ...)
+        orchestrator = GeneSyncOrchestrator(db, doc_store, derivation=consumer)
         state = await orchestrator.sync_gene(gene, source_name, source_id)
 
     Each content item discovered by the Gene flows through one provider-neutral
-    Source Projection, bounded extraction batches, revision-pinned Evidence,
-    and one complete atomic Lifecycle Plan. Provider-specific semantics stop at
-    the injected Source Projection Adapter.
+    Source Projection, which ``derivation`` derives from and commits with its
+    own plan; with no consumer the projection alone commits the revision.
+    Provider-specific semantics stop at the injected Source Projection Adapter.
 
-    Concurrency is bounded by a semaphore (for LLM/embedding API calls)
-    and a lock (for SQLite write serialization).
+    Concurrency is bounded per Source and by the process-wide document
+    lifecycle admission, and a lock serializes SQLite writes.
     """
 
     def __init__(
         self,
         db: Database,
         doc_store: DocumentStore,
-        memory_extractor: MemoryExtractor,
-        memory_engine: MemoryEngine,
-        memory_store: MemoryStore,
+        derivation: DerivationConsumer | None = None,
         max_concurrent: int = 3,
-        extraction_pool: ExtractionWorkPool | None = None,
         document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
         memory_observer: SyncMemoryObserver | None = None,
         memory_reclaimer: ProcessMemoryReclaimer | None = None,
         source_projection_adapter: SourceProjectionAdapter | None = None,
         retry_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-        structured_llm_client: LiteLlmStructuredClient | None = None,
         runtime_event_trace_sink: RuntimeEventTraceSink | None = None,
     ) -> None:
         self.db = db
         self.doc_store = doc_store
-        self.memory_extractor = memory_extractor
-        self.memory_engine = memory_engine
-        self.memory_store = memory_store
+        self.derivation = derivation
         self.max_concurrent = max(1, max_concurrent)
-        self.extraction_pool = extraction_pool or ExtractionWorkPool(self.max_concurrent)
         self.document_lifecycle_admission = document_lifecycle_admission
         self.memory_observer = memory_observer
         self.memory_reclaimer = memory_reclaimer or ProcessMemoryReclaimer()
         self.source_projection_adapter = source_projection_adapter or DEFAULT_SOURCE_PROJECTION_ADAPTER
         self._retry_sleep = retry_sleep
-        self.structured_llm_client = structured_llm_client
         self.runtime_event_trace_sink = runtime_event_trace_sink
 
         self._db_lock = asyncio.Lock()
-
-    def _source_parallelism_limit(self) -> int:
-        return self.max_concurrent
 
     def _document_parallelism_limit(self) -> int:
         if self.document_lifecycle_admission is None:
             return self.max_concurrent
         return min(self.max_concurrent, self.document_lifecycle_admission.max_active)
-
-    @asynccontextmanager
-    async def _heavy_work_slot(self, source_id: str, *, multimodal: bool = False):
-        async with self.extraction_pool.slot(
-            source_id,
-            multimodal=multimodal,
-        ) as admission:
-            yield admission
 
     @asynccontextmanager
     async def _document_lifecycle_slot(self, source_id: str, doc_id: str):
@@ -913,6 +699,32 @@ class GeneSyncOrchestrator:
             active_lifecycles=active,
             max_active_seen=max_seen,
             **fields,
+        )
+
+    def _run_context(
+        self,
+        *,
+        source_id: str,
+        run_id: str | None,
+        source_activity: SourceActivityLease | None = None,
+        lifecycle_execution_owner_id: str | None = None,
+        progress_callback: Callable[[dict], None] | None = None,
+        member_transition: ProjectionScopeTransition | None = None,
+    ) -> SyncRunContext:
+        """The run a derivation consumer works in, with this orchestrator's bounds."""
+
+        return SyncRunContext(
+            source_id=source_id,
+            run_id=run_id,
+            unit_slot=lambda doc_id: self._document_lifecycle_slot(source_id, doc_id),
+            unit_scope=lambda diagnostics, doc_id: self._source_unit_diagnostics(
+                diagnostics, source_id=source_id, run_id=run_id, doc_id=doc_id
+            ),
+            sample=self._memory_sample,
+            source_activity=source_activity,
+            lifecycle_execution_owner_id=lifecycle_execution_owner_id,
+            progress_callback=progress_callback,
+            member_transition=member_transition,
         )
 
     # ==================================================================
@@ -1104,7 +916,7 @@ class GeneSyncOrchestrator:
                         continue
                     failed += 1
                     fail_document(
-                        _run_item_failure(
+                        run_item_failure(
                             exc,
                             document_id=doc_id,
                             title=failure.title if failure is not None else doc_id,
@@ -1120,13 +932,19 @@ class GeneSyncOrchestrator:
             return items, failed
 
         try:
-            recovered = await self._resume_source_derivations(
-                source_id=source_id,
-                source_activity=source_activity,
-                run_id=run_id,
-                lifecycle_execution_owner_id=durable_cycle_id,
-                progress_callback=progress_callback,
-                member_transition=member_transition,
+            recovered = (
+                await self.derivation.resume(
+                    self._run_context(
+                        source_id=source_id,
+                        run_id=run_id,
+                        source_activity=source_activity,
+                        lifecycle_execution_owner_id=durable_cycle_id,
+                        progress_callback=progress_callback,
+                        member_transition=member_transition,
+                    )
+                )
+                if self.derivation is not None
+                else ResumeOutcome()
             )
             recovered_completed_results = recovered.completed_results
             recovered_deferred_results = recovered.deferred_results
@@ -1411,7 +1229,7 @@ class GeneSyncOrchestrator:
                     for attempt in range(1, MAX_RETRIES + 1):
                         attempt_error: str | None = None
                         retry_document = True
-                        diagnostics = _SourceUnitExecutionDiagnostics(stage="fetch")
+                        diagnostics = UnitDiagnostics(stage="fetch")
                         try:
                             item_stats = await self._process_item(
                                 gene=gene,
@@ -1466,7 +1284,7 @@ class GeneSyncOrchestrator:
                                 recovered_target
                             )
                             last_error = None
-                        except SourceUnitLifecycleDeferred as exc:
+                        except DerivationDeferred as exc:
                             stats["deferred_lifecycle"] = exc
                             stats["skipped_reading_group_count"] = (
                                 diagnostics.skipped_reading_group_count
@@ -1482,8 +1300,8 @@ class GeneSyncOrchestrator:
                             # the whole run fails rather than this Document.
                             raise
                         except Exception as exc:
-                            attempt_error = _retained_document_error(exc)
-                            last_failure = _run_item_failure(
+                            attempt_error = retained_error(exc)
+                            last_failure = run_item_failure(
                                 exc,
                                 document_id=item.item_id,
                                 title=item.title,
@@ -1500,7 +1318,7 @@ class GeneSyncOrchestrator:
                             # with gives the same answer when asked again: the
                             # device already tried the provider again.
                             retry_document = (
-                                not isinstance(exc, MemoryExtractionFailure)
+                                not isinstance(exc, DerivationFailed)
                                 and not _answered_by_acquisition_record(exc)
                                 and explicitly_retryable
                             )
@@ -1640,10 +1458,8 @@ class GeneSyncOrchestrator:
                     not in provider_source_unit_ids
                 ):
                     continue
-                await self.db.supersede_source_derivation(
-                    str(recovered_result["derivation_id"]),
-                    reason_code=DERIVATION_INPUT_SUPERSEDED,
-                )
+                assert self.derivation is not None
+                await self.derivation.supersede_resumed(str(recovered_result["derivation_id"]))
             effective_results = [
                 *recovered_results_for_run,
                 *provider_results,
@@ -1782,7 +1598,7 @@ class GeneSyncOrchestrator:
                 )
             for result in deferred_results:
                 if result.get("deferred_lifecycle") is not None:
-                    result["terminal_error"] = _retained_document_error(result["deferred_lifecycle"])
+                    result["terminal_error"] = retained_error(result["deferred_lifecycle"])
                     result["terminal_failure"] = result["deferred_lifecycle"]
                 terminal_error = result.get("terminal_error")
                 if terminal_error is not None:
@@ -1790,7 +1606,7 @@ class GeneSyncOrchestrator:
                     failure_retryable = False
                     docs_failed += 1
                     fail_document(
-                        _run_item_failure(
+                        run_item_failure(
                             result["terminal_failure"],
                             document_id=str(result["doc_id"]),
                             title=str(result["title"]),
@@ -1895,16 +1711,17 @@ class GeneSyncOrchestrator:
                         scope_transition.id,
                     )
 
-        try:
-            await self.memory_store.attempt_lifecycle_vector_delivery(source_id=source_id)
-        except Exception:
-            # Relational lifecycle state and its durable outbox are
-            # authoritative. Delivery is run-level and independent of
-            # whether later source work completed successfully.
-            logger.exception(
-                "Source sync completed with lifecycle vector delivery still pending for source %s",
-                source_id,
-            )
+        if self.derivation is not None:
+            try:
+                await self.derivation.finish_run(source_id)
+            except Exception:
+                # What the consumer committed and its durable outbox are
+                # authoritative. Delivery is run-level and independent of
+                # whether later source work completed successfully.
+                logger.exception(
+                    "Source sync completed with derivation delivery still pending for source %s",
+                    source_id,
+                )
 
         # ------------------------------------------------------------------
         # Step 7: Record SyncState and sync_history
@@ -2099,13 +1916,12 @@ class GeneSyncOrchestrator:
                 result = pending[source_unit_id]
                 deferred = result["deferred_lifecycle"]
                 try:
-                    lifecycle_stats = (
-                        await self.memory_engine.retry_deferred_projected_lifecycle(
-                            deferred.handle,
-                            eligible_same_run_source_unit_ids=run_source_unit_ids,
-                        )
+                    assert self.derivation is not None
+                    outcome = await self.derivation.retry_deferred(
+                        deferred,
+                        eligible_source_unit_ids=run_source_unit_ids,
                     )
-                except SourceUnitLifecycleDeferred as exc:
+                except DerivationDeferred as exc:
                     attempts += 1
                     result["deferred_lifecycle"] = exc
                     result["runtime_bundle"] = exc.runtime_bundle
@@ -2114,7 +1930,7 @@ class GeneSyncOrchestrator:
                     if bool(getattr(exc, "commit_attempted", True)):
                         attempts += 1
                     result["deferred_lifecycle"] = None
-                    result["terminal_error"] = _retained_document_error(exc)
+                    result["terminal_error"] = retained_error(exc)
                     result["terminal_failure"] = exc
                     result["runtime_bundle"] = getattr(
                         exc,
@@ -2127,9 +1943,7 @@ class GeneSyncOrchestrator:
                 attempts += 1
                 result["processed"] = True
                 result["updated"] = True
-                result["memories_extracted"] = int(
-                    lifecycle_stats.get("added", 0)
-                )
+                result["memories_extracted"] = outcome.memories_extracted
                 result["failed"] = False
                 result["deferred_lifecycle"] = None
                 result["runtime_bundle"] = None
@@ -2138,417 +1952,6 @@ class GeneSyncOrchestrator:
             if successful == 0:
                 break
 
-    async def _resume_source_derivations(
-        self,
-        *,
-        source_id: str,
-        run_id: str,
-        lifecycle_execution_owner_id: str | None = None,
-        progress_callback: Callable[[dict], None] | None = None,
-        source_activity: SourceActivityLease | None = None,
-        member_transition: ProjectionScopeTransition | None = None,
-    ) -> _SourceDerivationRecovery:
-        """Resume durable Source Unit work before reading the provider.
-
-        ``member_transition`` is the open scope transition whose members the
-        recovered commits record. Only a derivation staged since the
-        transition opened records one: its item was fetched under the new
-        scope. An older derivation commits without a member, so discovery
-        fetches its Document again and reads any edit made before the
-        transition opened, which the cursor the completing run sets would
-        otherwise skip.
-
-        A derivation another release staged is superseded, not resumed: the
-        failure ledger records its Document, so the run derives it again with
-        this release's code. A recovery whose failure is transient stops the
-        run and leaves the derivation staged, until the same failure has
-        repeated in as many consecutive runs as the ledger's retry budget
-        allows; every other failure ends the staged derivation, and recovery
-        continues with the next, so one Unit never blocks the Source.
-        """
-
-        release = current_release()
-        ledger = {
-            failure.document_id: failure
-            for failure in await self.db.list_source_item_failures(source_id=source_id)
-        }
-        results: list[dict[str, Any]] = []
-        attempts = await self.db.list_source_derivation_attempts(
-            source_id=source_id,
-            statuses=STAGED_DERIVATION_STATUSES,
-        )
-        latest_by_projection: dict[
-            tuple[str, str, str],
-            SourceDerivationAttempt,
-        ] = {}
-        superseded_attempts: list[tuple[SourceDerivationAttempt, str | None]] = []
-        release_superseded: list[SourceDerivationAttempt] = []
-        for attempt in attempts:
-            if attempt.release != release:
-                release_superseded.append(attempt)
-                continue
-            if attempt.extraction_contract_version != PROJECTION_EXTRACTION_CONTRACT_VERSION:
-                if attempt.status in {"pending", "retryable_failure"}:
-                    superseded_attempts.append(
-                        (attempt, CONTRACT_SUPERSEDED)
-                    )
-                continue
-            projection_scope = (
-                attempt.source_unit_id,
-                attempt.target_unit_revision_id,
-                attempt.projection_identity_hash,
-            )
-            previous = latest_by_projection.get(projection_scope)
-            if previous is not None:
-                superseded_attempts.append((previous, None))
-            latest_by_projection[projection_scope] = attempt
-        for attempt, reason_code in superseded_attempts:
-            await self.db.supersede_source_derivation(
-                attempt.id,
-                reason_code=reason_code,
-            )
-        for attempt in release_superseded:
-            await self._supersede_derivation_of_another_release(
-                attempt, ledger=ledger, release=release, source_activity=source_activity,
-            )
-        if release_superseded:
-            logger.info(
-                "Superseded %d Source derivation(s) staged by another release for source %s; "
-                "their Documents are derived again",
-                len(release_superseded),
-                source_id,
-            )
-        if superseded_attempts:
-            logger.info(
-                "Superseded %d Source derivation(s) under another contract or replaced by a newer one "
-                "before recovery for source %s",
-                len(superseded_attempts),
-                source_id,
-            )
-        attempts = tuple(
-            sorted(
-                latest_by_projection.values(),
-                key=lambda attempt: (attempt.created_at, attempt.id),
-            )
-        )
-        if attempts and progress_callback:
-            progress_callback(
-                {
-                    "phase": "recovering_derivations",
-                    "current": 0,
-                    "total": len(attempts),
-                    "title": None,
-                }
-            )
-        for index, attempt in enumerate(attempts):
-            doc_id = attempt.context.document.doc_id
-            recovery_error: Exception | None = None
-            diagnostics = _SourceUnitExecutionDiagnostics(source_unit_id=attempt.source_unit_id)
-            async with self._document_lifecycle_slot(
-                source_id,
-                doc_id,
-            ) as document_queue_wait_ms:
-                self._memory_sample(
-                    "derivation_recovery_lifecycle_enter",
-                    source_id=source_id,
-                    run_id=run_id,
-                    doc_id=doc_id,
-                    document_queue_wait_ms=document_queue_wait_ms,
-                )
-                try:
-                    async with self._source_unit_diagnostics(
-                        diagnostics,
-                        source_id=source_id,
-                        run_id=run_id,
-                        doc_id=doc_id,
-                    ):
-                        lifecycle_stats = await self._resume_source_derivation_attempt(
-                            attempt=attempt,
-                            source_id=source_id,
-                            source_activity=source_activity,
-                            lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-                            diagnostics=diagnostics,
-                            scope_transition_id=(
-                                member_transition.id
-                                if member_transition is not None
-                                and utc_datetime(attempt.created_at) >= member_transition.opened_at
-                                else None
-                            ),
-                        )
-                        if lifecycle_stats is not None:
-                            diagnostics.status = "committed"
-                        elif diagnostics.error_class is None:
-                            diagnostics.status = "skipped"
-                except SourceUnitLifecycleDeferred as exc:
-                    results.append(
-                        {
-                            "processed": False,
-                            "updated": False,
-                            "memories_extracted": 0,
-                            "skipped_reading_group_count": (
-                                diagnostics.skipped_reading_group_count
-                            ),
-                            "failed": False,
-                            "runtime_bundle": exc.runtime_bundle,
-                            "source_unit_id": exc.handle.source_unit_id,
-                            "target_unit_revision_id": (
-                                attempt.target_unit_revision_id
-                            ),
-                            "derivation_id": attempt.id,
-                            "deferred_lifecycle": exc,
-                            "doc_id": doc_id,
-                            "title": attempt.context.document.title,
-                        }
-                    )
-                    lifecycle_stats = None
-                except Exception as exc:
-                    recovery_error = exc
-                    failure = _run_item_failure(
-                        exc,
-                        document_id=doc_id,
-                        title=attempt.context.document.title,
-                        stage=diagnostics.stage,
-                        store=self.db,
-                        source_unit_id=attempt.source_unit_id,
-                        item=_derivation_item(attempt.context),
-                    )
-                    recorded = SourceItemFailure.recorded(
-                        ledger.get(doc_id),
-                        failure,
-                        source_id=source_id,
-                        release=release,
-                        failed_at=datetime.now(timezone.utc),
-                    )
-                    # A failure whose cause proves it transient (a lost activity
-                    # fence, a transient storage or provider error, a model
-                    # timeout) stops the run and leaves the derivation staged,
-                    # until it has failed the same way in as many consecutive
-                    # runs as the ledger's budget allows.
-                    if failure.retryable and not recorded.budget_exhausted:
-                        try:
-                            await self.db.upsert_source_item_failure(recorded, source_activity=source_activity)
-                        except Exception:
-                            logger.warning(
-                                "Failed to record the recovery failure of Source derivation %s",
-                                attempt.id,
-                                exc_info=True,
-                            )
-                        raise
-                    await self.db.supersede_source_derivation(
-                        attempt.id,
-                        reason_code=DERIVATION_DETERMINISTIC_FAILURE,
-                    )
-                    logger.warning(
-                        "Recovery of Source derivation %s for %s failed (%d consecutive failure(s) in this release): %s",
-                        attempt.id,
-                        doc_id,
-                        recorded.failures_in_release,
-                        exc,
-                    )
-                    results.append(
-                        {
-                            "processed": False,
-                            "updated": False,
-                            "memories_extracted": 0,
-                            "skipped_reading_group_count": 0,
-                            "failed": True,
-                            "error": failure.message,
-                            "failure": failure,
-                            "runtime_bundle": getattr(exc, "runtime_bundle", None),
-                            "source_unit_id": attempt.source_unit_id,
-                            "target_unit_revision_id": attempt.target_unit_revision_id,
-                            "derivation_id": attempt.id,
-                            "deferred_lifecycle": None,
-                            "doc_id": doc_id,
-                            "title": attempt.context.document.title,
-                        }
-                    )
-                    lifecycle_stats = None
-                finally:
-                    self._memory_sample(
-                        "derivation_recovery_lifecycle_exit",
-                        source_id=source_id,
-                        run_id=run_id,
-                        doc_id=doc_id,
-                        ok=diagnostics.status != "failed",
-                        error=recovery_error,
-                    )
-            if progress_callback:
-                progress_callback(
-                    {
-                        "phase": "recovering_derivations",
-                        "current": index + 1,
-                        "total": len(attempts),
-                        "title": None,
-                    }
-                )
-            if lifecycle_stats is None:
-                continue
-            results.append(
-                {
-                    "processed": True,
-                    "updated": True,
-                    "memories_extracted": int(
-                        lifecycle_stats.get("added", 0)
-                    ),
-                    "skipped_reading_group_count": (
-                        diagnostics.skipped_reading_group_count
-                    ),
-                    "failed": False,
-                    "runtime_bundle": None,
-                    "source_unit_id": attempt.source_unit_id,
-                    "target_unit_revision_id": (
-                        attempt.target_unit_revision_id
-                    ),
-                    "derivation_id": attempt.id,
-                    "deferred_lifecycle": None,
-                    "doc_id": doc_id,
-                    "title": attempt.context.document.title,
-                }
-            )
-        return _SourceDerivationRecovery(results=tuple(results))
-
-    async def _supersede_derivation_of_another_release(
-        self,
-        attempt: SourceDerivationAttempt,
-        *,
-        ledger: dict[str, SourceItemFailure],
-        release: str,
-        source_activity: SourceActivityLease | None = None,
-    ) -> None:
-        """Supersede a derivation another release staged and record its Document in the failure ledger.
-
-        The ledger row carries the staging release, so the next NORMAL run, or
-        the release recovery queued at startup, derives the Document again with
-        this release's code. A Document that already has a row keeps it.
-        """
-
-        await self.db.supersede_source_derivation(attempt.id, reason_code=DERIVATION_RELEASE_SUPERSEDED)
-        doc_id = attempt.context.document.doc_id
-        if doc_id in ledger:
-            return
-        now = datetime.now(timezone.utc)
-        failure = SourceItemFailure(
-            source_id=attempt.source_id,
-            document_id=doc_id,
-            stage="derivation",
-            error_class=DERIVATION_RELEASE_SUPERSEDED,
-            error_code=DERIVATION_RELEASE_SUPERSEDED,
-            message="Another release staged this Document's derivation; this release derives it again.",
-            retryable=True,
-            release=attempt.release or UNRECORDED_RELEASE,
-            failures_in_release=1,
-            first_failed_at=now,
-            last_failed_at=now,
-            title=attempt.context.document.title,
-            source_unit_id=attempt.source_unit_id,
-            item=_derivation_item(attempt.context),
-        )
-        await self.db.upsert_source_item_failure(failure, source_activity=source_activity)
-        ledger[doc_id] = failure
-
-    async def _resume_source_derivation_attempt(
-        self,
-        *,
-        attempt: SourceDerivationAttempt,
-        source_id: str,
-        lifecycle_execution_owner_id: str | None,
-        diagnostics: _SourceUnitExecutionDiagnostics,
-        source_activity: SourceActivityLease | None = None,
-        scope_transition_id: str | None = None,
-    ) -> dict | None:
-        """Resume one derivation inside the process document admission."""
-
-        context = attempt.context
-        current_revision = await self.db.get_current_source_unit_revision(attempt.source_unit_id)
-        current_revision_id = current_revision.id if current_revision is not None else None
-        if current_revision_id not in {
-            attempt.base_unit_revision_id,
-            attempt.target_unit_revision_id,
-        }:
-            await self.db.supersede_source_derivation(attempt.id)
-            return None
-        projection = attempt.projection
-        delta = projection.deltas[0]
-        plan_id = lifecycle_plan_id(
-            ReconciliationScope(
-                id=f"scope:{projection.run_id}",
-                source_id=projection.source_id,
-                source_unit_id=delta.source_unit_id,
-                base_unit_revision_id=delta.previous_unit_revision_id,
-                target_unit_revision_id=delta.current_unit_revision_id,
-            )
-        )
-        if await self.db.get_lifecycle_plan_payload(plan_id) is not None:
-            await self.db.supersede_source_derivation(attempt.id)
-            logger.info(
-                "Superseded Source derivation %s because lifecycle plan %s already applied for Source Unit %s",
-                attempt.id,
-                plan_id,
-                attempt.source_unit_id,
-            )
-            return None
-        extraction = await self._extract_source_derivation_work(
-            projection=projection,
-            source_type=projection.source_type,
-            doc_type=context.doc_type,
-            source_id=source_id,
-            derivation_context=context,
-        )
-        if extraction.error_type:
-            diagnostics.error_class = extraction.error_type
-            _error_type, diagnostics.error_code, _fields = safe_derivation_error(extraction)
-            logger.warning(
-                "Recovery of Source derivation %s for %s failed: %s: %s",
-                attempt.id,
-                context.document.doc_id,
-                diagnostics.error_class,
-                extraction.error,
-            )
-            return None
-        diagnostics.skipped_reading_group_count = _skipped_reading_group_count(extraction)
-        recovery_commit = plan_source_derivation_recovery_commit(
-            stored_derivation_id=attempt.id,
-            produced_derivation_id=extraction.derivation_id,
-        )
-        if recovery_commit.superseded_derivation_id is not None:
-            await self.db.supersede_source_derivation(
-                recovery_commit.superseded_derivation_id,
-                reason_code=DERIVATION_INPUT_SUPERSEDED,
-            )
-        source_updated_at = (
-            datetime.fromisoformat(context.source_updated_at) if context.source_updated_at is not None else None
-        )
-        diagnostics.stage = "lifecycle"
-        return await self.memory_engine.prepare_and_commit_projected_lifecycle(
-            projection=projection,
-            doc_id=context.document.doc_id,
-            raw_memories=extraction.memories,
-            doc_type=context.doc_type,
-            project_key=context.project_key,
-            repo_identifier=context.repo_identifier,
-            document_content=context.document_content,
-            update_mode=context.update_mode,
-            changed_hunks=context.changed_hunks,
-            update_plan_stats=(dict(context.update_plan_stats) if context.update_plan_stats is not None else None),
-            current_changed_ranges=context.current_changed_ranges,
-            source_updated_at=source_updated_at,
-            user_id=context.user_id,
-            protected_source_observation_ids=(extraction.protected_source_observation_ids),
-            document=context.document,
-            unit_input=context.unit_input,
-            derivation_id=recovery_commit.applied_derivation_id,
-            derivation_reprocess_all_current_observations=(
-                context.reprocess_all_current_observations
-            ),
-            derivation_reprocess_operation_id=context.reprocess_operation_id,
-            derivation_support_without_baseline=context.support_without_baseline,
-            source_activity=source_activity,
-            lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-            lifecycle_attempt_count=1,
-            scope_transition_id=scope_transition_id,
-        )
-
     # ==================================================================
     # Private: _process_item
     # ==================================================================
@@ -2556,7 +1959,7 @@ class GeneSyncOrchestrator:
     @asynccontextmanager
     async def _source_unit_diagnostics(
         self,
-        diagnostics: _SourceUnitExecutionDiagnostics,
+        diagnostics: UnitDiagnostics,
         *,
         source_id: str,
         run_id: str | None,
@@ -2567,7 +1970,7 @@ class GeneSyncOrchestrator:
         try:
             with structured_llm_metrics_scope(collector):
                 yield diagnostics
-        except SourceUnitLifecycleDeferred:
+        except DerivationDeferred:
             diagnostics.status = "prepared"
             raise
         except BaseException as exc:
@@ -2614,7 +2017,7 @@ class GeneSyncOrchestrator:
         recovered_deferred_targets: frozenset[tuple[str, str]] = frozenset(),
         reprocessing: bool = False,
         stored_document: StoredSourceDocument | None = None,
-        diagnostics: _SourceUnitExecutionDiagnostics | None = None,
+        diagnostics: UnitDiagnostics | None = None,
     ) -> dict:
         """Process one Document; ``diagnostics`` records its Source Unit and the step that ran last.
 
@@ -2625,7 +2028,7 @@ class GeneSyncOrchestrator:
         doc_id = item.item_id
         self._memory_sample("document_wait_start", source_id=source_id, run_id=run_id, doc_id=doc_id)
         lifecycle_error: Exception | None = None
-        diagnostics = diagnostics or _SourceUnitExecutionDiagnostics(stage="fetch")
+        diagnostics = diagnostics or UnitDiagnostics(stage="fetch")
 
         async with self._document_lifecycle_slot(source_id, doc_id) as document_queue_wait_ms:
             self._memory_sample(
@@ -2894,7 +2297,7 @@ class GeneSyncOrchestrator:
         recovered_deferred_targets: frozenset[tuple[str, str]] = frozenset(),
         reprocessing: bool = False,
         stored_document: StoredSourceDocument | None = None,
-        diagnostics: _SourceUnitExecutionDiagnostics | None = None,
+        diagnostics: UnitDiagnostics | None = None,
     ) -> dict:
         """Process a single content item through the full pipeline.
 
@@ -2910,9 +2313,9 @@ class GeneSyncOrchestrator:
             3. Compare the content hash and inspect stored artifacts
             4. Store new or missing artifacts
             5. Count tokens
-            6. Extract current Memory candidates once per bounded Source Unit batch
-            7. Reconcile lifecycle, batch-resolve candidate entity mentions, and persist
-            8. Record the changelog
+            6. Commit the revision: the derivation consumer derives from it and
+               commits it with its plan, or the projection alone commits it
+            7. Record the changelog
 
         Returns
         -------
@@ -2920,7 +2323,7 @@ class GeneSyncOrchestrator:
             Stats: ``{updated, memories_extracted}``.
         """
         doc_id = item.item_id
-        diagnostics = diagnostics or _SourceUnitExecutionDiagnostics()
+        diagnostics = diagnostics or UnitDiagnostics()
         stats = {
             "updated": False,
             "memories_extracted": 0,
@@ -3075,8 +2478,8 @@ class GeneSyncOrchestrator:
                 )
 
             projection_requires_extraction = projection.deltas[0].requires_extraction
-            # Location/access-only and idempotent observations carry no Memory
-            # mutation, so their lineage advances without semantic work.
+            # Location/access-only and idempotent observations carry no
+            # derivation, so their lineage advances without semantic work.
             # Semantic work plans against the committed base. Either way the
             # projection is recorded only after its raw content is stored.
             skip_semantic_work = not projection_requires_extraction and not force_reprocess
@@ -3270,18 +2673,13 @@ class GeneSyncOrchestrator:
 
         if skip_semantic_work:
             stats["updated"] = not content_unchanged
-            async with self._db_lock:
-                await self.db.record_source_projection(
-                    projection,
-                    unit_input=unit_input,
-                    source_activity=source_activity,
-                    scope_transition_id=scope_transition_id,
-                )
-                await self.db.upsert_document(
-                    doc_record,
-                    require_configured_source=True,
-                    source_activity=source_activity,
-                )
+            await self._record_projection(
+                projection,
+                document=doc_record,
+                unit_input=unit_input,
+                source_activity=source_activity,
+                scope_transition_id=scope_transition_id,
+            )
             await self._finalize_projected_document_moves(
                 predecessor_docs=lineage_predecessor_docs,
                 current_doc_id=doc_id,
@@ -3313,200 +2711,56 @@ class GeneSyncOrchestrator:
                 updated_content=markdown_body,
                 data_shape=source_shape,
             )
-            await self._record_document_update_strategy(
-                plan=update_plan,
-                doc_id=doc_id,
-                source_id=source_id,
-                run_id=run_id,
-                previous_version=previous_version,
-                current_version=item.version,
-                previous_hash=existing_hash,
-                current_hash=new_hash,
-            )
+        empty = empty_content and not stored_source_artifacts
 
-        if empty_content and not stored_source_artifacts:
-            diagnostics.stage = "lifecycle"
-            memory_stats = await self.memory_engine.prepare_and_commit_projected_lifecycle(
-                projection=projection,
-                doc_id=doc_id,
-                raw_memories=[],
-                doc_type=f"{source_type}_empty",
-                project_key=project_key,
-                repo_identifier=normalized.source_semantics.get("repo_identifier"),
-                document_content="",
-                update_mode=(update_plan.mode if update_plan else "full_document"),
-                changed_hunks=(update_plan.changed_hunks if update_plan else None),
-                update_plan_stats=self._document_update_plan_stats(update_plan),
-                source_updated_at=_source_updated_at(normalized.source_semantics),
+        if self.derivation is None:
+            # With no consumer, the projection alone commits the revision:
+            # it becomes current and its Source Passages are replaced.
+            await self._record_projection(
+                projection,
                 document=doc_record,
                 unit_input=unit_input,
                 source_activity=source_activity,
-                lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-                lifecycle_attempt_count=lifecycle_attempt_count,
                 scope_transition_id=scope_transition_id,
             )
-            stats["memories_extracted"] = memory_stats.get("added", 0)
-            stats["memory_supports_removed"] = memory_stats.get("deleted", 0)
-            await self._insert_changelog(
-                ChangelogEntry(
-                    id=None,
-                    doc_id=doc_id,
-                    change_type=change_type,
+        else:
+            repo_identifier = normalized.source_semantics.get("repo_identifier")
+            outcome = await self.derivation.commit_revision(
+                StagedRevision(
+                    run=self._run_context(
+                        source_id=source_id,
+                        run_id=run_id,
+                        source_activity=source_activity,
+                        lifecycle_execution_owner_id=lifecycle_execution_owner_id,
+                    ),
+                    projection=projection,
+                    document=doc_record,
+                    unit_input=unit_input,
+                    source_type=source_type,
+                    content=markdown_body,
+                    empty=empty,
+                    project_key=project_key,
+                    repo_identifier=(str(repo_identifier) if repo_identifier is not None else None),
+                    source_updated_at=_source_updated_at(normalized.source_semantics),
+                    update_plan=update_plan,
                     previous_version=previous_version,
-                    current_version=item.version,
-                    content_diff=None,
-                    ai_change_summary=f"Document '{item.title}' is now empty.",
-                    detected_at=now,
-                    title=item.title,
-                    source=source_id,
+                    previous_content_hash=existing_hash,
+                    reprocess=force_reprocess,
+                    without_baseline=reprocessing,
+                    lifecycle_attempt_count=lifecycle_attempt_count,
+                    scope_transition_id=scope_transition_id,
+                    diagnostics=diagnostics,
                 )
             )
-            await self._finalize_projected_document_moves(
-                predecessor_docs=lineage_predecessor_docs,
-                current_doc_id=doc_id,
-                source_id=source_id,
-                source_unit_id=source_unit.id,
-                source_activity=source_activity,
-            )
-            if progress_callback:
-                progress_callback(
-                    {
-                        "phase": "processing",
-                        "event": "document_processed",
-                        "title": item.title,
-                    }
-                )
-            logger.info(
-                "Reconciled explicit empty Source Observation for %s (%s)",
-                item.title,
-                doc_id,
-            )
-            return stats
+            stats["memories_extracted"] = outcome.memories_extracted
+            stats["memory_supports_removed"] = outcome.memory_supports_removed
 
-        repo_identifier = normalized.source_semantics.get("repo_identifier")
-        source_updated_at = _source_updated_at(normalized.source_semantics)
-        derivation_context = SourceUnitDerivationContext(
-            document=doc_record,
-            doc_type=source_type,
-            project_key=project_key,
-            repo_identifier=(str(repo_identifier) if repo_identifier is not None else None),
-            document_content=markdown_body,
-            update_mode=(update_plan.mode if update_plan else "full_document"),
-            changed_hunks=(update_plan.changed_hunks if update_plan else None),
-            update_plan_stats=self._document_update_plan_stats(update_plan),
-            source_updated_at=(source_updated_at.isoformat() if source_updated_at is not None else None),
-            user_id=None,
-            current_changed_ranges=(update_plan.current_changed_ranges if update_plan is not None else ()),
-            reprocess_all_current_observations=force_reprocess,
-            reprocess_operation_id=(run_id if force_reprocess else None),
-            support_without_baseline=reprocessing,
-            unit_input=unit_input,
-        )
-        # Extraction owns the only document-content model call. Relation
-        # discovery between committed Memories is post-commit work;
-        # same-source incumbents are loaded by exact lifecycle lineage.
-        diagnostics.stage = "derivation"
-        extraction_result = await self._extract_for_document_update(
-            projection=projection,
-            update_plan=update_plan,
-            source_type=source_type,
-            doc_type=source_type,
-            doc_id=doc_id,
-            source_id=source_id,
-            run_id=run_id,
-            derivation_context=derivation_context,
-            reprocess_current_observations=force_reprocess,
-        )
-
-        raw_memories = extraction_result.memories
-        if extraction_result.error_type:
-            raise _memory_extraction_error(doc_id=doc_id, extraction=extraction_result)
-        diagnostics.skipped_reading_group_count = _skipped_reading_group_count(extraction_result)
-        logger.debug(
-            "Extracted %d raw memories from %s",
-            len(raw_memories),
-            doc_id,
-        )
-        self._memory_sample(
-            "after_extract",
-            source_id=source_id,
-            run_id=run_id,
-            doc_id=doc_id,
-            raw_memory_count=len(raw_memories),
-            existing_memory_count=0,
-            entity_mention_count=len(
-                {entity_ref for raw_memory in raw_memories for entity_ref in raw_memory.entity_refs}
-            ),
-            content_chars=len(markdown_body),
-        )
-
-        # ------------------------------------------------------------------
-        # 8. Bind claims to revision-pinned evidence and apply one complete,
-        # stale-guarded Lifecycle Plan for this Source Unit.
-        # ------------------------------------------------------------------
-        diagnostics.stage = "lifecycle"
-        memory_stats = await self.memory_engine.prepare_and_commit_projected_lifecycle(
-            projection=projection,
-            doc_id=doc_id,
-            raw_memories=raw_memories,
-            doc_type=source_type,
-            project_key=project_key,
-            repo_identifier=repo_identifier,
-            document_content=markdown_body,
-            update_mode=update_plan.mode if update_plan else "full_document",
-            changed_hunks=update_plan.changed_hunks if update_plan else None,
-            update_plan_stats=self._document_update_plan_stats(update_plan),
-            current_changed_ranges=(update_plan.current_changed_ranges if update_plan is not None else ()),
-            source_updated_at=source_updated_at,
-            protected_source_observation_ids=(extraction_result.protected_source_observation_ids),
-            document=doc_record,
-            unit_input=unit_input,
-            derivation_id=extraction_result.derivation_id,
-            derivation_reprocess_all_current_observations=(
-                derivation_context.reprocess_all_current_observations
-            ),
-            derivation_reprocess_operation_id=(
-                derivation_context.reprocess_operation_id
-            ),
-            derivation_support_without_baseline=(
-                derivation_context.support_without_baseline
-            ),
-            source_activity=source_activity,
-            lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-            lifecycle_attempt_count=lifecycle_attempt_count,
-            scope_transition_id=scope_transition_id,
-        )
-        stats["memories_extracted"] = memory_stats.get("added", 0)
-
-        self._memory_sample(
-            "after_memory_engine",
-            source_id=source_id,
-            run_id=run_id,
-            doc_id=doc_id,
-            raw_memory_count=len(raw_memories),
-            memories_extracted=stats["memories_extracted"],
-            entity_mention_count=len(
-                {entity_ref for raw_memory in raw_memories for entity_ref in raw_memory.entity_refs}
-            ),
-            entity_resolution_unique_mentions=memory_stats.get("entity_resolution_unique_mentions", 0),
-            entity_resolution_exact_hits=memory_stats.get("entity_resolution_exact_hits", 0),
-            entity_resolution_alias_hits=memory_stats.get("entity_resolution_alias_hits", 0),
-            entity_resolution_embedded_mentions=memory_stats.get("entity_resolution_embedded_mentions", 0),
-            entity_resolution_ambiguous_mentions=memory_stats.get("entity_resolution_ambiguous_mentions", 0),
-            entity_resolution_embedding_batches=memory_stats.get("entity_resolution_embedding_batches", 0),
-            entity_resolution_llm_calls=memory_stats.get("entity_resolution_llm_calls", 0),
-            entity_resolution_validation_retries=memory_stats.get(
-                "entity_resolution_validation_retries",
-                0,
-            ),
-            entity_resolution_candidate_count=memory_stats.get("entity_resolution_candidate_count", 0),
-            entity_resolution_new_entities=memory_stats.get("entity_resolution_new_entities", 0),
-            entity_resolution_elapsed_ms=memory_stats.get("entity_resolution_elapsed_ms", 0),
-        )
-
-        # ------------------------------------------------------------------
-        # 10. Record changelog
-        # ------------------------------------------------------------------
+        if empty:
+            change_summary = f"Document '{item.title}' is now empty."
+        elif change_type == "created":
+            change_summary = f"New document: {item.title}"
+        else:
+            change_summary = f"Updated: {item.title}"
         changelog_entry = ChangelogEntry(
             id=None,
             doc_id=doc_id,
@@ -3514,7 +2768,7 @@ class GeneSyncOrchestrator:
             previous_version=previous_version,
             current_version=item.version,
             content_diff=None,
-            ai_change_summary=(f"New document: {item.title}" if change_type == "created" else f"Updated: {item.title}"),
+            ai_change_summary=change_summary,
             detected_at=now,
             title=item.title,
             source=source_id,
@@ -3540,239 +2794,47 @@ class GeneSyncOrchestrator:
                 }
             )
 
-        logger.info(
-            "Processed %s (%s): %s, %d memories inserted, %d source supports added",
-            item.title,
-            doc_id,
-            change_type,
-            stats["memories_extracted"],
-            stats["memory_supports_added"],
-        )
+        if empty:
+            logger.info(
+                "Reconciled explicit empty Source Observation for %s (%s)",
+                item.title,
+                doc_id,
+            )
+        else:
+            logger.info(
+                "Processed %s (%s): %s, %d memories inserted, %d source supports added",
+                item.title,
+                doc_id,
+                change_type,
+                stats["memories_extracted"],
+                stats["memory_supports_added"],
+            )
 
         return stats
 
-    async def _extract_for_document_update(
-        self,
-        *,
-        projection: SourceProjection,
-        update_plan: DocumentUpdatePlan | None,
-        source_type: str,
-        doc_type: str,
-        doc_id: str,
-        source_id: str,
-        run_id: str | None,
-        derivation_context: SourceUnitDerivationContext,
-        reprocess_current_observations: bool = False,
-    ) -> MemoryExtractionResult:
-        """Run durable extraction for the changed Observations of a document."""
-        changed_observation_ids = {
-            anchor.observation_id for delta in projection.deltas for anchor in delta.changed_anchors
-        }
-        changed_observation_ids.update(
-            observation_id for delta in projection.deltas for observation_id in delta.added_observation_ids
-        )
-        if not changed_observation_ids and not reprocess_current_observations:
-            result = MemoryExtractionResult(
-                memories=[],
-                metadata={"projection_changed_observation_count": 0},
-            )
-            await self._record_memory_extraction_result(
-                mode="projection_no_changes",
-                plan=update_plan,
-                doc_id=doc_id,
-                source_id=source_id,
-                source_type=source_type,
-                run_id=run_id,
-                result=result,
-            )
-            return result
-        result = await self._extract_source_derivation_work(
-            projection=projection,
-            source_type=source_type,
-            doc_type=doc_type,
-            source_id=source_id,
-            derivation_context=derivation_context,
-        )
-        await self._record_memory_extraction_result(
-            mode="projection_batches",
-            plan=update_plan,
-            doc_id=doc_id,
-            source_id=source_id,
-            source_type=source_type,
-            run_id=run_id,
-            result=result,
-        )
-        return result
-
-    async def _extract_source_derivation_work(
-        self,
-        *,
-        projection: SourceProjection,
-        source_type: str,
-        doc_type: str,
-        source_id: str,
-        derivation_context: SourceUnitDerivationContext,
-    ) -> MemoryExtractionResult:
-        """Execute durable extraction work for one Source Unit revision."""
-
-        visibility, owner_user_id = await memory_visibility_for_source_id(
-            self.db,
-            source_id=source_id,
-        )
-        access_context_hash = lifecycle_access_context_hash(
-            visibility=visibility,
-            owner_user_id=owner_user_id,
-            project_key=derivation_context.project_key,
-            repo_identifier=derivation_context.repo_identifier,
-        )
-        from apive.pipeline.revision_assessment import client_reads_images, revision_inference_capability_hash
-        inference_capability_hash = revision_inference_capability_hash(
-            self.structured_llm_client, extraction_model=getattr(self.memory_extractor, "model", None),
-        )
-        committed_base_snapshot = await self._committed_base_snapshot_for(
-            projection,
-            reprocess_all_current_observations=(
-                derivation_context.reprocess_all_current_observations
-            ),
-        )
-
-        from apive.pipeline.revision_assessment import RevisionAssessmentContext
-        base_projection = (
-            await self.db.get_current_source_unit_projection(projection.source_units[0].id)
-            if projection.deltas[0].previous_unit_revision_id
-            else None
-        )
-        reads_images = client_reads_images(self.structured_llm_client)
-        revision_context = RevisionAssessmentContext(
-            projection=projection, base=base_projection,
-            access_context_hash=access_context_hash,
-            image_loader=lambda ids: self._projection_images(projection=projection, observation_ids=ids),
-            reads_images=reads_images,
-        )
-
-        async def plan_requests(authority):
-            from apive.pipeline.extraction_requests import plan_extraction_requests
-
-            # Planning reads the bytes of the Artifacts each request cites.
-            async with self._heavy_work_slot(source_id, multimodal=any(
-                fragment.kind.value == "artifact" for fragment in revision_context.full_fragments
-            )):
-                return plan_extraction_requests(
-                    revision_context, authority, extractor=self.memory_extractor,
-                    source_type=source_type, doc_type=doc_type,
-                )
-
-        async def extract_request(request):
-            async with self._heavy_work_slot(
-                source_id,
-                multimodal=any(fragment.kind.value == "artifact" for fragment in request.catalog.fragments),
-            ) as admission:
-                result = await self.memory_extractor.extract_projection_fragment_memories(
-                    request.catalog,
-                    source_type=source_type,
-                    doc_type=doc_type,
-                    revision_context=revision_context,
-                )
-                input_binary_bytes = int((result.metadata or {}).get("image_bytes", 0) or 0)
-                result.metadata = {
-                    **(result.metadata or {}),
-                    "extraction_queue_wait_ms": admission.queue_wait_ms,
-                    "input_binary_bytes": input_binary_bytes,
-                    "multimodal_calls": int(input_binary_bytes > 0),
-                    "max_active_multimodal": admission.active_multimodal,
-                }
-                return result
-
-        result = await SourceUnitDeriver(
-            self.db,
-            runtime_event_trace_sink=self.runtime_event_trace_sink,
-        ).derive(
-            SourceUnitDerivationRequest(
-                projection=projection,
-                context=derivation_context,
-                plan_requests=plan_requests,
-                extract_request=extract_request,
-                max_concurrent=self._source_parallelism_limit(),
-                committed_base_snapshot=committed_base_snapshot,
-                access_context_hash=access_context_hash,
-                inference_capability_hash=inference_capability_hash,
-                reads_images=reads_images,
-            )
-        )
-        result.extraction.derivation_id = result.derivation.id
-        result.extraction.metadata = {
-            **(result.extraction.metadata or {}),
-            "derivation_id": result.derivation.id,
-            "source_unit_id": result.derivation.source_unit_id,
-            "target_unit_revision_id": result.derivation.target_unit_revision_id,
-            "extraction_contract_version": (
-                result.derivation.extraction_contract_version
-            ),
-        }
-        return result.extraction
-
-    async def _committed_base_snapshot_for(
+    async def _record_projection(
         self,
         projection: SourceProjection,
         *,
-        reprocess_all_current_observations: bool,
-    ) -> CommittedSourceUnitSnapshot | None:
-        """Load one complete committed base; the planner owns mismatch policy."""
+        document: DocumentRecord,
+        unit_input: SourceUnitInput,
+        source_activity: SourceActivityLease | None,
+        scope_transition_id: str | None,
+    ) -> None:
+        """Commit a revision with no derivation: the projection, then its Document."""
 
-        delta = projection.deltas[0]
-        if (
-            delta.previous_unit_revision_id is None
-            and not reprocess_all_current_observations
-        ):
-            return None
-        unit_revision = await self.db.get_current_source_unit_revision(
-            delta.source_unit_id
-        )
-        if unit_revision is None:
-            return None
-        if (
-            not reprocess_all_current_observations
-            and unit_revision.id != delta.previous_unit_revision_id
-        ):
-            # The planner persists the typed mismatch instead of turning a
-            # deterministic snapshot race into document-level retries.
-            return None
-        observation_revisions = (
-            await self.db.get_current_source_observation_revisions(
-                delta.source_unit_id
+        async with self._db_lock:
+            await self.db.record_source_projection(
+                projection,
+                unit_input=unit_input,
+                source_activity=source_activity,
+                scope_transition_id=scope_transition_id,
             )
-        )
-        return CommittedSourceUnitSnapshot(
-            unit_revision=unit_revision,
-            observation_revisions=tuple(observation_revisions.values()),
-        )
-
-    def _projection_images(
-        self,
-        *,
-        projection: SourceProjection,
-        observation_ids: set[str],
-    ) -> tuple[StructuredLlmImage, ...]:
-        """Load exact stored bytes for image Artifact Observations only."""
-
-        return load_projection_images(
-            projection=projection,
-            observation_ids=observation_ids,
-            document_store=self.doc_store,
-        )
-
-    def _document_update_plan_stats(self, plan: DocumentUpdatePlan | None) -> dict[str, int | float | str] | None:
-        """Return audit-friendly update plan details for downstream reconciliation."""
-        if plan is None:
-            return None
-        return {
-            "reason": plan.reason,
-            "data_shape": plan.data_shape,
-            "diff_line_count": plan.diff_line_count,
-            "added_lines": plan.added_lines,
-            "removed_lines": plan.removed_lines,
-            "changed_ratio": plan.changed_ratio,
-        }
+            await self.db.upsert_document(
+                document,
+                require_configured_source=True,
+                source_activity=source_activity,
+            )
 
     def _read_previous_normalized_content(self, stored_input: SourceUnitInput | None) -> str | None:
         """Read the normalized markdown of the Unit's stored input before this sync overwrites it.
@@ -3793,106 +2855,6 @@ class GeneSyncOrchestrator:
         except Exception as e:
             logger.warning("Failed to read previous normalized content via document store: %s", e)
             return None
-
-    async def _record_document_update_strategy(
-        self,
-        *,
-        plan: DocumentUpdatePlan,
-        doc_id: str,
-        source_id: str,
-        run_id: str | None,
-        previous_version: str | None,
-        current_version: str | None,
-        previous_hash: str | None,
-        current_hash: str,
-    ) -> None:
-        """Record how an updated document will be processed."""
-        context = self._memory_store_context(
-            run_id=run_id,
-            source_id=source_id,
-            doc_id=doc_id,
-        )
-        payload = {
-            "previous_version": previous_version,
-            "current_version": current_version,
-            "previous_content_hash": previous_hash,
-            "current_content_hash": current_hash,
-            "data_shape": plan.data_shape,
-            "diff_line_count": plan.diff_line_count,
-            "added_lines": plan.added_lines,
-            "removed_lines": plan.removed_lines,
-            "changed_ratio": plan.changed_ratio,
-        }
-        if plan.fallback_from:
-            payload["fallback_from"] = plan.fallback_from
-
-        await self.memory_store.record_audit_event(
-            "document_update_strategy_selected",
-            "committed",
-            context=context,
-            doc_id=doc_id,
-            source_id=source_id,
-            decision=plan.mode,
-            reason=plan.reason,
-            thresholds=plan.thresholds,
-            payload=payload,
-        )
-
-    async def _record_memory_extraction_result(
-        self,
-        *,
-        mode: str,
-        plan: DocumentUpdatePlan | None,
-        doc_id: str,
-        source_id: str,
-        source_type: str,
-        run_id: str | None,
-        result: MemoryExtractionResult,
-    ) -> None:
-        """Record whether a memory extraction call produced usable candidates."""
-        context = self._memory_store_context(
-            run_id=run_id,
-            source_id=source_id,
-            doc_id=doc_id,
-        )
-        if result.error_type:
-            event_type = "memory_extraction_failed"
-            status = "failed"
-            reason = result.error_type
-        else:
-            event_type = "memory_extraction_completed"
-            status = "committed"
-            reason = plan.reason if plan else "full_document"
-
-        payload: dict[str, Any] = {
-            "extraction_mode": mode,
-            "extracted_count": len(result.memories),
-            "source_type": source_type,
-        }
-        if result.metadata:
-            payload.update(result.metadata)
-        if plan:
-            payload.update(
-                {
-                    "diff_line_count": plan.diff_line_count,
-                    "added_lines": plan.added_lines,
-                    "removed_lines": plan.removed_lines,
-                    "changed_ratio": plan.changed_ratio,
-                }
-            )
-
-        await self.memory_store.record_audit_event(
-            event_type,
-            status,
-            context=context,
-            doc_id=doc_id,
-            source_id=source_id,
-            decision=mode,
-            reason=reason,
-            thresholds=plan.thresholds if plan else None,
-            payload=payload,
-            error=result.error,
-        )
 
     async def _record_source_unit_llm_summary(
         self,
@@ -3930,43 +2892,19 @@ class GeneSyncOrchestrator:
             "source_unit_llm_summary %s",
             json.dumps(payload, sort_keys=True, separators=(",", ":")),
         )
-        await self.memory_store.record_audit_event(
-            "source_unit_llm_summary",
-            outcome,
-            context=self._memory_store_context(
-                run_id=run_id,
-                source_id=source_id,
-                doc_id=doc_id,
-            ),
-            doc_id=doc_id,
-            source_id=source_id,
-            reason="source_unit_lifecycle_"
-            + {
-                "committed": "completed",
-                "failed": "failed",
-                "skipped": "skipped",
-                "prepared": "deferred",
-            }[outcome],
-            payload={
-                "source_unit_id": source_unit_id,
-                "error_class": error_class,
-                "error_code": error_code,
-                **summary.to_payload(),
-            },
-        )
-
-    def _memory_store_context(
-        self,
-        *,
-        run_id: str | None,
-        source_id: str,
-        doc_id: str,
-    ):
-        return self.memory_store.operation_context(
-            run_id=run_id,
-            source_id=source_id,
-            doc_id=doc_id,
-        )
+        if self.derivation is not None:
+            await self.derivation.record_unit_summary(
+                UnitSummary(
+                    source_id=source_id,
+                    source_unit_id=source_unit_id,
+                    run_id=run_id,
+                    doc_id=doc_id,
+                    status=outcome,
+                    error_class=error_class,
+                    error_code=error_code,
+                    payload=summary.to_payload(),
+                )
+            )
 
     async def _finalize_projected_document_moves(
         self,
@@ -3983,24 +2921,34 @@ class GeneSyncOrchestrator:
         for predecessor in predecessor_docs:
             if predecessor.doc_id == current_doc_id:
                 continue
-            await self.db.rebind_projected_document_support(
+            await self._delete_document(
                 predecessor.doc_id,
-                current_doc_id,
-                source_id=source_id,
-                source_activity=source_activity,
+                DocumentDeletion(
+                    source_id=source_id,
+                    kind="source_unit_move",
+                    source_unit_id=source_unit_id,
+                    successor_doc_id=current_doc_id,
+                    context={
+                        "deletion_kind": "source_unit_move",
+                        "reason": "stable Source Unit moved to a new document locator",
+                        "source_unit_id": source_unit_id,
+                        "successor_doc_id": current_doc_id,
+                    },
+                    source_activity=source_activity,
+                ),
             )
-            deletion_context = {
-                "deletion_kind": "source_unit_move",
-                "reason": "stable Source Unit moved to a new document locator",
-                "source_unit_id": source_unit_id,
-                "successor_doc_id": current_doc_id,
-            }
-            await self.memory_store.delete_projected_document(
-                predecessor.doc_id,
-                source_id=source_id,
-                deletion_context=deletion_context,
-                source_activity=source_activity,
-            )
+
+    async def _delete_document(self, doc_id: str, deletion: DocumentDeletion) -> None:
+        """Remove one Source's copy of a Document, through the consumer when there is one."""
+
+        if self.derivation is not None:
+            await self.derivation.delete_document(doc_id, deletion)
+            return
+        await self.db.delete_projected_document(
+            doc_id,
+            source_id=deletion.source_id,
+            source_activity=deletion.source_activity,
+        )
 
     # ==================================================================
     # Private: deletion detection
@@ -4059,22 +3007,21 @@ class GeneSyncOrchestrator:
                 if current_document_id != doc_id:
                     current_document = await self.db.get_document(current_document_id)
                     if current_document is not None:
-                        await self.db.rebind_projected_document_support(
+                        await self._delete_document(
                             doc_id,
-                            current_document_id,
-                            source_id=source_id,
-                            source_activity=source_activity,
-                        )
-                        await self.memory_store.delete_projected_document(
-                            doc_id,
-                            source_id=source_id,
-                            deletion_context={
-                                "deletion_kind": "source_unit_move",
-                                "reason": "historical document locator is no longer current",
-                                "source_unit_id": source_unit.id,
-                                "successor_doc_id": current_document_id,
-                            },
-                            source_activity=source_activity,
+                            DocumentDeletion(
+                                source_id=source_id,
+                                kind="source_unit_move",
+                                source_unit_id=source_unit.id,
+                                successor_doc_id=current_document_id,
+                                context={
+                                    "deletion_kind": "source_unit_move",
+                                    "reason": "historical document locator is no longer current",
+                                    "source_unit_id": source_unit.id,
+                                    "successor_doc_id": current_document_id,
+                                },
+                                source_activity=source_activity,
+                            ),
                         )
                         logger.info(
                             "Removed historical document locator %s after move to %s",
@@ -4116,31 +3063,40 @@ class GeneSyncOrchestrator:
                     reason=removal.reason.value,
                 )
                 target_revision = tombstone.source_unit_revisions[0]
-                lifecycle_result = await self.memory_engine.apply_projected_tombstone(
-                    projection=tombstone,
-                    doc_id=doc_id,
-                    reason=AUTHORITATIVE_SOURCE_UNIT_REMOVAL_REASON,
-                    lifecycle_cycle_id=lifecycle_cycle_id,
-                    source_activity=source_activity,
+                can_delete_document = (
+                    (
+                        await self.derivation.remove_unit(
+                            tombstone,
+                            doc_id=doc_id,
+                            lifecycle_cycle_id=lifecycle_cycle_id,
+                            source_activity=source_activity,
+                        )
+                    ).can_delete_document
+                    if self.derivation is not None
+                    else True
                 )
                 await self.db.record_source_projection(
                     tombstone,
                     source_activity=source_activity,
                 )
                 tombstoned_source_unit_ids.add(source_unit.id)
-                if lifecycle_result["can_delete_document"]:
-                    await self.memory_store.delete_projected_document(
+                if can_delete_document:
+                    await self._delete_document(
                         doc_id,
-                        source_id=source_id,
-                        deletion_context={
-                            "deletion_kind": "source_removal",
-                            "reason": removal.reason.value,
-                            "evidence": removal.evidence,
-                            "source_filter_summary": source_filter_summary,
-                            "source_unit_id": source_unit.id,
-                            "target_unit_revision_id": target_revision.id,
-                        },
-                        source_activity=source_activity,
+                        DocumentDeletion(
+                            source_id=source_id,
+                            kind="source_removal",
+                            source_unit_id=source_unit.id,
+                            context={
+                                "deletion_kind": "source_removal",
+                                "reason": removal.reason.value,
+                                "evidence": removal.evidence,
+                                "source_filter_summary": source_filter_summary,
+                                "source_unit_id": source_unit.id,
+                                "target_unit_revision_id": target_revision.id,
+                            },
+                            source_activity=source_activity,
+                        ),
                     )
                 else:
                     logger.warning(
@@ -4158,7 +3114,7 @@ class GeneSyncOrchestrator:
                     e,
                 )
                 failed_deletions.append(
-                    _run_item_failure(e, document_id=doc_id, title=title, stage=REMOVAL_STAGE, store=self.db)
+                    run_item_failure(e, document_id=doc_id, title=title, stage=REMOVAL_STAGE, store=self.db)
                 )
 
         return deleted_count, failed_deletions, tombstoned_source_unit_ids

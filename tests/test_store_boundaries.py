@@ -109,17 +109,22 @@ class _RefusingChangelogStore:
 
 
 async def test_a_changelog_failure_does_not_fail_the_sync(db: Database, caplog) -> None:
+    from apive.memory.derivation_consumer import MemoryDerivationConsumer
     from apive.pipeline.sync import GeneSyncOrchestrator
     from tests.llm_fixture import NoopMemoryExtractor
     from tests.memory_store_fixture import OrchestratorMemoryStore
     from tests.test_sync_bookkeeping import NoopMemoryEngine, StubDocumentStore
 
     orchestrator = GeneSyncOrchestrator(
-        db=_RefusingChangelogStore(db),
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        db=(shared_db := _RefusingChangelogStore(db)),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=shared_db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
     entry = ChangelogEntry(
         id=None,

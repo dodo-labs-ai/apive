@@ -23,6 +23,7 @@ from apive.models import (
     ScopeListingKind,
 )
 from apive.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_activity import SourceActivityConflict
 from apive.source_derivation import DERIVATION_DETERMINISTIC_FAILURE
@@ -152,8 +153,18 @@ class Harness:
 
     def orchestrator(self, extractor=None) -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
-            db=self.db, doc_store=self.store, memory_extractor=extractor or self.extractor,
-            memory_engine=self.engine, memory_store=OrchestratorMemoryStore(self.db), max_concurrent=1, retry_sleep=_skip_retry_delay,
+            db=self.db,
+            doc_store=self.store,
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.store,
+                memory_extractor=extractor or self.extractor,
+                memory_engine=self.engine,
+                memory_store=OrchestratorMemoryStore(self.db),
+                max_concurrent=1,
+            ),
+            max_concurrent=1,
+            retry_sleep=_skip_retry_delay,
         )
 
     async def sync(self, extractor=None, *, retry: FailedItemRetry = FailedItemRetry.ALL):

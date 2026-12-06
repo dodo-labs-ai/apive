@@ -1334,6 +1334,7 @@ async def test_delete_source_restores_previous_status_when_delete_transaction_fa
 
 
 def test_sync_previous_content_read_does_not_bypass_document_store(tmp_path: Path):
+    from apive.memory.derivation_consumer import MemoryDerivationConsumer
     from apive.pipeline.sync import GeneSyncOrchestrator
 
     outside = tmp_path / "outside-previous.md"
@@ -1348,11 +1349,15 @@ def test_sync_previous_content_read_does_not_bypass_document_store(tmp_path: Pat
             return None
 
     orchestrator = GeneSyncOrchestrator(
-        db=object(),
-        doc_store=RejectingDocumentStore(),
-        memory_extractor=object(),
-        memory_engine=object(),
-        memory_store=object(),
+        db=(shared_db := object()),
+        doc_store=(shared_doc_store := RejectingDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=shared_db,
+            doc_store=shared_doc_store,
+            memory_extractor=object(),
+            memory_engine=object(),
+            memory_store=object(),
+        ),
     )
     stored_input = _confluence_stored_input(
         "doc-previous-outside-root",
@@ -1366,6 +1371,7 @@ def test_sync_previous_content_read_does_not_bypass_document_store(tmp_path: Pat
 
 def test_sync_previous_content_is_read_only_from_the_inputs_own_object(tmp_path: Path):
     from apive.models import slugify
+    from apive.memory.derivation_consumer import MemoryDerivationConsumer
     from apive.pipeline.sync import GeneSyncOrchestrator
     from apive.storage.document_store import LocalDocumentStore
 
@@ -1378,11 +1384,15 @@ def test_sync_previous_content_is_read_only_from_the_inputs_own_object(tmp_path:
     title_keyed = tmp_path / slugify("src-confluence") / f"{slugify('Source Page')}.md"
     title_keyed.write_text("last same-titled Document's content", encoding="utf-8")
     orchestrator = GeneSyncOrchestrator(
-        db=object(),
+        db=(shared_db := object()),
         doc_store=doc_store,
-        memory_extractor=object(),
-        memory_engine=object(),
-        memory_store=object(),
+        derivation=MemoryDerivationConsumer(
+            db=shared_db,
+            doc_store=doc_store,
+            memory_extractor=object(),
+            memory_engine=object(),
+            memory_store=object(),
+        ),
     )
 
     def previous(uri: str) -> str | None:

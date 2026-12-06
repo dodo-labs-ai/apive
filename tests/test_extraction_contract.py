@@ -19,7 +19,7 @@ from apive.pipeline.extraction_contract import (
 )
 from apive.pipeline.memory_extractor import PROJECTION_FRAGMENT_EXTRACTION_PROMPT
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.pipeline.sync import _memory_extraction_error
+from apive.memory.derivation_consumer import memory_extraction_error
 from apive.source_derivation import (
     SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
@@ -573,7 +573,7 @@ def test_planning_failure_error_names_its_code_and_identifiers_but_no_source_tex
         authorized_structure_count=1,
     )
 
-    error = _memory_extraction_error(doc_id="jira-PAYR-1", extraction=_planning_failure_extraction(failure))
+    error = memory_extraction_error(doc_id="jira-PAYR-1", extraction=_planning_failure_extraction(failure))
 
     assert str(error) == (
         "memory extraction failed for jira-PAYR-1: evidence_authority_planning_failed: "

@@ -28,6 +28,7 @@ from apive.config import AppConfig
 from apive.genes import confluence_gene, documentation_website_gene, github_repo_gene, notion_gene
 from apive.local_agent.device_report import declared_acquisition_contracts
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
 from apive.storage.database import Database
@@ -166,9 +167,14 @@ class _Runtime:
         return GeneSyncOrchestrator(
             db=self.db,
             doc_store=self.doc_store,
-            memory_extractor=self.extractor,
-            memory_engine=engine,
-            memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.doc_store,
+                memory_extractor=self.extractor,
+                memory_engine=engine,
+                memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+                max_concurrent=1,
+            ),
             max_concurrent=1,
             retry_sleep=_skip_retry_delay,
         )

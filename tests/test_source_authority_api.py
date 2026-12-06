@@ -16,6 +16,7 @@ from apive.models import (
     SyncState,
     content_hash,
 )
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.source_adapters.teams import MESSAGE_SCHEMA
 from apive.storage.database import Database
@@ -514,10 +515,15 @@ def test_source_list_returns_the_document_parts_the_latest_sync_left_unread(tmp_
         state = asyncio.run(
             GeneSyncOrchestrator(
                 db=database,
-                doc_store=StubDocumentStore(),
-                memory_extractor=extractor,
-                memory_engine=engine,
-                memory_store=OrchestratorMemoryStore(database),
+                doc_store=(shared_doc_store := StubDocumentStore()),
+                derivation=MemoryDerivationConsumer(
+                    db=database,
+                    doc_store=shared_doc_store,
+                    memory_extractor=extractor,
+                    memory_engine=engine,
+                    memory_store=OrchestratorMemoryStore(database),
+                    max_concurrent=1,
+                ),
                 max_concurrent=1,
                 retry_sleep=_skip_retry_delay,
             ).sync_gene(gene=_IssueGene(0, 1), source_name="Jira", source_id=source_id, force_full_sync=True)

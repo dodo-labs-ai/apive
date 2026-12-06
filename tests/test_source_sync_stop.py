@@ -14,6 +14,7 @@ import apive.runtime as runtime
 from apive.config import AppConfig
 from apive.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
 from apive.models import ContentItem, ScopeListingKind, SyncState
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
 from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
@@ -270,10 +271,15 @@ class _WorkspaceRuntime:
         self.calls += 1
         return await GeneSyncOrchestrator(
             db=self.workspace.db,
-            doc_store=StubDocumentStore(),
-            memory_extractor=ProjectionFragmentRecordingExtractor(),
-            memory_engine=self.workspace.engine,
-            memory_store=RecordingDocumentDeleteMemoryStore(self.workspace.db),
+            doc_store=(shared_doc_store := StubDocumentStore()),
+            derivation=MemoryDerivationConsumer(
+                db=self.workspace.db,
+                doc_store=shared_doc_store,
+                memory_extractor=ProjectionFragmentRecordingExtractor(),
+                memory_engine=self.workspace.engine,
+                memory_store=RecordingDocumentDeleteMemoryStore(self.workspace.db),
+                max_concurrent=1,
+            ),
             max_concurrent=1,
             retry_sleep=_skip_retry_delay,
         ).sync_gene(
