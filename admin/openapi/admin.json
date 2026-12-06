@@ -3324,6 +3324,16 @@
             "title": "Genes",
             "type": "object"
           },
+          "index_consistency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComponentHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "models": {
             "$ref": "#/components/schemas/ModelHealthResponse",
             "description": "Whether a generation model and an embedding model are configured, and the state of each. No generation model is ready unless generation.state is 'ready'."

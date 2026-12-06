@@ -7,7 +7,7 @@
   are the Memory, Memory review, entity, Relation discovery and offline
   evaluation routes; the `apive eval judge-calibrate`, `apive eval retrieval`
   and `apive repair-indexes` commands; the Memory expiry and index health
-  jobs, with `index_consistency` in the health response; and
+  jobs; and
   `scripts/compose_smoke.sh --quality`. Memories already stored stay in the
   database untouched.
 

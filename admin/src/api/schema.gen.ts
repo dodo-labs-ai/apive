@@ -4099,6 +4099,7 @@ export interface components {
             genes: {
                 [key: string]: components["schemas"]["ComponentHealth"];
             };
+            index_consistency?: components["schemas"]["ComponentHealth"] | null;
             /** @description Whether a generation model and an embedding model are configured, and the state of each. No generation model is ready unless generation.state is 'ready'. */
             models: components["schemas"]["ModelHealthResponse"];
             /** Status */

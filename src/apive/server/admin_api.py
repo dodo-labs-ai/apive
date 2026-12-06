@@ -683,6 +683,7 @@ class HealthResponse(BaseModel):
     status: str
     database: ComponentHealth
     vector_store: ComponentHealth
+    index_consistency: ComponentHealth | None = None
     audit_failures: ComponentHealth | None = None
     genes: dict[str, ComponentHealth] = {}
     failed_items: ComponentHealth | None = Field(
@@ -3934,6 +3935,9 @@ def create_admin_app(
             status=report.status,
             database=_runtime_component_to_response(report.database),
             vector_store=_runtime_component_to_response(report.vector_store),
+            index_consistency=(
+                _runtime_component_to_response(report.index_consistency) if report.index_consistency else None
+            ),
             audit_failures=(_runtime_component_to_response(report.audit_failures) if report.audit_failures else None),
             genes={name: _runtime_component_to_response(component) for name, component in report.genes.items()},
             failed_items=(_runtime_component_to_response(report.failed_items) if report.failed_items else None),

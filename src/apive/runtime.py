@@ -194,6 +194,9 @@ class RuntimeHealthReport:
     status: str
     database: RuntimeHealthComponent
     vector_store: RuntimeHealthComponent
+    # Whether the vector index agrees with the rows it indexes, where a runtime
+    # provider's modules check it; the open-source check reports none.
+    index_consistency: RuntimeHealthComponent | None = None
     audit_failures: RuntimeHealthComponent | None = None
     genes: dict[str, RuntimeHealthComponent] = field(default_factory=dict)
     # The Documents of every Source whose processing failed, as the failure ledger records them.
