@@ -2785,7 +2785,7 @@ class AgentHookContextRequest(BaseModel):
     include_recent_changes: bool = True
 
 
-# -- Memory reviews --
+# -- Agent evaluation (online overview) --
 
 
 class AgentEvaluationScopeResponse(BaseModel):
@@ -6952,10 +6952,6 @@ def create_admin_app(
             rebucketed_memory_ids=affected,
             released_source_count=len(released_source_ids),
         )
-
-    # ===================================================================
-    # Memory Reviews
-    # ===================================================================
 
     @local_agent_router.post(
         "/jobs",
