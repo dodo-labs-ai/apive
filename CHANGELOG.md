@@ -9,7 +9,12 @@
   and `apive repair-indexes` commands; the Memory expiry and index health
   jobs; and
   `scripts/compose_smoke.sh --quality`. Memories already stored stay in the
-  database untouched.
+  database untouched; the server says so once at start when it holds any.
+  `apive memory export --out DIR` writes them out read-only: every Memory to
+  `memories.jsonl`, with its Evidence, Relations, replacement and Review
+  decisions, and each active note a person or an agent wrote or corrected
+  also to `hand-made/<id>.md`. Add that folder as a Local Markdown Source to search
+  those notes as passages.
 
 - The agent plugins take the Apive URL and its API token from one place: the
   environment when it sets `APIVE_API_URL`, otherwise the `[apive]` table of
