@@ -78,13 +78,12 @@ from apive.source_projection_config import (
     canonical_projection_scope,
     projection_scope_transition_id,
 )
+from apive.memory.derivation_consumer import MemoryDerivationConsumer, MemoryExtractionFailure
 from apive.pipeline.sync import (
     DocumentLifecycleAdmission,
     ExtractionAdmission,
     ExtractionWorkPool,
     GeneSyncOrchestrator,
-    MemoryExtractionFailure,
-    _aggregate_extraction_metrics,
     summarize_failed_documents,
 )
 from apive.runtime import SyncService
@@ -100,6 +99,7 @@ from apive.source_derivation import (
     SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
     SourceUnitDeriver,
+    aggregate_extraction_metrics,
     source_derivation_context_identity_hash,
     source_derivation_manifest,
 )
@@ -153,7 +153,7 @@ async def _skip_retry_delay(_delay: float) -> None:
 
 
 def test_projection_fanout_aggregates_selection_rejections_and_their_outcomes() -> None:
-    metrics = _aggregate_extraction_metrics(
+    metrics = aggregate_extraction_metrics(
         (
             MemoryExtractionResult(
                 metadata={
@@ -2140,12 +2140,17 @@ async def test_shared_extraction_pool_caps_orchestrator_work_across_sources(db: 
     def make_orchestrator() -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
             db=db,
-            doc_store=StubDocumentStore(),
-            memory_extractor=extractor,
-            memory_engine=NoopMemoryEngine(),
-            memory_store=OrchestratorMemoryStore(db),
+            doc_store=(shared_doc_store := StubDocumentStore()),
+            derivation=MemoryDerivationConsumer(
+                db=db,
+                doc_store=shared_doc_store,
+                memory_extractor=extractor,
+                memory_engine=NoopMemoryEngine(),
+                memory_store=OrchestratorMemoryStore(db),
+                max_concurrent=4,
+                extraction_pool=pool,
+            ),
             max_concurrent=4,
-            extraction_pool=pool,
         )
 
     task_a = asyncio.create_task(
@@ -2192,10 +2197,15 @@ async def test_document_lifecycle_admission_caps_fetch_across_sources(db: Databa
     def make_orchestrator() -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
             db=db,
-            doc_store=StubDocumentStore(),
-            memory_extractor=NoopMemoryExtractor(),
-            memory_engine=NoopMemoryEngine(),
-            memory_store=OrchestratorMemoryStore(db),
+            doc_store=(shared_doc_store := StubDocumentStore()),
+            derivation=MemoryDerivationConsumer(
+                db=db,
+                doc_store=shared_doc_store,
+                memory_extractor=NoopMemoryExtractor(),
+                memory_engine=NoopMemoryEngine(),
+                memory_store=OrchestratorMemoryStore(db),
+                max_concurrent=2,
+            ),
             max_concurrent=2,
             document_lifecycle_admission=admission,
         )
@@ -2275,10 +2285,15 @@ async def test_document_lifecycle_admission_does_not_prequeue_one_source_ahead_o
     def make_orchestrator() -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
             db=db,
-            doc_store=StubDocumentStore(),
-            memory_extractor=NoopMemoryExtractor(),
-            memory_engine=NoopMemoryEngine(),
-            memory_store=OrchestratorMemoryStore(db),
+            doc_store=(shared_doc_store := StubDocumentStore()),
+            derivation=MemoryDerivationConsumer(
+                db=db,
+                doc_store=shared_doc_store,
+                memory_extractor=NoopMemoryExtractor(),
+                memory_engine=NoopMemoryEngine(),
+                memory_store=OrchestratorMemoryStore(db),
+                max_concurrent=3,
+            ),
             max_concurrent=3,
             document_lifecycle_admission=admission,
         )
@@ -2586,9 +2601,13 @@ async def test_sync_gene_binds_document_store_at_pipeline_boundary(db: Database)
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -3305,14 +3324,19 @@ async def test_unchanged_multi_observation_projection_skips_full_document_extrac
     extractor = ProjectionFragmentRecordingExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=2,
+        ),
         max_concurrent=2,
     )
 
-    result = await orchestrator._extract_for_document_update(
+    result = await orchestrator.derivation._extract_for_document_update(
         projection=unchanged,
         update_plan=None,
         source_type="teams",
@@ -3613,10 +3637,15 @@ async def test_artifact_only_source_unit_enters_multimodal_extraction(db: Databa
     extractor = ProjectionFragmentImageReadingExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -3653,9 +3682,14 @@ async def test_jira_artifact_identity_survives_mutable_issue_key(db: Database) -
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=document_store,
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=document_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -4151,11 +4185,16 @@ async def test_projection_images_load_only_after_shared_multimodal_admission(
         return GeneSyncOrchestrator(
             db=db,
             doc_store=store,
-            memory_extractor=extractor,
-            memory_engine=NoopMemoryEngine(),
-            memory_store=OrchestratorMemoryStore(db),
+            derivation=MemoryDerivationConsumer(
+                db=db,
+                doc_store=store,
+                memory_extractor=extractor,
+                memory_engine=NoopMemoryEngine(),
+                memory_store=OrchestratorMemoryStore(db),
+                max_concurrent=2,
+                extraction_pool=shared_pool,
+            ),
             max_concurrent=2,
-            extraction_pool=shared_pool,
         )
 
     first_task = asyncio.create_task(
@@ -4666,19 +4705,24 @@ async def test_derivation_recovery_resumes_active_v9_before_provider_work(
     recovery_engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=recovery_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=recovery_engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
-    stats = await recovery._resume_source_derivations(
+    stats = await recovery.derivation.resume(recovery._run_context(
         source_id=source_id,
         run_id="run-v9-recovery",
-    )
+    ))
 
     assert (
         stats.processed,
@@ -4721,17 +4765,22 @@ async def test_derivation_recovery_supersedes_incomplete_work_of_an_earlier_cont
     recovery_engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
-        memory_engine=recovery_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
+            memory_engine=recovery_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
-    stats = await recovery._resume_source_derivations(
+    stats = await recovery.derivation.resume(recovery._run_context(
         source_id=source_id,
         run_id="run-earlier-contract",
-    )
+    ))
 
     assert stats.processed == 0
     assert recovery_engine.projected_lifecycle_calls == []
@@ -4754,20 +4803,25 @@ async def test_recovered_deferred_lifecycle_joins_commit_only_convergence(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
-    outcome = await recovery._resume_source_derivations(
+    outcome = await recovery.derivation.resume(recovery._run_context(
         source_id=source_id,
         run_id="run-recovery-deferred-convergence",
         lifecycle_execution_owner_id=("run-recovery-deferred-convergence:attempt:1"),
-    )
+    ))
 
     assert outcome.processed == 0
     assert len(outcome.deferred_results) == 1
@@ -4800,12 +4854,17 @@ async def test_exact_provider_rediscovery_reuses_recovered_deferred_intent(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
@@ -4844,10 +4903,15 @@ async def test_a_recovered_derivation_counts_the_document_parts_it_left_unread(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -4878,10 +4942,15 @@ async def test_newer_provider_target_supersedes_recovered_deferred_intent(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -4929,10 +4998,15 @@ async def test_failed_newer_provider_target_still_supersedes_recovered_intent(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -4970,12 +5044,17 @@ async def test_successful_recovery_is_counted_without_provider_rediscovery(
     engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
@@ -5006,12 +5085,17 @@ async def test_successful_recovery_keeps_counts_on_exact_provider_rediscovery(
     engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
@@ -5065,12 +5149,17 @@ async def test_recovered_external_blocker_does_not_stop_provider_discovery(
     gene = RecordingEmptyGene()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(
-            fail_if_called=True,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(
+                fail_if_called=True,
+            ),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
         ),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
         max_concurrent=1,
     )
 
@@ -5117,17 +5206,22 @@ async def test_derivation_recovery_commits_the_current_policy_identity(
     recovery_engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=recovery_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=recovery_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
-    stats = await recovery._resume_source_derivations(
+    stats = await recovery.derivation.resume(recovery._run_context(
         source_id=source_id,
         run_id="run-v9-policy-replacement",
-    )
+    ))
 
     assert (
         stats.processed,
@@ -5162,18 +5256,23 @@ async def test_policy_replacement_failure_preserves_recoverable_new_work(
     )
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=LockedProjectedMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=LockedProjectedMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
-        await recovery._resume_source_derivations(
+        await recovery.derivation.resume(recovery._run_context(
             source_id=source_id,
             run_id="run-v9-policy-replacement-failure",
-        )
+        ))
 
     attempts = {item.id: item for item in await db.list_source_derivation_attempts(source_id=source_id)}
     assert attempts[attempt.id].status == "superseded"
@@ -5200,10 +5299,15 @@ async def test_sync_supersedes_completed_derivation_when_its_lifecycle_plan_is_a
     memory_engine = RecordingMemoryEngine()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentCandidateExtractor(),
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentCandidateExtractor(),
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -5264,10 +5368,15 @@ async def test_sync_memory_observer_records_discovery_and_document_stages(db: Da
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         memory_observer=observer,
     )
@@ -5322,10 +5431,15 @@ async def test_document_lifecycle_reclaims_process_memory_after_each_document(
     reclaimer = RecordingMemoryReclaimer()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         memory_observer=observer,
         memory_reclaimer=reclaimer,
@@ -5367,10 +5481,15 @@ async def test_sync_memory_observer_records_pdf_export_stage(db: Database):
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         memory_observer=observer,
     )
@@ -5402,10 +5521,15 @@ async def test_sync_memory_observer_records_lifecycle_exit_when_document_fails(d
     observer = SyncMemoryObserver(sampler=ConstantMemorySampler(), logger=log)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=FailingMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=FailingMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         memory_observer=observer,
         retry_sleep=_skip_retry_delay,
@@ -5439,10 +5563,14 @@ async def test_successful_zero_change_sync_advances_last_sync_and_keeps_doc_coun
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -5500,10 +5628,15 @@ async def test_supported_configured_sources_reach_shared_lifecycle_execution_sea
     engine = RecordingMemoryEngine()
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(
         gene=gene_type("# Decision\n\nUse the shared lifecycle seam."),
@@ -5555,10 +5688,14 @@ async def test_full_discovery_without_completion_evidence_never_deletes_existing
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=FailingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=FailingDocumentDeleteMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -5589,10 +5726,14 @@ async def test_incremental_sync_uses_overlap_window_for_discovery(db: Database):
     gene = SinceRecordingEmptyGene()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -5622,10 +5763,15 @@ async def test_incremental_sync_does_not_delete_unchanged_documents_from_small_s
     gene = IncrementalNewDocumentGene()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=_audited_memory_store(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=_audited_memory_store(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -5662,9 +5808,13 @@ async def test_force_full_sync_ignores_incremental_cursor(db: Database):
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     await orchestrator.sync_gene(
@@ -5702,9 +5852,13 @@ async def test_a_scope_transition_run_discovers_everything_and_completes_once_it
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(gene, "Architecture", source_id)
@@ -5741,9 +5895,13 @@ async def test_scope_transition_reenters_same_durable_run_on_worker_retry(db: Da
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -5821,9 +5979,13 @@ async def test_a_scope_transition_whose_new_scope_cannot_be_listed_stays_open_an
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(gene, "Teams", source_id)
@@ -5860,9 +6022,14 @@ async def test_force_full_sync_reprocesses_unchanged_document(db: Database, tmp_
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=extractor,
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=extractor,
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -5915,9 +6082,14 @@ async def test_force_resync_extracts_a_unit_whose_location_alone_changed(
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=extractor,
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=extractor,
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -5955,10 +6127,15 @@ async def test_document_last_modified_is_not_read_as_memory_source_updated_at(db
     memory_engine = RecordingMemoryEngine()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -5992,10 +6169,15 @@ async def test_gene_reported_source_updated_at_becomes_memory_source_updated_at(
     memory_engine = RecordingMemoryEngine()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=memory_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=memory_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -6038,10 +6220,14 @@ async def test_deletion_failure_fails_the_document_of_a_partial_sync(db: Databas
     await db.record_source_projection(projection)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=FailingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=FailingDocumentDeleteMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -6066,10 +6252,14 @@ async def test_a_document_row_naming_the_source_without_its_unit_is_not_held_by_
     memory_store = RecordingDocumentDeleteMemoryStore(db)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=memory_store,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=memory_store,
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -6098,9 +6288,13 @@ async def test_auth_failure_records_failed_sync_state_without_secondary_error(db
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -6133,9 +6327,13 @@ async def test_source_configuration_failure_is_returned_as_non_retryable(db: Dat
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=None,
-        memory_extractor=None,
-        memory_engine=None,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=None,
+            memory_extractor=None,
+            memory_engine=None,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -6164,10 +6362,14 @@ async def test_sync_pipeline_can_delegate_terminal_result_persistence(db: Databa
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=None,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=None,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
 
     state = await orchestrator.sync_gene(
@@ -8739,10 +8941,15 @@ async def test_document_is_indexed_before_enrichment(db: Database):
     gene = BlockingFetchGene(item_count=1, release=release)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -8774,10 +8981,14 @@ async def test_normal_sync_reconciles_empty_revision_without_llm_extraction(
     first_engine = RecordingMemoryEngine()
     first = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=first_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=first_engine,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
     assert (
         await first.sync_gene(
@@ -8797,10 +9008,14 @@ async def test_normal_sync_reconciles_empty_revision_without_llm_extraction(
     empty_engine = RecordingMemoryEngine()
     second = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=SemanticWorkMustNotRun(),
-        memory_engine=empty_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=SemanticWorkMustNotRun(),
+            memory_engine=empty_engine,
+            memory_store=OrchestratorMemoryStore(db),
+        ),
     )
     state = await second.sync_gene(
         gene=EmptyDocumentationWebsiteBlockingFetchGene(item_count=1, release=release),
@@ -8834,10 +9049,15 @@ async def test_stable_github_file_move_reuses_metadata_without_reextracting(db: 
     extractor = ProjectionFragmentRecordingExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -8945,10 +9165,15 @@ async def test_exact_version_github_file_move_a_to_b_to_a_keeps_one_lineage(db: 
     extractor = ProjectionFragmentRecordingExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -9035,10 +9260,15 @@ async def test_scope_transition_reuses_historical_document_unit_identity(db: Dat
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=_audited_memory_store(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=_audited_memory_store(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -9217,19 +9447,24 @@ async def test_scope_reentry_reextracts_exact_revision_without_reusing_retired_m
     extractor = OneClaimExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=MemoryEngine(
-            relation_candidates=RelationCandidateRetriever(
-                relational=adapters.relational,
-                keyword=adapters.keyword,
-                vector=adapters.vector,
-            ),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
             db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=MemoryEngine(
+                relation_candidates=RelationCandidateRetriever(
+                    relational=adapters.relational,
+                    keyword=adapters.keyword,
+                    vector=adapters.vector,
+                ),
+                db=db,
+                memory_store=memory_store,
+                structured_llm_client=AdmittingClient(),
+            ),
             memory_store=memory_store,
-            structured_llm_client=AdmittingClient(),
+            max_concurrent=1,
         ),
-        memory_store=memory_store,
         max_concurrent=1,
     )
     gene = ListedGithubFileGene(
@@ -9307,10 +9542,15 @@ async def test_full_document_extraction_failure_is_audited(db: Database):
     extractor = FailingMemoryExtractor()
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=memory_store,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=memory_store,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -9379,10 +9619,15 @@ async def test_document_retry_does_not_retain_failed_traceback_locals(
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=assert_traceback_released,
     )
@@ -9463,11 +9708,16 @@ async def test_sync_gene_records_source_unit_llm_summary_for_changed_and_noop_ru
     memory_store = _audited_memory_store(db)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=StructuredMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=memory_store,
-        structured_llm_client=structured_client,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=StructuredMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=memory_store,
+            structured_llm_client=structured_client,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -9581,11 +9831,16 @@ async def test_source_unit_llm_summary_is_recorded_when_lifecycle_execution_fail
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=FailingStructuredMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=_audited_memory_store(db),
-        structured_llm_client=structured_client,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=FailingStructuredMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=_audited_memory_store(db),
+            structured_llm_client=structured_client,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -9660,18 +9915,23 @@ async def test_recovery_records_actual_failed_calls_in_source_unit_summary(db: D
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_store=_audited_memory_store(db),
-        memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
-        memory_engine=AuditingEngine(),
-        structured_llm_client=client,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_store=_audited_memory_store(db),
+            memory_extractor=ProjectionFragmentRecordingExtractor(fail_if_called=True),
+            memory_engine=AuditingEngine(),
+            structured_llm_client=client,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
-    recover = orchestrator._resume_source_derivations(
+    recover = orchestrator.derivation.resume(orchestrator._run_context(
         source_id=source_id,
         run_id="run-recovery-summary",
         lifecycle_execution_owner_id="run-recovery-summary:attempt:1",
-    )
+    ))
     [staged] = await db.list_source_derivation_attempts(source_id=source_id)
     if failure_mode == "invalid_response":
         # An invalid response repeats on every attempt: recovery ends the derivation and continues.
@@ -9714,16 +9974,21 @@ async def test_recovery_summary_distinguishes_nonthrowing_outcomes(db: Database,
     engine = RecordingMemoryEngine()
     recovery = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_store=_audited_memory_store(db),
-        memory_extractor=FailingFragmentExtractor(),
-        memory_engine=engine,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_store=_audited_memory_store(db),
+            memory_extractor=FailingFragmentExtractor(),
+            memory_engine=engine,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
-    stats = await recovery._resume_source_derivations(
+    stats = await recovery.derivation.resume(recovery._run_context(
         source_id=source_id,
         run_id="run-summary-outcome",
-    )
+    ))
     summaries = await db.list_memory_audit_events(event_type="source_unit_llm_summary")
     assert len(summaries) == 1
     assert summaries[0].status == {"returned_error": "failed", "success": "committed"}[outcome]
@@ -9750,9 +10015,14 @@ async def test_lifecycle_failure_preserves_projection_delta_for_ordinary_retry(d
     first = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
     first_state = await first.sync_gene(
@@ -9771,9 +10041,14 @@ async def test_lifecycle_failure_preserves_projection_delta_for_ordinary_retry(d
     failed = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=failing_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=failing_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -9795,9 +10070,14 @@ async def test_lifecycle_failure_preserves_projection_delta_for_ordinary_retry(d
     retry = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=retry_engine,
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=retry_engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
     retry_state = await retry.sync_gene(
@@ -9833,10 +10113,15 @@ async def test_non_retryable_lifecycle_failure_stops_document_and_run_retry(
     engine = NonRetryableProjectedMemoryEngine()
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -9873,10 +10158,15 @@ async def test_same_run_deferred_lifecycle_uses_commit_only_convergence(
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -9911,10 +10201,15 @@ async def test_deferred_lifecycle_does_not_retry_external_blocker(
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -9949,10 +10244,15 @@ async def test_deferred_lifecycle_converges_across_bounded_rounds(
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -9990,10 +10290,15 @@ async def test_deferred_lifecycle_stops_immediately_when_round_makes_no_progress
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10027,10 +10332,15 @@ async def test_deferred_lifecycle_converges_after_same_run_tombstone(
     release.set()
     first = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(
         gene=BlockingFetchGene(item_count=2, release=release),
@@ -10048,10 +10358,15 @@ async def test_deferred_lifecycle_converges_after_same_run_tombstone(
     engine = TombstoneUnlockingMemoryEngine(removed_unit.id)
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10140,10 +10455,15 @@ async def test_a_new_unit_commits_before_the_unit_it_replaces_is_removed(db: Dat
     )
     first = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(gene=_IssueGene(0, 2), source_name="Jira", source_id=source_id, force_full_sync=True)
     assert first.last_sync_status == "success"
@@ -10152,10 +10472,15 @@ async def test_a_new_unit_commits_before_the_unit_it_replaces_is_removed(db: Dat
     # jira-2 lost its identity and returns as jira-1; a deferred jira-1 waits only on jira-0 of this run.
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(gene=_IssueGene(0, 1), source_name="Jira", source_id=source_id, force_full_sync=True)
@@ -10178,10 +10503,15 @@ async def test_a_new_unit_that_fails_for_good_does_not_keep_the_unit_the_listing
     )
     await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(gene=_IssueGene(0, 2), source_name="Jira", source_id=source_id, force_full_sync=True)
     engine = _OrderRecordingMemoryEngine(defer=True)
@@ -10193,10 +10523,15 @@ async def test_a_new_unit_that_fails_for_good_does_not_keep_the_unit_the_listing
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(gene=_IssueGene(0, 1), source_name="Jira", source_id=source_id, force_full_sync=True)
@@ -10221,10 +10556,15 @@ async def test_a_new_unit_still_deferred_by_this_run_does_not_keep_the_unit_the_
     )
     await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(gene=_IssueGene(0, 2), source_name="Jira", source_id=source_id, force_full_sync=True)
     engine = _OrderRecordingMemoryEngine(defer=True)
@@ -10236,10 +10576,15 @@ async def test_a_new_unit_still_deferred_by_this_run_does_not_keep_the_unit_the_
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=RecordingDocumentDeleteMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=RecordingDocumentDeleteMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(gene=_IssueGene(0, 1), source_name="Jira", source_id=source_id, force_full_sync=True)
@@ -10270,10 +10615,15 @@ async def test_external_blocker_does_not_consume_commit_attempt_budget(
     item_ids = ("jira-0", "jira-1", "jira-2")
     first = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(
         gene=BlockingFetchGene(item_count=3, release=release),
@@ -10306,10 +10656,15 @@ async def test_external_blocker_does_not_consume_commit_attempt_budget(
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10342,10 +10697,15 @@ async def test_matching_staged_document_without_projection_runs_semantic_work(db
 
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     ).sync_gene(
         gene=UpdatingDocumentGene(markdown, version="2"),
@@ -10397,10 +10757,15 @@ async def test_new_document_lifecycle_retry_reuses_staged_document(
     engine = FailOnceProjectedMemoryEngine()
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10444,10 +10809,15 @@ async def test_lifecycle_failure_never_attempts_document_snapshot_restore(
     engine = FailingProjectedMemoryEngine()
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=ProjectionFragmentRecordingExtractor(),
-        memory_engine=engine,
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=ProjectionFragmentRecordingExtractor(),
+            memory_engine=engine,
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10492,10 +10862,15 @@ async def test_extraction_failure_never_requires_document_snapshot_restore(
     extractor = FailingMemoryExtractor()
     state = await GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=extractor,
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=extractor,
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     ).sync_gene(
@@ -10526,10 +10901,15 @@ async def test_item_processing_is_bounded_by_max_concurrent(db: Database):
     gene = BlockingFetchGene(item_count=5, release=release)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=2,
+        ),
         max_concurrent=2,
     )
 
@@ -10567,10 +10947,15 @@ async def test_sync_cancels_and_drains_sibling_items_when_one_item_is_cancelled(
     gene = BlockingFetchGene(item_count=3, release=asyncio.Event())
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=3,
+        ),
         max_concurrent=3,
     )
 
@@ -10622,10 +11007,15 @@ async def test_running_progress_reports_extracted_memories(db: Database):
     progress_events: list[dict] = []
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=CountingMemoryEngine(inserted=3),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=CountingMemoryEngine(inserted=3),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10669,10 +11059,15 @@ async def test_unchanged_document_backfills_pdf_uri_without_llm_reprocessing(db:
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10716,10 +11111,15 @@ async def test_missing_pdf_uri_forces_full_sync_without_llm_reprocessing(db: Dat
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10757,10 +11157,15 @@ async def test_missing_required_confluence_pdf_fails_sync_without_hiding_gap(db:
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -10794,10 +11199,15 @@ async def test_authoritative_empty_confluence_page_does_not_require_pdf(db: Data
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10835,10 +11245,15 @@ async def test_authoritative_empty_confluence_page_without_pdf_keeps_incremental
     gene = IncrementalAuthoritativeEmptyRequiredPdfGene(item_count=1, release=release)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10881,10 +11296,15 @@ async def test_confluence_pdf_storage_failure_is_not_reported_as_export_failure(
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=FailingPdfDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := FailingPdfDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
         retry_sleep=_skip_retry_delay,
     )
@@ -10926,10 +11346,15 @@ async def test_existing_confluence_pdf_uri_is_preserved_when_unchanged_export_is
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -10985,10 +11410,15 @@ async def test_unchanged_document_with_complete_artifacts_does_not_rewrite_or_ex
 
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=NoArtifactRewriteDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        doc_store=(shared_doc_store := NoArtifactRewriteDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -11027,10 +11457,15 @@ async def test_unchanged_document_survives_pending_lifecycle_vector_delivery(
     memory_store = FailingLifecycleOutboxMemoryStore(db)
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=memory_store,
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=memory_store,
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -11075,10 +11510,15 @@ async def test_sync_run_keeps_success_when_vector_delivery_raises(
     )
     orchestrator = GeneSyncOrchestrator(
         db=db,
-        doc_store=StubDocumentStore(),
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=RaisingLifecycleOutboxMemoryStore(db),
+        doc_store=(shared_doc_store := StubDocumentStore()),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=shared_doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=RaisingLifecycleOutboxMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 
@@ -11130,9 +11570,14 @@ async def test_unchanged_document_writes_again_the_objects_it_does_not_own(db: D
     orchestrator = GeneSyncOrchestrator(
         db=db,
         doc_store=doc_store,
-        memory_extractor=NoopMemoryExtractor(),
-        memory_engine=NoopMemoryEngine(),
-        memory_store=OrchestratorMemoryStore(db),
+        derivation=MemoryDerivationConsumer(
+            db=db,
+            doc_store=doc_store,
+            memory_extractor=NoopMemoryExtractor(),
+            memory_engine=NoopMemoryEngine(),
+            memory_store=OrchestratorMemoryStore(db),
+            max_concurrent=1,
+        ),
         max_concurrent=1,
     )
 

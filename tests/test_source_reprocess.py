@@ -21,6 +21,7 @@ from apive.pipeline.stored_document import (
     load_stored_source_document,
     reprocess_preview,
 )
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.runtime import SourceSyncWorker, SyncService
 from apive.source_activity import SourceSyncRunActive
@@ -175,8 +176,17 @@ class Harness:
 
     def orchestrator(self) -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
-            db=self.db, doc_store=self.store, memory_extractor=self.extractor,
-            memory_engine=self.engine, memory_store=OrchestratorMemoryStore(self.db), max_concurrent=1,
+            db=self.db,
+            doc_store=self.store,
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.store,
+                memory_extractor=self.extractor,
+                memory_engine=self.engine,
+                memory_store=OrchestratorMemoryStore(self.db),
+                max_concurrent=1,
+            ),
+            max_concurrent=1,
         )
 
     async def unit(self, issue_key: str):

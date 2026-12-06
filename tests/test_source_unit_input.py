@@ -16,6 +16,7 @@ from apive.pipeline.stored_document import (
     StoredDocumentUnavailableReason,
     load_stored_source_document,
 )
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_activity import SourceActivityKind
 from apive.storage.database import Database
@@ -70,8 +71,17 @@ class Workspace:
 
     def orchestrator(self, extractor=None) -> GeneSyncOrchestrator:
         return GeneSyncOrchestrator(
-            db=self.db, doc_store=self.store, memory_extractor=extractor or ProjectionFragmentRecordingExtractor(),
-            memory_engine=self.engine, memory_store=RecordingDocumentDeleteMemoryStore(self.db), max_concurrent=1,
+            db=self.db,
+            doc_store=self.store,
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.store,
+                memory_extractor=extractor or ProjectionFragmentRecordingExtractor(),
+                memory_engine=self.engine,
+                memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+                max_concurrent=1,
+            ),
+            max_concurrent=1,
         )
 
     async def cleanup(self) -> int:

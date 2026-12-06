@@ -59,6 +59,7 @@ from apive.memory.lifecycle_planner import (
 from apive.memory.quality import classify_memory_candidate
 from apive.memory.refinement_verification import REFINEMENT_VERIFICATION_TASK
 from apive.memory.relation_classifier import PAIR_REVIEW_TASK
+from apive.pipeline.derivation import DerivationDeferred, DerivationError
 from apive.pipeline.projection_fragments import (
     SupportRevalidationLimitation,
     SupportRevalidationLimitationCode,
@@ -139,28 +140,13 @@ __all__ = [
 ]
 
 
-class SourceUnitLifecycleExecutionError(RuntimeError):
+class SourceUnitLifecycleExecutionError(DerivationError):
     """A failed lifecycle execution carrying its content-free terminal bundle.
 
     ``retryable`` is the classification of the failure it wraps
     (``failure_retryable``), and ``stage`` the lifecycle stage that failed, when
     the engine knows it.
     """
-
-    def __init__(
-        self,
-        message: str,
-        runtime_bundle: AgentRuntimeBundle,
-        *,
-        retryable: bool = True,
-        commit_attempted: bool = True,
-        stage: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.runtime_bundle = runtime_bundle
-        self.retryable = retryable
-        self.commit_attempted = commit_attempted
-        self.stage = stage
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,8 +205,10 @@ class _PreparedProjectedLifecycleCommit:
         return self.plan_inputs.scope.source_unit_id
 
 
-class SourceUnitLifecycleDeferred(SourceUnitLifecycleExecutionError):
+class SourceUnitLifecycleDeferred(SourceUnitLifecycleExecutionError, DerivationDeferred):
     """A non-terminal same-run commit conflict with an opaque prepared intent."""
+
+    handle: "DeferredProjectedLifecycleHandle"
 
     def __init__(
         self,
@@ -229,8 +217,7 @@ class SourceUnitLifecycleDeferred(SourceUnitLifecycleExecutionError):
         *,
         handle: "DeferredProjectedLifecycleHandle",
     ) -> None:
-        super().__init__(message, runtime_bundle, retryable=False, stage="lifecycle_commit")
-        self.handle = handle
+        super().__init__(message, runtime_bundle, handle=handle, stage="lifecycle_commit")
 
 
 @dataclass(frozen=True, slots=True)

@@ -62,6 +62,7 @@ from apive.models import (
 )
 from apive.pipeline.device_acquisition import document_acquisition_job_payload, enqueue_document_acquisition_job
 from apive.pipeline.source_projection_adapters import project_source_item
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
 from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER
@@ -288,9 +289,14 @@ class _Side:
         return GeneSyncOrchestrator(
             db=self.db,
             doc_store=self.doc_store,
-            memory_extractor=ProjectionFragmentRecordingExtractor(),
-            memory_engine=self.engine,
-            memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.doc_store,
+                memory_extractor=ProjectionFragmentRecordingExtractor(),
+                memory_engine=self.engine,
+                memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+                max_concurrent=1,
+            ),
             max_concurrent=1,
             retry_sleep=self._retry_sleep,
         )

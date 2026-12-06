@@ -13,6 +13,7 @@ import pytest
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
 import apive.pipeline.collection_family as collection_family_module
 from apive.pipeline.stored_document import StoredDocumentUnavailable, StoredDocumentUnavailableReason
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_item_failures import FailedItemRetry
 from apive.storage.database import Database
@@ -146,17 +147,28 @@ class UnlistedJiraProject(JiraProject):
 
 
 class Workspace:
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, *, derives: bool = True) -> None:
         self.db = db
         self.engine = _OrderRecordingMemoryEngine(defer=False)
+        self.derives = derives
 
     def orchestrator(self, extractor=None) -> GeneSyncOrchestrator:
+        doc_store = StubDocumentStore()
         return GeneSyncOrchestrator(
             db=self.db,
-            doc_store=StubDocumentStore(),
-            memory_extractor=extractor or ProjectionFragmentRecordingExtractor(),
-            memory_engine=self.engine,
-            memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+            doc_store=doc_store,
+            derivation=(
+                MemoryDerivationConsumer(
+                    db=self.db,
+                    doc_store=doc_store,
+                    memory_extractor=extractor or ProjectionFragmentRecordingExtractor(),
+                    memory_engine=self.engine,
+                    memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+                    max_concurrent=1,
+                )
+                if self.derives
+                else None
+            ),
             max_concurrent=1,
             retry_sleep=_skip_retry_delay,
         )
@@ -212,8 +224,7 @@ class Workspace:
         return [doc_id for event, doc_id in self.engine.events if event == "tombstone"]
 
 
-@pytest.fixture
-async def workspace(tmp_path):
+async def _open_workspace(tmp_path, *, derives: bool = True):
     database = Database(str(tmp_path / "absence.db"))
     await database.connect()
     NoopMemoryEngine.db = database
@@ -226,10 +237,27 @@ async def workspace(tmp_path):
         owner_user_id="dev",
     )
     try:
-        yield Workspace(database)
+        yield Workspace(database, derives=derives)
     finally:
         NoopMemoryEngine.db = None
         await database.close()
+
+
+@pytest.fixture
+async def workspace(tmp_path):
+    async for opened in _open_workspace(tmp_path):
+        yield opened
+
+
+@pytest.fixture
+async def workspace_without_derivation(tmp_path):
+    async for opened in _open_workspace(tmp_path, derives=False):
+        yield opened
+
+
+async def _rows(db: Database, sql: str, *params: object) -> list[tuple]:
+    async with db.db.execute(sql, params) as cursor:
+        return [tuple(row) for row in await cursor.fetchall()]
 
 
 async def _synced(workspace: Workspace, gene: JiraProject) -> None:
@@ -733,4 +761,74 @@ async def test_an_unlisted_document_whose_item_cannot_be_rebuilt_is_kept_and_cou
     assert await workspace.held() == {"jira-0", "jira-1"}
     assert state.unlisted_present_count == 1
 
+
+@pytest.mark.asyncio
+async def test_without_a_derivation_consumer_a_sync_commits_each_revision_with_its_passages(
+    workspace_without_derivation,
+):
+    workspace = workspace_without_derivation
+    project = JiraProject(existing={0, 1})
+
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert (state.docs_processed, state.docs_updated, state.memories_extracted) == (2, 2, 0)
+    assert await workspace.held() == {"jira-0", "jira-1"}
+    for doc_id in ("jira-0", "jira-1"):
+        assert await workspace.db.get_document(doc_id) is not None
+        unit_id = await workspace.unit_id(doc_id)
+        assert await _rows(workspace.db, "SELECT COUNT(*) FROM source_passages WHERE source_unit_id = ?", unit_id) != [
+            (0,)
+        ]
+    assert await _rows(workspace.db, "SELECT doc_id, change_type FROM changelog ORDER BY doc_id") == [
+        ("jira-0", "created"),
+        ("jira-1", "created"),
+    ]
+    assert await _rows(workspace.db, "SELECT COUNT(*) FROM memories") == [(0,)]
+    assert await _rows(workspace.db, "SELECT COUNT(*) FROM source_derivation_attempts") == [(0,)]
+
+    # An edited issue commits its new revision, whose passages replace the old ones.
+    unit_id = await workspace.unit_id("jira-0")
+    before = await workspace.db.get_current_source_unit_revision(unit_id)
+    old_passages = await _rows(workspace.db, "SELECT id FROM source_passages WHERE source_unit_id = ?", unit_id)
+    project.edited.add(0)
+    project.move_on(existing={0, 1}, changed={0})
+
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    after = await workspace.db.get_current_source_unit_revision(unit_id)
+    assert after.id != before.id
+    passages = await _rows(
+        workspace.db, "SELECT observation_revision_id FROM source_passages WHERE source_unit_id = ?", unit_id
+    )
+    assert passages
+    assert set(await _rows(workspace.db, "SELECT id FROM source_passages WHERE source_unit_id = ?", unit_id)) != set(
+        old_passages
+    )
+    current_observations = await workspace.db.get_current_source_observation_revisions(unit_id)
+    assert {row[0] for row in passages} <= {revision.id for revision in current_observations.values()}
+
+
+@pytest.mark.asyncio
+async def test_without_a_derivation_consumer_a_removed_issue_takes_its_document_and_passages(
+    workspace_without_derivation,
+):
+    workspace = workspace_without_derivation
+    project = JiraProject(existing={0, 1})
+    assert (await workspace.sync(project)).last_sync_status == "success"
+    removed_unit = await workspace.unit_id("jira-1")
+    assert await _rows(
+        workspace.db, "SELECT COUNT(*) FROM source_passages WHERE source_unit_id = ?", removed_unit
+    ) != [(0,)]
+
+    project.move_on(existing={0})
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert await workspace.held() == {"jira-0"}
+    assert await workspace.db.get_document("jira-1") is None
+    assert await _rows(
+        workspace.db, "SELECT COUNT(*) FROM source_passages WHERE source_unit_id = ?", removed_unit
+    ) == [(0,)]
 

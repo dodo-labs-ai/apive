@@ -43,6 +43,7 @@ from apive.genes.conversation_gene import CollectionAttempt
 from apive.genes.teams_gene import TeamsGene
 from apive.genes.teams_provider import TeamsConversationProvider, teams_conversation_ref, teams_provider_message
 from apive.pipeline.collection_family import collection_family
+from apive.memory.derivation_consumer import MemoryDerivationConsumer
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.server.admin_api import create_admin_app
 from apive.source_adapters import teams as teams_adapter
@@ -281,9 +282,14 @@ class TeamsWorkspace:
         return GeneSyncOrchestrator(
             db=self.db,
             doc_store=self.documents,
-            memory_extractor=self.extractor,
-            memory_engine=self.engine,
-            memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+            derivation=MemoryDerivationConsumer(
+                db=self.db,
+                doc_store=self.documents,
+                memory_extractor=self.extractor,
+                memory_engine=self.engine,
+                memory_store=RecordingDocumentDeleteMemoryStore(self.db),
+                max_concurrent=1,
+            ),
             max_concurrent=1,
             retry_sleep=_skip_retry_delay,
         )
