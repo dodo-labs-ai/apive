@@ -10,7 +10,7 @@ from apive.models import (
 )
 from apive.storage.database import Database
 from apive.storage.adapters.sqlite import build_sqlite_adapters
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -33,8 +33,8 @@ def _mem(
     )
 
 
-def _scope(*, user_id="u-1", include_private=False) -> AccessScope:
-    return AccessScope(
+def _scope(*, user_id="u-1", include_private=False) -> MemoryScope:
+    return MemoryScope(
         user_id=user_id,
         include_private=include_private,
         allowed_statuses=("active",),
@@ -231,7 +231,7 @@ async def test_search_engine_team_search_excludes_private(db, monkeypatch):
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1, 0.1, 0.1])
 
-    team_scope = AccessScope(
+    team_scope = MemoryScope(
         user_id="u-1",
         include_private=False,
         allowed_statuses=("active",),

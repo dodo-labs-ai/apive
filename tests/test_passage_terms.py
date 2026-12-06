@@ -32,7 +32,7 @@ PROJECTION_TITLE = "Deployment guide"
 
 
 def _scope(user: str) -> AccessScope:
-    return AccessScope(user_id=user, include_private=False, allowed_statuses=("active",), active_project=None, scope_mode="workspace")
+    return AccessScope(user_id=user, include_private=False, active_project=None, scope_mode="workspace")
 
 
 @pytest.fixture

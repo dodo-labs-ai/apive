@@ -11,13 +11,13 @@ from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.retrieval.query_plan import build_lexical_query_plan
 from apive.retrieval.query_plan import sanitize_fts_query
 from apive.storage.database import Database
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import KeywordSearch
 from apive.storage.adapters.sqlite.keyword import SqliteKeywordSearch
 
 
 def _scope(statuses=("active",)) -> AccessScope:
-    return AccessScope(
+    return MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=False,
         allowed_statuses=statuses,

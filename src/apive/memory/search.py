@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 import logging
 import math
 import re
@@ -56,7 +56,7 @@ from apive.retrieval.rank_fusion import (
     RankedChannelItem,
     weighted_reciprocal_rank_fusion,
 )
-from apive.storage.adapters.context import AccessScope, local_owner_scope
+from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope, MemoryScope, local_owner_scope, memory_scope
 from apive.storage.adapters.protocols import (
     EntityLinkCandidate,
     KeywordCandidate,
@@ -351,9 +351,7 @@ class MemorySearch:
         source changes are intentionally observed by a new listing.
         """
         resolved_window = _validate_recent_listing(time_range, page_size)
-        scope = scope or local_owner_scope()
-        if scope.allowed_statuses != ("active",):
-            scope = replace(scope, allowed_statuses=("active",))
+        scope = memory_scope(scope or local_owner_scope(), ACTIVE_ONLY)
         normalized_filter = source_filter or MemorySourceFilter()
         normalized_types = tuple(dict.fromkeys(memory_types or ()))
         fingerprint = recent_listing_fingerprint(
@@ -432,6 +430,7 @@ class MemorySearch:
             time_range is None or time_range.is_empty()
         ):
             raise ValueError("queryless search requires source_filter or time_range")
+        scope = memory_scope(scope, options.allowed_statuses)
         ids, total_candidates = await self._relational.list_ids_by_source_and_time(
             source_filter,
             time_range,
@@ -475,10 +474,13 @@ class MemorySearch:
     ) -> MemoryRankingResult:
         """Rank the Memories the caller may see for ``query``, best first.
 
+        The ranking shows the Memory statuses ``options.allowed_statuses`` names.
+
         The result is the whole window, ordered by Memory Relations after the
         final ranking; the caller pages it.
         """
         requested_intent = validate_requested_intent(options.intent)
+        scope = memory_scope(scope, options.allowed_statuses)
         analysis, graph_candidates = await self._link_entities(query, scope, options)
         channels = await self._run_channels(query, scope, options, requested_intent, analysis, graph_candidates)
 
@@ -572,7 +574,7 @@ class MemorySearch:
     async def _link_entities(
         self,
         query: RetrievalQuery,
-        scope: AccessScope,
+        scope: MemoryScope,
         options: MemoryQuery,
     ) -> tuple[QueryAnalysis, list[EntityLinkCandidate]]:
         """Link query entities through the scoped relational channel."""
@@ -605,7 +607,7 @@ class MemorySearch:
     async def _run_channels(
         self,
         query: RetrievalQuery,
-        scope: AccessScope,
+        scope: MemoryScope,
         options: MemoryQuery,
         requested_intent: RankedRetrievalIntent | None,
         analysis: QueryAnalysis,
@@ -681,7 +683,7 @@ class MemorySearch:
         self,
         query: RetrievalQuery,
         memory_types: list[str] | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         limit: int,
     ) -> list[tuple[str, float]]:
         """Query the vector channel with the query's embedding.
@@ -700,7 +702,7 @@ class MemorySearch:
         query: str,
         analysis: QueryAnalysis,
         memory_types: list[str] | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         limit: int,
     ) -> list[tuple[str, float]]:
         """Query the keyword channel with optional alias expansion.
@@ -723,7 +725,7 @@ class MemorySearch:
         self,
         query_plan: MetadataLexicalQueryPlan,
         memory_types: list[str] | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         limit: int,
         *,
         source_filter: MemorySourceFilter | None,
@@ -747,7 +749,7 @@ class MemorySearch:
         lexical_plan: LexicalQueryPlan,
         requested_intent: RankedRetrievalIntent | None,
         memory_types: list[str] | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         limit: int,
         *,
         source_filter: MemorySourceFilter | None,
@@ -804,7 +806,7 @@ class MemorySearch:
         self,
         entity_ids: list[int],
         memory_types: list[str] | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         limit: int,
         *,
         source_filter: MemorySourceFilter | None = None,
@@ -872,7 +874,7 @@ class MemorySearch:
     async def _filter_candidates_by_status(
         self,
         candidates: list[RankedCandidate],
-        scope: AccessScope,
+        scope: MemoryScope,
     ) -> list[RankedCandidate]:
         """Apply the source-of-truth visibility re-check after channel fusion."""
         if not candidates:

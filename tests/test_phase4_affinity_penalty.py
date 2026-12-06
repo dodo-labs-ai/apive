@@ -11,11 +11,11 @@ from apive.memory.search import (
     W_RRF_DEFAULT,
     _affinity_penalty,
 )
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 
 
-def _scope(*, mode: str = "project-first", active: str | None = "PAY") -> AccessScope:
-    return AccessScope(
+def _scope(*, mode: str = "project-first", active: str | None = "PAY") -> MemoryScope:
+    return MemoryScope(
         user_id="dev",
         include_private=False,
         allowed_statuses=("active",),
@@ -232,7 +232,7 @@ async def test_project_first_visibility_survives_real_cross_project_rows(tmp_pat
         # In project-first mode the workspace branch admits every workspace
         # row regardless of project_key; the ranker applies the affinity
         # penalty for cross-project hits later.
-        scope = AccessScope(
+        scope = MemoryScope(
             user_id="dev",
             include_private=False,
             allowed_statuses=("active",),

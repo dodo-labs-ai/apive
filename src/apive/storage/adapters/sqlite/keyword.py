@@ -17,7 +17,7 @@ from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.retrieval.metadata_text import compact_query_variants, quoted_query_terms
 from apive.retrieval.query_plan import MetadataLexicalQueryPlan
 from apive.storage.database import Database
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.protocols import KeywordCandidate, KeywordSourceRef
 
 logger = logging.getLogger(__name__)
@@ -196,7 +196,7 @@ class SqliteKeywordSearch:
     async def search(
         self,
         fts_query: str,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
     ) -> list[tuple[str, float]]:
@@ -235,7 +235,7 @@ class SqliteKeywordSearch:
     async def search_metadata(
         self,
         query_plan: MetadataLexicalQueryPlan | str,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         *,
@@ -323,7 +323,7 @@ class SqliteKeywordSearch:
     async def _search_metadata_fts(
         self,
         query_plan: MetadataLexicalQueryPlan,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         *,
@@ -516,7 +516,7 @@ class SqliteKeywordSearch:
     async def _search_metadata_trigram(
         self,
         query_plan: MetadataLexicalQueryPlan,
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         source_filter: MemorySourceFilter,

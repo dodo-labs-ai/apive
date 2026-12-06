@@ -13,7 +13,7 @@ from typing import Any, Literal
 from apive.memory.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
 from apive.models import Memory, MemoryReview, MemoryStatus, ReviewKind, ReviewStatus
 from apive.source_access import source_is_discoverable
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 from apive.storage.admin_review import ReviewAdminReader
 
 REVIEW_QUEUE_READ_SIZE = 500
@@ -24,9 +24,9 @@ def _dt_iso(value) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def review_access_scope(user_id: str) -> AccessScope:
+def review_access_scope(user_id: str) -> MemoryScope:
     """Review participants span lifecycle statuses independently of page filters."""
-    return AccessScope(
+    return MemoryScope(
         user_id=user_id, include_private=True,
         allowed_statuses=("active", "pending_review", "superseded", "retired"),
         active_project=None, scope_mode="project-first",
@@ -117,7 +117,7 @@ async def _memory_reviews_in_queue(reader: ReviewAdminReader, status: str | None
 async def read_review_queue(
     reader: ReviewAdminReader,
     *,
-    scope: AccessScope,
+    scope: MemoryScope,
     status: str | None,
     origin: Literal["memory", "lifecycle"] | None,
     source_id: str | None,
@@ -143,7 +143,7 @@ async def read_review_queue(
 async def filter_review_queue(
     reader: ReviewAdminReader,
     *,
-    scope: AccessScope,
+    scope: MemoryScope,
     memory_reviews: Sequence[MemoryReview],
     lifecycle_entries: Sequence[LifecycleReviewQueueEntry],
     status: str | None = None,

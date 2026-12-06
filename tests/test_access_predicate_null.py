@@ -22,7 +22,7 @@ from apive.models import (
     content_hash,
 )
 from apive.storage.access_predicate import is_visible
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
@@ -38,8 +38,8 @@ async def db(tmp_path):
     await database.close()
 
 
-def _scope(*, include_private: bool) -> AccessScope:
-    return AccessScope(
+def _scope(*, include_private: bool) -> MemoryScope:
+    return MemoryScope(
         user_id="u-1",
         include_private=include_private,
         allowed_statuses=("active", "superseded"),

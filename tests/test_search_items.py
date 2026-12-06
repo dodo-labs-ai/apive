@@ -11,7 +11,6 @@ names, best first, whatever has changed in storage since it was written.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -52,9 +51,7 @@ from tests.unit_support_fixture import record_unit_support
 
 
 def _scope(user: str, *, private: bool = False, mode: str = "project-first", project: str | None = None) -> AccessScope:
-    return AccessScope(
-        user_id=user, include_private=private, allowed_statuses=("active",), active_project=project, scope_mode=mode,
-    )
+    return AccessScope(user_id=user, include_private=private, active_project=project, scope_mode=mode)
 
 
 ALICE = _scope("alice")
@@ -385,8 +382,8 @@ async def test_a_memory_type_or_a_status_without_active_ranks_memories_alone(db,
     engine = _engine(db, memories, PassageVectors([MONTHLY, APPROVERS]))
 
     by_type = await engine.search("approvers", scope=ALICE, memory=MemoryQuery(memory_types=("fact",)))
-    with_superseded = await engine.search("approvers", scope=replace(ALICE, allowed_statuses=("active", "superseded")))
-    superseded_only = await engine.search("approvers", scope=replace(ALICE, allowed_statuses=("superseded",)))
+    with_superseded = await engine.search("approvers", scope=ALICE, memory=MemoryQuery(allowed_statuses=("active", "superseded")))
+    superseded_only = await engine.search("approvers", scope=ALICE, memory=MemoryQuery(allowed_statuses=("superseded",)))
 
     assert _shape(by_type["results"]) == [("memory", "m-1")]
     assert _shape(with_superseded["results"]) == [("passage", APPROVERS, "m-1"), ("passage", MONTHLY)]

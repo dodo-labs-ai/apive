@@ -22,7 +22,7 @@ from apive.models import (
     content_hash,
 )
 from apive.storage.access_predicate import is_visible
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
@@ -44,8 +44,8 @@ def _mem(mid: str, *, visibility=WORKSPACE, owner=None, status="active") -> Memo
     )
 
 
-def _scope(*, include_private: bool, include_superseded: bool) -> AccessScope:
-    return AccessScope(
+def _scope(*, include_private: bool, include_superseded: bool) -> MemoryScope:
+    return MemoryScope(
         user_id="u-1",
         include_private=include_private,
         allowed_statuses=allowed_search_statuses(include_superseded),

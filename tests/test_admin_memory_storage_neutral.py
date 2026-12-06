@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from apive.config import AppConfig
 from apive.models import Memory, MemorySourceRef, content_hash
 from apive.server.admin_api import create_admin_app
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,
@@ -192,7 +192,7 @@ def test_project_memory_counts_come_from_one_grouped_read():
             return {"PAY": 3, "RETIRED_PROJECT": 7}
 
     reader = FakeAdminReader()
-    scope = AccessScope(
+    scope = MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=True,
         allowed_statuses=("active",),

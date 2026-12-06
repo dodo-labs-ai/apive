@@ -62,7 +62,6 @@ def test_load_case_set_validates_manifest_cases_and_scope_shape() -> None:
     assert access_scope == AccessScope(
         user_id="eval-user",
         include_private=False,
-        allowed_statuses=("active",),
         active_project="PAY",
         scope_mode="project-first",
         active_repo_identifier=None,
@@ -133,7 +132,6 @@ def test_case_set_validation_rejects_missing_fixture_references() -> None:
                 "scope": {
                     "user_id": "eval-user",
                     "include_private": False,
-                    "allowed_statuses": ["active"],
                     "active_project": "PAY",
                     "scope_mode": "project-first",
                     "active_repo_identifier": None,
@@ -395,7 +393,6 @@ def test_case_set_validation_rejects_missing_source_subscription_rows() -> None:
                 "scope": {
                     "user_id": "eval-user",
                     "include_private": False,
-                    "allowed_statuses": ["active"],
                     "active_project": "PAY",
                     "scope_mode": "project-first",
                     "active_repo_identifier": None,
@@ -480,7 +477,6 @@ fixtures:
   scope:
     user_id: eval-user
     include_private: false
-    allowed_statuses: [active]
     active_project: PAY
     scope_mode: project-first
     active_repo_identifier: null
@@ -648,7 +644,6 @@ def _minimal_valid_case_set_data() -> tuple[dict, dict]:
                 "scope": {
                     "user_id": "eval-user",
                     "include_private": False,
-                    "allowed_statuses": ["active"],
                     "active_project": "PAY",
                     "scope_mode": "project-first",
                     "active_repo_identifier": None,

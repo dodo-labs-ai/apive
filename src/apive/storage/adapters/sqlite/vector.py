@@ -24,7 +24,7 @@ from apive.storage.adapters.sqlite.passages import passage_facet_chroma_where
 from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.retrieval.vector_index import VectorCollection
 from apive.retrieval.vector_metadata import upsert_with_stored_vector_hash
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 from apive.vector_index_errors import NoVectorIndex
 
 __all__ = ["SqlitePassageVectorStore", "SqliteVectorStore", "SIMILARITY_FLOOR"]
@@ -92,7 +92,7 @@ class SqliteVectorStore:
     async def query(
         self,
         embedding: Sequence[float],
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
     ) -> list[tuple[str, float]]:
@@ -108,7 +108,7 @@ class SqliteVectorStore:
     async def query_many(
         self,
         embeddings: Sequence[Sequence[float]],
-        scopes: Sequence[AccessScope],
+        scopes: Sequence[MemoryScope],
         memory_types: Sequence[list[str] | None],
         limit: int,
     ) -> list[list[tuple[str, float]]]:

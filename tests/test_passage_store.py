@@ -19,7 +19,7 @@ PRIVATE_NOTES = "# Payroll\n\nBob keeps the payroll approvers list here.\n"
 
 def _scope(user: str, *, private: bool = False, mode: str = "project-first", project: str | None = None) -> AccessScope:
     return AccessScope(
-        user_id=user, include_private=private, allowed_statuses=("active",), active_project=project, scope_mode=mode,
+        user_id=user, include_private=private, active_project=project, scope_mode=mode,
     )
 
 

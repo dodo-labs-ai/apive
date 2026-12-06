@@ -28,7 +28,7 @@ from apive.models import (
     content_hash,
 )
 from apive.search_assembly import assemble_search_engine
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
@@ -176,7 +176,7 @@ async def test_search_with_admin_styled_caller_still_hides_other_users_private(
 
     # An admin-styled caller from u-1: they cannot escalate by claiming to be
     # an administrator. The scope is the only authority.
-    admin_styled_scope = AccessScope(
+    admin_styled_scope = MemoryScope(
         user_id="u-1",
         include_private=False,
         allowed_statuses=("active",),

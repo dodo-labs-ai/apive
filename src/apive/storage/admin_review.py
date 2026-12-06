@@ -12,7 +12,7 @@ from typing import Any, Protocol
 
 from apive.memory.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
 from apive.models import Memory, MemoryReview, MemoryReviewRelatedChallenger
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import MemoryScope
 
 
 class ReviewAdminReader(Protocol):
@@ -50,7 +50,7 @@ class ReviewAdminReader(Protocol):
 
     async def list_memories_by_ids(self, memory_ids: Sequence[str]) -> list[Memory]: ...
 
-    async def filter_visible_ids(self, ids: Sequence[str], scope: AccessScope) -> set[str]: ...
+    async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]: ...
 
     async def get_memory_source_ids_many(
         self, memory_ids: Sequence[str],

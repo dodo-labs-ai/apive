@@ -443,7 +443,7 @@ def _workspace_default_scope(
     include_private: bool,
     allowed_statuses: tuple[str, ...] = ACTIVE_MEMORY_STATUSES,
 ):
-    """Build the workspace-default AccessScope for an admin-API HTTP read.
+    """Build the workspace-default scope of an admin-API HTTP Memory read.
 
     The caller's identity is server-derived (``resolve_principal(request)``);
     active Memories are read unless the caller names other statuses; the
@@ -453,9 +453,9 @@ def _workspace_default_scope(
     mode is fixed at ``project-first``: cross-project rows stay visible and
     the ranker handles the affinity weighting.
     """
-    from apive.storage.adapters.context import AccessScope
+    from apive.storage.adapters.context import MemoryScope
 
-    return AccessScope(
+    return MemoryScope(
         user_id=resolve_request_principal(request),
         include_private=include_private,
         allowed_statuses=allowed_statuses,
@@ -6097,7 +6097,6 @@ def create_admin_app(
                 scope=AccessScope(
                     user_id=user_id,
                     include_private=req.include_private,
-                    allowed_statuses=("active",),
                     active_project=None,
                     scope_mode="workspace",
                 ),
@@ -6151,7 +6150,6 @@ def create_admin_app(
             scope = AccessScope(
                 user_id=user_id,
                 include_private=req.include_private,
-                allowed_statuses=allowed_statuses,
                 active_project=req.active_project,
                 scope_mode=req.scope_mode,
                 active_repo_identifier=req.active_repo_identifier,
@@ -6163,6 +6161,7 @@ def create_admin_app(
                     memory_types=tuple(req.memory_types or ()),
                     entities=tuple(req.entities or ()),
                     intent=req.intent,
+                    allowed_statuses=allowed_statuses,
                 ),
                 time_range=req.time_range.to_time_range() if req.time_range is not None else None,
                 top_k=req.top_k,

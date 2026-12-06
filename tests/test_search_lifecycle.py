@@ -12,7 +12,8 @@ from apive.retrieval.hits import memories_in_item_order
 from apive.config import AppConfig, RetrievalConfig
 from apive.models import DocumentRecord, Memory, content_hash
 from apive.search_assembly import assemble_search_engine
-from apive.storage.adapters.context import local_owner_scope
+from apive.retrieval.contracts import MemoryQuery
+from apive.storage.adapters.context import allowed_search_statuses
 from apive.storage.database import Database
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import unconfigured_embedding
@@ -259,7 +260,7 @@ async def test_superseded_memory_reports_stale_freshness(db, tmp_path):
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("Payroll", scope=local_owner_scope(include_superseded=True), top_k=2)
+    result = await engine.search("Payroll", memory=MemoryQuery(allowed_statuses=allowed_search_statuses(True)), top_k=2)
 
     freshness = {item.memory_id: item.freshness for item in memories_in_item_order(result["results"])}
     assert freshness == {active.id: "current", superseded.id: "stale"}
@@ -284,6 +285,6 @@ async def test_include_superseded_includes_history_but_not_retired_or_pending(db
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("PostgreSQL", scope=local_owner_scope(include_superseded=True), top_k=10)
+    result = await engine.search("PostgreSQL", memory=MemoryQuery(allowed_statuses=allowed_search_statuses(True)), top_k=10)
 
     assert {r.memory_id for r in memories_in_item_order(result["results"])} == {active.id, superseded.id}

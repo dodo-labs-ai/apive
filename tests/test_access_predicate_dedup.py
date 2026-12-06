@@ -19,7 +19,7 @@ from apive.models import (
     Visibility,
     content_hash,
 )
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
@@ -113,7 +113,7 @@ def _writer_scope() -> AccessScope:
     post-fusion re-check uses include_private=False so a private row cannot
     enter the candidate pool from any channel.
     """
-    return AccessScope(
+    return MemoryScope(
         user_id="u-1",
         include_private=False,
         allowed_statuses=("active",),

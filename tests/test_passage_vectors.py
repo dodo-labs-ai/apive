@@ -27,7 +27,7 @@ from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projec
 from tests.embedding_fixture import embedding_invocation, embedding_response
 
 
-ALICE = AccessScope(user_id="alice", include_private=False, allowed_statuses=("active",), active_project=None, scope_mode="project-first")
+ALICE = AccessScope(user_id="alice", include_private=False, active_project=None, scope_mode="project-first")
 
 
 class _Refused(Exception):

@@ -7,7 +7,7 @@ from apive.storage.access_predicate import (
     visible_chroma_where,
     visible_sql,
 )
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 
 WORKSPACE = Visibility.WORKSPACE.value
 PRIVATE = Visibility.PRIVATE.value
@@ -20,7 +20,7 @@ def _scope(
     active_project: str | None = None,
     statuses: tuple[str, ...] = ("active",),
 ) -> AccessScope:
-    return AccessScope(
+    return MemoryScope(
         user_id=user_id,
         include_private=include_private,
         allowed_statuses=statuses,

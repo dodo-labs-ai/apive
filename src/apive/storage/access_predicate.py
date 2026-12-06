@@ -37,7 +37,7 @@ from apive.models import (
     VIRTUAL_DOCUMENT_SOURCE_IDS,
     Visibility,
 )
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 
 __all__ = [
     "is_visible",
@@ -61,7 +61,7 @@ def _project_mode_keys(scope: AccessScope) -> tuple[str, ...]:
     return tuple(sorted(keys))
 
 
-def visible_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
+def visible_sql(scope: MemoryScope, alias: str) -> tuple[str, list[Any]]:
     """Return (sql_fragment, params) for the WHERE of a SQL query against memories.
 
     The fragment is parenthesized and parameter-bound. Always include the status
@@ -114,7 +114,7 @@ def visible_passage_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]
 
     A passage has the access of its Source: the workspace and private branches
     of ``visible_sql``, project narrowing included, and a Source the caller may
-    read. Passages have no lifecycle status, so ``allowed_statuses`` is not read.
+    read. Passages have no lifecycle status.
     """
     visibility, params = _visibility_sql(scope, alias)
     readable_source, readable_source_params = readable_source_sql(scope, "passage_source")
@@ -165,7 +165,7 @@ def _visibility_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
     return "(" + " OR ".join(branches) + ")", params
 
 
-def visible_entity_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]:
+def visible_entity_sql(scope: MemoryScope, alias: str) -> tuple[str, list[Any]]:
     """Return (sql_fragment, params) admitting an Entity row the caller may discover.
 
     Entity IDs are workspace-internal graph identities, not access authority,
@@ -215,7 +215,7 @@ def readable_source_sql(scope: AccessScope, alias: str) -> tuple[str, list[Any]]
 
 
 def visible_chroma_where(
-    scope: AccessScope,
+    scope: MemoryScope,
     memory_types: list[str] | None,
 ) -> Mapping[str, Any]:
     """Return a Chroma where dict equivalent to visible_sql at the access tier.
@@ -271,7 +271,7 @@ def _private_chroma_branch(scope: AccessScope) -> Mapping[str, Any]:
 
 def is_visible(
     row: Mapping[str, Any],
-    scope: AccessScope,
+    scope: MemoryScope,
     *,
     dangling_project_keys: Iterable[str] | None = None,
 ) -> bool:

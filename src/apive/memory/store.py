@@ -44,7 +44,7 @@ from apive.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID, allowed_search_statuses
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID, MemoryScope, allowed_search_statuses
 from apive.storage.adapters.protocols import KeywordSearch, RelationalStore, VectorStore
 from apive.source_activity import SourceActivityConflict, SourceActivityLease
 from apive.vector_index_errors import NoVectorIndex
@@ -61,7 +61,7 @@ LIFECYCLE_VECTOR_RETRY_MAX_SECONDS = 300.0
 LIFECYCLE_VECTOR_TARGET_STABILITY_ATTEMPTS = 3
 
 
-def _writer_access_scope(memory: Memory) -> AccessScope:
+def _writer_access_scope(memory: Memory) -> MemoryScope:
     """The dedup scope a writer of this memory must use.
 
     A private writer asks under its own user id; a workspace writer asks
@@ -70,14 +70,14 @@ def _writer_access_scope(memory: Memory) -> AccessScope:
     deduplicate_and_insert.
     """
     if memory.visibility == Visibility.PRIVATE.value:
-        return AccessScope(
+        return MemoryScope(
             user_id=memory.owner_user_id or LOCAL_DEV_USER_ID,
             include_private=True,
             allowed_statuses=(MemoryStatus.ACTIVE.value,),
             active_project=memory.project_key,
             scope_mode="project-first",
         )
-    return AccessScope(
+    return MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=False,
         allowed_statuses=(MemoryStatus.ACTIVE.value,),

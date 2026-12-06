@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from apive.retrieval.hits import memories_in_item_order
 from apive.storage.filters import MemoryTimeRange
-from apive.storage.adapters.context import AccessScope, allowed_search_statuses
+from apive.storage.adapters.context import AccessScope
 from apive.storage.database import Database
 
 if TYPE_CHECKING:
@@ -194,7 +194,6 @@ def _personalized_scope(
     return AccessScope(
         user_id=principal_user_id,
         include_private=True,
-        allowed_statuses=allowed_search_statuses(False),
         active_project=request.repo,
         scope_mode="project-first",
     )

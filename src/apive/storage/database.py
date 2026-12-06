@@ -305,7 +305,7 @@ from apive.source_artifacts import (
     SourceArtifactRevision,
     source_artifact_revision_from_metadata,
 )
-from apive.storage.adapters.context import AccessScope, allowed_search_statuses
+from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope, MemoryScope, allowed_search_statuses, memory_scope
 from apive.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,
@@ -394,15 +394,16 @@ def _legacy_agent_session_client(source_id: str) -> str:
     return suffix.rsplit("-", 1)[0]
 
 
-def _current_memory_relation_sql(scope) -> tuple[str, list[Any]]:
+def _current_memory_relation_sql(scope: AccessScope) -> tuple[str, list[Any]]:
     """FROM and WHERE for relations current for the caller, with the relation aliased ``r``.
 
     Both Memories are active and visible, both contents equal the judged
     contents, and no dismissal in force hides the label.
     """
 
-    low_visibility_sql, low_visibility_params = visible_sql(scope, "relation_low")
-    high_visibility_sql, high_visibility_params = visible_sql(scope, "relation_high")
+    active = memory_scope(scope, ACTIVE_ONLY)
+    low_visibility_sql, low_visibility_params = visible_sql(active, "relation_low")
+    high_visibility_sql, high_visibility_params = visible_sql(active, "relation_high")
     return (
         f"""FROM cross_document_relations r
             JOIN memories relation_low ON relation_low.id = r.memory_low_id
@@ -15478,7 +15479,7 @@ class Database:
     async def query_memory_admin_page(
         self,
         *,
-        scope,
+        scope: MemoryScope,
         filters: MemoryAdminListFilters,
         limit: int,
         offset: int,
@@ -15594,7 +15595,7 @@ class Database:
                 memories.append(self._row_to_memory(row))
         return MemoryAdminQueryPage(memories=memories, total=total)
 
-    async def count_memory_admin_projects(self, *, scope) -> dict[str, int]:
+    async def count_memory_admin_projects(self, *, scope: MemoryScope) -> dict[str, int]:
         predicate_sql, predicate_params = visible_sql(scope, "m")
         conditions = [predicate_sql, "m.project_key IS NOT NULL"]
         params: list[Any] = list(predicate_params)
@@ -16083,7 +16084,7 @@ class Database:
     async def list_memory_relations(
         self,
         memory_ids: Sequence[str],
-        scope,
+        scope: AccessScope,
     ) -> Mapping[str, tuple[CurrentMemoryRelation, ...]]:
         """Return the current relations of each Memory, most consequential label first."""
 
@@ -16136,7 +16137,7 @@ class Database:
 
     async def list_current_memory_relations(
         self,
-        scope,
+        scope: AccessScope,
         *,
         labels: Collection[MemoryRelationLabel] | None = None,
     ) -> tuple[CurrentMemoryRelation, ...]:
@@ -16287,7 +16288,7 @@ class Database:
     async def list_active_memory_relation_dismissals(
         self,
         memory_id: str,
-        scope,
+        scope: AccessScope,
         *,
         limit: int,
     ) -> tuple[MemoryRelationDismissal, ...]:
@@ -16297,8 +16298,9 @@ class Database:
         Memories are active and visible to the caller.
         """
 
-        low_visibility_sql, low_visibility_params = visible_sql(scope, "dismissed_low")
-        high_visibility_sql, high_visibility_params = visible_sql(scope, "dismissed_high")
+        active = memory_scope(scope, ACTIVE_ONLY)
+        low_visibility_sql, low_visibility_params = visible_sql(active, "dismissed_low")
+        high_visibility_sql, high_visibility_params = visible_sql(active, "dismissed_high")
         rows = await self.db.execute_fetchall(
             f"""SELECT d.* {_ACTIVE_RELATION_DISMISSAL_SQL}
                   AND ? IN (d.memory_low_id, d.memory_high_id)
@@ -16834,7 +16836,7 @@ class Database:
     async def list_entities(
         self,
         *,
-        scope,
+        scope: MemoryScope,
         search: str | None = None,
         limit: int = 100,
         offset: int = 0,
@@ -16865,7 +16867,7 @@ class Database:
             row = await cursor.fetchone()
             return _entity_from_row(dict(row)) if row else None
 
-    async def count_memories_for_entity(self, entity_id: int, *, scope) -> int:
+    async def count_memories_for_entity(self, entity_id: int, *, scope: MemoryScope) -> int:
         """Count the Memories linked to ``entity_id`` that are visible under ``scope``."""
         predicate_sql, predicate_params = visible_sql(scope, "m")
         async with self.db.execute(
@@ -22333,7 +22335,7 @@ class Database:
                 results.append(self._row_to_review(row))
         return results
 
-    async def filter_visible_ids(self, ids: Sequence[str], scope: AccessScope) -> set[str]:
+    async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]:
         """Return caller-visible ids through the canonical Memory predicate."""
         ordered_ids = tuple(dict.fromkeys(ids))
         visible: set[str] = set()

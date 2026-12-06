@@ -64,7 +64,7 @@ from apive.source_projection import (
     SourceUnitRevision,
 )
 from apive.storage.database import Database
-from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope, MemoryScope
 from apive.storage.adapters.protocols import (
     ActiveMemorySupportState,
     DEFAULT_ENTITY_LINK_LIMIT,
@@ -1158,7 +1158,7 @@ class SqliteRelationalStore:
             )
         raise NotImplementedError("promote_to_workspace is not yet implemented")
 
-    async def filter_visible_ids(self, ids: Sequence[str], scope: AccessScope) -> set[str]:
+    async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]:
         visible: set[str] = set()
         memory_ids = list(ids)
         if not memory_ids:
@@ -1225,7 +1225,7 @@ class SqliteRelationalStore:
         self,
         source_filter: MemorySourceFilter | None,
         time_range: MemoryTimeRange | None,
-        scope: AccessScope,
+        scope: MemoryScope,
         *,
         limit: int,
         offset: int,
@@ -1286,7 +1286,7 @@ class SqliteRelationalStore:
         self,
         source_filter: MemorySourceFilter,
         time_range: MemoryTimeRange,
-        scope: AccessScope,
+        scope: MemoryScope,
         *,
         memory_types: Sequence[str],
         listing_watermark: datetime,
@@ -1372,7 +1372,7 @@ class SqliteRelationalStore:
     async def graph_search(
         self,
         entity_ids: Sequence[int],
-        scope: AccessScope,
+        scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
         *,
@@ -1480,7 +1480,7 @@ class SqliteRelationalStore:
         self,
         query: str,
         *,
-        scope: AccessScope,
+        scope: MemoryScope,
         explicit_entities: Sequence[str] = (),
         source_filter: MemorySourceFilter | None = None,
         time_range: MemoryTimeRange | None = None,
@@ -1652,7 +1652,7 @@ class SqliteRelationalStore:
         terms: dict[str, str],
         *,
         channel: str,
-        scope: AccessScope,
+        scope: MemoryScope,
         source_filter: MemorySourceFilter | None,
         time_range: MemoryTimeRange | None,
         memory_types: Sequence[str] | None,
@@ -1753,7 +1753,7 @@ class SqliteRelationalStore:
         *,
         query_tokens: set[str],
         matched_text: str,
-        scope: AccessScope,
+        scope: MemoryScope,
         source_filter: MemorySourceFilter | None,
         time_range: MemoryTimeRange | None,
         memory_types: Sequence[str] | None,

@@ -24,7 +24,7 @@ from apive.models import (
 )
 from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from apive.storage.database import Database
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import RelationalStore
 from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
 from apive.storage.admin_memory import MemoryAdminListFilters
@@ -377,7 +377,7 @@ async def test_sqlite_relation_work_selects_failures_another_release_recorded(db
         )
 
 def _scope(statuses=("active",)) -> AccessScope:
-    return AccessScope(
+    return MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=False,
         allowed_statuses=statuses,
@@ -1650,7 +1650,7 @@ async def test_admin_project_counts_match_the_project_filtered_list_totals(db):
     await add("m-pay-muted", "PAY", source="src-disabled")
     await add("m-shared", "SHARED")
     await db.set_source_subscription("src-disabled", LOCAL_DEV_USER_ID, False)
-    scope = AccessScope(
+    scope = MemoryScope(
         user_id=LOCAL_DEV_USER_ID,
         include_private=True,
         allowed_statuses=("active",),

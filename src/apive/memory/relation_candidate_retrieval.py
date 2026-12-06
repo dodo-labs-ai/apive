@@ -25,7 +25,7 @@ from apive.memory.relation_discovery_contract import resolve_relation_discovery_
 from apive.models import Memory, MemoryStatus, Visibility
 from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.retrieval.query_plan import sanitize_fts_query
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID, MemoryScope
 from apive.storage.adapters.protocols import KeywordSearch, RelationalStore, VectorStore
 
 
@@ -414,9 +414,9 @@ def _bounded_any_term_fts_query(content: str, *, max_terms: int) -> str:
     return " OR ".join(unique_terms)
 
 
-def _candidate_scope(challenger: Memory, *, actor_user_id: str | None) -> AccessScope:
+def _candidate_scope(challenger: Memory, *, actor_user_id: str | None) -> MemoryScope:
     private = challenger.visibility == Visibility.PRIVATE.value
-    return AccessScope(
+    return MemoryScope(
         user_id=resolve_relation_discovery_actor_user_id(
             visibility=challenger.visibility,
             owner_user_id=challenger.owner_user_id,
