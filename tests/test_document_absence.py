@@ -787,6 +787,28 @@ async def test_without_a_derivation_consumer_a_sync_commits_each_revision_with_i
     assert await _rows(workspace.db, "SELECT COUNT(*) FROM memories") == [(0,)]
     assert await _rows(workspace.db, "SELECT COUNT(*) FROM source_derivation_attempts") == [(0,)]
 
+    # An edited issue commits its new revision, whose passages replace the old ones.
+    unit_id = await workspace.unit_id("jira-0")
+    before = await workspace.db.get_current_source_unit_revision(unit_id)
+    old_passages = await _rows(workspace.db, "SELECT id FROM source_passages WHERE source_unit_id = ?", unit_id)
+    project.edited.add(0)
+    project.move_on(existing={0, 1}, changed={0})
+
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    after = await workspace.db.get_current_source_unit_revision(unit_id)
+    assert after.id != before.id
+    passages = await _rows(
+        workspace.db, "SELECT observation_revision_id FROM source_passages WHERE source_unit_id = ?", unit_id
+    )
+    assert passages
+    assert set(await _rows(workspace.db, "SELECT id FROM source_passages WHERE source_unit_id = ?", unit_id)) != set(
+        old_passages
+    )
+    current_observations = await workspace.db.get_current_source_observation_revisions(unit_id)
+    assert {row[0] for row in passages} <= {revision.id for revision in current_observations.values()}
+
 
 @pytest.mark.asyncio
 async def test_without_a_derivation_consumer_a_removed_issue_takes_its_document_and_passages(
@@ -796,6 +818,9 @@ async def test_without_a_derivation_consumer_a_removed_issue_takes_its_document_
     project = JiraProject(existing={0, 1})
     assert (await workspace.sync(project)).last_sync_status == "success"
     removed_unit = await workspace.unit_id("jira-1")
+    assert await _rows(
+        workspace.db, "SELECT COUNT(*) FROM source_passages WHERE source_unit_id = ?", removed_unit
+    ) != [(0,)]
 
     project.move_on(existing={0})
     state = await workspace.sync(project)

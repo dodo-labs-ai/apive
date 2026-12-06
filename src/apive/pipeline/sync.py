@@ -9,8 +9,8 @@ What a deployment derives from each projected revision belongs to its
 :class:`~apive.pipeline.derivation.DerivationConsumer`; without one, the
 projection alone commits the revision.
 
-Concurrency is managed via an asyncio.Semaphore (for LLM/embedding calls)
-and an asyncio.Lock (for SQLite writes). Each content item is processed
+Concurrency is bounded per Source and by the process-wide document lifecycle
+admission, and an asyncio.Lock serializes SQLite writes. Each content item is processed
 independently with retry logic and per-item error isolation.
 """
 
@@ -514,9 +514,6 @@ def summarize_failed_documents(docs_failed: int, failed_docs: list[FailedDoc]) -
         return " ".join(parts)
 
     return f"{_plural(docs_failed, 'document')} could not be synced. Review the failed document details."
-
-
-_MAX_RETAINED_DOCUMENT_ERROR_CHARS = 512
 
 
 def _fail_deferred_commits_nothing_can_unblock(
@@ -1580,7 +1577,7 @@ class GeneSyncOrchestrator:
                 settled_doc_ids.update(removed_doc_ids)
                 if deleted_count > 0:
                     logger.info(
-                        "Soft-deleted memories from %d removed documents",
+                        "Reconciled %d removed documents",
                         deleted_count,
                     )
             else:
@@ -2967,10 +2964,11 @@ class GeneSyncOrchestrator:
     ) -> tuple[int, list[RunItemFailure], set[str]]:
         """Remove the held Documents this run proved removable.
 
-        For each document, persist an explicit Source Unit tombstone carrying
-        its removal reason, commit the Unit's complete lifecycle Plan, and then
-        remove document storage unless other document support remains. The
-        deletion context records the reason and the evidence that allowed it.
+        For each document, build an explicit Source Unit tombstone carrying its
+        removal reason, let the derivation consumer apply it, when there is
+        one, record the tombstone, and then remove document storage unless the
+        consumer still needs the Document. The deletion context records the
+        reason and the evidence that allowed it.
 
         Returns the count, failures, and Source Units whose tombstones committed.
         """
