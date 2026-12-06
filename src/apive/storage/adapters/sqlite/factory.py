@@ -12,7 +12,7 @@ from apive.storage.adapters.sqlite.relational import SqliteRelationalStore
 from apive.storage.adapters.sqlite.vector import SqliteVectorStore
 
 if TYPE_CHECKING:
-    from apive.memory.audit import MemoryAuditLogger
+    from apive.storage.memory_records.audit import MemoryAuditLogger
 
 __all__ = ["SqliteAdapters", "build_sqlite_adapters"]
 

@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
+from apive.storage.memory_records.evidence import (
+    EvidencePartKind,
+    MemoryEvidenceItemProjection,
+    MemoryEvidenceUnitProjection,
+)
 from apive.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
 from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE
 

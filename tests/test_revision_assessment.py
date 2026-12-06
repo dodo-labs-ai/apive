@@ -7,7 +7,7 @@ import pytest
 
 from apive.llm.structured import ChangeImpactWireResponse
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.models import Memory, content_hash
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive.pipeline.projection_fragments import SupportRevalidationLimitation

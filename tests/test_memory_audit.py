@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from apive.memory.audit import MemoryAuditEvent, MemoryAuditLogger
+from apive.storage.memory_records.audit import MemoryAuditEvent, MemoryAuditLogger
 from apive.memory.store import MemoryStore
 from apive.models import Memory, content_hash
 from apive.storage.database import Database

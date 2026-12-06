@@ -69,7 +69,7 @@ from apive.pipeline.source_projection_adapters import (
     DEFAULT_SOURCE_PROJECTION_ADAPTER,
     project_source_unit_tombstone,
 )
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     AUTHORITATIVE_SOURCE_UNIT_REMOVAL_REASON,
     ReconciliationScope,
 )

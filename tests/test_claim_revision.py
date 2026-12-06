@@ -415,7 +415,7 @@ async def test_only_a_revision_otherwise_certain_is_verified(relation, direction
 def _refinement_ledger(*memory_ids):
     from apive.pipeline.reconciler import RelationLine
     from apive.pipeline.support_relation_coordinator import RelationLedgerEntry, RevisionCompositionProof
-    from apive.memory.evidence import RelationDirection
+    from apive.storage.memory_records.evidence import RelationDirection
     from apive.memory.relation_classifier import SameUnitRelationType
 
     return RelationLine(

@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 import pytest_asyncio
 
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     AuthorityCase,
     CandidateBucket,
     CandidateMemory,

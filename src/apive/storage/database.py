@@ -105,7 +105,7 @@ from apive.models import (
 )
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
     ActiveSupportEvidence,
     AuthorityCase,
@@ -138,7 +138,7 @@ from apive.memory.evidence import (
     validate_persisted_evidence_relation,
     validate_evidence_references,
 )
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     RetainedSupportEdge,
     contested_supports_from_staged_evidence,
     LifecycleMutationType,
@@ -160,8 +160,8 @@ from apive.memory.lifecycle_plan import (
     plan_skips_support_revalidation,
     skipped_supports_by_memory_from_plan_payload,
 )
-from apive.memory.origin import references_source_row
-from apive.memory.memory_relation import (
+from apive.storage.memory_records.origin import references_source_row
+from apive.storage.memory_records.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
     RELATION_READ_ORDER,
     MemoryRelationDecider,
@@ -174,19 +174,19 @@ from apive.memory.memory_relation import (
     pair_key,
     source_evidence_time,
 )
-from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from apive.memory.cross_source_review_conversion import (
+from apive.storage.memory_records.cross_source_review import (
     CONVERSION_APPLIED_EVENT,
     CONVERSION_RERUN_REASON,
-    CONVERTED_REVIEWS_DELETED_EVENT,
-    DISMISSED_REVIEW_LABELS,
     ConversionCount,
+    CONVERTED_REVIEWS_DELETED_EVENT,
     ConvertedReviewDecision,
+    CROSS_SOURCE_CONFLICT_REVIEW_KIND,
     CrossSourceReviewConversionConflict,
     CrossSourceReviewConversionPlan,
     CrossSourceReviewConversionReceipt,
+    DISMISSED_REVIEW_LABELS,
 )
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RELATION_DISCOVERY_ERROR_MAX_CHARS,
     RELATION_DISCOVERY_LEASE_EXPIRED,
     RELATION_DISCOVERY_LEASE_EXPIRED_ERROR,
@@ -199,7 +199,7 @@ from apive.memory.relation_discovery_contract import (
     rerunnable_relation_discovery_work_sql,
     resolve_relation_discovery_actor_user_id,
 )
-from apive.memory.audit import AuditFailureCount, MemoryAuditEvent
+from apive.storage.memory_records.audit import AuditFailureCount, MemoryAuditEvent
 from apive.evals.agent_evaluation import (
     AgentAssessment,
     AgentAssessmentQuery,
@@ -241,8 +241,8 @@ from apive.evals.offline_evaluation import (
     external_annotation_task_to_payload,
     validate_external_annotation_task_transition,
 )
-from apive.memory.lifecycle import normalize_memory_status
-from apive.memory.review_decision import ReviewVectorTask
+from apive.storage.memory_records.lifecycle import normalize_memory_status
+from apive.storage.memory_records.review_decision import ReviewVectorTask
 from apive.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
@@ -305,7 +305,13 @@ from apive.source_artifacts import (
     SourceArtifactRevision,
     source_artifact_revision_from_metadata,
 )
-from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope, MemoryScope, allowed_search_statuses, memory_scope
+from apive.storage.adapters.context import (
+    ACTIVE_ONLY,
+    AccessScope,
+    MemoryScope,
+    allowed_search_statuses,
+    memory_scope,
+)
 from apive.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,
@@ -10005,7 +10011,10 @@ class Database:
         interpretation_available = text_view is None or (
             text_view.version == 1 and representation_contract_for_profile(pinned_profile) is not None)
         if text_view is not None and interpretation_available:
-            from apive.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
+            from apive.source_structure.evidence_fragments import (
+                build_revision_fragment_index,
+                verify_text_evidence_view,
+            )
 
             revision = SourceObservationRevision(
                 id=anchor.observation_revision_id, observation_id=anchor.observation_id,

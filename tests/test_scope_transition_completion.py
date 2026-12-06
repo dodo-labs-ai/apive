@@ -17,7 +17,10 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.memory.engine import MemoryEngine
-from apive.memory.lifecycle_plan import ProjectedLifecycleBlocker, ProjectedLifecycleDeferredError
+from apive.storage.memory_records.lifecycle_plan import (
+    ProjectedLifecycleBlocker,
+    ProjectedLifecycleDeferredError,
+)
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
 from apive import runtime
 from apive.genes.jira_gene import JiraQueryRejected

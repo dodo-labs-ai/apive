@@ -12,14 +12,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.memory.audit import AuditContext, MemoryAuditLogger
-from apive.memory.lifecycle_plan import LifecycleReviewStatus
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
+from apive.storage.memory_records.lifecycle_plan import LifecycleReviewStatus
 from apive.memory.lifecycle_planner import lifecycle_memory_version
-from apive.memory.review_decision import (
+from apive.storage.memory_records.review_decision import (
     lifecycle_review_decision_fingerprint,
     memory_review_decision_fingerprint,
 )
-from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.storage.memory_records.cross_source_review import CROSS_SOURCE_CONFLICT_REVIEW_KIND
 from apive.memory.review_service import (
     ResolvedReview,
     ReviewAlreadyResolved,

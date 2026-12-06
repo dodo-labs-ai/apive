@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     AccessContext,
     AuthorityCase,
     CandidateBucket,
@@ -20,7 +20,6 @@ from apive.memory.evidence import (
     RelationDecision,
     RelationType,
     build_candidate_universe,
-    build_mandatory_candidate_bucket_results,
     is_mandatory_candidate_bucket,
     relation_run_id_for,
     validate_evidence_references,
@@ -442,72 +441,3 @@ def test_candidate_universe_deduplicates_by_first_bucket_rank() -> None:
     assert universe.candidates[0].bucket is CandidateBucket.SAME_DOC_LINEAGE
     assert universe.candidates[0].bucket_rank == 1
     assert universe.candidates[0].score is None
-
-
-@pytest.mark.asyncio
-async def test_mandatory_candidate_bucket_loader_uses_complete_seed_order() -> None:
-    class Store:
-        async def get_candidate_memories_by_source_anchor(self, *, source_id: str, source_anchor: str):
-            assert (source_id, source_anchor) == ("src-1", "anchor-1")
-            return [_candidate(memory_id="mem-anchor", source_anchor=source_anchor)]
-
-        async def get_candidate_memories_by_source_doc(self, *, doc_id: str, support_kind: str | None = None):
-            assert (doc_id, support_kind) == ("doc-1", None)
-            return [_candidate(memory_id="mem-anchor"), _candidate(memory_id="mem-doc")]
-
-        async def get_candidate_memories_by_existing_relation_graph(self, *, evidence_unit_id: str):
-            assert evidence_unit_id == "eu-1"
-            return [_candidate(memory_id="mem-existing")]
-
-    buckets = await build_mandatory_candidate_bucket_results(
-        store=Store(),
-        unit=_unit(),
-        access_context=_access(),
-    )
-    universe = build_candidate_universe(
-        relation_run_id="rel-run-1",
-        evidence_unit_id="eu-1",
-        bucket_results=buckets,
-    )
-
-    assert [bucket.bucket for bucket in buckets] == [
-        CandidateBucket.EXACT_SOURCE_ANCHOR,
-        CandidateBucket.SAME_DOC_LINEAGE,
-        CandidateBucket.EXISTING_RELATION_GRAPH,
-    ]
-    assert all(bucket.complete for bucket in buckets)
-    assert [candidate.memory_id for candidate in universe.candidates] == [
-        "mem-anchor",
-        "mem-doc",
-        "mem-existing",
-    ]
-    assert universe.mandatory_candidate_count == 3
-
-
-@pytest.mark.asyncio
-async def test_mandatory_candidate_bucket_loader_filters_cross_scope_candidates() -> None:
-    class Store:
-        async def get_candidate_memories_by_source_anchor(self, *, source_id: str, source_anchor: str):
-            return [
-                _candidate(memory_id="mem-visible"),
-                _candidate(memory_id="mem-unsubscribed", source_id="src-other"),
-                _candidate(
-                    memory_id="mem-private-other",
-                    visibility="private",
-                    owner_user_id="someone.else@example.com",
-                ),
-            ]
-
-        async def get_candidate_memories_by_source_doc(self, *, doc_id: str, support_kind: str | None = None):
-            return []
-
-        async def get_candidate_memories_by_existing_relation_graph(self, *, evidence_unit_id: str):
-            return []
-
-    buckets = await build_mandatory_candidate_bucket_results(
-        store=Store(),
-        unit=_unit(),
-        access_context=_access(source_subscriptions=("src-1",)),
-    )
-
-    assert [candidate.memory_id for candidate in buckets[0].candidates] == ["mem-visible"]

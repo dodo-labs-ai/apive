@@ -12,8 +12,8 @@ from hashlib import sha256
 from typing import Any, Awaitable, Callable, Sequence
 
 from apive.llm.embedding import EmbeddingIndexMismatch, EmbeddingRuntime, embed_documents_for_index
-from apive.memory.audit import AuditContext, MemoryAuditLogger
-from apive.memory.evidence import (
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
+from apive.storage.memory_records.evidence import (
     AuthorityCase,
     CandidateBucket,
     EvidenceContentProvenance,
@@ -30,7 +30,7 @@ from apive.memory.evidence import (
 )
 from apive.memory.index_payloads import memory_embedding_text
 from apive.retrieval.vector_metadata import embedding_text_hash
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     LifecycleVectorDeliveryResult,
     LifecycleVectorDeliveryState,
     LifecycleVectorOperation,
@@ -44,7 +44,12 @@ from apive.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID, MemoryScope, allowed_search_statuses
+from apive.storage.adapters.context import (
+    AccessScope,
+    LOCAL_DEV_USER_ID,
+    MemoryScope,
+    allowed_search_statuses,
+)
 from apive.storage.adapters.protocols import KeywordSearch, RelationalStore, VectorStore
 from apive.source_activity import SourceActivityConflict, SourceActivityLease
 from apive.vector_index_errors import NoVectorIndex

@@ -9,9 +9,9 @@ from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationClassification,
     MemoryRelationJudgment,
-    MemoryRelationLabel,
 )
-from apive.memory.evidence import (
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
+from apive.storage.memory_records.evidence import (
     CandidateMemory,
     EvidenceContentProvenance,
     EvidenceUnit,
@@ -29,7 +29,7 @@ from apive.memory.relation_discovery import (
     RelationDiscovery,
     RelationDiscoveryBudget,
 )
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryRequest,
     RelationDiscoveryWork,
     RelationDiscoveryWorkState,
@@ -54,8 +54,18 @@ from apive.storage.adapters.protocols import (
 )
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
-from tests.coordination_fixture import DOC_ID, FIRST_REVISION_AT, JIRA_DOCUMENT, SOURCE_ID, ScriptedClient, coordination_engine
-from tests.relation_evidence_fixture import primary_evidence_unit_fixture, primary_observation_revision_fixture
+from tests.coordination_fixture import (
+    DOC_ID,
+    FIRST_REVISION_AT,
+    JIRA_DOCUMENT,
+    SOURCE_ID,
+    ScriptedClient,
+    coordination_engine,
+)
+from tests.relation_evidence_fixture import (
+    primary_evidence_unit_fixture,
+    primary_observation_revision_fixture,
+)
 from tests.test_projected_lifecycle_integration import _selected, _set_fixture_source_type
 from tests.test_projected_lifecycle_integration import db as db
 

@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Any
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence, ResolvedEvidenceSelection
+from apive.storage.memory_records.evidence import ActiveSupportEvidence, ResolvedEvidenceSelection
 from apive.models import Memory
 from apive.source_structure.evidence_fragments import EvidenceFragment
 from apive.pipeline.projection_fragments import (

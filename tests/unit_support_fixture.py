@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     ActiveSupportEvidence,
     EvidencePartKind,
     EvidenceReference,

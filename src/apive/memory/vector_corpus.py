@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from apive.memory.lifecycle_plan import LifecycleVectorOperation
+from apive.storage.memory_records.lifecycle_plan import LifecycleVectorOperation
 from apive.models import Memory
 from apive.memory.store import canonical_memory_embedding_text, memory_vector_projection
 from apive.retrieval.vector_indexes import VectorItem

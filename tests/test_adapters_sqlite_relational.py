@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.memory.health import MemoryIndexHealthChecker
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RELATION_DISCOVERY_LEASE_EXPIRED,
     RELATION_DISCOVERY_LEASE_EXPIRED_ERROR,
     RelationDiscoveryRequest,
@@ -1817,7 +1817,7 @@ async def test_add_memory_source_links_provenance(db):
 
 @pytest.mark.asyncio
 async def test_relation_work_migration_backfills_codes_and_classifier_versions(db: Database) -> None:
-    from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+    from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
 
     await _enqueue_relation_work(db)
     await db.upsert_evidence_unit(

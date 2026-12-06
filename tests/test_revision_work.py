@@ -530,7 +530,7 @@ async def test_witness_union_is_monotonic_and_rehydrated():
 
 @pytest.mark.asyncio
 async def test_carried_record_witnesses_keep_field_interpretation_across_requests():
-    from apive.memory.evidence import ActiveSupportEvidence
+    from apive.storage.memory_records.evidence import ActiveSupportEvidence
     from apive.source_adapters.jira import CANONICAL_RECORD_SCHEMAS
     from apive.source_representation import representation_profile_for_observation_contract
 
@@ -811,7 +811,7 @@ async def test_matched_prior_evidence_is_a_selectable_candidate_not_a_required_p
 
 @pytest.mark.asyncio
 async def test_jira_partial_projection_missing_comment_is_unresolved_without_a_call():
-    from apive.memory.evidence import ActiveSupportEvidence
+    from apive.storage.memory_records.evidence import ActiveSupportEvidence
     from tests.test_source_projection_adapters import _inputs, _item, _jira_payload, project_source_item
 
     jira_item = _item(item_id="jira-PAY-12", extra={"issue_key": "PAY-12"})

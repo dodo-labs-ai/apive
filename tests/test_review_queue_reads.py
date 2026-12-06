@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.memory.lifecycle_plan import LifecycleReviewStatus
+from apive.storage.memory_records.lifecycle_plan import LifecycleReviewStatus
 from apive.models import (
     Memory,
     MemoryReview,

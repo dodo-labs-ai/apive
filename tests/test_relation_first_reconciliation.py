@@ -19,7 +19,7 @@ import pytest
 
 from apive.llm.structured import StructuredLlmError
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     EvidencePartKind,
     RelationDirection,
     ResolvedEvidencePart,

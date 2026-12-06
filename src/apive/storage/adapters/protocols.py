@@ -25,7 +25,7 @@ from apive.models import (
     Project,
     SourceUnitInput,
 )
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     ActiveSupportEvidence,
     CandidateMemory,
     EvidenceReference,
@@ -35,18 +35,18 @@ from apive.memory.evidence import (
     MemoryUnitSupportAssertion,
     RelationOutcomeBundle,
 )
-from apive.memory.memory_relation import MemoryRelationOutcome, CurrentMemoryRelation
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.memory_relation import MemoryRelationOutcome, CurrentMemoryRelation
+from apive.storage.memory_records.lifecycle_plan import (
     LifecyclePlan,
     LifecycleReview,
     LifecycleReviewStatus,
     LifecycleVectorTask,
 )
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWork,
     RelationDiscoveryWorkSelection,
 )
-from apive.memory.review_decision import ReviewVectorTask
+from apive.storage.memory_records.review_decision import ReviewVectorTask
 from apive.source_item_failures import SourceItemFailure
 from apive.source_projection import (
     ProjectionScopeTransition,

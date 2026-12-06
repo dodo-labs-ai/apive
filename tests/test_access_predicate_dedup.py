@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from apive.memory.audit import MemoryAuditLogger
+from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.memory.store import MemoryStore
 from apive.models import (
     Memory,

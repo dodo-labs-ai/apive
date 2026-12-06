@@ -17,10 +17,10 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Protocol
 
-from apive.memory.memory_relation import MemoryRelationLabel
+from apive.storage.memory_records.cross_source_review import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
 from apive.models import Memory, MemoryReview, ReviewStatus
 
-CROSS_SOURCE_CONFLICT_REVIEW_KIND = "cross_source_conflict"
 _PAGE_SIZE = 100
 
 # A person's decision on a Cross-Source Conflict Review, as a relation label.

@@ -7,32 +7,35 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
+from apive.memory.memory_relation import (
+    load_relation_subjects,
+    MEMORY_RELATION_CLASSIFIER_PROMPT,
+    memory_relation_classifier_prompt,
+    MEMORY_RELATION_CLASSIFIER_QUESTION,
+    MEMORY_RELATION_CLASSIFIER_RULES,
+    MEMORY_RELATION_CLASSIFIER_VERSION,
+    MEMORY_RELATION_INPUT_VERSIONS,
+    MemoryRelationJudgment,
+    MemoryRelationPair,
+    relation_outcome_from_judgments,
+    relation_record_from_judgment,
+    RelationSubject,
+    StructuredMemoryRelationClassifier,
+)
 from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     RelationCandidateDecision,
     RelationCandidateResponse,
     StructuredLlmError,
 )
-from apive.memory.memory_relation import (
-    MEMORY_RELATION_CLASSIFIER_VERSION,
-    MEMORY_RELATION_INPUT_VERSIONS,
-    MEMORY_RELATION_CLASSIFIER_PROMPT,
-    MEMORY_RELATION_CLASSIFIER_QUESTION,
-    MEMORY_RELATION_CLASSIFIER_RULES,
-    MemoryRelationJudgment,
+from apive.storage.memory_records.memory_relation import (
     MemoryRelationLabel,
     MemoryRelationOutcome,
-    MemoryRelationPair,
-    MemoryRelationRecord,
-    RelationSubject,
-    StructuredMemoryRelationClassifier,
-    memory_relation_classifier_prompt,
-    load_relation_subjects,
     newest_evidence_unit_id,
     pair_key,
 )
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind
+from apive.storage.memory_records.evidence import EvidencePartKind
 from apive.memory.relation_classifier import MemoryPairClassificationError
 from apive.models import Memory, content_hash
 from apive.source_structure.evidence_fragments import DEFAULT_MAX_PRESENTATION_CHARS
@@ -395,7 +398,7 @@ def test_a_judgment_is_recorded_with_the_label_its_evidence_times_allow(
 
     assert judgment.recorded_label is recorded
     if recorded is not MemoryRelationLabel.NONE:
-        record = MemoryRelationRecord.from_judgment(
+        record = relation_record_from_judgment(
             judgment, relation_run_id="run-1", discovery_work_id="work-1"
         )
         assert record.label is recorded
@@ -409,13 +412,13 @@ def test_record_orders_the_pair_and_binds_both_contents() -> None:
         label=MemoryRelationLabel.CONTRADICTS,
     )
 
-    record = MemoryRelationRecord.from_judgment(judgment, relation_run_id="run-1", discovery_work_id="work-1")
+    record = relation_record_from_judgment(judgment, relation_run_id="run-1", discovery_work_id="work-1")
 
     assert (record.memory_low_id, record.memory_high_id) == ("mem-a", "mem-z")
     assert (record.low_content_hash, record.high_content_hash) == (candidate.content_hash, challenger.content_hash)
     assert pair_key("mem-z", "mem-a") == ("mem-a", "mem-z")
     with pytest.raises(ValueError):
-        MemoryRelationRecord.from_judgment(
+        relation_record_from_judgment(
             MemoryRelationJudgment(pair=judgment.pair, label=MemoryRelationLabel.NONE),
             relation_run_id="run-1",
             discovery_work_id="work-1",
@@ -436,7 +439,7 @@ def test_outcome_binds_every_judged_pair_to_the_contents_it_was_judged_on() -> N
         ),
     )
 
-    outcome = MemoryRelationOutcome.from_judgments(
+    outcome = relation_outcome_from_judgments(
         challenger, judgments, relation_run_id="run-1", discovery_work_id="work-1"
     )
 

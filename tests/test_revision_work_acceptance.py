@@ -159,7 +159,7 @@ class UnaffectedClient(Client):
 ])
 async def test_completed_assessments_cannot_commit_after_concurrent_state_change(tmp_path, drift, client_type):
     """Support Assessment and Change Impact receipts pass the commit gate only without concurrent change."""
-    from apive.memory.lifecycle_plan import (
+    from apive.storage.memory_records.lifecycle_plan import (
         LifecyclePlan,
         ReconciliationScope,
         CoverageProof,

@@ -19,11 +19,9 @@ from apive.evals.offline_evaluation import (
     relation_label_metrics,
 )
 from apive.llm.structured import RelationCandidateResponse
-from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from apive.memory.memory_relation import (
-    MEMORY_RELATION_CLASSIFIER_VERSION,
-    MemoryRelationLabel,
-)
+from apive.storage.memory_records.cross_source_review import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.memory.memory_relation import MEMORY_RELATION_CLASSIFIER_VERSION
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
 from apive.models import Memory, MemoryReview, content_hash
 from apive.storage.database import Database
 from tests.llm_fixture import FIXTURE_MODEL, fixture_budget

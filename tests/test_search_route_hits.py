@@ -17,7 +17,7 @@ import pytest
 
 from apive.config import AppConfig, RetrievalConfig
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
 from apive.models import DocumentRecord, Memory, MemorySource, content_hash
 from apive.retrieval.passage_ranking import PassageRanking
 from apive.search_assembly import assemble_search_engine

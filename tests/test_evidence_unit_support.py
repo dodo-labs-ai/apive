@@ -14,7 +14,7 @@ import pytest
 import pytest_asyncio
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
@@ -23,7 +23,7 @@ from apive.memory.evidence import (
     evidence_unit_id_v2,
     evidence_unit_revision_lineage_is_valid,
 )
-from apive.memory.lifecycle_plan import ReconciliationScope
+from apive.storage.memory_records.lifecycle_plan import ReconciliationScope
 from apive.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
 from apive.models import (
     ContentItem,

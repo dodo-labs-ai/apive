@@ -48,7 +48,7 @@ from apive.evals.source_unit_derivation_cases import (
     DerivationCaseStore,
     find_case_document,
 )
-from apive.memory.evidence import ActiveSupportEvidence, EvidenceReference
+from apive.storage.memory_records.evidence import ActiveSupportEvidence, EvidenceReference
 from apive.models import Memory, content_hash
 from apive.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, SUPPORT_ASSESSMENT_CONTRACT
 from apive.pipeline.support_reading import SupportRoute, plan_support_revision

@@ -390,7 +390,7 @@ def test_admin_app_lifespan_owns_database_and_sync_service(tmp_path):
 async def test_health_reports_recent_audit_failures_as_warning(db, tmp_path):
     from datetime import datetime, timezone
 
-    from apive.memory.audit import MemoryAuditEvent
+    from apive.storage.memory_records.audit import MemoryAuditEvent
     from apive.server.admin_api import create_admin_app
 
     await db.insert_memory_audit_event(
@@ -421,7 +421,7 @@ async def test_health_reports_recent_audit_failures_as_warning(db, tmp_path):
 async def test_health_ignores_old_audit_failures(db, tmp_path):
     from datetime import datetime, timedelta, timezone
 
-    from apive.memory.audit import MemoryAuditEvent
+    from apive.storage.memory_records.audit import MemoryAuditEvent
     from apive.server.admin_api import create_admin_app
 
     await db.insert_memory_audit_event(

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from apive.config import AppConfig
-from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
 from apive.memory.lifecycle_service import MemoryLifecycleService
 from apive.memory.store import MemoryStore
 from apive.models import (

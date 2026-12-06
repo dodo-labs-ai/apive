@@ -93,25 +93,27 @@ from apive.genes.toolkit.config import (
 )
 from apive.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET, GitHubTreeBudgetExceeded
 from apive.github_repo_utils import github_extension_allowed, github_include_extensions
-from apive.memory.audit import AuditContext
-from apive.memory.memory_relation import (
+from apive.storage.memory_records.audit import AuditContext
+from apive.storage.memory_records.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
     MemoryRelationLabel,
     RelationDismissalConflict,
 )
 from apive.memory.cross_source_conflict_reviews import ReviewLabelOverrideError
 from apive.memory.cross_source_review_conversion import (
-    CrossSourceReviewConversionConflict,
-    CrossSourceReviewConversionReceipt,
     apply_conversion,
     build_conversion_plan,
     delete_converted_reviews,
+)
+from apive.storage.memory_records.cross_source_review import (
+    CrossSourceReviewConversionConflict,
+    CrossSourceReviewConversionReceipt,
 )
 from apive.memory.relation_discovery import (
     DEFAULT_RELATION_DISCOVERY_BUDGET,
     rerun_relation_discovery_failed_by_another_release,
 )
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWork,
     RelationDiscoveryWorkSelection,
     RelationDiscoveryWorkState,
@@ -123,8 +125,8 @@ from apive.memory.memory_relation_reader import (
     read_memory_relations,
     relation_notice,
 )
-from apive.memory.lifecycle import normalize_memory_status
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle import normalize_memory_status
+from apive.storage.memory_records.lifecycle_plan import (
     LifecycleMutationType,
     LifecyclePlan,
     LifecycleReview,
@@ -151,7 +153,7 @@ from apive.memory.review_presentation import (
     present_lifecycle_review,
     present_memory_review,
 )
-from apive.memory.review_decision import (
+from apive.storage.memory_records.review_decision import (
     lifecycle_review_decision_fingerprint,
     memory_review_decision_fingerprint,
 )
@@ -5027,7 +5029,7 @@ async def _build_memory_store(
 ) -> MemoryStore:
     """Build a request-scoped memory store that embeds with the active embedding model."""
 
-    from apive.memory.audit import MemoryAuditLogger
+    from apive.storage.memory_records.audit import MemoryAuditLogger
     from apive.runtime import build_active_embedding_runtime
 
     provider = runtime_provider or DefaultRuntimeProvider()
@@ -5054,7 +5056,7 @@ async def _build_project_adapters(
     one the runtime provider hands the memory store, so the delete handler
     can update both sides in lockstep.
     """
-    from apive.memory.audit import AuditContext, MemoryAuditLogger
+    from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 
     provider = runtime_provider or DefaultRuntimeProvider()
     return provider.build_adapters(
@@ -5668,7 +5670,7 @@ def create_admin_app(
     )
 
     async def get_search_engine(request: Request, db: Database, config: AppConfig):
-        from apive.memory.audit import AuditContext, MemoryAuditLogger
+        from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 
         state = request.app.state
         engine = getattr(state, "memory_search_engine", None)

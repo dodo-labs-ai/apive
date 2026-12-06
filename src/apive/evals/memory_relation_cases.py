@@ -36,12 +36,12 @@ from apive.evals.offline_evaluation import (
 from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationJudgment,
-    MemoryRelationLabel,
     MemoryRelationPair,
     RelationSubject,
     RelationSubjectReader,
     RelationSubjectStore,
 )
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
 from apive.memory.cross_source_conflict_reviews import (
     REVIEW_DECISION_LABELS,
     CrossSourceConflictReviewStore,
@@ -49,7 +49,7 @@ from apive.memory.cross_source_conflict_reviews import (
     list_cross_source_conflict_reviews,
     review_memories_unchanged,
 )
-from apive.memory.evidence import MemoryEvidenceUnitProjection
+from apive.storage.memory_records.evidence import MemoryEvidenceUnitProjection
 from apive.models import Memory, MemoryReview, MemoryStatus, ReviewStatus, Visibility
 from apive.source_access import SourceAccessPolicy, SourceAccessState
 

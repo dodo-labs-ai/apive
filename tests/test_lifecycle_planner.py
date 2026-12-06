@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     LifecycleMutation,
     LifecycleMutationType,
     ReconciliationScope,
@@ -14,7 +14,7 @@ from apive.memory.lifecycle_planner import (
     build_lifecycle_plan,
 )
 from apive.memory.lifecycle_review import build_lifecycle_review_approval_plan
-from apive.memory.relation_discovery_contract import relation_discovery_request_id
+from apive.storage.memory_records.relation_discovery_contract import relation_discovery_request_id
 from apive.models import Memory, RawMemory, ReconcileAction, ReconcileOperation, content_hash
 from tests.lifecycle_review_fixture import held_for_review
 

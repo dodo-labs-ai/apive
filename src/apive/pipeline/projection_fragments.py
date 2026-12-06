@@ -18,7 +18,11 @@ from typing import Mapping
 
 from apive.derivation_work import payload_hash
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
+from apive.storage.memory_records.evidence import (
+    EvidencePartKind,
+    ResolvedEvidencePart,
+    ResolvedEvidenceSelection,
+)
 from apive.source_structure.evidence_fragments import (
     COMPILER_CONTRACT_VERSION,
     DEFAULT_MAX_FRAGMENTS,

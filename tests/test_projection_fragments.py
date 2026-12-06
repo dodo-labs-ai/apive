@@ -20,7 +20,7 @@ from apive.llm.structured import (
     StructuredLlmImage,
 )
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind
+from apive.storage.memory_records.evidence import EvidencePartKind
 from apive.models import DocumentRecord
 from apive.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
 from apive.pipeline.revision_assessment import RevisionAssessmentContext

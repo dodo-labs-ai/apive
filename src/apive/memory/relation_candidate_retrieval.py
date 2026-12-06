@@ -16,12 +16,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any, Mapping, Sequence
 
-from apive.memory.evidence import (
-    CandidateBucket,
-    CandidateBucketResult,
-    CandidateMemory,
-)
-from apive.memory.relation_discovery_contract import resolve_relation_discovery_actor_user_id
+from apive.storage.memory_records.evidence import CandidateBucket, CandidateBucketResult, CandidateMemory
+from apive.storage.memory_records.relation_discovery_contract import resolve_relation_discovery_actor_user_id
 from apive.models import Memory, MemoryStatus, Visibility
 from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.retrieval.query_plan import sanitize_fts_query

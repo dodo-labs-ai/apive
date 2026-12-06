@@ -56,7 +56,7 @@ from apive.evals.agent_evaluation import (
     evaluate_runtime_events,
     record_quality_signal,
 )
-from apive.memory.audit import MemoryAuditLogger
+from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.memory.candidate_admission import CandidateAdmissionError
 from apive.memory.destructive_validation import KeptReason
 from apive.memory.engine import (
@@ -67,7 +67,7 @@ from apive.memory.engine import (
 )
 from apive.memory.health import MemoryIndexHealthChecker
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     AuthorityCase,
     CandidateMemory,
     EvidenceContentProvenance,
@@ -83,7 +83,7 @@ from apive.memory.evidence import (
     evidence_part_set_digest,
     memory_unit_support_assertion_id,
 )
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     AuthorityPlanStaleError,
     LifecycleMutation,
     LifecycleMutationType,
@@ -101,8 +101,8 @@ from apive.memory.lifecycle_planner import (
     lifecycle_access_context_hash,
     lifecycle_plan_id,
 )
-from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
 from apive.memory.relation_candidate_retrieval import (
+    RelationCandidateRetriever,
     RelationCandidateSelection,
     RetrievedRelationCandidate,
 )
@@ -110,11 +110,13 @@ from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationClassification,
     MemoryRelationJudgment,
-    MemoryRelationLabel,
-    MemoryRelationOutcome,
 )
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel, MemoryRelationOutcome
 from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET, RelationDiscovery
-from apive.memory.relation_discovery_contract import RelationDiscoveryWorkSelection, RelationDiscoveryWorkState
+from apive.storage.memory_records.relation_discovery_contract import (
+    RelationDiscoveryWorkSelection,
+    RelationDiscoveryWorkState,
+)
 from apive.models import (
     ContentItem,
     DocumentRecord,

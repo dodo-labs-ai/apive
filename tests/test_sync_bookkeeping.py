@@ -32,7 +32,7 @@ from apive.genes.base import SourceConfigurationError
 from apive.genes.github_repo_gene import github_renamed_from
 from apive.genes.toolkit.pdf import PdfMaterial
 from apive.github_repo_utils import build_github_repo_doc_id
-from apive.memory.audit import AuditContext, MemoryAuditLogger
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import (
     DeferredProjectedLifecycleHandle,
     MemoryEngine,
@@ -44,7 +44,7 @@ from apive.memory.lifecycle_planner import (
     lifecycle_plan_id,
 )
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     CoverageProof,
     LifecyclePlan,
     ReconciliationScope,
@@ -3187,7 +3187,7 @@ class FailingLifecycleOutboxMemoryStore(OrchestratorMemoryStore):
         self.drain_calls = 0
 
     async def attempt_lifecycle_vector_delivery(self, lifecycle_plan_id=None, *, source_id=None):
-        from apive.memory.lifecycle_plan import (
+        from apive.storage.memory_records.lifecycle_plan import (
             LifecycleVectorDeliveryResult,
             LifecycleVectorDeliveryState,
         )
@@ -9192,7 +9192,7 @@ async def test_scope_reentry_reextracts_exact_revision_without_reusing_retired_m
             del args, kwargs
 
         async def attempt_lifecycle_vector_delivery(self, lifecycle_plan_id: str):
-            from apive.memory.lifecycle_plan import (
+            from apive.storage.memory_records.lifecycle_plan import (
                 LifecycleVectorDeliveryResult,
                 LifecycleVectorDeliveryState,
             )

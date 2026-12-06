@@ -6,10 +6,14 @@ from dataclasses import replace
 import pytest
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.text_view import TextEvidenceView
 from apive.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
-from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
+from apive.pipeline.projection_context import (
+    CommittedSourceUnitSnapshot,
+    ExtractionAuthority,
+    plan_projection_evidence_work,
+)
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive.pipeline.support_reading import EvidenceCorrespondence, correspond_evidence
 from tests.test_confluence_native_evidence import projection
@@ -85,7 +89,10 @@ def test_native_list_lead_in_change_authorizes_only_its_governed_list(source_typ
 
 def test_extraction_payload_preserves_view_without_persisting_transient_refs():
     from apive.models import MemoryExtractionResult, RawMemory
-    from apive.source_derivation import memory_extraction_result_from_output_payload, memory_extraction_output_payload
+    from apive.source_derivation import (
+        memory_extraction_result_from_output_payload,
+        memory_extraction_output_payload,
+    )
     source = projection('<table><tr><th>Rule</th></tr><tr><td>Require approval.</td></tr></table>')
     context = RevisionAssessmentContext(projection=source, base=None, access_context_hash='scope')
     catalog = context.catalog(context.full_fragments)

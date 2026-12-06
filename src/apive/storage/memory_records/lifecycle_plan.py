@@ -7,13 +7,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Mapping, Protocol, Sequence, runtime_checkable
 
-from apive.memory.evidence import (
+from apive.storage.memory_records.evidence import (
     EvidenceReference,
     EvidenceUnit,
     evidence_part_set_digest,
     validate_evidence_references,
 )
-from apive.memory.relation_discovery_contract import RelationDiscoveryRequest
+from apive.storage.memory_records.relation_discovery_contract import RelationDiscoveryRequest
 
 # Hex characters of a lifecycle identifier's digest.
 _LIFECYCLE_ID_DIGEST_CHARS = 16

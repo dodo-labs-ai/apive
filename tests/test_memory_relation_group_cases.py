@@ -28,10 +28,8 @@ from apive.evals.offline_evaluation import (
 from apive.evals.offline_runtime import build_offline_evaluation_for_run
 from apive.evals.offline_worker import OfflineEvaluationWorker
 from apive.llm.structured import RelationCandidateResponse
-from apive.memory.memory_relation import (
-    MEMORY_RELATION_CLASSIFIER_VERSION,
-    MemoryRelationLabel,
-)
+from apive.memory.memory_relation import MEMORY_RELATION_CLASSIFIER_VERSION
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
 from apive.models import Memory, content_hash
 from apive.storage.database import Database
 from tests.llm_fixture import FIXTURE_MODEL, fixture_budget
