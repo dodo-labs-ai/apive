@@ -567,6 +567,7 @@ class _EmptyCollection:
 
 def test_project_routes_take_vector_adapter_from_runtime_provider(tmp_path, monkeypatch):
     """A runtime provider owns its vector backend; the admin routes never open Chroma."""
+    from apive.memory.hooks import memory_hooks
     from apive.storage.adapters.sqlite import build_sqlite_adapters
 
     async def refuse_chroma(*_args, **_kwargs):
@@ -579,6 +580,9 @@ def test_project_routes_take_vector_adapter_from_runtime_provider(tmp_path, monk
         def build_adapters(self, db, config, *, audit_logger=None):
             assert isinstance(config, AppConfig)
             return build_sqlite_adapters(db, collection, audit_logger=audit_logger)
+
+        async def module_hooks(self, db, config):
+            return await memory_hooks(db, config, self)
 
     app, database = _make_app(tmp_path, runtime_provider=ProviderOwnedVector())
     try:

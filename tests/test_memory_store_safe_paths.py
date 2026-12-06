@@ -1411,7 +1411,7 @@ async def test_delete_source_cascade_keeps_durable_cleanup_when_memory_vector_de
     )
     store = _store(db, FailingDeleteCollection())
 
-    retired = await store.delete_source_cascade("src-rollback")
+    retired = await store.finish_source_deletion("src-rollback", await db.delete_source_cascade("src-rollback"))
 
     stored_source = await db.get_source("src-rollback")
     stored_doc = await db.get_document("doc-source-rollback")

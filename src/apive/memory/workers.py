@@ -6,7 +6,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from apive.llm.embedding import EmbeddingIndexMismatch
-from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET
+from apive.memory.relation_discovery import (
+    DEFAULT_RELATION_DISCOVERY_BUDGET,
+    rerun_relation_discovery_failed_by_another_release,
+)
 from apive.memory.store import LIFECYCLE_VECTOR_DELIVERY_MAX_ATTEMPTS
 from apive.module_work import ModuleWorker, SliceResult
 
@@ -74,11 +77,24 @@ class ReviewVectorDeliveryWorker:
 
 
 class RelationDiscoveryWorker:
-    """Judges the Relations between committed Memories that their discovery work queued."""
+    """Judges the Relations between committed Memories that their discovery work queued.
+
+    The first check of each worker re-runs, once, the work an earlier release
+    exhausted, so a fix in this release reaches it without an operator.
+    """
 
     name = "Relation discovery"
 
+    def __init__(self) -> None:
+        self._earlier_release_rerun = False
+
     async def has_ready_work(self, db: Any) -> bool:
+        if not self._earlier_release_rerun:
+            self._earlier_release_rerun = True
+            try:
+                await rerun_relation_discovery_failed_by_another_release(db)
+            except Exception:
+                logger.exception("Could not re-run the relation discovery work an earlier release exhausted")
         return bool(
             await db.has_ready_relation_discovery_work(max_attempts=DEFAULT_RELATION_DISCOVERY_BUDGET.max_attempts)
         )

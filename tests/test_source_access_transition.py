@@ -12,7 +12,7 @@ from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
 
-class RecordingMemoryStore:
+class RecordingHooks:
     def __init__(
         self,
         *,
@@ -24,7 +24,7 @@ class RecordingMemoryStore:
         self.call_count = 0
         self.reindexed: list[str] = []
 
-    async def reindex_memory_access(self, memory_id: str) -> None:
+    async def access_changed(self, memory_id: str) -> None:
         self.call_count += 1
         self.reindexed.append(memory_id)
         if self.fail_once or self.call_count in self.fail_on_calls:
@@ -104,8 +104,8 @@ async def test_transition_is_fail_closed_then_activates_all_history(db: Database
     await _document(db, "src-private", "doc-private")
     await _memory(db, "mem-private", visibility="private", owner_user_id="alice")
     await db.add_memory_source("mem-private", "doc-private", "confluence", source_updated_at=None)
-    store = RecordingMemoryStore()
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks()
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
 
     transition = await service.start(
         source_id="src-private",
@@ -157,7 +157,7 @@ async def test_transition_splits_only_the_changing_sources_support(db: Database)
                      'same_source_lineage', 1, 'test-v1', 'run-a')"""
     )
     await db.db.commit()
-    service = SourceAccessTransitionService(db=db, memory_store=RecordingMemoryStore())
+    service = SourceAccessTransitionService(db=db, hooks=(RecordingHooks(),))
 
     transition = await service.start(
         source_id="src-a",
@@ -193,8 +193,8 @@ async def test_failed_projection_stays_owner_only_and_retry_converges(db: Databa
     await _document(db, "src-retry", "doc-retry")
     await _memory(db, "mem-retry", visibility="private", owner_user_id="alice")
     await db.add_memory_source("mem-retry", "doc-retry", "confluence", source_updated_at=None)
-    store = RecordingMemoryStore(fail_once=True)
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks(fail_once=True)
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
     transition = await service.start(
         source_id="src-retry",
         actor_user_id="alice",
@@ -247,8 +247,8 @@ async def test_failed_transition_can_restore_the_complete_previous_policy(db: Da
     await _document(db, "src-revert", "doc-revert")
     await _memory(db, "mem-revert", visibility="private", owner_user_id="alice")
     await db.add_memory_source("mem-revert", "doc-revert", "confluence", source_updated_at=None)
-    store = RecordingMemoryStore(fail_once=True)
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks(fail_once=True)
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
     transition = await service.start(
         source_id="src-revert",
         actor_user_id="alice",
@@ -294,8 +294,8 @@ async def test_failed_split_revert_merges_source_support_without_duplicate(db: D
                      'same_source_lineage', 1, 'test-v1', 'run-a')"""
     )
     await db.db.commit()
-    store = RecordingMemoryStore(fail_once=True)
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks(fail_once=True)
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
     transition = await service.start(
         source_id="src-a",
         actor_user_id="alice",
@@ -341,8 +341,8 @@ async def test_failed_split_retry_reindexes_the_stable_original_and_split_pair(d
     await _memory(db, "mem-shared", visibility="workspace", owner_user_id=None)
     await db.add_memory_source("mem-shared", "doc-a", "confluence", source_updated_at=None)
     await db.add_memory_source("mem-shared", "doc-b", "confluence", source_updated_at=None)
-    store = RecordingMemoryStore(fail_once=True)
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks(fail_once=True)
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
     transition = await service.start(
         source_id="src-a",
         actor_user_id="alice",
@@ -373,8 +373,8 @@ async def test_failed_split_revert_retry_keeps_the_same_reindex_pair(db: Databas
     await _memory(db, "mem-shared", visibility="workspace", owner_user_id=None)
     await db.add_memory_source("mem-shared", "doc-a", "confluence", source_updated_at=None)
     await db.add_memory_source("mem-shared", "doc-b", "confluence", source_updated_at=None)
-    store = RecordingMemoryStore(fail_on_calls={1, 2})
-    service = SourceAccessTransitionService(db=db, memory_store=store)
+    store = RecordingHooks(fail_on_calls={1, 2})
+    service = SourceAccessTransitionService(db=db, hooks=(store,))
     transition = await service.start(
         source_id="src-a",
         actor_user_id="alice",

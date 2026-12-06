@@ -48,7 +48,9 @@ from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import MemoryEngine
 from apive.memory.derivation_consumer import memory_derivation_consumer
 from apive.memory.derivation_inspector import MemoryDerivationInspector
+from apive.memory.hooks import memory_hooks
 from apive.memory.workers import memory_workers
+from apive.module_hooks import ModuleHooks
 from apive.pipeline.derivation import DerivationConsumer, DerivationInspector
 from apive.module_work import ModuleWorker, module_workers
 from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
@@ -443,6 +445,9 @@ class DefaultRuntimeProvider:
 
     def module_workers(self, db: "Database", config: AppConfig) -> Sequence[ModuleWorker]:
         return memory_workers()
+
+    async def module_hooks(self, db: "Database", config: AppConfig) -> Sequence[ModuleHooks]:
+        return await memory_hooks(db, config, self)
 
     def derivation_inspector(self) -> DerivationInspector:
         return MemoryDerivationInspector()

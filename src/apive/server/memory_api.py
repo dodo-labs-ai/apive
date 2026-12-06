@@ -107,6 +107,7 @@ from apive.provenance import (
 )
 from apive.storage.filters import SourceFilter
 from apive.runtime import (
+    DefaultRuntimeProvider,
     RuntimeProvider,
 )
 from apive.server.review_admin_service import (
@@ -135,12 +136,12 @@ from apive.server.admin_api import (
     MemoryStatEntry,
     RelatedMemoryDetail,
     RelationLabelLiteral,
-    _build_memory_store,
     _dt_iso,
     _inline_content_disposition,
     _json_ready,
     _require_maintenance_operator,
     _require_source_discoverability,
+    _require_source_management,
     _source_management_forbidden,
     _workspace_default_scope,
     get_config,
@@ -151,10 +152,28 @@ from apive.server.admin_api import (
     refuse_memory_writes_during_reindex,
     resolve_request_workspace_role,
 )
+from apive.memory.hooks import build_memory_store
+from apive.memory.store import MemoryStore
 from apive.server.extensions import AdminRouterDeps
 from apive.server.memory_evaluation_api import build_memory_evaluation_router
 
 logger = logging.getLogger(__name__)
+
+
+async def _build_memory_store(
+    db: Database,
+    config: AppConfig,
+    runtime_provider: RuntimeProvider | None = None,
+    audit_context: AuditContext | None = None,
+) -> MemoryStore:
+    """Build a request-scoped memory store that embeds with the active embedding model."""
+
+    return await build_memory_store(
+        db,
+        config,
+        runtime_provider or DefaultRuntimeProvider(),
+        audit_context=audit_context,
+    )
 
 class RecentMemoryListRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1681,6 +1700,7 @@ def build_memory_routers(deps: AdminRouterDeps) -> list[APIRouter]:
     relation_discovery_router = APIRouter(prefix="/api/v1/relation-discovery", tags=["relation-discovery"])
     review_router = APIRouter(prefix="/api/v1/memory-reviews", tags=["memory-reviews"])
     entity_router = APIRouter(prefix="/api/v1/entities", tags=["entities"])
+    source_memory_router = APIRouter(prefix="/api/v1/sources", tags=["sources"])
 
     @memory_router.get("/stats", response_model=MemoryStatsResponse)
     async def memory_stats(db: Database = Depends(get_db)):
@@ -3350,10 +3370,75 @@ def build_memory_routers(deps: AdminRouterDeps) -> list[APIRouter]:
                 )
         return _manifest_response("apply", results)
 
+    @source_memory_router.get("/{source_id}/memory-lifecycle")
+    async def get_source_memory_lifecycle(
+        source_id: str,
+        request: Request,
+        db: Database = Depends(get_db),
+    ):
+        """Return independent scope transition, review, and delivery axes."""
+
+        source = await db.get_source(source_id)
+        if not source:
+            raise HTTPException(status_code=404, detail="Source not found")
+        _require_source_management(request, source)
+        reviews = await db.list_lifecycle_reviews(source_id)
+        vector_tasks = await db.list_lifecycle_vector_tasks(source_id=source_id, limit=200)
+        scope_transitions = await db.list_projection_scope_transitions(source_id)
+        return {
+            "source_id": source_id,
+            "scope_transitions": [
+                {
+                    "id": transition.id,
+                    "previous_scope": dict(transition.previous_scope),
+                    "target_scope": dict(transition.target_scope),
+                    "status": transition.status.value,
+                    "run_id": transition.run_id,
+                    "error": transition.error,
+                    "created_at": transition.created_at,
+                    "updated_at": transition.updated_at,
+                    "completed_at": transition.completed_at,
+                }
+                for transition in scope_transitions
+            ],
+            "reviews": [
+                {
+                    "id": review.id,
+                    "lifecycle_plan_id": review.lifecycle_plan_id,
+                    "incumbent_memory_id": review.incumbent_memory_id,
+                    "status": review.status.value,
+                    "staged_evidence": dict(review.staged_evidence),
+                    "reason": review.reason,
+                    "review_note": review.review_note,
+                    "reviewer": review.reviewer,
+                    "presentation": present_lifecycle_review(
+                        staged_evidence=review.staged_evidence,
+                        reason=review.reason,
+                    ).to_dict(),
+                    "created_at": review.created_at,
+                    "resolved_at": review.resolved_at,
+                }
+                for review in reviews
+            ],
+            "vector_outbox": [
+                {
+                    "id": task.id,
+                    "lifecycle_plan_id": task.lifecycle_plan_id,
+                    "memory_id": task.memory_id,
+                    "operation": task.operation.value,
+                    "status": task.status.value,
+                    "attempts": task.attempts,
+                    "error": task.error,
+                }
+                for task in vector_tasks
+            ],
+        }
+
     return [
         memory_router,
         relation_discovery_router,
         review_router,
         entity_router,
+        source_memory_router,
         build_memory_evaluation_router(deps),
     ]

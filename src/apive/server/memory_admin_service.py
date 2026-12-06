@@ -63,17 +63,3 @@ async def list_memory_admin_page(
         open_reviews=await read_open_review_ids(reader, page.memories, scope=scope),
     )
 
-
-async def count_project_memories(
-    reader: MemoryAdminPageReader,
-    *,
-    scope: MemoryScope,
-    project_keys: list[str],
-) -> dict[str, int]:
-    """Count the memories in each project that the caller can see.
-
-    Each count is the total the memory list reports when filtered by that
-    project under the same scope, so the two never disagree.
-    """
-    counts = await reader.count_memory_admin_projects(scope=scope)
-    return {project_key: counts.get(project_key, 0) for project_key in project_keys}

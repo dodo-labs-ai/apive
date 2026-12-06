@@ -8,6 +8,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
+
+from apive.memory.workers import RelationDiscoveryWorker
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
@@ -399,7 +401,7 @@ async def test_rerun_of_completed_work_keeps_its_classifier_version_until_it_com
 
 
 @pytest.mark.asyncio
-async def test_start_reruns_once_the_exhausted_work_an_earlier_release_failed(db: Database, tmp_path) -> None:
+async def test_the_worker_reruns_once_the_exhausted_work_an_earlier_release_failed(db: Database) -> None:
     earlier = await _work(
         db, await _memory(db, "mem-r1"), status="failed", attempts=MAX_ATTEMPTS, error_code="output_invalid",
         release="0.0.1",
@@ -417,10 +419,12 @@ async def test_start_reruns_once_the_exhausted_work_an_earlier_release_failed(db
         next_attempt_at=RETRY_SCHEDULED_AT, release="0.0.1",
     )
 
-    with _client(db, tmp_path):
-        pass
-    with _client(db, tmp_path):
-        pass
+    # Each process's worker re-runs it at its first check; later checks and
+    # later processes of the same release find nothing more to re-run.
+    for _process in range(2):
+        worker = RelationDiscoveryWorker()
+        await worker.has_ready_work(db)
+        await worker.has_ready_work(db)
 
     rows = {
         row["id"]: dict(row)

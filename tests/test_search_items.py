@@ -45,7 +45,7 @@ from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 from apive.storage.filters import SourceFilter, SearchTimeRange
 from tests.search_item_fixture import MemoryCollection, PassageVectors
-from tests.source_passage_fixture import NoVectors, page_projection
+from tests.source_passage_fixture import page_projection
 from tests.embedding_fixture import unconfigured_embedding
 from tests.unit_support_fixture import record_unit_support
 
@@ -298,7 +298,7 @@ async def test_a_passage_whose_source_access_changed_drops_out_though_its_vector
     engine = _engine(db, None, vectors)
     assert _shape((await engine.search(VECTOR_ONLY_QUERY, scope=CAROL))["results"]) == [("passage", APPROVERS)]
 
-    service = SourceAccessTransitionService(db=db, memory_store=NoVectors())
+    service = SourceAccessTransitionService(db=db)
     transition = await service.start(
         source_id="src-1", actor_user_id="alice", target_policy="private", idempotency_key="private-once",
     )
