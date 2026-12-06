@@ -5282,10 +5282,8 @@ def create_admin_app(
     ):
         """Approve one exact Source-to-queue protected-content disclosure."""
 
-        from apive.evals.offline_evaluation import (
-            OfflineAgentEvaluation,
-            agent_evaluation_content_policy_to_payload,
-        )
+        from apive.evals.offline_evaluation import OfflineAgentEvaluation
+        from apive.storage.memory_records.evaluation import agent_evaluation_content_policy_to_payload
 
         source = await db.get_source(body.source_id)
         if source is None:
@@ -5312,7 +5310,7 @@ def create_admin_app(
     ):
         """Export one blinded task while retaining content-free durable state."""
 
-        from apive.evals.offline_evaluation import external_annotation_task_to_payload
+        from apive.storage.memory_records.evaluation import external_annotation_task_to_payload
 
         await _require_evaluation_result_management(body.result_id, request, db)
         principal = resolve_request_principal(request)
@@ -5350,7 +5348,7 @@ def create_admin_app(
     ):
         """Return one authorized content-free annotation bridge record."""
 
-        from apive.evals.offline_evaluation import external_annotation_task_to_payload
+        from apive.storage.memory_records.evaluation import external_annotation_task_to_payload
 
         task = await db.get_external_annotation_task(task_id)
         if task is None:
@@ -5366,7 +5364,7 @@ def create_admin_app(
     ):
         """Import one completed reviewer Score as an immutable assessment."""
 
-        from apive.evals.offline_evaluation import external_annotation_task_to_payload
+        from apive.storage.memory_records.evaluation import external_annotation_task_to_payload
 
         task = await db.get_external_annotation_task(task_id)
         if task is None:
@@ -5478,11 +5476,8 @@ def create_admin_app(
     ):
         """Pin a derivation of each named Document as a case and freeze their cohort."""
 
-        from apive.evals.offline_evaluation import (
-            AgentEvaluationPopulation,
-            AgentEvaluationRole,
-            OfflineAgentEvaluation,
-        )
+        from apive.evals.offline_evaluation import OfflineAgentEvaluation
+        from apive.storage.memory_records.evaluation import AgentEvaluationPopulation, AgentEvaluationRole
         from apive.evals.source_unit_derivation_cases import (
             DerivationCaseRequest as PinRequest,
             seed_source_unit_derivation_cases,
@@ -5534,11 +5529,8 @@ def create_admin_app(
     ):
         """Pin an applied update of each named Document as a Support case and freeze their cohort."""
 
-        from apive.evals.offline_evaluation import (
-            AgentEvaluationPopulation,
-            AgentEvaluationRole,
-            OfflineAgentEvaluation,
-        )
+        from apive.evals.offline_evaluation import OfflineAgentEvaluation
+        from apive.storage.memory_records.evaluation import AgentEvaluationPopulation, AgentEvaluationRole
         from apive.evals.source_unit_support_cases import (
             SupportCaseRequest as PinRequest,
             seed_source_unit_support_cases,
@@ -5591,11 +5583,8 @@ def create_admin_app(
     ):
         """Import each hand-written situation as a reconciliation case and freeze their cohort."""
 
-        from apive.evals.offline_evaluation import (
-            AgentEvaluationPopulation,
-            AgentEvaluationRole,
-            OfflineAgentEvaluation,
-        )
+        from apive.evals.offline_evaluation import OfflineAgentEvaluation
+        from apive.storage.memory_records.evaluation import AgentEvaluationPopulation, AgentEvaluationRole
         from apive.evals.reconciliation_cases import (
             ReconciliationCaseRequest as ImportRequest,
             seed_reconciliation_cases,
@@ -5656,9 +5645,8 @@ def create_admin_app(
         any; its decisions are advisory.
         """
 
-        from apive.evals.offline_evaluation import (
-            OfflineAgentEvaluation,
-            SemanticJudgeSpec,
+        from apive.evals.offline_evaluation import OfflineAgentEvaluation, SemanticJudgeSpec
+        from apive.storage.memory_records.evaluation import (
             agent_evaluation_run_execution_to_payload,
             agent_evaluation_run_to_payload,
         )

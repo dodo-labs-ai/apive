@@ -207,7 +207,7 @@ from apive.evals.agent_evaluation import (
     AgentRuntimeEvent,
     AgentRuntimeEventQuery,
 )
-from apive.evals.offline_evaluation import (
+from apive.storage.memory_records.evaluation import (
     AcceptedGroundTruthRevision,
     AgentEvaluationCase,
     AgentEvaluationCandidate,

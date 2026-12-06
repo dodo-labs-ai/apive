@@ -25,12 +25,11 @@ from apive.evals.expectation_judge import (
     majority,
     validate_expectations,
 )
-from apive.evals.offline_evaluation import (
-    EXPECTATION_REASON_LIMIT,
+from apive.evals.offline_evaluation import EXPECTATION_REASON_LIMIT, OfflineAgentEvaluation
+from apive.storage.memory_records.evaluation import (
     AcceptedGroundTruthRevision,
     AgentEvaluationCaseKind,
     AgentEvaluationRole,
-    OfflineAgentEvaluation,
     agent_evaluation_run_from_payload,
     agent_evaluation_run_to_payload,
 )

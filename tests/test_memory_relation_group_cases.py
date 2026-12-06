@@ -19,12 +19,12 @@ from apive.evals.memory_relation_cases import (
 from apive.evals.offline_evaluation import (
     RELATION_LABEL_CRITERION,
     UNLABELLED_RELATION_CRITERION,
-    AgentEvaluationCaseKind,
     MemoryRelationGroupReplayExecutor,
     MemoryRelationReplayExecutor,
     OfflineAgentEvaluation,
     agent_evaluation_report_public_payload,
 )
+from apive.storage.memory_records.evaluation import AgentEvaluationCaseKind
 from apive.evals.offline_runtime import build_offline_evaluation_for_run
 from apive.evals.offline_worker import OfflineEvaluationWorker
 from apive.llm.structured import RelationCandidateResponse

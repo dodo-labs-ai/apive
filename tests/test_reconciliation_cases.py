@@ -14,13 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from apive.evals.offline_evaluation import (
-    AcceptedGroundTruthRevision,
-    AgentEvaluationRole,
     DeterministicCheckLabel,
     OfflineAgentEvaluation,
     SourceUnitReconciliationReplayExecutor,
     deterministic_checks,
 )
+from apive.storage.memory_records.evaluation import AcceptedGroundTruthRevision, AgentEvaluationRole
 from apive.evals.expectation_judge import case_output_view
 from apive.evals.reconciliation_cases import ReconciliationCaseRequest, seed_reconciliation_cases
 from apive.models import DocumentRecord
