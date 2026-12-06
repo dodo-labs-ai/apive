@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 
-from apive.pipeline.sync_memory import (
-    MemorySample,
+from apive.pipeline.process_memory import (
+    ProcessMemorySample,
     ProcessMemoryReclaimer,
     ProcessMemorySampler,
-    SyncMemoryObserver,
+    SyncProcessMemoryObserver,
 )
 
 
@@ -35,7 +35,7 @@ class RecordingLogger:
 def test_process_memory_sampler_parses_proc_status_rss_and_hwm():
     sample = ProcessMemorySampler._sample_from_proc_status("Name:\tpython\nVmRSS:\t2048 kB\nVmHWM:\t4096 kB\n")
 
-    assert sample == MemorySample(rss_mb=2.0, peak_rss_mb=4.0)
+    assert sample == ProcessMemorySample(rss_mb=2.0, peak_rss_mb=4.0)
 
 
 def test_process_memory_reclaimer_collects_cycles_and_trims_glibc_heap():
@@ -74,13 +74,13 @@ def test_process_memory_reclaimer_never_breaks_document_completion():
     assert result["trim_error_class"] == "RuntimeError"
 
 
-def test_sync_memory_observer_emits_compact_json_with_deltas_and_sequence():
+def test_sync_process_memory_observer_emits_compact_json_with_deltas_and_sequence():
     logger = RecordingLogger()
-    observer = SyncMemoryObserver(
+    observer = SyncProcessMemoryObserver(
         sampler=SequenceSampler(
             [
-                MemorySample(rss_mb=100.0, peak_rss_mb=120.0),
-                MemorySample(rss_mb=180.0, peak_rss_mb=190.0),
+                ProcessMemorySample(rss_mb=100.0, peak_rss_mb=120.0),
+                ProcessMemorySample(rss_mb=180.0, peak_rss_mb=190.0),
             ]
         ),
         logger=logger,
@@ -105,7 +105,7 @@ def test_sync_memory_observer_emits_compact_json_with_deltas_and_sequence():
     assert [level for level, _event in logger.records] == ["info", "info"]
     first = logger.records[0][1]
     second = logger.records[1][1]
-    assert first["event"] == "sync_memory"
+    assert first["event"] == "sync_process_memory"
     assert first["stage"] == "sync_run_start"
     assert first["sample_seq"] == 1
     assert first["rss_mb"] == 100.0
@@ -121,9 +121,9 @@ def test_sync_memory_observer_emits_compact_json_with_deltas_and_sequence():
     assert "source_url" not in second
 
 
-def test_sync_memory_observer_swallow_sampler_errors_and_still_logs_event():
+def test_sync_process_memory_observer_swallow_sampler_errors_and_still_logs_event():
     logger = RecordingLogger()
-    observer = SyncMemoryObserver(
+    observer = SyncProcessMemoryObserver(
         sampler=SequenceSampler([RuntimeError("proc read failed")]),
         logger=logger,
     )
@@ -133,7 +133,7 @@ def test_sync_memory_observer_swallow_sampler_errors_and_still_logs_event():
     assert len(logger.records) == 1
     level, event = logger.records[0]
     assert level == "debug"
-    assert event["event"] == "sync_memory"
+    assert event["event"] == "sync_process_memory"
     assert event["stage"] == "after_fetch"
     assert event["source_id"] == "src-a"
     assert event["run_id"] == "run-a"
@@ -146,14 +146,14 @@ def test_sync_memory_observer_swallow_sampler_errors_and_still_logs_event():
     assert event["peak_rss_mb"] is None
 
 
-def test_sync_memory_observer_adds_run_summary_on_sync_run_end():
+def test_sync_process_memory_observer_adds_run_summary_on_sync_run_end():
     logger = RecordingLogger()
-    observer = SyncMemoryObserver(
+    observer = SyncProcessMemoryObserver(
         sampler=SequenceSampler(
             [
-                MemorySample(rss_mb=100.0, peak_rss_mb=120.0),
-                MemorySample(rss_mb=140.0, peak_rss_mb=160.0),
-                MemorySample(rss_mb=130.0, peak_rss_mb=170.0),
+                ProcessMemorySample(rss_mb=100.0, peak_rss_mb=120.0),
+                ProcessMemorySample(rss_mb=140.0, peak_rss_mb=160.0),
+                ProcessMemorySample(rss_mb=130.0, peak_rss_mb=170.0),
             ]
         ),
         logger=logger,

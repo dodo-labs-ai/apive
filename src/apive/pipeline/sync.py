@@ -59,7 +59,7 @@ from apive.models import (
     content_hash as compute_content_hash,
     require_attested_content,
 )
-from apive.pipeline.sync_memory import ProcessMemoryReclaimer, SyncMemoryObserver
+from apive.pipeline.process_memory import ProcessMemoryReclaimer, SyncProcessMemoryObserver
 
 from apive.pipeline.document_update import (
     DocumentUpdatePlan,
@@ -137,7 +137,7 @@ __all__ = [
     "ExtractionWorkPool",
     "GeneSyncOrchestrator",
     "SourceSyncMode",
-    "SyncMemoryObserver",
+    "SyncProcessMemoryObserver",
     "get_process_document_lifecycle_admission",
 ]
 
@@ -634,8 +634,8 @@ class GeneSyncOrchestrator:
         derivation: DerivationConsumer | None = None,
         max_concurrent: int = 3,
         document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
-        memory_observer: SyncMemoryObserver | None = None,
-        memory_reclaimer: ProcessMemoryReclaimer | None = None,
+        process_memory_observer: SyncProcessMemoryObserver | None = None,
+        process_memory_reclaimer: ProcessMemoryReclaimer | None = None,
         source_projection_adapter: SourceProjectionAdapter | None = None,
         retry_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         runtime_event_trace_sink: RuntimeEventTraceSink | None = None,
@@ -645,8 +645,8 @@ class GeneSyncOrchestrator:
         self.derivation = derivation
         self.max_concurrent = max(1, max_concurrent)
         self.document_lifecycle_admission = document_lifecycle_admission
-        self.memory_observer = memory_observer
-        self.memory_reclaimer = memory_reclaimer or ProcessMemoryReclaimer()
+        self.process_memory_observer = process_memory_observer
+        self.process_memory_reclaimer = process_memory_reclaimer or ProcessMemoryReclaimer()
         self.source_projection_adapter = source_projection_adapter or DEFAULT_SOURCE_PROJECTION_ADAPTER
         self._retry_sleep = retry_sleep
         self.runtime_event_trace_sink = runtime_event_trace_sink
@@ -666,7 +666,7 @@ class GeneSyncOrchestrator:
         async with self.document_lifecycle_admission.slot(source_id, doc_id) as queue_wait_ms:
             yield queue_wait_ms
 
-    def _memory_sample(
+    def _process_memory_sample(
         self,
         stage: str,
         *,
@@ -677,14 +677,14 @@ class GeneSyncOrchestrator:
         error: Exception | None = None,
         **fields: Any,
     ) -> None:
-        if self.memory_observer is None:
+        if self.process_memory_observer is None:
             return
         active = None
         max_seen = None
         if self.document_lifecycle_admission is not None:
             active = self.document_lifecycle_admission.active_count
             max_seen = self.document_lifecycle_admission.max_active_seen
-        self.memory_observer.sample(
+        self.process_memory_observer.sample(
             stage,
             source_id=source_id,
             run_id=run_id or "",
@@ -715,7 +715,7 @@ class GeneSyncOrchestrator:
             unit_scope=lambda diagnostics, doc_id: self._source_unit_diagnostics(
                 diagnostics, source_id=source_id, run_id=run_id, doc_id=doc_id
             ),
-            sample=self._memory_sample,
+            sample=self._process_memory_sample,
             source_activity=source_activity,
             lifecycle_execution_owner_id=lifecycle_execution_owner_id,
             progress_callback=progress_callback,
@@ -831,7 +831,7 @@ class GeneSyncOrchestrator:
             source_id,
             run_id,
         )
-        self._memory_sample("sync_run_start", source_id=source_id, run_id=run_id)
+        self._process_memory_sample("sync_run_start", source_id=source_id, run_id=run_id)
 
         docs_processed = 0
         docs_updated = 0
@@ -1113,7 +1113,7 @@ class GeneSyncOrchestrator:
                             member_transition_id,
                         )
                 total_item_count = len(items)
-                self._memory_sample(
+                self._process_memory_sample(
                     "after_discovery",
                     source_id=source_id,
                     run_id=run_id,
@@ -1793,7 +1793,7 @@ class GeneSyncOrchestrator:
             )
 
         materialized_item_count = len(items) if "items" in locals() else 0
-        self._memory_sample(
+        self._process_memory_sample(
             "sync_run_end",
             source_id=source_id,
             run_id=run_id,
@@ -2021,12 +2021,12 @@ class GeneSyncOrchestrator:
         """
 
         doc_id = item.item_id
-        self._memory_sample("document_wait_start", source_id=source_id, run_id=run_id, doc_id=doc_id)
+        self._process_memory_sample("document_wait_start", source_id=source_id, run_id=run_id, doc_id=doc_id)
         lifecycle_error: Exception | None = None
         diagnostics = diagnostics or UnitDiagnostics(stage="fetch")
 
         async with self._document_lifecycle_slot(source_id, doc_id) as document_queue_wait_ms:
-            self._memory_sample(
+            self._process_memory_sample(
                 "document_lifecycle_enter",
                 source_id=source_id,
                 run_id=run_id,
@@ -2072,7 +2072,7 @@ class GeneSyncOrchestrator:
                 raise
             finally:
                 lifecycle_ok = diagnostics.status != "failed"
-                self._memory_sample(
+                self._process_memory_sample(
                     "document_lifecycle_exit",
                     source_id=source_id,
                     run_id=run_id,
@@ -2080,8 +2080,8 @@ class GeneSyncOrchestrator:
                     ok=lifecycle_ok,
                     error=lifecycle_error,
                 )
-                reclaim_result = self.memory_reclaimer.reclaim()
-                self._memory_sample(
+                reclaim_result = self.process_memory_reclaimer.reclaim()
+                self._process_memory_sample(
                     "document_memory_reclaimed",
                     source_id=source_id,
                     run_id=run_id,
@@ -2338,7 +2338,7 @@ class GeneSyncOrchestrator:
             item.stored_extra = dict(previous_input.item.extra) if previous_input is not None else {}
         raw = stored_document.raw if stored_document is not None else await gene.fetch(item)
         logger.debug("Fetched %s (%d bytes)", doc_id, len(raw.body))
-        self._memory_sample(
+        self._process_memory_sample(
             "after_fetch",
             source_id=source_id,
             run_id=run_id,
@@ -2392,7 +2392,7 @@ class GeneSyncOrchestrator:
         source_unit = projection_probe.source_units[0]
         markdown_body = normalized.markdown_body
         empty_content = not markdown_body.strip()
-        self._memory_sample(
+        self._process_memory_sample(
             "after_normalize",
             source_id=source_id,
             run_id=run_id,
@@ -2574,7 +2574,7 @@ class GeneSyncOrchestrator:
             )
             stored_content_artifact = True
         if stored_content_artifact:
-            self._memory_sample(
+            self._process_memory_sample(
                 "after_raw_store",
                 source_id=source_id,
                 run_id=run_id,
@@ -2618,7 +2618,7 @@ class GeneSyncOrchestrator:
                 logger.info("Stored PDF for %s (%d bytes)", item.title, len(pdf_bytes))
             elif requires_pdf_uri:
                 raise RuntimeError(f"{product_name} PDF export did not produce a PDF for {item.title}")
-            self._memory_sample(
+            self._process_memory_sample(
                 "after_pdf_export",
                 source_id=source_id,
                 run_id=run_id,

@@ -29,7 +29,7 @@ from apive.storage.memory_records.extraction import (
     MemoryExtractionResult,
     RawMemory,
 )
-from apive.pipeline.sync_memory import MemorySample
+from apive.pipeline.process_memory import ProcessMemorySample
 from apive.pipeline.sync import (
     DocumentLifecycleAdmission,
     ExtractionAdmission,
@@ -1403,13 +1403,13 @@ class BlockingMemoryExtractor(NoopMemoryExtractor):
         return await self._extract()
 
 
-class ConstantMemorySampler:
+class ConstantProcessMemorySampler:
     def __init__(self):
         self.rss = 100.0
 
     def sample(self):
         self.rss += 1.0
-        return MemorySample(rss_mb=self.rss, peak_rss_mb=self.rss)
+        return ProcessMemorySample(rss_mb=self.rss, peak_rss_mb=self.rss)
 
 
 class RecordingMemoryReclaimer:
