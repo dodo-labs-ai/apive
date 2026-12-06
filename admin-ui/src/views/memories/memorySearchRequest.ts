@@ -16,7 +16,7 @@ export interface MemorySearchFilters {
 
 /**
  * Body for `POST /memories/search`. Mirrors `MemorySearchRequest`
- * (memforge.server.admin_api), which forbids unknown fields, so only fields
+ * (apive.server.admin_api), which forbids unknown fields, so only fields
  * that model declares may appear here. The source facet is nested under
  * `source_filter.source_ids`, as in `SourceFacetFilterRequest`.
  */

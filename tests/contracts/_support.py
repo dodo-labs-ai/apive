@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
-from memforge.models import DocumentRecord, Memory, Visibility, content_hash
-from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
-from memforge.storage.adapters.protocols import (
+from apive.models import DocumentRecord, Memory, Visibility, content_hash
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.protocols import (
     KeywordSearch,
     RelationalStore,
     VectorStore,

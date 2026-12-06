@@ -6,10 +6,10 @@ import json
 
 from click.testing import CliRunner
 
-import memforge.main as main
-from memforge.local_agent.runner import LocalAgentRunner
-from memforge.local_agent.state import LocalAgentStateStore
-from memforge.main import cli
+import apive.main as main
+from apive.local_agent.runner import LocalAgentRunner
+from apive.local_agent.state import LocalAgentStateStore
+from apive.main import cli
 
 
 def test_local_agent_runner_exposes_only_server_job_execution(tmp_path):
@@ -62,8 +62,8 @@ def test_daemon_status_reports_job_loop_not_profile_tasks(monkeypatch, tmp_path)
     state_path.write_text(json.dumps({"version": 1, "tasks": {}}), encoding="utf-8")
     monkeypatch.setattr(main, "_local_agent_state_path", lambda: state_path)
     monkeypatch.setattr(main, "_local_agent_lock_path", lambda: tmp_path / "daemon.lock")
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    for name in ("MEMFORGE_API_URL", "MEMFORGE_WORKSPACE_ID"):
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    for name in ("APIVE_API_URL", "APIVE_WORKSPACE_ID"):
         monkeypatch.delenv(name, raising=False)
 
     result = CliRunner().invoke(cli, ["adapter", "daemon", "status"])

@@ -9,8 +9,8 @@ import math
 
 import pytest
 
-from memforge.source_structure.source_passages import BUDGET, CEILING, compile_source_passages, count_tokens, passage_id
-from memforge.source_adapters.contracts import (
+from apive.source_structure.source_passages import BUDGET, CEILING, compile_source_passages, count_tokens, passage_id
+from apive.source_adapters.contracts import (
     BINARY_ARTIFACT_PROFILE,
     CanonicalRecordField,
     CanonicalRecordSchema,
@@ -19,11 +19,11 @@ from memforge.source_adapters.contracts import (
     PLAIN_TEXT_PROFILE,
     RecordSection,
 )
-from memforge.source_adapters.confluence import CURRENT_OBSERVATION_PROFILES as CONFLUENCE_PROFILES, page_record
-from memforge.source_adapters.jira import CURRENT_OBSERVATION_PROFILES, changelog_record, comment_record, issue_record
-from memforge.source_adapters.notion import CURRENT_OBSERVATION_PROFILES as NOTION_PROFILES, properties_record
-from memforge.source_projection import EvidenceRepresentationProfile, SourceObservationRevision
-from memforge.source_representation import _SUPPORTED_REPRESENTATION_CONTRACTS
+from apive.source_adapters.confluence import CURRENT_OBSERVATION_PROFILES as CONFLUENCE_PROFILES, page_record
+from apive.source_adapters.jira import CURRENT_OBSERVATION_PROFILES, changelog_record, comment_record, issue_record
+from apive.source_adapters.notion import CURRENT_OBSERVATION_PROFILES as NOTION_PROFILES, properties_record
+from apive.source_projection import EvidenceRepresentationProfile, SourceObservationRevision
+from apive.source_representation import _SUPPORTED_REPRESENTATION_CONTRACTS
 
 def _revision(
     content: str,

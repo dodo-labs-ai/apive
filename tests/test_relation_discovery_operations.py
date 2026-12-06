@@ -10,11 +10,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.evals.memory_relation_cases import RELATION_CASE_POLICY_VERSION
-from memforge.memory.memory_relation import MemoryRelationLabel, pair_key
-from memforge.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from memforge.memory.cross_source_review_conversion import (
+from apive.config import AppConfig
+from apive.evals.memory_relation_cases import RELATION_CASE_POLICY_VERSION
+from apive.memory.memory_relation import MemoryRelationLabel, pair_key
+from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.memory.cross_source_review_conversion import (
     CONVERSION_APPLIED_EVENT,
     CrossSourceReviewConversionConflict,
     CrossSourceReviewConversionReceipt,
@@ -22,18 +22,18 @@ from memforge.memory.cross_source_review_conversion import (
     build_conversion_plan,
     delete_converted_reviews,
 )
-from memforge.memory.evidence import EvidenceContentProvenance, EvidenceUnit
-from memforge.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET
-from memforge.memory.relation_discovery_contract import (
+from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET
+from apive.memory.relation_discovery_contract import (
     RELATION_DISCOVERY_RERUN_EVENT,
     RelationDiscoveryRequest,
     RelationDiscoveryWorkSelection,
     RelationDiscoveryWorkState,
 )
-from memforge.models import DocumentRecord, Memory, MemoryReview, ReviewStatus, content_hash
-from memforge.release import current_release
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
+from apive.models import DocumentRecord, Memory, MemoryReview, ReviewStatus, content_hash
+from apive.release import current_release
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
 from tests.relation_evidence_fixture import primary_evidence_unit_fixture, primary_observation_revision_fixture
 from tests.stored_review_fixture import attach_stored_related_challenger, insert_stored_memory_review
 
@@ -70,9 +70,9 @@ async def db(tmp_path):
 
 
 def _client(db: Database, tmp_path, *, operator: bool = True) -> TestClient:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return TestClient(
         create_admin_app(

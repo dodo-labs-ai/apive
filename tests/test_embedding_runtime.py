@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from memforge.llm.embedding import (
+from apive.llm.embedding import (
     EmbeddingDeadlineExceeded,
     EmbeddingNotConfigured,
     EmbeddingProviderError,
@@ -17,7 +17,7 @@ from memforge.llm.embedding import (
     EmbeddingSettings,
     InvalidEmbeddingResponse,
 )
-from memforge.llm.providers import ResolvedInvocation
+from apive.llm.providers import ResolvedInvocation
 from tests.embedding_fixture import embedding_response
 
 _OLLAMA = ResolvedInvocation(route="ollama/embedding-model")
@@ -59,7 +59,7 @@ def _text_length_vectors(texts: list[str]) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def longest_pauses(monkeypatch) -> None:
     """Draw every jittered pause at its longest, so a test can name the pauses it expects."""
-    monkeypatch.setattr("memforge.llm.embedding.random.uniform", lambda low, high: high)
+    monkeypatch.setattr("apive.llm.embedding.random.uniform", lambda low, high: high)
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def recorded_pauses(monkeypatch) -> list[float]:
         pauses.append(seconds)
         await real_sleep(0)
 
-    monkeypatch.setattr("memforge.llm.embedding.asyncio.sleep", record_pause)
+    monkeypatch.setattr("apive.llm.embedding.asyncio.sleep", record_pause)
     return pauses
 
 
@@ -642,7 +642,7 @@ async def test_a_pause_is_drawn_between_half_and_all_of_its_scheduled_length(mon
         bounds.append((low, high))
         return low
 
-    monkeypatch.setattr("memforge.llm.embedding.random.uniform", draw)
+    monkeypatch.setattr("apive.llm.embedding.random.uniform", draw)
     provider = ScriptedProvider(ProviderFailure(503), ProviderFailure(503, retry_after="3"))
 
     await _runtime(provider).embed_documents(["alpha"])

@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.source_structure.source_passages import compile_source_passages, passage_id
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.protocols import PassageStore, PassageVectorOutbox, RangeRef
-from memforge.storage.adapters.sqlite import SqlitePassageStore
-from memforge.storage.database import Database
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.source_structure.source_passages import compile_source_passages, passage_id
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.protocols import PassageStore, PassageVectorOutbox, RangeRef
+from apive.storage.adapters.sqlite import SqlitePassageStore
+from apive.storage.database import Database
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from tests.source_passage_fixture import GUIDE, page_projection
 
 PRIVATE_NOTES = "# Payroll\n\nBob keeps the payroll approvers list here.\n"

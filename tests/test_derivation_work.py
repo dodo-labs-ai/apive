@@ -3,11 +3,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.derivation_work import DerivationWork, payload_hash
-from memforge.models import DocumentRecord, ContentItem, RawContent, NormalizedContent
-from memforge.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
-from memforge.storage.database import Database
-from memforge.pipeline.source_projection_adapters import project_source_item
+from apive.derivation_work import DerivationWork, payload_hash
+from apive.models import DocumentRecord, ContentItem, RawContent, NormalizedContent
+from apive.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
+from apive.storage.database import Database
+from apive.pipeline.source_projection_adapters import project_source_item
 
 
 def staged_fixture(projection=None):
@@ -117,7 +117,7 @@ def test_corrupt_completed_result_and_manifest_are_rejected():
 @pytest.mark.asyncio
 async def test_executor_resumes_from_actual_sqlite_roundtrip(tmp_path):
     from tests.test_revision_work import Client, work_items
-    from memforge.pipeline.revision_work import RevisionWorkExecutor
+    from apive.pipeline.revision_work import RevisionWorkExecutor
 
     items = work_items(
         "Two reviewers approve US releases.\n\n" + "\n\n".join(f"Routine operational note {i}." for i in range(160))
@@ -152,13 +152,13 @@ async def test_executor_resumes_from_actual_sqlite_roundtrip(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("work_kind", ["support_finalize", "candidate_admission", "claim_assess"])
 async def test_atomic_commit_requires_complete_final_work(tmp_path, work_kind):
-    from memforge.memory.lifecycle_plan import (
+    from apive.memory.lifecycle_plan import (
         LifecyclePlan,
         ReconciliationScope,
         CoverageProof,
         StaleGuard,
     )
-    from memforge.source_derivation import source_unit_derivation_context_from_payload
+    from apive.source_derivation import source_unit_derivation_context_from_payload
 
     db, root = await prepare_database(tmp_path / "commit.db")
     projection, _ = staged_fixture()

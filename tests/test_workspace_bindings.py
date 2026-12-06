@@ -9,28 +9,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.workspace_bindings import (
+from apive.workspace_bindings import (
     WorkspaceBindingError,
     load_workspace_bindings,
     resolve_workspace_binding,
 )
 
 
-ORIGIN = "https://memforge.example.com"
+ORIGIN = "https://apive.example.com"
 SETUP_HELPER = (
     Path(__file__).resolve().parents[1]
     / "integrations"
     / "codex"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-setup"
+    / "apive-setup"
     / "scripts"
     / "workspace_config.py"
 )
 
 
 def _load_setup_helper():
-    spec = importlib.util.spec_from_file_location("memforge_workspace_setup_test", SETUP_HELPER)
+    spec = importlib.util.spec_from_file_location("apive_workspace_setup_test", SETUP_HELPER)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -179,7 +179,7 @@ def test_obsolete_hook_workspace_key_parses_and_selects_no_workspace(
     assert result.source == "none"
 
 
-def test_bindings_are_scoped_to_the_exact_memforge_origin(tmp_path: Path) -> None:
+def test_bindings_are_scoped_to_the_exact_apive_origin(tmp_path: Path) -> None:
     working_directory = tmp_path / "ordinary"
     working_directory.mkdir()
     config = tmp_path / "bindings.json"

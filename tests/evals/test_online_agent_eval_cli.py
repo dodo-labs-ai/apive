@@ -6,14 +6,14 @@ from datetime import datetime, timezone
 
 from click.testing import CliRunner
 
-from memforge.evals.agent_evaluation import QualitySignal, bind_quality_signals
-from memforge.main import cli
-from memforge.storage.database import Database
+from apive.evals.agent_evaluation import QualitySignal, bind_quality_signals
+from apive.main import cli
+from apive.storage.database import Database
 
 
 def test_online_agent_evaluation_report_is_bounded_and_content_free(tmp_path) -> None:
-    base_dir = tmp_path / "memforge"
-    db_path = base_dir / "db" / "memforge.db"
+    base_dir = tmp_path / "apive"
+    db_path = base_dir / "db" / "apive.db"
 
     async def seed() -> None:
         db = Database(str(db_path))
@@ -67,7 +67,7 @@ def test_online_agent_evaluation_report_is_bounded_and_content_free(tmp_path) ->
             "user-1",
             "--include-private",
         ],
-        env={"MEMFORGE_BASE_DIR": str(base_dir)},
+        env={"APIVE_BASE_DIR": str(base_dir)},
     )
 
     assert result.exit_code == 0, result.output
@@ -90,7 +90,7 @@ def test_online_agent_evaluation_report_is_bounded_and_content_free(tmp_path) ->
             "user-1",
             "--include-private",
         ],
-        env={"MEMFORGE_BASE_DIR": str(base_dir)},
+        env={"APIVE_BASE_DIR": str(base_dir)},
     )
 
     assert result.exit_code == 0, result.output
@@ -111,8 +111,8 @@ def test_online_agent_evaluation_report_is_bounded_and_content_free(tmp_path) ->
 
 
 def test_online_agent_evaluation_purge_cli_applies_configured_retention(tmp_path) -> None:
-    base_dir = tmp_path / "memforge"
-    db_path = base_dir / "db" / "memforge.db"
+    base_dir = tmp_path / "apive"
+    db_path = base_dir / "db" / "apive.db"
 
     async def seed() -> None:
         db = Database(str(db_path))
@@ -145,7 +145,7 @@ def test_online_agent_evaluation_purge_cli_applies_configured_retention(tmp_path
     result = CliRunner().invoke(
         cli,
         ["eval", "purge-runtime-events", "--before", "2026-02-01T00:00:00Z"],
-        env={"MEMFORGE_BASE_DIR": str(base_dir)},
+        env={"APIVE_BASE_DIR": str(base_dir)},
     )
 
     assert result.exit_code == 0, result.output

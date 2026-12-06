@@ -16,7 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "compose_smoke.py"
-PLUGIN = ROOT / "integrations" / "claude-code" / "memforge-memory"
+PLUGIN = ROOT / "integrations" / "claude-code" / "apive-memory"
 
 
 def _load_script() -> types.ModuleType:
@@ -208,7 +208,7 @@ def test_model_usage_totals_the_tokens_of_each_logged_call_per_model() -> None:
         payload = {"event": "structured_llm_call", "operation": operation, "model": model}
         if prompt is not None:
             payload |= {"prompt_tokens": prompt, "completion_tokens": completion}
-        return f"api-1  | 2026-10-30 INFO memforge.llm.structured structured_llm_call {json.dumps(payload)}"
+        return f"api-1  | 2026-10-30 INFO apive.llm.structured structured_llm_call {json.dumps(payload)}"
 
     haiku, luna = "openrouter/anthropic/claude-haiku-5.5", "openai/gpt-6-luna"
     lines = [
@@ -375,8 +375,8 @@ def test_the_shell_script_passes_every_model_option_the_helper_takes() -> None:
 
 def _provider_descriptors() -> list[dict]:
     """The descriptors ``GET /api/v1/model-settings/providers`` lists."""
-    from memforge.llm.providers import PROVIDER_DESCRIPTORS
-    from memforge.server.model_settings_api import _descriptor_response
+    from apive.llm.providers import PROVIDER_DESCRIPTORS
+    from apive.server.model_settings_api import _descriptor_response
 
     return [_descriptor_response(descriptor).model_dump(mode="json") for descriptor in PROVIDER_DESCRIPTORS]
 
@@ -545,10 +545,10 @@ def test_the_judge_reaches_the_api_only_through_its_env_file(capsys, monkeypatch
     printed = capsys.readouterr().out.splitlines()
 
     assert printed == [
-        "MEMFORGE_AGENT_EVALUATION_JUDGE_PROVIDER='openrouter'",
-        "MEMFORGE_AGENT_EVALUATION_JUDGE_MODEL='anthropic/claude-haiku-5.5'",
-        "MEMFORGE_AGENT_EVALUATION_JUDGE_ENDPOINT=''",
-        "MEMFORGE_AGENT_EVALUATION_JUDGE_API_KEY='judge-secret$1'",
+        "APIVE_AGENT_EVALUATION_JUDGE_PROVIDER='openrouter'",
+        "APIVE_AGENT_EVALUATION_JUDGE_MODEL='anthropic/claude-haiku-5.5'",
+        "APIVE_AGENT_EVALUATION_JUDGE_ENDPOINT=''",
+        "APIVE_AGENT_EVALUATION_JUDGE_API_KEY='judge-secret$1'",
     ]
     monkeypatch.setenv("OPENROUTER_API_KEY", "it's")
     assert smoke.main(["judge-env"]) == 2

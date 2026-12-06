@@ -1,13 +1,13 @@
-from memforge.models import (
+from apive.models import (
     SHARED_PROJECT_KEY,
     Visibility,
 )
-from memforge.storage.access_predicate import (
+from apive.storage.access_predicate import (
     is_visible,
     visible_chroma_where,
     visible_sql,
 )
-from memforge.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope
 
 WORKSPACE = Visibility.WORKSPACE.value
 PRIVATE = Visibility.PRIVATE.value

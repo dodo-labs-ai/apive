@@ -219,7 +219,7 @@ function fittingIndex(): VectorIndex {
 }
 
 /**
- * A generation model as the server reads it from its `MEMFORGE_*` variables
+ * A generation model as the server reads it from its `APIVE_*` variables
  * when they name a route and a base URL but no key. It is not stored.
  */
 const ENVIRONMENT_GENERATION: Binding = {
@@ -440,7 +440,7 @@ test("Settings saves and validates a model, and asks before leaving with unsaved
 
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(mainNav(page).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  await expect(page).toHaveTitle("Settings – MemForge");
+  await expect(page).toHaveTitle("Settings – Apive");
 
   const generation = page.getByRole("region", { name: "Generation model" });
   await expect(generation.getByText("Ready", { exact: true })).toBeVisible();
@@ -496,7 +496,7 @@ test("a model that fails validation is not put to use, and the page says which m
 
   const failure = generation.getByRole("status").filter({ hasText: "These settings failed validation and are not in use" });
   await expect(failure).toContainText("The provider rejected the credentials. Check the API key.");
-  await expect(failure).toContainText("MemForge keeps using OpenAI gpt-5.4.");
+  await expect(failure).toContainText("Apive keeps using OpenAI gpt-5.4.");
   await expect(generation.getByText("Ready", { exact: true })).toBeVisible();
   await expect(generation.getByRole("group", { name: "In use" })).toContainText("gpt-5.4");
   await expect(page.getByText("sk-ant-wrong-key")).toHaveCount(0);
@@ -608,7 +608,7 @@ test("a fresh installation is led from the page it lands on to Settings, until a
 
   await expect(page).toHaveURL(appUrl("sources"));
   const notice = page.getByRole("status").filter({ hasText: "No generation model is set up" });
-  await expect(notice).toContainText("MemForge cannot write memories from your sources until you choose one.");
+  await expect(notice).toContainText("Apive cannot write memories from your sources until you choose one.");
   await notice.getByRole("link", { name: "Open Settings" }).click();
 
   await expect(page).toHaveURL(appUrl("settings"));
@@ -659,8 +659,8 @@ test("changing the embedding model rebuilds the search index, and the new model 
   await embedding.getByRole("button", { name: "Save and validate" }).click();
 
   const waiting = embedding.getByRole("status").filter({ hasText: "These settings passed validation and wait for the search index" });
-  await expect(waiting).toContainText("the search index is rebuilt before MemForge uses the model");
-  await expect(waiting).toContainText("MemForge keeps using Ollama nomic-embed-text.");
+  await expect(waiting).toContainText("the search index is rebuilt before Apive uses the model");
+  await expect(waiting).toContainText("Apive keeps using Ollama nomic-embed-text.");
   await expect(embedding.getByRole("group", { name: "In use" })).toContainText("nomic-embed-text");
 
   await embedding.getByRole("button", { name: "Rebuild search index" }).click();
@@ -734,7 +734,7 @@ test("an installation whose search index does not fit its embedding model is tol
   await expect(page).toHaveURL(appUrl("settings"));
   const index = page.getByRole("region", { name: "Embedding model" }).getByRole("group", { name: "Search index" });
   await expect(index).toContainText(
-    "This index was built with Ollama all-minilm, and MemForge now uses Ollama nomic-embed-text.",
+    "This index was built with Ollama all-minilm, and Apive now uses Ollama nomic-embed-text.",
   );
   await index.getByRole("button", { name: "Rebuild search index" }).click();
 
@@ -762,10 +762,10 @@ test("a generation model without known token limits is asked for them, and passe
 
   const failure = generation.getByRole("status").filter({ hasText: "One more step: enter the token limits" });
   await expect(failure).toContainText(
-    "The model answered, but MemForge has no token limits for it. Enter its context window and maximum output, then validate again.",
+    "The model answered, but Apive has no token limits for it. Enter its context window and maximum output, then validate again.",
   );
   const limits = generation.getByRole("group", { name: "Token limits" });
-  await expect(limits).toContainText("MemForge sizes every request to these limits");
+  await expect(limits).toContainText("Apive sizes every request to these limits");
   await limits.getByLabel("Context window").fill("32768");
   await limits.getByLabel("Maximum output").fill("4096");
   await generation.getByRole("button", { name: "Save and validate" }).click();

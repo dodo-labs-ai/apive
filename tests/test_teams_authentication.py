@@ -9,8 +9,8 @@ import threading
 
 
 def test_expired_teams_access_token_is_renewed_without_visible_sign_in(monkeypatch, tmp_path: Path):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserCapture
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserCapture
 
     captured_modes: list[bool] = []
     stored: list[dict] = []
@@ -59,7 +59,7 @@ def test_expired_teams_access_token_is_renewed_without_visible_sign_in(monkeypat
 
 
 def test_valid_keychain_token_is_reused_without_starting_browser_session(monkeypatch):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
 
     keychain_token_data = {
         "version": 1,
@@ -93,8 +93,8 @@ def test_valid_keychain_token_is_reused_without_starting_browser_session(monkeyp
 
 
 def test_keychain_token_without_expiry_is_renewed_instead_of_treated_as_permanent(monkeypatch):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserCapture
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserCapture
 
     renewals: list[bool] = []
     fresh_tokens = {
@@ -134,8 +134,8 @@ def test_keychain_token_without_expiry_is_renewed_instead_of_treated_as_permanen
 
 
 def test_interactive_reauthentication_starts_only_when_silent_renewal_requires_it(monkeypatch):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserCapture
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserCapture
 
     captured_modes: list[bool] = []
     fresh_tokens = {
@@ -166,8 +166,8 @@ def test_interactive_reauthentication_starts_only_when_silent_renewal_requires_i
 
 
 def test_concurrent_authentication_shares_one_session_renewal(monkeypatch):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserCapture
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserCapture
 
     first_read = threading.Barrier(2)
     thread_reads: set[int] = set()
@@ -230,8 +230,8 @@ def test_concurrent_authentication_shares_one_session_renewal(monkeypatch):
 
 
 def test_silent_session_renewal_captures_ic3_token_from_teams_request(monkeypatch, tmp_path: Path):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserSession
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserSession
 
     token = _jwt(
         {
@@ -295,8 +295,8 @@ def test_silent_session_renewal_captures_ic3_token_from_teams_request(monkeypatc
 
 
 def test_teams_access_token_near_expiry_is_renewed_before_collection(monkeypatch):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserCapture
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserCapture
 
     renewals: list[bool] = []
     near_expiry = int(datetime.now(timezone.utc).timestamp()) + 120
@@ -337,8 +337,8 @@ def test_teams_access_token_near_expiry_is_renewed_before_collection(monkeypatch
 
 
 def test_rejected_teams_access_token_is_redeemed_silently_with_teams_web_session(monkeypatch, tmp_path: Path):
-    from memforge.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
-    from memforge.auth.teams_browser_session import TeamsBrowserSession, TeamsTokenRefresh
+    from apive.auth.teams_auth import CHAT_API_AUDIENCE, TeamsAuthenticator
+    from apive.auth.teams_browser_session import TeamsBrowserSession, TeamsTokenRefresh
 
     stale_token = _jwt(
         {

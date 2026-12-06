@@ -540,7 +540,7 @@ test("says what to do when the source cannot be reached or its sign-in is no lon
     "The server could not reach the source. Check its address, or use Local sync if it is on your network.",
   );
   for (const message of [
-    "Jira browser session expired for https://jira.example.com. Sign in to Jira in your browser, then run `memforge adapter auth jira refresh`.",
+    "Jira browser session expired for https://jira.example.com. Sign in to Jira in your browser, then run `apive adapter auth jira refresh`.",
     "Jira browser session cookie expired or is not accepted. Refresh the cookie.",
     "Jira browser session is expired or not accepted",
     "No Jira browser session is available for https://jira.example.com",
@@ -562,7 +562,7 @@ test("says what to do when the source cannot be reached or its sign-in is no lon
   );
   // None of these messages show the host, URL or command from the raw error.
   for (const message of [unreachable, "Jira browser session expired for https://jira.example.com."]) {
-    assert.doesNotMatch(detail(message, "local_agent"), /example|https?:|memforge adapter/);
+    assert.doesNotMatch(detail(message, "local_agent"), /example|https?:|apive adapter/);
   }
 });
 

@@ -9,9 +9,9 @@ from weakref import WeakValueDictionary
 import httpx
 import pytest
 
-from memforge.genes.toolkit import pacing
-from memforge.genes.toolkit.http import ConnectorHttpClient
-from memforge.genes.toolkit.pacing import RateLimiter, shared_rate_limiter
+from apive.genes.toolkit import pacing
+from apive.genes.toolkit.http import ConnectorHttpClient
+from apive.genes.toolkit.pacing import RateLimiter, shared_rate_limiter
 
 BASE_URL = "https://provider.example.test"
 

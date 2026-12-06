@@ -28,7 +28,7 @@ function createServices(extension: AdminExtension | undefined) {
   return { queryClient, workspace, api, router };
 }
 
-/** The admin UI, optionally with one extension such as MemForge Cloud. */
+/** The admin UI, optionally with one extension such as Apive Cloud. */
 export function AdminApp({ extension }: { extension?: AdminExtension }) {
   const [{ queryClient, workspace, api, router }] = useState(() => createServices(extension));
   const Wrapper = extension?.Wrapper ?? PassThrough;

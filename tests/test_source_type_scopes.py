@@ -11,15 +11,15 @@ import sys
 
 import pytest
 
-from memforge.genes import GENE_REGISTRY, list_available_genes
-from memforge.local_agent.source_contract import local_agent_sync_operation
-from memforge.source_projection_config import (
+from apive.genes import GENE_REGISTRY, list_available_genes
+from apive.local_agent.source_contract import local_agent_sync_operation
+from apive.source_projection_config import (
     canonical_projection_scope,
     canonical_provider_namespace,
     projection_scope_fingerprint,
 )
-from memforge.source_types import source_type_descriptor
-from memforge.sync_progress import source_progress_unit
+from apive.source_types import source_type_descriptor
+from apive.sync_progress import source_progress_unit
 
 _CONFIGS = {
     "confluence": [
@@ -237,11 +237,11 @@ def test_a_built_in_gene_that_cannot_load_fails_the_import() -> None:
 import importlib.abc, sys
 class Refuse(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
-        if name == "memforge.genes.jira_gene":
+        if name == "apive.genes.jira_gene":
             raise ImportError("broken connector")
         return None
 sys.meta_path.insert(0, Refuse())
-import memforge.genes
+import apive.genes
 """
     result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
 
@@ -250,12 +250,12 @@ import memforge.genes
 
 
 def test_a_scope_default_names_a_scope_field() -> None:
-    from memforge.source_types.descriptor import SourceTypeDescriptor
+    from apive.source_types.descriptor import SourceTypeDescriptor
 
     with pytest.raises(ValueError, match="not a scope field"):
         SourceTypeDescriptor(
             source_type="example",
-            gene="memforge.genes.jira_gene:JiraGene",
+            gene="apive.genes.jira_gene:JiraGene",
             scope_fields=("projects",),
             scope_defaults={"query_mode": "simple"},
         )

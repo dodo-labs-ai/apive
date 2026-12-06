@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.document_store import LocalDocumentStore
 
 import json
 from dataclasses import replace
@@ -10,13 +10,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.evals.memory_relation_cases import (
+from apive.config import AppConfig
+from apive.evals.memory_relation_cases import (
     RelationCaseSkip,
     RelationGroupLabels,
     seed_memory_relation_group_cases,
 )
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     RELATION_LABEL_CRITERION,
     UNLABELLED_RELATION_CRITERION,
     AgentEvaluationCaseKind,
@@ -25,15 +25,15 @@ from memforge.evals.offline_evaluation import (
     OfflineAgentEvaluation,
     agent_evaluation_report_public_payload,
 )
-from memforge.evals.offline_runtime import build_offline_evaluation_for_run
-from memforge.evals.offline_worker import OfflineEvaluationWorker
-from memforge.llm.structured import RelationCandidateResponse
-from memforge.memory.memory_relation import (
+from apive.evals.offline_runtime import build_offline_evaluation_for_run
+from apive.evals.offline_worker import OfflineEvaluationWorker
+from apive.llm.structured import RelationCandidateResponse
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationLabel,
 )
-from memforge.models import Memory, content_hash
-from memforge.storage.database import Database
+from apive.models import Memory, content_hash
+from apive.storage.database import Database
 from tests.llm_fixture import FIXTURE_MODEL, fixture_budget
 from tests.relation_evidence_fixture import (
     primary_evidence_unit_fixture,
@@ -558,7 +558,7 @@ async def test_the_run_worker_replays_group_cases(db: Database, tmp_path) -> Non
     seed = await _seed(db, _group_store(db), [_payroll_group()])
     client = _RecordingClient()
     provider = SimpleNamespace(build_structured_llm_client=lambda _llm, *, max_concurrent: client)
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     run, _execution = await OfflineAgentEvaluation(db, executors={}).admit_run(
         cohort_id=seed.cohort_id,
         candidate_manifest=CANDIDATE_MANIFEST,
@@ -582,9 +582,9 @@ async def test_the_run_worker_replays_group_cases(db: Database, tmp_path) -> Non
 
 
 def _app(db: Database, tmp_path, *, operator: bool):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return create_admin_app(
         db=db,

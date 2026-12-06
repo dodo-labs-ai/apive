@@ -9,30 +9,30 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-import memforge.main as main
-from memforge.api_target import MemForgeTarget, build_target
-from memforge.local_agent import folder_picker
-from memforge.local_agent.setup_results import (
+import apive.main as main
+from apive.api_target import ApiveTarget, build_target
+from apive.local_agent import folder_picker
+from apive.local_agent.setup_results import (
     CredentialCheckResult,
     LocalMarkdownPickRootResult,
     TeamsAuthCheckResult,
     TeamsAuthResult,
 )
-from memforge.main import cli
+from apive.main import cli
 
 
 @pytest.fixture(autouse=True)
 def _isolate_cli_target_configuration(monkeypatch, tmp_path: Path):
-    for name in ("MEMFORGE_API_URL", "MEMFORGE_EDITION", "MEMFORGE_WORKSPACE_ID", "MEMFORGE_API_TOKEN"):
+    for name in ("APIVE_API_URL", "APIVE_EDITION", "APIVE_WORKSPACE_ID", "APIVE_API_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "isolated-cli.toml"))
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "isolated-workspace-bindings.json"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "isolated-cli.toml"))
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "isolated-workspace-bindings.json"))
     monkeypatch.setattr(
         main,
         "discover_target",
         lambda origin: build_target(origin=origin, edition="cloud"),
     )
-    from memforge.auth.teams_auth import TeamsAuthenticator
+    from apive.auth.teams_auth import TeamsAuthenticator
 
     monkeypatch.setattr(TeamsAuthenticator, "_load_keychain_token_data", staticmethod(lambda: None))
     monkeypatch.setattr(TeamsAuthenticator, "_save_keychain_token_data", staticmethod(lambda _data: False))
@@ -45,7 +45,7 @@ class FakeToolClient:
     def __init__(
         self,
         *,
-        target: MemForgeTarget,
+        target: ApiveTarget,
         api_token: str | None = None,
         workspace_id: str | None = None,
         timeout_seconds: float = 60.0,
@@ -147,7 +147,7 @@ class FakeToolClient:
 def _cloud_test_client() -> FakeToolClient:
     return FakeToolClient(
         target=build_target(
-            origin="https://memforge-dev.example.com",
+            origin="https://apive-dev.example.com",
             edition="cloud",
         ),
         api_token="tok",
@@ -161,7 +161,7 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
             "results": [
                 {
                     "memory_id": "mem-docker",
-                    "summary": "Docker-hosted MemForge serves artifacts through provenance URLs.",
+                    "summary": "Docker-hosted Apive serves artifacts through provenance URLs.",
                 }
             ]
         }
@@ -182,9 +182,9 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
             "--include-superseded",
         ],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -194,7 +194,7 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
         (
             "search",
             {
-                "api_url": "https://memforge-dev.example.com",
+                "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "query": "docker artifact provenance",
                 "top_k": 3,
@@ -223,9 +223,9 @@ def test_search_cli_forwards_exact_source_ids(monkeypatch):
             "2026-06-26",
         ],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -234,7 +234,7 @@ def test_search_cli_forwards_exact_source_ids(monkeypatch):
         (
             "search",
             {
-                "api_url": "https://memforge-dev.example.com",
+                "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "query": "",
                 "top_k": 20,
@@ -259,7 +259,7 @@ def test_search_cli_includes_the_callers_own_private_memories(monkeypatch, comma
     result = CliRunner().invoke(
         cli,
         [*command.split(), "release process"],
-        env={"MEMFORGE_API_URL": "https://memforge-dev.example.com"},
+        env={"APIVE_API_URL": "https://apive-dev.example.com"},
     )
 
     assert result.exit_code == 0, result.output
@@ -275,7 +275,7 @@ def test_search_cli_rejects_legacy_source_name_filter(monkeypatch):
     result = CliRunner().invoke(
         cli,
         ["search", "jira defects", "--source", "Gamma Defects"],
-        env={"MEMFORGE_API_URL": "https://memforge-dev.example.com"},
+        env={"APIVE_API_URL": "https://apive-dev.example.com"},
     )
 
     assert result.exit_code != 0
@@ -296,13 +296,13 @@ def test_get_memory_cli_fetches_memory_detail(monkeypatch):
 
 
 def test_get_resource_cli_supports_file_mode(monkeypatch, tmp_path: Path):
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
     FakeToolClient.reset(
         {
             "doc_id": "doc-456",
             "kind": "pdf",
             "mode": "file",
-            "local_path": "/tmp/memforge/doc-456.pdf",
+            "local_path": "/tmp/apive/doc-456.pdf",
             "cleanup": "temporary-cache",
         }
     )
@@ -315,7 +315,7 @@ def test_get_resource_cli_supports_file_mode(monkeypatch, tmp_path: Path):
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert payload["local_path"] == "/tmp/memforge/doc-456.pdf"
+    assert payload["local_path"] == "/tmp/apive/doc-456.pdf"
     assert FakeToolClient.calls == [
         (
             "get_resource",
@@ -332,13 +332,13 @@ def test_get_resource_cli_supports_file_mode(monkeypatch, tmp_path: Path):
 
 
 def test_agent_tool_cli_returns_nonzero_for_tool_error(monkeypatch):
-    FakeToolClient.reset({"error": "MemForge API unavailable", "detail": "connection refused"})
+    FakeToolClient.reset({"error": "Apive API unavailable", "detail": "connection refused"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
     result = CliRunner().invoke(cli, ["get-memory", "mem-123"])
 
     assert result.exit_code == 1
-    assert json.loads(result.output)["error"] == "MemForge API unavailable"
+    assert json.loads(result.output)["error"] == "Apive API unavailable"
 
 
 def test_memory_group_keeps_read_tools_api_backed(monkeypatch):
@@ -376,9 +376,9 @@ def test_sources_list_cli_reads_configured_sources_from_active_api_target(monkey
         cli,
         ["sources", "list"],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -389,7 +389,7 @@ def test_sources_list_cli_reads_configured_sources_from_active_api_target(monkey
     assert FakeToolClient.calls == [
         (
             "list_sources",
-            {"api_url": "https://memforge-dev.example.com", "api_token": "token-1"},
+            {"api_url": "https://apive-dev.example.com", "api_token": "token-1"},
         )
     ]
 
@@ -417,9 +417,9 @@ def test_sources_searchable_cli_reads_searchable_sources_from_active_api_target(
         cli,
         ["sources", "searchable"],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -429,7 +429,7 @@ def test_sources_searchable_cli_reads_searchable_sources_from_active_api_target(
     assert FakeToolClient.calls == [
         (
             "list_searchable_sources",
-            {"api_url": "https://memforge-dev.example.com", "api_token": "token-1"},
+            {"api_url": "https://apive-dev.example.com", "api_token": "token-1"},
         )
     ]
 
@@ -442,9 +442,9 @@ def test_sources_schedule_cli_updates_active_api_target(monkeypatch):
         cli,
         ["sources", "schedule", "src-1", "--every-minutes", "60"],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -454,7 +454,7 @@ def test_sources_schedule_cli_updates_active_api_target(monkeypatch):
         (
             "update_source_schedule",
             {
-                "api_url": "https://memforge-dev.example.com",
+                "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "source_id": "src-1",
                 "enabled": True,
@@ -472,9 +472,9 @@ def test_sources_schedule_show_cli_reads_active_api_target(monkeypatch):
         cli,
         ["sources", "schedule-show", "src-1"],
         env={
-            "MEMFORGE_API_URL": "https://memforge-dev.example.com",
-            "MEMFORGE_WORKSPACE_ID": "ws-from-cloud",
-            "MEMFORGE_API_TOKEN": "token-1",
+            "APIVE_API_URL": "https://apive-dev.example.com",
+            "APIVE_WORKSPACE_ID": "ws-from-cloud",
+            "APIVE_API_TOKEN": "token-1",
         },
     )
 
@@ -484,7 +484,7 @@ def test_sources_schedule_show_cli_reads_active_api_target(monkeypatch):
         (
             "get_source_schedule",
             {
-                "api_url": "https://memforge-dev.example.com",
+                "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "source_id": "src-1",
             },
@@ -501,7 +501,7 @@ def test_sources_reprocess_cli_names_documents_on_the_active_api_target(monkeypa
         cli,
         ["sources", "reprocess", "src-1", "--document", "jira-PAY-1", "--document", "jira-PAY-2",
          *(["--dry-run"] if dry_run else [])],
-        env={"MEMFORGE_API_URL": "https://memforge-dev.example.com", "MEMFORGE_API_TOKEN": "t"},
+        env={"APIVE_API_URL": "https://apive-dev.example.com", "APIVE_API_TOKEN": "t"},
     )
 
     assert result.exit_code == 0, result.output
@@ -510,7 +510,7 @@ def test_sources_reprocess_cli_names_documents_on_the_active_api_target(monkeypa
         (
             "reprocess_source_documents",
             {
-                "api_url": "https://memforge-dev.example.com",
+                "api_url": "https://apive-dev.example.com",
                 "source_id": "src-1",
                 "document_ids": ["jira-PAY-1", "jira-PAY-2"],
                 "all_documents": False,
@@ -527,7 +527,7 @@ def test_sources_reprocess_cli_takes_every_document_with_all(monkeypatch):
     result = CliRunner().invoke(
         cli,
         ["sources", "reprocess", "src-1", "--all"],
-        env={"MEMFORGE_API_URL": "https://memforge-dev.example.com", "MEMFORGE_API_TOKEN": "t"},
+        env={"APIVE_API_URL": "https://apive-dev.example.com", "APIVE_API_TOKEN": "t"},
     )
 
     assert result.exit_code == 0, result.output
@@ -549,7 +549,7 @@ def test_sources_reprocess_cli_takes_documents_or_all(arguments):
 
 def test_target_profile_sets_default_api_url(monkeypatch, tmp_path: Path):
     cli_config = tmp_path / "cli.toml"
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(cli_config))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(cli_config))
     FakeToolClient.reset({"status": "ok"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
@@ -560,7 +560,7 @@ def test_target_profile_sets_default_api_url(monkeypatch, tmp_path: Path):
             "add",
             "acme.prod",
             "--api-url",
-            "https://memforge-dev.example.com",
+            "https://apive-dev.example.com",
             "--token-env",
             "ACME_TOKEN",
         ],
@@ -570,7 +570,7 @@ def test_target_profile_sets_default_api_url(monkeypatch, tmp_path: Path):
     assert add_result.exit_code == 0, add_result.output
     assert check_result.exit_code == 0, check_result.output
     assert FakeToolClient.calls == [
-        ("health", {"api_url": "https://memforge-dev.example.com", "api_token": "secret-token"})
+        ("health", {"api_url": "https://apive-dev.example.com", "api_token": "secret-token"})
     ]
     assert 'edition = "cloud"' in cli_config.read_text(encoding="utf-8")
     assert "workspace_id" not in cli_config.read_text(encoding="utf-8")
@@ -578,7 +578,7 @@ def test_target_profile_sets_default_api_url(monkeypatch, tmp_path: Path):
 
 def test_target_profile_does_not_mix_global_token(monkeypatch, tmp_path: Path):
     cli_config = tmp_path / "cli.toml"
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(cli_config))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(cli_config))
     FakeToolClient.reset({"status": "ok"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
@@ -589,7 +589,7 @@ def test_target_profile_does_not_mix_global_token(monkeypatch, tmp_path: Path):
             "add",
             "acme",
             "--api-url",
-            "https://memforge-dev.example.com",
+            "https://apive-dev.example.com",
             "--token-env",
             "ACME_TOKEN",
         ],
@@ -597,19 +597,19 @@ def test_target_profile_does_not_mix_global_token(monkeypatch, tmp_path: Path):
     check_result = CliRunner().invoke(
         cli,
         ["target", "check"],
-        env={"MEMFORGE_API_TOKEN": "wrong-token", "ACME_TOKEN": "target-token"},
+        env={"APIVE_API_TOKEN": "wrong-token", "ACME_TOKEN": "target-token"},
     )
 
     assert add_result.exit_code == 0, add_result.output
     assert check_result.exit_code == 0, check_result.output
     assert FakeToolClient.calls == [
-        ("health", {"api_url": "https://memforge-dev.example.com", "api_token": "target-token"})
+        ("health", {"api_url": "https://apive-dev.example.com", "api_token": "target-token"})
     ]
 
 
 def test_env_api_url_does_not_use_active_target_token(monkeypatch, tmp_path: Path):
     cli_config = tmp_path / "cli.toml"
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(cli_config))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(cli_config))
     FakeToolClient.reset({"status": "ok"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
@@ -620,7 +620,7 @@ def test_env_api_url_does_not_use_active_target_token(monkeypatch, tmp_path: Pat
             "add",
             "acme",
             "--api-url",
-            "https://memforge-dev.example.com",
+            "https://apive-dev.example.com",
             "--token-env",
             "ACME_TOKEN",
         ],
@@ -629,7 +629,7 @@ def test_env_api_url_does_not_use_active_target_token(monkeypatch, tmp_path: Pat
         cli,
         ["target", "check"],
         env={
-            "MEMFORGE_API_URL": "https://override.example.test",
+            "APIVE_API_URL": "https://override.example.test",
             "ACME_TOKEN": "target-token",
         },
     )
@@ -641,18 +641,18 @@ def test_env_api_url_does_not_use_active_target_token(monkeypatch, tmp_path: Pat
 
 def test_target_add_accepts_cloud_origin_without_client_workspace_state(monkeypatch, tmp_path: Path):
     cli_config = tmp_path / "cli.toml"
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(cli_config))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(cli_config))
 
     result = CliRunner().invoke(
         cli,
-        ["target", "add", "invalid", "--api-url", "https://memforge-dev.example.com"],
+        ["target", "add", "invalid", "--api-url", "https://apive-dev.example.com"],
     )
 
     assert result.exit_code == 0, result.output
     assert "workspace_id" not in cli_config.read_text(encoding="utf-8")
 
 
-CLOUD_TEST_ORIGIN = "https://memforge-dev.example.com"
+CLOUD_TEST_ORIGIN = "https://apive-dev.example.com"
 
 
 class _WorkspaceRecordingClient(FakeToolClient):
@@ -677,7 +677,7 @@ def _bind_directory(tmp_path: Path, directory: Path, workspace_id: str) -> None:
 
 
 def _cloud_env() -> dict[str, str]:
-    return {"MEMFORGE_API_URL": CLOUD_TEST_ORIGIN, "MEMFORGE_API_TOKEN": "token-1"}
+    return {"APIVE_API_URL": CLOUD_TEST_ORIGIN, "APIVE_API_TOKEN": "token-1"}
 
 
 def test_sources_list_uses_explicit_workspace_id(monkeypatch):
@@ -695,7 +695,7 @@ def test_sources_list_lists_workspace_ids_when_selection_is_required(monkeypatch
     FakeToolClient.reset(
         {},
         list_response={
-            "error": "MemForge API request failed",
+            "error": "Apive API request failed",
             "status_code": 409,
             "code": "workspace_selection_required",
             "detail": "Select a workspace for this request.",
@@ -801,7 +801,7 @@ class _StubClient:
 
 def _jira_principal_changed_response():
     return {
-        "error": "MemForge API request failed",
+        "error": "Apive API request failed",
         "status_code": 409,
         "code": "jira_principal_changed",
         "detail": {
@@ -816,7 +816,7 @@ def _jira_principal_changed_response():
 
 def _workspace_selection_response():
     return {
-        "error": "MemForge API request failed",
+        "error": "Apive API request failed",
         "status_code": 409,
         "code": "workspace_selection_required",
         "detail": "Select a workspace for this request.",
@@ -825,7 +825,7 @@ def _workspace_selection_response():
 
 
 def _fake_jira_capture(monkeypatch, captured=None):
-    from memforge.auth import jira_capture
+    from apive.auth import jira_capture
 
     async def fake_capture(base_url, *, browser=None, interactive=False):
         assert interactive is True
@@ -1014,8 +1014,8 @@ def test_adapter_jira_refresh_reports_non_principal_conflict_as_failure(monkeypa
 
 
 def test_adapter_jira_refresh_no_session_returns_json_error(monkeypatch):
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_auth import JiraAuthSessionMissingError
+    from apive.auth import jira_capture
+    from apive.auth.jira_auth import JiraAuthSessionMissingError
 
     async def fake_capture(base_url, *, browser=None, interactive=False):
         assert interactive is True
@@ -1032,7 +1032,7 @@ def test_adapter_jira_refresh_no_session_returns_json_error(monkeypatch):
 
 
 def test_adapter_jira_refresh_capture_error_returns_json_error(monkeypatch):
-    from memforge.auth import jira_capture
+    from apive.auth import jira_capture
 
     async def fake_capture(base_url, *, browser=None, interactive=False):
         assert interactive is True
@@ -1074,7 +1074,7 @@ def test_adapter_jira_list_and_forget(monkeypatch):
     forgotten_locally = []
 
     monkeypatch.setattr(
-        "memforge.auth.jira_browser_session.JiraBrowserSession.forget",
+        "apive.auth.jira_browser_session.JiraBrowserSession.forget",
         lambda self, *, origin: forgotten_locally.append(origin),
     )
     stub = _StubClient(
@@ -1116,7 +1116,7 @@ def test_auth_teams_reports_actual_keychain_persistence(
     expected: str,
     unexpected: str,
 ):
-    from memforge.auth.teams_auth import TeamsAuthenticator
+    from apive.auth.teams_auth import TeamsAuthenticator
     def fake_authenticate(self, region="emea", **_options):
         self.keychain_session_available = keychain_available
         return {"tokens": {}}
@@ -1298,7 +1298,7 @@ def test_local_agent_cloud_teams_auth_captures_session(monkeypatch):
                 },
             }
 
-    import memforge.auth.teams_auth as teams_auth
+    import apive.auth.teams_auth as teams_auth
 
     monkeypatch.setattr(teams_auth, "TeamsAuthenticator", FakeTeamsAuthenticator)
     FakeToolClient.reset({})
@@ -1323,7 +1323,7 @@ def test_local_agent_cloud_teams_auth_captures_session(monkeypatch):
 
 
 def test_a_server_sources_credential_check_opens_the_browser_and_stores_the_session_on_the_server(monkeypatch):
-    from memforge.auth import jira_capture
+    from apive.auth import jira_capture
 
     captured: dict[str, object] = {}
 
@@ -1345,7 +1345,7 @@ def test_a_server_sources_credential_check_opens_the_browser_and_stores_the_sess
         return jira_capture.JiraCaptureResult(
             origin=base_url,
             cookie_header="SESSION=interactive",
-            browser="MemForge Chrome profile",
+            browser="Apive Chrome profile",
             principal={"accountId": "jira-user"},
         )
 
@@ -1393,7 +1393,7 @@ def test_a_server_sources_credential_check_opens_the_browser_and_stores_the_sess
 
 
 def test_local_agent_cloud_teams_auth_check_uses_daemon_token_status(monkeypatch):
-    import memforge.local_agent.teams_browse as teams_browse
+    import apive.local_agent.teams_browse as teams_browse
 
     monkeypatch.setattr(
         teams_browse,
@@ -1422,7 +1422,7 @@ def test_local_agent_cloud_teams_auth_check_uses_daemon_token_status(monkeypatch
 
 
 def test_local_agent_cloud_teams_browse_returns_picker_data(monkeypatch):
-    import memforge.local_agent.teams_browse as teams_browse
+    import apive.local_agent.teams_browse as teams_browse
 
     async def fake_browse(*, region: str = "emea"):
         assert region == "amer"
@@ -1460,9 +1460,9 @@ def test_local_agent_cloud_teams_browse_returns_picker_data(monkeypatch):
 
 
 def test_local_agent_cloud_teams_browse_reauths_after_stale_cached_session(monkeypatch):
-    import memforge.local_agent.teams_browse as teams_browse
-    import memforge.auth.teams_auth as teams_auth
-    from memforge.genes.teams_client import AuthenticationError
+    import apive.local_agent.teams_browse as teams_browse
+    import apive.auth.teams_auth as teams_auth
+    from apive.genes.teams_client import AuthenticationError
 
     browse_calls: list[int] = []
     auth_calls: list[tuple[int, float]] = []

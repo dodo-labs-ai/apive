@@ -1,7 +1,7 @@
 # Local repository sync
 
 A Local Repository Source reads the files of a folder on one of your
-computers, its execution device. The MemForge daemon on that computer walks the
+computers, its execution device. The Apive daemon on that computer walks the
 folder with the Source's include and exclude patterns, reads each file and
 hands what it read to the server; the server owns conversion, normalization,
 memory extraction, deduplication and document lifecycle reconciliation.
@@ -9,9 +9,9 @@ memory extraction, deduplication and document lifecycle reconciliation.
 ## Setup
 
 1. Install the host-side CLI with
-   `pipx install --python python3.12 --pip-args=--pre memforge-ai`; the
+   `pipx install --python python3.12 --pip-args=--pre apive`; the
    [quickstart](quickstart.md#6-install-the-host-cli) explains the options.
-2. Run `memforge setup` to configure the active API target and install the local
+2. Run `apive setup` to configure the active API target and install the local
    daemon as a login user service.
 3. In the Sources UI, add a Local Repository source. In **Where it runs**,
    choose the computer that has the folder; with one computer it is chosen
@@ -27,29 +27,29 @@ its keyring; the server never holds it. Every GitHub Repository source of the
 same host on that computer uses it, unless you keep a token for one source
 alone.
 
-When no target is already configured, `memforge setup` prompts for the API URL;
+When no target is already configured, `apive setup` prompts for the API URL;
 press Enter to accept the local self-hosted default or enter the hosted URL. The
 same URL can be supplied non-interactively, after which Cloud setup prompts for
 the token:
 
 ```bash
-memforge setup --api-url https://memory.example.com
+apive setup --api-url https://memory.example.com
 ```
 
-`memforge setup` registers a macOS LaunchAgent or Linux systemd user service,
+`apive setup` registers a macOS LaunchAgent or Linux systemd user service,
 starts it, and waits for the server-observed heartbeat. The API token is stored
 in the operating-system keyring rather than in the launchd property list,
-systemd unit, or MemForge config file. No `sudo`, hand-written service file, or
+systemd unit, or Apive config file. No `sudo`, hand-written service file, or
 user cron entry is required.
 
-Setup reads `/.well-known/memforge` from the exact origin to discover whether
+Setup reads `/.well-known/apive` from the exact origin to discover whether
 the service is self-hosted or Cloud and which health/authentication contract it
 uses. Custom domains therefore require no client-side DNS allowlist.
 
-When developing MemForge from a checkout, keep using the foreground command
-`uv run memforge adapter daemon run` instead of the installed command.
+When developing Apive from a checkout, keep using the foreground command
+`uv run apive adapter daemon run` instead of the installed command.
 
-The daemon authenticates with the user's MemForge API key. Self-hosted OSS and
+The daemon authenticates with the user's Apive API key. Self-hosted OSS and
 Cloud both use `/api/v1`; self-hosted resolves the readable singleton workspace
 `local`. Hosted jobs persist the workspace resolved when the job is admitted,
 and the daemon scopes every later job API call to that stored workspace.
@@ -112,21 +112,21 @@ created.
 
 ## Operations
 
-Manage the installed user service through MemForge rather than calling
+Manage the installed user service through Apive rather than calling
 `launchctl` or `systemctl` directly:
 
 ```bash
-memforge daemon status
-memforge daemon check
-memforge daemon restart
-memforge daemon logs --follow
-memforge daemon stop
-memforge daemon start
-memforge daemon uninstall
+apive daemon status
+apive daemon check
+apive daemon restart
+apive daemon logs --follow
+apive daemon stop
+apive daemon start
+apive daemon uninstall
 ```
 
-The foreground `memforge adapter daemon run` and one-shot
-`memforge adapter daemon once` commands remain available for development and
+The foreground `apive adapter daemon run` and one-shot
+`apive adapter daemon once` commands remain available for development and
 diagnosis. Automatic service installation currently supports macOS launchd and
 Linux systemd.
 
@@ -136,12 +136,12 @@ unless the proxy exceptions cover its host, by name (`*.local`) or by an IPv4
 range (`10.0.0.0/8`) that every address of the host falls in, as a company
 server on a VPN does. Proxy environment variables, including `NO_PROXY`, take
 precedence over the computer's settings. The daemon's connection to the
-MemForge server matches an address range only against a host written as an
+Apive server matches an address range only against a host written as an
 address.
 
-`memforge daemon status` reports native service state, the local daemon PID and
+`apive daemon status` reports native service state, the local daemon PID and
 lock, and the server-observed heartbeat for the daemon's stored target and
-keyring credential. `memforge daemon check` exits nonzero unless all three are
+keyring credential. `apive daemon check` exits nonzero unless all three are
 healthy, so installation can be verified without first triggering a source
 sync.
 

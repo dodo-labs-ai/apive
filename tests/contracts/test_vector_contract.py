@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.models import Visibility
-from memforge.storage.adapters.protocols import VectorStore
+from apive.models import Visibility
+from apive.storage.adapters.protocols import VectorStore
 
 from tests.contracts._support import (
     AdaptersFactory,

@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 
-from memforge.conversations.membership import PlannedUnit
-from memforge.conversations.projection import unit_payload
-from memforge.conversations.records import MessageIdentity, record_created_at, record_revision
-from memforge.conversations.units import Member, UnitKind
-from memforge.genes.teams_provider import teams_conversation_label
-from memforge.models import ContentItem, RawContent
-from memforge.source_adapters.teams import MESSAGE_SCHEMA, message_record
+from apive.conversations.membership import PlannedUnit
+from apive.conversations.projection import unit_payload
+from apive.conversations.records import MessageIdentity, record_created_at, record_revision
+from apive.conversations.units import Member, UnitKind
+from apive.genes.teams_provider import teams_conversation_label
+from apive.models import ContentItem, RawContent
+from apive.source_adapters.teams import MESSAGE_SCHEMA, message_record
 
 TEAMS_RECORD_SCHEMA = f"{MESSAGE_SCHEMA.name}:{MESSAGE_SCHEMA.version}"
 

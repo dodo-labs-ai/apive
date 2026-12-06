@@ -24,10 +24,10 @@ import subprocess
 import tomllib
 
 
-RELEASE_TAG_PREFIX = "memforge-ai-v"
+RELEASE_TAG_PREFIX = "apive-v"
 UNPUBLISHED_TAG = "dev-${COMPOSE_PROJECT_NAME}"
-IMAGES = ("memforge-api", "memforge-admin-ui")
-_IMAGE_LINE = re.compile(r"^\s*image:\s*\S*/(?P<image>memforge-[a-z-]+):(?P<tag>\S+)\s*$", re.MULTILINE)
+IMAGES = ("apive-api", "apive-admin-ui")
+_IMAGE_LINE = re.compile(r"^\s*image:\s*\S*/(?P<image>apive-[a-z-]+):(?P<tag>\S+)\s*$", re.MULTILINE)
 
 
 def project_version(root: Path) -> str:
@@ -36,7 +36,7 @@ def project_version(root: Path) -> str:
 
 
 def compose_image_tag(root: Path) -> str:
-    """The one tag compose.yaml names for every MemForge image."""
+    """The one tag compose.yaml names for every Apive image."""
 
     named = {
         match["image"]: match["tag"]

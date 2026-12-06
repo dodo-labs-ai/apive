@@ -30,9 +30,9 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from memforge.genes import jira_gene
-from memforge.genes.jira_gene import JiraGene
-from memforge.models import ContentItem
+from apive.genes import jira_gene
+from apive.genes.jira_gene import JiraGene
+from apive.models import ContentItem
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,

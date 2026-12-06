@@ -6,19 +6,19 @@ from datetime import timedelta
 
 import pytest
 
-from memforge.main import _sync_progress_snapshot
-from memforge import main
-from memforge.conversations.layer import ConversationLayer, ConversationSelection
-from memforge.conversations.manifest import request_to_payload
-from memforge.local_agent import conversation_executor
-from memforge.local_agent.conversation_executor import (
+from apive.main import _sync_progress_snapshot
+from apive import main
+from apive.conversations.layer import ConversationLayer, ConversationSelection
+from apive.conversations.manifest import request_to_payload
+from apive.local_agent import conversation_executor
+from apive.local_agent.conversation_executor import (
     ConversationUploadError,
     DeviceCollectionResult,
     RecordSchemaMismatch,
     run_device_collection,
 )
-from memforge.local_agent.runner import CloudJobLeaseLost
-from memforge.source_adapters.teams import MESSAGE_SCHEMA
+from apive.local_agent.runner import CloudJobLeaseLost
+from apive.source_adapters.teams import MESSAGE_SCHEMA
 from tests.test_conversation_source_sync import CHAT, NOW, FakeTeams
 
 
@@ -160,7 +160,7 @@ async def test_bodies_upload_in_batches(monkeypatch):
 @pytest.mark.parametrize(
     ("reads", "reason"),
     [
-        (f"teams-message:{MESSAGE_SCHEMA.version + 1}", "^local_agent_upgrade_required: .*`memforge daemon restart`$"),
+        (f"teams-message:{MESSAGE_SCHEMA.version + 1}", "^local_agent_upgrade_required: .*`apive daemon restart`$"),
         (f"teams-message:{MESSAGE_SCHEMA.version - 1}", "^server_upgrade_required: .*the server reads the earlier teams-message:"),
         ("conversation-message:1", f"collects messages as {MESSAGE_SCHEMA.qualified_name} and the server reads "
                                    "conversation-message:1$"),

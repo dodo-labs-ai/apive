@@ -10,12 +10,12 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from memforge.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
-import memforge.pipeline.collection_family as collection_family_module
-from memforge.pipeline.stored_document import StoredDocumentUnavailable, StoredDocumentUnavailableReason
-from memforge.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from memforge.source_item_failures import FailedItemRetry
-from memforge.storage.database import Database
+from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
+import apive.pipeline.collection_family as collection_family_module
+from apive.pipeline.stored_document import StoredDocumentUnavailable, StoredDocumentUnavailableReason
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.source_item_failures import FailedItemRetry
+from apive.storage.database import Database
 from tests.test_sync_bookkeeping import (
     BlockingFetchGene,
     NoopMemoryEngine,
@@ -313,7 +313,7 @@ async def test_an_incomplete_listing_removes_nothing_and_the_run_still_succeeds(
 
     project.move_on(existing={0})
     project.listing_error = RuntimeError("Jira search total changed during pagination")
-    with caplog.at_level(logging.WARNING, logger="memforge.pipeline.sync"):
+    with caplog.at_level(logging.WARNING, logger="apive.pipeline.sync"):
         state = await workspace.sync(project)
 
     assert state.last_sync_status == "success"

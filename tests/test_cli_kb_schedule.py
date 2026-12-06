@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from click.testing import CliRunner
 
-from memforge.main import cli
+from apive.main import cli
 
 
 def test_legacy_profile_cli_groups_are_removed():

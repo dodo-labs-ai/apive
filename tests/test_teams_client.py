@@ -7,16 +7,16 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from memforge.conversations.port import PollOutcome
-from memforge.genes import teams_client
-from memforge.genes.teams_client import (
+from apive.conversations.port import PollOutcome
+from apive.genes import teams_client
+from apive.genes.teams_client import (
     AuthenticationError,
     TeamsChatClient,
     TeamsMessagePageSchemaError,
     TeamsMessagePaginationError,
 )
-from memforge.source_artifacts import SourceArtifactContractError
-from memforge.auth.teams_browser_session import CHAT_API_AUDIENCE
+from apive.source_artifacts import SourceArtifactContractError
+from apive.auth.teams_browser_session import CHAT_API_AUDIENCE
 from tests.contracts.conversation_fakes.teams import (
     CHAT,
     TOKENS,
@@ -266,7 +266,7 @@ async def test_running_out_of_history_names_the_time_its_read_is_complete_from(l
 
 
 async def test_pages_follow_the_certified_time_cursor_and_repeat_the_boundary_millisecond(monkeypatch):
-    monkeypatch.setattr("memforge.genes.teams_client._MAX_PAGE_SIZE", 2)
+    monkeypatch.setattr("apive.genes.teams_client._MAX_PAGE_SIZE", 2)
     older = NOW - timedelta(hours=1)
     before = NOW - timedelta(days=15)
     service = serving(
@@ -321,7 +321,7 @@ async def test_a_backfill_ending_just_after_a_page_time_reads_that_millisecond()
 
 
 async def test_a_spent_time_budget_stops_early_after_the_last_complete_page(monkeypatch):
-    monkeypatch.setattr("memforge.genes.teams_client._MAX_PAGE_SIZE", 1)
+    monkeypatch.setattr("apive.genes.teams_client._MAX_PAGE_SIZE", 1)
     certified = NOW - timedelta(hours=1)
     service = serving(
         message_page(
@@ -341,7 +341,7 @@ async def test_a_spent_time_budget_stops_early_after_the_last_complete_page(monk
 
 
 async def test_a_deleted_older_message_on_a_newer_page_does_not_move_the_cursor(monkeypatch):
-    monkeypatch.setattr("memforge.genes.teams_client._MAX_PAGE_SIZE", 3)
+    monkeypatch.setattr("apive.genes.teams_client._MAX_PAGE_SIZE", 3)
     hour_ago = NOW - timedelta(hours=1)
     deleted = chat_message("deleted", NOW - timedelta(days=20), deleted_at=NOW - timedelta(minutes=5))
     service = serving(
@@ -391,7 +391,7 @@ async def test_a_short_page_certified_from_a_later_time_is_not_the_oldest():
 
 
 async def test_a_time_cursor_that_does_not_advance_fails_the_poll(monkeypatch):
-    monkeypatch.setattr("memforge.genes.teams_client._MAX_PAGE_SIZE", 1)
+    monkeypatch.setattr("apive.genes.teams_client._MAX_PAGE_SIZE", 1)
     client = serving(
         message_page(chat_message("same", NOW), complete_from=NOW),
         message_page(chat_message("same", NOW), complete_from=NOW),

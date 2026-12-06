@@ -1,7 +1,7 @@
 # tests/test_visibility_invariant.py
 import pytest
-from memforge.models import Memory, Visibility, content_hash
-from memforge.storage.database import Database
+from apive.models import Memory, Visibility, content_hash
+from apive.storage.database import Database
 
 WORKSPACE = Visibility.WORKSPACE.value
 PRIVATE = Visibility.PRIVATE.value
@@ -111,7 +111,7 @@ async def test_restore_snapshot_rejects_invalid_memory(db):
 @pytest.mark.asyncio
 async def test_relational_adapter_delegates_invariant(db):
     # Layer 3: the RelationalStore adapter delegates to the validating Database method.
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
 
     adapters = build_sqlite_adapters(db, memory_collection=None)  # insert path never touches the vector
     with pytest.raises(ValueError, match="owner_user_id"):

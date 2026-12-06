@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.memory.destructive_validation import KeptReason, validate_destructive_operations
-from memforge.models import RawMemory, ReconcileAction, ReconcileOperation
-from memforge.pipeline.revision_assessment import SupportAssessment
-from memforge.pipeline.support_relation_coordinator import MemorySupport, memory_support
+from apive.memory.destructive_validation import KeptReason, validate_destructive_operations
+from apive.models import RawMemory, ReconcileAction, ReconcileOperation
+from apive.pipeline.revision_assessment import SupportAssessment
+from apive.pipeline.support_relation_coordinator import MemorySupport, memory_support
 
 CLAIM = RawMemory(content="Two reviewers approve payroll.", memory_type="fact")
 REPLACEMENT = RawMemory(content="One reviewer approves payroll.", memory_type="fact")

@@ -15,16 +15,16 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import (
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.access_predicate import is_visible
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.storage.access_predicate import is_visible
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 
 
 WORKSPACE = Visibility.WORKSPACE.value

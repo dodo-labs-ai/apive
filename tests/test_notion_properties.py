@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from memforge.genes.notion_properties import render_properties, render_value
+from apive.genes.notion_properties import render_properties, render_value
 
 ADA = {"object": "user", "id": "11111111-2222-4333-8444-555555555555", "name": "Ada"}
 DELETED = {"object": "user", "id": "66666666-7777-4888-8999-000000000000", "name": None}

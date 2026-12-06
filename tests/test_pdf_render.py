@@ -9,9 +9,9 @@ import zlib
 import pytest
 from bs4 import BeautifulSoup
 
-from memforge.genes import confluence_pdf
-from memforge.genes.toolkit import pdf as pdf_toolkit
-from memforge.genes.toolkit.pdf import PdfImage, PdfMaterial, default_pdf_renderer, render_pdf_material
+from apive.genes import confluence_pdf
+from apive.genes.toolkit import pdf as pdf_toolkit
+from apive.genes.toolkit.pdf import PdfImage, PdfMaterial, default_pdf_renderer, render_pdf_material
 
 COMPLETE_PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 
@@ -60,8 +60,8 @@ async def test_rendering_serves_only_the_material_and_blanks_what_it_lacks():
     async def render_html(document: str, fetch) -> bytes:
         captured["document"] = document
         for url in (
-            "memforge-material:/image/0",
-            "memforge-material:/image/1",
+            "apive-material:/image/0",
+            "apive-material:/image/1",
             "https://wiki.example.test/wiki/download/attachments/123/secret.png",
             "file:///etc/passwd",
         ):
@@ -77,13 +77,13 @@ async def test_rendering_serves_only_the_material_and_blanks_what_it_lacks():
     assert await render_pdf_material(_material(), render_html=render_html) == COMPLETE_PDF
 
     assert requested == [
-        ("memforge-material:/image/0", True),
-        ("memforge-material:/image/1", True),
+        ("apive-material:/image/0", True),
+        ("apive-material:/image/1", True),
         ("https://wiki.example.test/wiki/download/attachments/123/secret.png", False),
         ("file:///etc/passwd", False),
     ]
     sources = [img["src"] for img in BeautifulSoup(captured["document"], "html.parser").find_all("img")]
-    assert sources == ["memforge-material:/image/0", "memforge-material:/image/1", ""]
+    assert sources == ["apive-material:/image/0", "apive-material:/image/1", ""]
 
 
 @pytest.mark.asyncio
@@ -115,8 +115,8 @@ async def test_weasyprint_renders_the_material_without_reaching_anything_else(mo
     pdf = await render_pdf_material(_material(), render_html=recording)
 
     assert pdf is not None and pdf.startswith(b"%PDF-")
-    assert ("memforge-material:/image/0", True) in requested
-    assert ("memforge-material:/image/1", True) in requested
+    assert ("apive-material:/image/0", True) in requested
+    assert ("apive-material:/image/1", True) in requested
     refused = [url for url, served in requested if not served]
     assert all(not url.startswith(pdf_toolkit.MATERIAL_URL_PREFIX) for url in refused)
     assert all(url.startswith(pdf_toolkit.MATERIAL_URL_PREFIX) for url, served in requested if served)
@@ -124,7 +124,7 @@ async def test_weasyprint_renders_the_material_without_reaching_anything_else(mo
 
 @pytest.mark.asyncio
 async def test_a_render_that_outlasts_the_render_budget_produces_no_pdf(monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pdf.PDF_RENDER_BUDGET_SECONDS", 0.01)
+    monkeypatch.setattr("apive.genes.toolkit.pdf.PDF_RENDER_BUDGET_SECONDS", 0.01)
 
     async def slow(_document: str, _fetch) -> bytes:
         await asyncio.sleep(1)
@@ -135,7 +135,7 @@ async def test_a_render_that_outlasts_the_render_budget_produces_no_pdf(monkeypa
 
 @pytest.mark.asyncio
 async def test_the_render_budget_is_not_the_image_budget(monkeypatch):
-    monkeypatch.setattr("memforge.genes.confluence_pdf.PDF_IMAGE_BUDGET_SECONDS", 0.0)
+    monkeypatch.setattr("apive.genes.confluence_pdf.PDF_IMAGE_BUDGET_SECONDS", 0.0)
     assert confluence_pdf.PDF_IMAGE_BUDGET_SECONDS == 0.0
 
     async def takes_a_moment(_document: str, _fetch) -> bytes:
@@ -164,7 +164,7 @@ async def test_a_failing_render_produces_no_pdf():
 
 @pytest.mark.asyncio
 async def test_without_a_renderer_no_pdf_is_produced(monkeypatch):
-    monkeypatch.setattr("memforge.genes.toolkit.pdf.default_pdf_renderer", lambda: None)
+    monkeypatch.setattr("apive.genes.toolkit.pdf.default_pdf_renderer", lambda: None)
 
     assert await render_pdf_material(_material()) is None
 

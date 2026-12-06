@@ -16,8 +16,8 @@ import uuid
 import chromadb
 import pytest
 
-from memforge.storage.adapters.sqlite.factory import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.storage.adapters.sqlite.factory import build_sqlite_adapters
+from apive.storage.database import Database
 
 from tests.contracts._support import (
     AdaptersFactory,

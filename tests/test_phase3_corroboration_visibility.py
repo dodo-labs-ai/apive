@@ -8,15 +8,15 @@ on the read side.
 
 import pytest
 
-from memforge.memory.store import MemoryStore
-from memforge.models import (
+from apive.memory.store import MemoryStore
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 
 

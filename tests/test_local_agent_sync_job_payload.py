@@ -10,15 +10,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.local_agent.source_contract import (
+from apive.local_agent.source_contract import (
     LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD,
     LOCAL_AGENT_SYNC_PAYLOAD_CONTROL_FIELDS,
     LOCAL_AGENT_TRANSITION_PAYLOAD_FIELD,
     local_agent_sync_job_payload,
 )
-from memforge.source_projection import ProjectionScopeTransition
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.storage.database import Database
+from apive.source_projection import ProjectionScopeTransition
+from apive.source_projection_config import canonical_projection_scope
+from apive.storage.database import Database
 from tests.test_source_authority_api import _app
 
 SOURCE = "src-device-chats"
@@ -167,7 +167,7 @@ def test_every_builder_enqueues_the_same_payload_for_the_same_source(tmp_path):
 
 
 async def test_a_configuration_saved_while_the_scheduler_reads_leaves_the_source_due(db, monkeypatch):
-    import memforge.storage.database as database_module
+    import apive.storage.database as database_module
 
     await _source(db)
     due = datetime.now(timezone.utc) - timedelta(minutes=1)

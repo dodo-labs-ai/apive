@@ -1,7 +1,7 @@
-"""Check that real model providers accept what MemForge sends them.
+"""Check that real model providers accept what Apive sends them.
 
 ``tests/test_provider_request_contract.py``, the provider request contract
-matrix, states the request MemForge writes for every provider and answers it in
+matrix, states the request Apive writes for every provider and answers it in
 memory. This script sends the same requests to the providers themselves. Run it
 before a release and whenever LiteLLM, the model transport or a provider
 changes, then paste the table it prints into the pull request or the release
@@ -59,10 +59,10 @@ from typing import Literal, Protocol, TypeVar
 
 import httpx
 
-from memforge.config import AppConfig
-from memforge.llm.bindings import ModelBinding, build_binding, compile_binding, installed_litellm_version
-from memforge.llm.capability import CapabilityCheck
-from memforge.llm.providers import (
+from apive.config import AppConfig
+from apive.llm.bindings import ModelBinding, build_binding, compile_binding, installed_litellm_version
+from apive.llm.capability import CapabilityCheck
+from apive.llm.providers import (
     MODEL_KINDS,
     AuthStrategy,
     ModelConfigError,
@@ -70,10 +70,10 @@ from memforge.llm.providers import (
     ResolvedInvocation,
     provider_descriptor,
 )
-from memforge.model_settings import check_binding
-from memforge.release import installed_version
-from memforge.runtime import DefaultRuntimeProvider
-from memforge.server.model_settings_api import ModelDiscoveryResponse, ModelOption, list_endpoint_models
+from apive.model_settings import check_binding
+from apive.release import installed_version
+from apive.runtime import DefaultRuntimeProvider
+from apive.server.model_settings_api import ModelDiscoveryResponse, ModelOption, list_endpoint_models
 
 Result = Literal["pass", "fail", "skipped"]
 CheckName = Literal["model listing", "structured answer", "embedding"]
@@ -139,7 +139,7 @@ class Row:
 @dataclass(frozen=True)
 class Report:
     date: str
-    memforge_version: str
+    apive_version: str
     litellm_version: str
     rows: Sequence[Row] = field(default_factory=tuple)
 
@@ -179,7 +179,7 @@ class ProductChecks:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Check that real model providers accept what MemForge sends them.",
+        description="Check that real model providers accept what Apive sends them.",
     )
     parser.add_argument(
         "--timeout",
@@ -435,7 +435,7 @@ async def run(
         rows.extend(await check_target(target, environ, checks, timeout_s=options.timeout))
     return Report(
         date=datetime.now(timezone.utc).date().isoformat(),
-        memforge_version=installed_version(),
+        apive_version=installed_version(),
         litellm_version=installed_litellm_version(),
         rows=(*rows, *skipped),
     )
@@ -447,7 +447,7 @@ async def run(
 def render_report(report: Report) -> str:
     """Write the report as Markdown: a summary line, then one table row per check."""
     lines = [
-        f"**Provider smoke** {report.date} · MemForge {report.memforge_version} · LiteLLM {report.litellm_version}",
+        f"**Provider smoke** {report.date} · Apive {report.apive_version} · LiteLLM {report.litellm_version}",
         "",
         "| Provider | Kind | Check | Model | Result | Latency | Detail |",
         "| --- | --- | --- | --- | --- | --- | --- |",

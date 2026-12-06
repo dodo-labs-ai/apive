@@ -6,8 +6,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from memforge.auth import browser_session as bs
-from memforge.storage.database import Database
+from apive.auth import browser_session as bs
+from apive.storage.database import Database
 
 
 class _FakeService:

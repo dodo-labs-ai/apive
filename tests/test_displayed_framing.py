@@ -7,14 +7,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.pipeline.revision_work import RevisionWorkExecutor
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
-from memforge.source_adapters.contracts import canonical_record_profile
-from memforge.source_projection import SourceObservationRevision
-from memforge.source_representation import representation_contract_for_profile
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.pipeline.revision_work import RevisionWorkExecutor
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
+from apive.source_adapters.contracts import canonical_record_profile
+from apive.source_projection import SourceObservationRevision
+from apive.source_representation import representation_contract_for_profile
 from tests.test_reading_equivalence import _authorized, _support
 from tests.test_reading_order_and_record_framing import CONVERSATION, _messages, _window
 

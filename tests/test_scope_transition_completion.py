@@ -16,21 +16,21 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.memory.engine import MemoryEngine
-from memforge.memory.lifecycle_plan import ProjectedLifecycleBlocker, ProjectedLifecycleDeferredError
-from memforge.memory.relation_candidate_retrieval import RelationCandidateRetriever
-from memforge import runtime
-from memforge.genes.jira_gene import JiraQueryRejected
-from memforge.models import ScopeListing, ScopeListingKind
-from memforge.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
-from memforge.source_projection import (
+from apive.memory.engine import MemoryEngine
+from apive.memory.lifecycle_plan import ProjectedLifecycleBlocker, ProjectedLifecycleDeferredError
+from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
+from apive import runtime
+from apive.genes.jira_gene import JiraQueryRejected
+from apive.models import ScopeListing, ScopeListingKind
+from apive.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
+from apive.source_projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStatus,
     UnitRemovalReason,
 )
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.source_projection_config import canonical_projection_scope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.llm_fixture import AdmittingClient
 from tests.memory_store_fixture import OrchestratorMemoryStore
 from tests.test_document_absence import (

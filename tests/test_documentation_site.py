@@ -11,9 +11,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.evals.source_snapshots import SNAPSHOT_CONFIG_FIELD, SNAPSHOT_ROOT_VARIABLE
-from memforge.genes import documentation_site
-from memforge.genes.documentation_site import (
+from apive.evals.source_snapshots import SNAPSHOT_CONFIG_FIELD, SNAPSHOT_ROOT_VARIABLE
+from apive.genes import documentation_site
+from apive.genes.documentation_site import (
     MAX_REDIRECTS,
     PagesLayout,
     SiteCheck,
@@ -21,9 +21,9 @@ from memforge.genes.documentation_site import (
     pages_layout,
     sign_in_redirect,
 )
-from memforge.local_agent.documentation_site_check import DOCUMENTATION_SITE_CHECK_OPERATION
-from memforge.local_agent.setup_results import SETUP_RESULT_MODELS, DocumentationSiteCheckResult
-from memforge.server.admin_api import LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES
+from apive.local_agent.documentation_site_check import DOCUMENTATION_SITE_CHECK_OPERATION
+from apive.local_agent.setup_results import SETUP_RESULT_MODELS, DocumentationSiteCheckResult
+from apive.server.admin_api import LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.test_local_agent_setup_results import _run
 from tests.test_source_authority_api import _app, _connect_database
@@ -565,7 +565,7 @@ def test_a_server_source_is_created_only_for_a_site_that_opens(client):
     assert created.json()["type"] == "documentation_website"
     assert refused.status_code == 400
     assert refused.json()["detail"]["fields"] == [
-        {"key": "base_url", "message": "This site needs a sign-in, which MemForge cannot use for a website."}
+        {"key": "base_url", "message": "This site needs a sign-in, which Apive cannot use for a website."}
     ]
 
 
@@ -595,7 +595,7 @@ def test_create_checks_the_page_a_run_starts_from_not_a_root_kept_behind_a_sign_
     assert root not in scoped_requests
     assert closed_section.status_code == 400
     assert closed_section.json()["detail"]["fields"] == [
-        {"key": "section_url", "message": "This site needs a sign-in, which MemForge cannot use for a website."}
+        {"key": "section_url", "message": "This site needs a sign-in, which Apive cannot use for a website."}
     ]
     assert whole_site.status_code == 400
     assert whole_site.json()["detail"]["fields"][0]["key"] == "base_url"

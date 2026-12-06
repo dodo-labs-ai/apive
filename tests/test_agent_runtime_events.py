@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.evals.agent_evaluation import (
+from apive.evals.agent_evaluation import (
     AgentAssessmentQuery,
     AgentRuntimeEventQuery,
     QualitySignal,
@@ -29,8 +29,8 @@ from memforge.evals.agent_evaluation import (
     summarize_agent_assessments,
     summarize_agent_runtime_events,
 )
-from memforge.release import current_deployment_revision
-from memforge.storage.database import Database, MIGRATIONS
+from apive.release import current_deployment_revision
+from apive.storage.database import Database, MIGRATIONS
 
 
 NOW = datetime(2026, 8, 13, 6, 0, tzinfo=timezone.utc)
@@ -193,10 +193,10 @@ def test_deployment_revision_prefers_explicit_and_safely_reads_vcap(monkeypatch)
     monkeypatch.setenv("VCAP_APPLICATION", '{"application_version":"cf-version"}')
     assert current_deployment_revision() == "cf-version"
 
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "cloud-pr-338")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "cloud-pr-338")
     assert current_deployment_revision() == "cloud-pr-338"
 
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "private revision text")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "private revision text")
     assert current_deployment_revision() is None
 
 
@@ -407,7 +407,7 @@ async def test_sqlite_v3_migration_preserves_v2_event_and_assessment(db) -> None
             "pass",
             "zero_candidates",
             "code",
-            "memforge.deterministic.runtime_contract",
+            "apive.deterministic.runtime_contract",
             "1",
             NOW.isoformat(),
         ),
@@ -738,7 +738,7 @@ def test_langfuse_assessment_sink_projects_categorical_score_to_event_trace() ->
     score = next(payload for kind, payload in client.calls if kind == "score")
     assert score["score_id"] == assessment.assessment_id
     assert score["trace_id"] == event.trace_id
-    assert score["name"] == "memforge.evidence_reference_validity"
+    assert score["name"] == "apive.evidence_reference_validity"
     assert score["value"] == "fail"
     assert score["data_type"] == "CATEGORICAL"
     assert score["metadata"]["target_event_id"] == event.event_id
@@ -840,7 +840,7 @@ def test_runtime_trace_sink_failure_is_best_effort(caplog) -> None:
     publish_runtime_events(FailingSink(), _events(QualitySignal("batch", "failed", "provider_error")))
     NoOpRuntimeEventTraceSink().publish(())
     assert "trace projection failed" in caplog.text
-    assert "session_id=mfs1-83cf15f58a5beafef62844440de30fbc" in caplog.text
+    assert "session_id=aps1-a00c9e98dc695327c576cb30a65c523a" in caplog.text
     assert f"trace_id={_events(QualitySignal('batch', 'failed', 'provider_error'))[0].trace_id}" in caplog.text
     assert "event_count=1" in caplog.text
 
@@ -864,13 +864,13 @@ def test_langfuse_sink_groups_fallback_derivations_in_one_projection_session() -
     sink.publish((structural_event,))
 
     assert [scope["session_id"] for scope in attribute_scopes] == [
-        "mfs1-83cf15f58a5beafef62844440de30fbc",
-        "mfs1-83cf15f58a5beafef62844440de30fbc",
+        "aps1-a00c9e98dc695327c576cb30a65c523a",
+        "aps1-a00c9e98dc695327c576cb30a65c523a",
     ]
-    assert all(scope["trace_name"] == "memforge.agent.extraction_batch" for scope in attribute_scopes)
+    assert all(scope["trace_name"] == "apive.agent.extraction_batch" for scope in attribute_scopes)
     assert all(scope["version"] == "projection-extraction-v8" for scope in attribute_scopes)
     assert all(
-        scope["tags"] == ["memforge-agent-eval", "memory-extraction", "source-type:teams"] for scope in attribute_scopes
+        scope["tags"] == ["apive-agent-eval", "memory-extraction", "source-type:teams"] for scope in attribute_scopes
     )
     root_trace_ids = [payload["trace_context"]["trace_id"] for kind, payload in client.calls if kind == "root"]
     assert root_trace_ids == [diff_event.trace_id, structural_event.trace_id]
@@ -885,22 +885,22 @@ def test_langfuse_sink_groups_lifecycle_execution_under_operation() -> None:
     _langfuse_sink(client, attribute_scopes).publish(bundle.events)
 
     [scope] = attribute_scopes
-    assert scope["session_id"].startswith("mfo1-")
-    assert scope["trace_name"] == "memforge.agent.reconcile_source_unit"
+    assert scope["session_id"].startswith("apo1-")
+    assert scope["trace_name"] == "apive.agent.reconcile_source_unit"
     assert scope["version"] == "source-unit-lifecycle-v1"
     assert scope["tags"] == [
-        "memforge-agent-eval",
+        "apive-agent-eval",
         "source-unit-lifecycle",
         "source-type:teams",
     ]
     root = next(payload for kind, payload in client.calls if kind == "root")
-    assert root["name"] == "memforge.agent.reconcile_source_unit"
+    assert root["name"] == "apive.agent.reconcile_source_unit"
     assert root["trace_context"]["trace_id"] == bundle.event.trace_id
 
 
 def test_runtime_session_id_is_bounded_versioned_and_projection_specific() -> None:
-    assert runtime_session_id("spr-current") == "mfs1-83cf15f58a5beafef62844440de30fbc"
-    assert runtime_session_id("spr-next") == "mfs1-d3f07dda65d93f39803da948c533759b"
+    assert runtime_session_id("spr-current") == "aps1-a00c9e98dc695327c576cb30a65c523a"
+    assert runtime_session_id("spr-next") == "aps1-9e7d08b6da73056fb922a0531d63cca2"
 
 
 def test_runtime_trace_id_guards_w3c_all_zero_value(monkeypatch) -> None:
@@ -909,7 +909,7 @@ def test_runtime_trace_id_guards_w3c_all_zero_value(monkeypatch) -> None:
             return "0" * 64
 
     monkeypatch.setattr(
-        "memforge.evals.agent_evaluation.hashlib.sha256",
+        "apive.evals.agent_evaluation.hashlib.sha256",
         lambda _value: ZeroDigest(),
     )
 
@@ -927,8 +927,8 @@ def test_runtime_trace_sink_is_disabled_without_importing_langfuse(monkeypatch) 
     def unexpected_import(name: str):
         raise AssertionError(f"unexpected import: {name}")
 
-    monkeypatch.delenv("MEMFORGE_LANGFUSE_ENABLED", raising=False)
-    monkeypatch.setattr("memforge.evals.agent_evaluation.importlib.import_module", unexpected_import)
+    monkeypatch.delenv("APIVE_LANGFUSE_ENABLED", raising=False)
+    monkeypatch.setattr("apive.evals.agent_evaluation.importlib.import_module", unexpected_import)
 
     assert isinstance(runtime_event_trace_sink_from_env(), NoOpRuntimeEventTraceSink)
 
@@ -938,7 +938,7 @@ def test_runtime_trace_sink_uses_langfuse_only_when_enabled(monkeypatch) -> None
     tracer_provider = object()
     span_filter = object()
     registered: list[object] = []
-    monkeypatch.setenv("MEMFORGE_LANGFUSE_ENABLED", "true")
+    monkeypatch.setenv("APIVE_LANGFUSE_ENABLED", "true")
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
     monkeypatch.setenv("LANGFUSE_BASE_URL", "https://langfuse.example.invalid")
@@ -965,11 +965,11 @@ def test_runtime_trace_sink_uses_langfuse_only_when_enabled(monkeypatch) -> None
         raise AssertionError(name)
 
     monkeypatch.setattr(
-        "memforge.evals.agent_evaluation.importlib.import_module",
+        "apive.evals.agent_evaluation.importlib.import_module",
         fake_import,
     )
     monkeypatch.setattr(
-        "memforge.evals.agent_evaluation.atexit.register",
+        "apive.evals.agent_evaluation.atexit.register",
         registered.append,
     )
 
@@ -983,12 +983,12 @@ def test_runtime_trace_sink_uses_langfuse_only_when_enabled(monkeypatch) -> None
 
 
 def test_runtime_trace_sink_initialization_failure_is_nonfatal(monkeypatch, caplog) -> None:
-    monkeypatch.setenv("MEMFORGE_LANGFUSE_ENABLED", "true")
+    monkeypatch.setenv("APIVE_LANGFUSE_ENABLED", "true")
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
     monkeypatch.setenv("LANGFUSE_BASE_URL", "https://langfuse.example.invalid")
     monkeypatch.setattr(
-        "memforge.evals.agent_evaluation.importlib.import_module",
+        "apive.evals.agent_evaluation.importlib.import_module",
         lambda _name: (_ for _ in ()).throw(RuntimeError("bad config")),
     )
 
@@ -997,7 +997,7 @@ def test_runtime_trace_sink_initialization_failure_is_nonfatal(monkeypatch, capl
 
 
 def test_runtime_trace_sink_requires_credentials_when_enabled(monkeypatch, caplog) -> None:
-    monkeypatch.setenv("MEMFORGE_LANGFUSE_ENABLED", "true")
+    monkeypatch.setenv("APIVE_LANGFUSE_ENABLED", "true")
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
     monkeypatch.delenv("LANGFUSE_BASE_URL", raising=False)

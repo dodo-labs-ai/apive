@@ -27,14 +27,14 @@ import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
-from memforge.retrieval.hits import PassageHit, memories_in_item_order
-from memforge.retrieval.passage_ranking import PassageRanking
-from memforge.retrieval.vector_index import VectorCollection
-from memforge import plugin_mcp_proxy, tool_client
-from memforge.api_target import build_target
-from memforge.config import AppConfig, RetrievalConfig
-from memforge.main import cli
-from memforge.models import (
+from apive.retrieval.hits import PassageHit, memories_in_item_order
+from apive.retrieval.passage_ranking import PassageRanking
+from apive.retrieval.vector_index import VectorCollection
+from apive import plugin_mcp_proxy, tool_client
+from apive.api_target import build_target
+from apive.config import AppConfig, RetrievalConfig
+from apive.main import cli
+from apive.models import (
     UNSORTED_PROJECT_KEY,
     DocumentRecord,
     Memory,
@@ -42,13 +42,13 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.retrieval.search import SearchEngine
-from memforge.search_assembly import assemble_search_engine
-from memforge.runtime import DefaultRuntimeProvider
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, build_sqlite_adapters
-from memforge.source_structure.source_passages import passage_id
-from memforge.storage.database import Database
+from apive.retrieval.search import SearchEngine
+from apive.search_assembly import assemble_search_engine
+from apive.runtime import DefaultRuntimeProvider
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, build_sqlite_adapters
+from apive.source_structure.source_passages import passage_id
+from apive.storage.database import Database
 from tests.source_passage_fixture import page_projection
 from tests.embedding_fixture import unconfigured_embedding
 
@@ -276,12 +276,12 @@ class _OwnerDeployment:
 @pytest.fixture
 async def owner_deployment(tmp_path, monkeypatch):
     """A standalone OSS deployment holding the owner's Memories and passages, and another user's."""
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    for name in ("MEMFORGE_API_URL", "MEMFORGE_EDITION", "MEMFORGE_WORKSPACE_ID", "MEMFORGE_API_TOKEN"):
+    for name in ("APIVE_API_URL", "APIVE_EDITION", "APIVE_WORKSPACE_ID", "APIVE_API_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("MEMFORGE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    monkeypatch.setenv("MEMFORGE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "workspace-bindings.json"))
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "workspace-bindings.json"))
     monkeypatch.setattr(plugin_mcp_proxy, "configured_target", lambda *_args: build_target(origin=None))
     monkeypatch.setattr(plugin_mcp_proxy, "configured_api_token", lambda: "")
     monkeypatch.setattr(plugin_mcp_proxy, "_active_repo_identifier", lambda: None)

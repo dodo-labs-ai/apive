@@ -1,16 +1,16 @@
 # Releasing the Python distribution and container images
 
 One GitHub release publishes the Python distribution and the container images.
-The public Python distribution is named `memforge-ai`. It intentionally keeps the
-Python import package and installed command named `memforge`:
+The public Python distribution is named `apive`. It intentionally keeps the
+Python import package and installed command named `apive`:
 
 | Surface | Name |
 | --- | --- |
-| PyPI distribution | `memforge-ai` |
-| Python import | `memforge` |
-| Console command | `memforge` |
-| API image | `ghcr.io/dodo-labs-ai/memforge-api:<version>` |
-| Admin UI image | `ghcr.io/dodo-labs-ai/memforge-admin-ui:<version>` |
+| PyPI distribution | `apive` |
+| Python import | `apive` |
+| Console command | `apive` |
+| API image | `ghcr.io/dodo-labs-ai/apive-api:<version>` |
+| Admin UI image | `ghcr.io/dodo-labs-ai/apive-admin-ui:<version>` |
 
 ## Trusted Publisher
 
@@ -19,9 +19,9 @@ in the repository. Configure one PyPI pending publisher with these exact values:
 
 | Field | Value |
 | --- | --- |
-| PyPI project | `memforge-ai` |
+| PyPI project | `apive` |
 | GitHub owner | `dodo-labs-ai` |
-| GitHub repository | `mem-forge` |
+| GitHub repository | `apive` |
 | Workflow | `publish-pypi.yml` |
 | Environment | `pypi` |
 
@@ -47,7 +47,7 @@ The image tag in `compose.yaml` belongs to the checkout:
 fails a commit that raises `project.version` without naming it, and a commit after
 a release that still names that release's version. Both publish workflows refuse
 a release whose commit does not name its own version, before they publish
-anything. `MEMFORGE_IMAGE_REGISTRY` moves the images to a mirror and leaves the
+anything. `APIVE_IMAGE_REGISTRY` moves the images to a mirror and leaves the
 tag alone, so a `.env` kept across an upgrade cannot pin an old release.
 
 Before the first release with images, once, in the repository's and the
@@ -73,7 +73,7 @@ organization's settings:
    scripts/compose_smoke.sh --quality
    ```
 
-   The first checks that each provider still accepts MemForge's requests; the
+   The first checks that each provider still accepts Apive's requests; the
    release notes name the providers that ran, and say "only the request format
    was verified for this release" for each one that did not. The second
    builds the checkout into a fresh Compose stack, runs the quick quality
@@ -84,13 +84,13 @@ organization's settings:
    lands: `main`'s ruleset does not require a branch to be up to date, so a pull
    request tested before this merge would pass `image-tag` and leave `main`
    naming the release's version without that pull request's code in its images.
-4. Create a GitHub release whose tag is exactly `memforge-ai-v<version>`, for
+4. Create a GitHub release whose tag is exactly `apive-v<version>`, for
    example `memforge-ai-v0.1.55`.
 5. Two workflows run, independently of each other. Each first verifies the tag
    and `compose.yaml`, and a release they refuse publishes nothing. A rerun checks
    out the same commit and is refused again, so correct the commit and release a
    new version. `publish-pypi.yml` then builds one wheel and one source
-   distribution, verifies their metadata and `memforge` console entry point, and
+   distribution, verifies their metadata and `apive` console entry point, and
    publishes them through the `pypi` environment. `publish-images.yml` builds and
    pushes both images. If one of them fails after its check, rerun it; the other
    stays published.
@@ -104,9 +104,9 @@ organization's settings:
    command must print the version just released:
 
    ```bash
-   pipx install --python python3.12 --pip-args=--pre memforge-ai
-   memforge --help
-   pipx list --short | grep memforge-ai
+   pipx install --python python3.12 --pip-args=--pre apive
+   apive --help
+   pipx list --short | grep apive
    ```
 
 9. Verify the public images as a newcomer gets them, logged out of `ghcr.io`, from
@@ -114,17 +114,17 @@ organization's settings:
    pull` fails when the registry refuses or lacks an image, and replaces any
    image of that name on this machine; `--no-build` then keeps Compose from
    building one. Do not shorten this to `up --pull always`, which on a failed pull
-   goes on with a local image of that name and exits 0. If MemForge already runs
+   goes on with a local image of that name and exits 0. If Apive already runs
    on this machine, set other ports in `.env` first.
 
    ```bash
    docker logout ghcr.io
-   docker buildx imagetools inspect ghcr.io/dodo-labs-ai/memforge-api:<version>
-   docker buildx imagetools inspect ghcr.io/dodo-labs-ai/memforge-admin-ui:<version>
-   git clone --branch memforge-ai-v<version> https://github.com/dodo-labs-ai/mem-forge.git memforge-release-check
-   cd memforge-release-check
+   docker buildx imagetools inspect ghcr.io/dodo-labs-ai/apive-api:<version>
+   docker buildx imagetools inspect ghcr.io/dodo-labs-ai/apive-admin-ui:<version>
+   git clone --branch apive-v<version> https://github.com/dodo-labs-ai/apive.git apive-release-check
+   cd apive-release-check
    cp .env.example .env
-   export COMPOSE_PROJECT_NAME=memforge-release-check
+   export COMPOSE_PROJECT_NAME=apive-release-check
    docker compose pull && docker compose up -d --no-build --wait
    curl -fsS "http://$(docker compose port api 8765)/api/v1/health"
    curl -fsS -o /dev/null "http://$(docker compose port admin-ui 8080)/api/v1/health"

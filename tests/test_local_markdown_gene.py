@@ -24,11 +24,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.genes import local_markdown_gene
-from memforge.genes.local_markdown_gene import LOCAL_FILE_MAX_BYTES, LocalMarkdownGene
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.local_agent.document_identity import build_local_markdown_doc_id
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.genes import local_markdown_gene
+from apive.genes.local_markdown_gene import LOCAL_FILE_MAX_BYTES, LocalMarkdownGene
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.local_agent.document_identity import build_local_markdown_doc_id
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
 from tests.test_device_acquisition import _routed_client
 from tests.test_device_executor_move import OWNER, Deployment, DeviceType
@@ -103,7 +103,7 @@ def notes(tmp_path, folder, monkeypatch) -> Iterator[Deployment]:
 def uploaded_bodies(monkeypatch) -> list[str]:
     """The relative path of each file whose body the daemon uploaded, in upload order."""
 
-    from memforge.tool_client import ToolClient
+    from apive.tool_client import ToolClient
 
     uploaded: list[str] = []
     upload = ToolClient.upload_acquired_input
@@ -123,7 +123,7 @@ def _sync_now(deployment: Deployment) -> dict:
     Returns the daemon's job result; a job that fails on the device starts no run.
     """
 
-    import memforge.main as main
+    import apive.main as main
 
     queued = deployment.client.post(f"/api/v1/sources/{SOURCE_ID}/sync")
     assert queued.status_code == 202, queued.text

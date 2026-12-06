@@ -10,19 +10,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge.retrieval.contracts import MemoryQuery
-from memforge.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
-from memforge.llm.structured import RerankResponse, StructuredLlmError
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.retrieval.query_plan import build_lexical_query_plan
-from memforge.memory.search import MemorySearch, _quoted_identity_query
-from memforge.retrieval.search import SearchEngine
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.database import Database
-from memforge.storage.adapters.protocols import EntityLinkCandidate, KeywordCandidate
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.retrieval.hits import memories_in_item_order
+from apive.retrieval.contracts import MemoryQuery
+from apive.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
+from apive.llm.structured import RerankResponse, StructuredLlmError
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.retrieval.query_plan import build_lexical_query_plan
+from apive.memory.search import MemorySearch, _quoted_identity_query
+from apive.retrieval.search import SearchEngine
+from apive.search_assembly import assemble_search_engine
+from apive.storage.database import Database
+from apive.storage.adapters.protocols import EntityLinkCandidate, KeywordCandidate
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.llm_fixture import FixtureBudgetClient
 from tests.embedding_fixture import unconfigured_embedding
 
@@ -279,8 +279,8 @@ async def test_search_exposes_rank_fusion_contributions_for_each_result(db):
         ("编辑一个被别人锁住的规则", None, "general_hybrid", "default"),
         ("persist_cutoff_blocker_hints", None, "known_item", "deterministic"),
         ("PersistCutOffBlockerHintsCommand", None, "known_item", "deterministic"),
-        ("How do I configure workspaces in MemForge?", None, "general_hybrid", "default"),
-        ("在 MemForge 里怎么配置工作区？", None, "general_hybrid", "default"),
+        ("How do I configure workspaces in LangChain?", None, "general_hybrid", "default"),
+        ("在 LangChain 里怎么配置工作区？", None, "general_hybrid", "default"),
         ("How does GitHub sync pull requests?", None, "general_hybrid", "default"),
         ("GitHub 的同步是怎么工作的？", None, "general_hybrid", "default"),
         ("PAYR-179397", "general_hybrid", "general_hybrid", "requested"),
@@ -809,7 +809,7 @@ async def test_structured_source_filter_applies_to_vector_hits(db, monkeypatch):
     notes = _memory(
         "m-notes",
         "Scheduler claim was patched in the notes",
-        repo_identifier="github.example.com/acme/memforge-cloud",
+        repo_identifier="github.example.com/acme/apive-cloud",
     )
     jira = _memory("m-jira", "Scheduler issue from Jira")
     other_repo = _memory(
@@ -849,7 +849,7 @@ async def test_structured_source_filter_applies_to_vector_hits(db, monkeypatch):
     result = await engine.search(
         "Scheduler claim",
         source_filter=MemorySourceFilter(
-            repo_identifiers=("github.example.com/acme/memforge-cloud",),
+            repo_identifiers=("github.example.com/acme/apive-cloud",),
         ),
         top_k=10,
     )

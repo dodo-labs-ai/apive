@@ -1,16 +1,16 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from memforge.retrieval.hits import memories_in_item_order
-from memforge.models import (
+from apive.retrieval.hits import memories_in_item_order
+from apive.models import (
     Memory,
     Visibility,
     content_hash,
     SHARED_PROJECT_KEY,
 )
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.adapters.context import AccessScope
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.adapters.context import AccessScope
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -125,7 +125,7 @@ class _Coll:
 
 @pytest.mark.asyncio
 async def test_vector_hides_other_users_private_memory(db):
-    from memforge.storage.adapters.sqlite.vector import SqliteVectorStore
+    from apive.storage.adapters.sqlite.vector import SqliteVectorStore
 
     coll = _Coll()
     coll.upsert(
@@ -164,7 +164,7 @@ async def test_vector_pre_filter_does_not_drop_workspace_memory_by_project_key(d
     # The vector tier intentionally does not narrow by project_key. A workspace
     # memory from any project remains a vector candidate; the relational
     # post-fusion re-check applies the authoritative access predicate.
-    from memforge.storage.adapters.sqlite.vector import SqliteVectorStore
+    from apive.storage.adapters.sqlite.vector import SqliteVectorStore
 
     coll = _Coll()
     coll.upsert(
@@ -189,8 +189,8 @@ async def test_vector_pre_filter_does_not_drop_workspace_memory_by_project_key(d
 async def test_search_engine_team_search_excludes_private(db, monkeypatch):
     # Reuses the construction shape from tests/test_search_engine_adapters.py:
     # build a SearchEngine over the adapters with a stubbed embedding.
-    from memforge.search_assembly import assemble_search_engine
-    from memforge.config import RetrievalConfig
+    from apive.search_assembly import assemble_search_engine
+    from apive.config import RetrievalConfig
 
     coll = _Coll()
     coll.upsert(
@@ -248,12 +248,12 @@ async def test_search_engine_team_search_excludes_private(db, monkeypatch):
 async def test_agent_hook_uses_personalized_predicate(db, monkeypatch):
     # U1 calls the hook with their own user_id; the hook must surface U1's own
     # private memories AND workspace memories, but NOT U2's private memories.
-    from memforge.agent_hooks import (
+    from apive.agent_hooks import (
         AgentHookContextRequest,
         build_agent_hook_context,
     )
-    from memforge.search_assembly import assemble_search_engine
-    from memforge.config import RetrievalConfig
+    from apive.search_assembly import assemble_search_engine
+    from apive.config import RetrievalConfig
 
     coll = _Coll()
     coll.upsert(
@@ -338,12 +338,12 @@ async def test_agent_hook_recent_changes_excludes_other_users_private(db):
     # PERSONALIZED scope as its search, so U2's private rows never reach U1.
     # The hook receives the principal explicitly: a non-HTTP caller cannot
     # fall back to body-derived identity.
-    from memforge.agent_hooks import (
+    from apive.agent_hooks import (
         AgentHookContextRequest,
         build_agent_hook_context,
     )
-    from memforge.config import RetrievalConfig
-    from memforge.search_assembly import assemble_search_engine
+    from apive.config import RetrievalConfig
+    from apive.search_assembly import assemble_search_engine
 
     await db.insert_memory(_mem("rc-shared", "team change", visibility=WORKSPACE))
     await db.insert_memory(_mem("rc-priv", "private change", visibility=PRIVATE, owner="u-2"))

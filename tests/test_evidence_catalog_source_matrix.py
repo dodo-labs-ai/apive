@@ -6,17 +6,17 @@ from html import escape
 
 import pytest
 
-from memforge.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.projection_context import (
+from apive.genes.local_markdown_gene import LOCAL_FILE_CONTENT_TYPE
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     ExtractionAuthority,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_types import registered_source_types
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_types import registered_source_types
 from tests.llm_fixture import NoopMemoryExtractor
 from tests.conversation_fixture import teams_unit_payload
 

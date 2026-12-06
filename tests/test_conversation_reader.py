@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.conversations.reader import SourceProjectionUnitReader, _members
-from memforge.conversations.units import UnitKind, UnitRef
-from memforge.source_projection import SourceObservationRevision
+from apive.conversations.reader import SourceProjectionUnitReader, _members
+from apive.conversations.units import UnitKind, UnitRef
+from apive.source_projection import SourceObservationRevision
 
 UNIT = UnitRef(
     unit_id="unit-1",

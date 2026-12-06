@@ -18,13 +18,13 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from memforge.release import current_release
-from memforge.server.admin_api import create_admin_app
-from memforge.source_item_failures import SourceItemFailure
-from memforge.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.source_secrets import prepare_source_config_for_storage
-from memforge.storage.database import Database
+from apive.release import current_release
+from apive.server.admin_api import create_admin_app
+from apive.source_item_failures import SourceItemFailure
+from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.source_projection_config import canonical_projection_scope
+from apive.source_secrets import prepare_source_config_for_storage
+from apive.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 
 SOURCE_ID = "src-scope-view"
@@ -42,7 +42,7 @@ def _docs(section: str, **fields: object) -> dict[str, object]:
 
 @pytest.fixture
 async def db(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     database = Database(str(tmp_path / "scope-view.db"))
     await database.connect()
     yield database

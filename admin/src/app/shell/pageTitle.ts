@@ -1,7 +1,7 @@
 import { isProductPath, reservedRedirect, type AdminExtension } from "../extension/contract";
 import { NAV_GROUPS, SETTINGS_NAV_ITEM } from "../navigation";
 
-export const APP_NAME = "MemForge";
+export const APP_NAME = "Apive";
 const TITLE_SEPARATOR = " – ";
 
 interface TitledPath {
@@ -34,7 +34,7 @@ export function pageLabel(pathname: string, extension: AdminExtension | undefine
 
 /**
  * The browser tab title for `pathname`, leaving out the parts that are unknown:
- * `Page – Workspace – MemForge` on product pages and `Page – MemForge` on
+ * `Page – Workspace – Apive` on product pages and `Page – Apive` on
  * extension pages. The workspace target governs product requests only, so the
  * workspace names nothing on an extension page.
  */

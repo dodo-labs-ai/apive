@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from memforge.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope
 
 
 class MemoryCollection:

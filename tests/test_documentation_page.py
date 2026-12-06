@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 
-from memforge.genes.documentation_page import (
+from apive.genes.documentation_page import (
     author_markdown,
     author_markdown_url,
     llms_txt_markdown_url,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from memforge.genes.document_gene import DocumentGene
-from memforge.models import GeneConfigSchema, GeneMetadata
+from apive.genes.document_gene import DocumentGene
+from apive.models import GeneConfigSchema, GeneMetadata
 
 
 class FakeGene(DocumentGene):

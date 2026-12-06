@@ -6,7 +6,7 @@ import { toneDot } from "@/patterns";
 import { Button } from "@/ui/button";
 import { localSyncState, useLocalSyncStatus } from "./api";
 
-export const LOCAL_SYNC_START_COMMAND = "memforge adapter daemon run";
+export const LOCAL_SYNC_START_COMMAND = "apive adapter daemon run";
 
 const LABELS = {
   checking: "Checking local sync",

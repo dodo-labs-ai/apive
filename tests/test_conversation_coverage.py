@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from memforge.conversations.coverage import (
+from apive.conversations.coverage import (
     VISIBILITY_MARGIN,
     ProvenInterval,
     conversation_coverage,
     proven_interval,
 )
-from memforge.conversations.manifest import PollEvidence
-from memforge.conversations.port import ConversationLabel, ConversationRef, Interval, PollOutcome, ThreadingModel
+from apive.conversations.manifest import PollEvidence
+from apive.conversations.port import ConversationLabel, ConversationRef, Interval, PollOutcome, ThreadingModel
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
 START = NOW - timedelta(days=30)

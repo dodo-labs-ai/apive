@@ -7,10 +7,10 @@ import logging
 import litellm
 import pytest
 
-from memforge.config import AppConfig, LlmConfig
-from memforge.llm.request_budget import RequestBudget
+from apive.config import AppConfig, LlmConfig
+from apive.llm.request_budget import RequestBudget
 
-LOGGER = "memforge.llm.request_budget"
+LOGGER = "apive.llm.request_budget"
 
 
 @pytest.fixture
@@ -135,7 +135,7 @@ def test_a_route_the_deployment_maps_takes_the_limits_of_the_model_it_names(monk
         return {"max_input_tokens": 1_000_000, "context_window": 1_000_000, "max_output_tokens": 64_000}
 
     monkeypatch.setattr(litellm, "get_model_info", catalog)
-    monkeypatch.setenv("MEMFORGE_LLM_METADATA_MODELS", '{"gateway/claude-sonnet": "anthropic/claude-sonnet-4-6"}')
+    monkeypatch.setenv("APIVE_LLM_METADATA_MODELS", '{"gateway/claude-sonnet": "anthropic/claude-sonnet-4-6"}')
 
     budget = RequestBudget.resolve("gateway/claude-sonnet", LlmConfig(max_output_tokens=32_000))
     unmapped = RequestBudget.resolve("anthropic/claude-sonnet-4-6", LlmConfig())
@@ -152,8 +152,8 @@ def test_a_route_the_deployment_maps_takes_the_limits_of_the_model_it_names(monk
     ["not json", "{'gateway/claude-sonnet': 'anthropic/claude-sonnet-4-6'}", '["gateway/claude-sonnet"]', '{"gateway/claude-sonnet": ""}'],
 )
 def test_a_malformed_metadata_model_mapping_stops_config_load(monkeypatch, tmp_path, value) -> None:
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path))
-    monkeypatch.setenv("MEMFORGE_LLM_METADATA_MODELS", value)
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path))
+    monkeypatch.setenv("APIVE_LLM_METADATA_MODELS", value)
 
-    with pytest.raises(ValueError, match="MEMFORGE_LLM_METADATA_MODELS"):
+    with pytest.raises(ValueError, match="APIVE_LLM_METADATA_MODELS"):
         AppConfig()

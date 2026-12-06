@@ -20,7 +20,7 @@ interface ModelCardProps {
 
 /**
  * One kind of model: the one in use with its state, and the form that changes
- * it. While none is set up, the card says what MemForge does without one. The
+ * it. While none is set up, the card says what Apive does without one. The
  * embedding model also shows the search index it builds.
  */
 export function ModelCard({ kind, settings, providers, vectorIndex, writable, onUnsavedChange }: ModelCardProps) {

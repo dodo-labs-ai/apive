@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from memforge.genes.toolkit.github_api import (
+from apive.genes.toolkit.github_api import (
     RATE_LIMIT_MAX_WAIT_SECONDS,
     GitHubApi,
     GitHubRateLimitError,

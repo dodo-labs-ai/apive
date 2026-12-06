@@ -3,9 +3,9 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import StructuredLlmError
-from memforge.pipeline.claim_revision import assess_claim_pairs
-from memforge.pipeline.reconciler import reconcile_memories
+from apive.llm.structured import StructuredLlmError
+from apive.pipeline.claim_revision import assess_claim_pairs
+from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
 from tests.test_claim_revision import candidate, memory, Client
 from tests.test_derivation_work import prepare_database
@@ -34,7 +34,7 @@ class PairClient(Client):
 
 @pytest.mark.asyncio
 async def test_last_of_24_claim_requests_resumes_after_database_reopen(tmp_path):
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
     path = tmp_path / "claim.db"
     db, root = await prepare_database(path)
     olds = [replace(memory(), id=f"old-{i:03}") for i in range(183)]
@@ -79,7 +79,7 @@ async def test_reconciliation_preserves_validation_fields_and_attempted_pair_cou
 
 @pytest.mark.parametrize("relation", ["equivalent", "refines_challenger_to_candidate", "refines_candidate_to_challenger", "contradicts"])
 def test_sparse_wire_preserves_relations_and_proofs(relation):
-    from memforge.llm.structured import ClaimRevisionWireDecision, ClaimContradiction
+    from apive.llm.structured import ClaimRevisionWireDecision, ClaimContradiction
     wire = ClaimRevisionWireDecision(existing_id="MEM-0008", relation=relation,
         contradiction=ClaimContradiction(same_subject_and_scope=True, incompatible_assertions="one versus two") if relation == "contradicts" else None)
     decision = wire.decision()
@@ -94,12 +94,12 @@ def test_sparse_wire_preserves_relations_and_proofs(relation):
 
 @pytest.mark.asyncio
 async def test_provider_validation_diagnostic_reaches_durable_lifecycle_event(monkeypatch, tmp_path):
-    from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
-    from memforge.evals.agent_evaluation import bind_source_lifecycle_outcome
+    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+    from apive.evals.agent_evaluation import bind_source_lifecycle_outcome
     from tests.test_structured_llm import CompletionResponse
     async def invalid(**kwargs):
         return CompletionResponse('{"results":[{"candidate_id":"NEW-0001","relations":[{"existing_id":"MEM-0001","relation":"invalid"}],"uncertain_existing_ids":[]}]}')
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", invalid)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", invalid)
     client = LiteLlmStructuredClient(StructuredLlmConfig(model="openai/gpt-4o-mini", api_key="fixture",
         base_url=None, timeout_s=5, num_retries=0, native_schema_transport="response_format"))
     with pytest.raises(StructuredLlmError) as caught:
@@ -118,7 +118,7 @@ async def test_provider_validation_diagnostic_reaches_durable_lifecycle_event(mo
     assert bundle.event.model == "openai/gpt-4o-mini"
     assert bundle.event.requested_max_tokens == client.request_budget().output_tokens
     assert "invalid\"" not in str(bundle.event)
-    from memforge.evals.agent_evaluation import AgentRuntimeEventQuery
+    from apive.evals.agent_evaluation import AgentRuntimeEventQuery
     from datetime import timedelta
     db, _root = await prepare_database(tmp_path / "diagnostic.db")
     try:

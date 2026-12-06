@@ -11,7 +11,7 @@ import pytest
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPOSITORY_ROOT / "scripts" / "verify_image_tag.py"
 VERSION = "1.2.3b4"
-RELEASE_TAG = f"memforge-ai-v{VERSION}"
+RELEASE_TAG = f"apive-v{VERSION}"
 
 
 def _load_script():
@@ -28,14 +28,14 @@ UNPUBLISHED_TAG = verify_image_tag.UNPUBLISHED_TAG
 
 
 def _write_checkout(root: Path, *, api_tag: str, admin_ui_tag: str | None = None) -> None:
-    (root / "pyproject.toml").write_text(f'[project]\nname = "memforge-ai"\nversion = "{VERSION}"\n', encoding="utf-8")
+    (root / "pyproject.toml").write_text(f'[project]\nname = "apive"\nversion = "{VERSION}"\n', encoding="utf-8")
     (root / "compose.yaml").write_text(
-        "# image: comments/memforge-api:ignored\n"
+        "# image: comments/apive-api:ignored\n"
         "services:\n"
         "  api:\n"
-        f"    image: ${{MEMFORGE_IMAGE_REGISTRY:-ghcr.io/acme}}/memforge-api:{api_tag}\n"
+        f"    image: ${{APIVE_IMAGE_REGISTRY:-ghcr.io/acme}}/apive-api:{api_tag}\n"
         "  admin-ui:\n"
-        f"    image: ${{MEMFORGE_IMAGE_REGISTRY:-ghcr.io/acme}}/memforge-admin-ui:{admin_ui_tag or api_tag}\n",
+        f"    image: ${{APIVE_IMAGE_REGISTRY:-ghcr.io/acme}}/apive-admin-ui:{admin_ui_tag or api_tag}\n",
         encoding="utf-8",
     )
 
@@ -143,7 +143,7 @@ def test_both_images_must_name_one_tag(tmp_path: Path):
 
 def test_a_missing_image_is_refused(tmp_path: Path):
     (tmp_path / "compose.yaml").write_text(
-        "services:\n  api:\n    image: ghcr.io/acme/memforge-api:1.0\n", encoding="utf-8"
+        "services:\n  api:\n    image: ghcr.io/acme/apive-api:1.0\n", encoding="utf-8"
     )
 
     with pytest.raises(SystemExit, match="expected"):
@@ -158,7 +158,7 @@ def test_a_release_publishes_the_version_its_commit_names(tmp_path: Path):
 
 @pytest.mark.parametrize(
     "release_tag",
-    [f"memforge-memory-v{VERSION}", f"v{VERSION}", "memforge-ai-v9.9.9"],
+    [f"apive-memory-v{VERSION}", f"v{VERSION}", "apive-v9.9.9"],
 )
 def test_a_tag_that_is_not_this_python_release_publishes_nothing(tmp_path: Path, release_tag: str):
     _write_checkout(tmp_path, api_tag=VERSION)

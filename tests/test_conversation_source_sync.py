@@ -22,11 +22,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.conversations.collect import collect
-from memforge.conversations.collections import ArtifactLink, CollectedBody, StoredCollections
-from memforge.conversations.intake import CollectionIntake
-from memforge.conversations.layer import ConversationLayer
-from memforge.conversations.port import (
+from apive.conversations.collect import collect
+from apive.conversations.collections import ArtifactLink, CollectedBody, StoredCollections
+from apive.conversations.intake import CollectionIntake
+from apive.conversations.layer import ConversationLayer
+from apive.conversations.port import (
     ArtifactBody,
     ConversationAccess,
     ConversationListing,
@@ -36,22 +36,22 @@ from memforge.conversations.port import (
     Interval,
     PollOutcome,
 )
-from memforge.conversations.reader import SourceProjectionUnitReader
-from memforge.conversations.report import plan_report
-from memforge.conversations.units import UnitKind
-from memforge.genes.conversation_gene import CollectionAttempt
-from memforge.genes.teams_gene import TeamsGene
-from memforge.genes.teams_provider import TeamsConversationProvider, teams_conversation_ref, teams_provider_message
-from memforge.pipeline.collection_family import collection_family
-from memforge.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from memforge.server.admin_api import create_admin_app
-from memforge.source_adapters import teams as teams_adapter
-from memforge.source_adapters.teams import MESSAGE_SCHEMA
-from memforge.source_artifact_inputs import retain_artifact_input
-from memforge.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.conversations.reader import SourceProjectionUnitReader
+from apive.conversations.report import plan_report
+from apive.conversations.units import UnitKind
+from apive.genes.conversation_gene import CollectionAttempt
+from apive.genes.teams_gene import TeamsGene
+from apive.genes.teams_provider import TeamsConversationProvider, teams_conversation_ref, teams_provider_message
+from apive.pipeline.collection_family import collection_family
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.server.admin_api import create_admin_app
+from apive.source_adapters import teams as teams_adapter
+from apive.source_adapters.teams import MESSAGE_SCHEMA
+from apive.source_artifact_inputs import retain_artifact_input
+from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.source_projection_config import canonical_projection_scope
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.conversation_attempts_fixture import poll_read, without
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 from tests.test_sync_bookkeeping import (
@@ -306,14 +306,14 @@ def _device_payload(collection) -> dict:
 
 
 def _manifest_payload(collection):
-    from memforge.conversations.manifest import manifest_to_payload
+    from apive.conversations.manifest import manifest_to_payload
 
     return manifest_to_payload(collection.manifest(received_at=datetime.now(timezone.utc)))
 
 
 @pytest.fixture
 async def workspace(tmp_path, monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     database = Database(str(tmp_path / "teams.db"))
     await database.connect()
     NoopMemoryEngine.db = database
@@ -372,7 +372,7 @@ async def test_a_deleted_window_is_removed_and_an_edit_revises_its_window(worksp
 
     teams.delete(CHAT, "m1")
     teams.post(CHAT, "m3", _ago(5), "later, edited")
-    with caplog.at_level(logging.INFO, logger="memforge.genes.conversation_gene"):
+    with caplog.at_level(logging.INFO, logger="apive.genes.conversation_gene"):
         state, missing = await workspace.collect_and_sync(teams)
 
     assert state.last_sync_status == "success"
@@ -592,7 +592,7 @@ async def test_a_to_b_superseded_by_a_to_c_removes_what_only_b_added_and_complet
 
     await workspace.save(_selection(CHAT, Z_CHAT))
     to_c = await workspace.db.get_open_projection_scope_transition(SOURCE_ID)
-    with caplog.at_level(logging.INFO, logger="memforge.genes.conversation_gene"):
+    with caplog.at_level(logging.INFO, logger="apive.genes.conversation_gene"):
         state, _missing = await workspace.collect_and_sync(teams)
 
     assert to_c.predecessor_transition_id == to_b.id
@@ -613,7 +613,7 @@ async def test_a_revert_to_a_removes_what_the_superseded_targets_added(workspace
 
     await workspace.save(_selection(CHAT))
     back_to_a = await workspace.db.get_open_projection_scope_transition(SOURCE_ID)
-    with caplog.at_level(logging.INFO, logger="memforge.genes.conversation_gene"):
+    with caplog.at_level(logging.INFO, logger="apive.genes.conversation_gene"):
         state, _missing = await workspace.collect_and_sync(teams)
 
     assert back_to_a.previous_scope == back_to_a.target_scope == canonical_projection_scope("teams", _selection(CHAT))
@@ -628,7 +628,7 @@ async def test_a_chain_of_three_removes_what_every_superseded_target_added(works
     teams = _teams_with_each_chat()
     await workspace.collect_and_sync(teams)
     to_b = await _hold_open(workspace, teams, _selection(CHAT, Y_CHAT))
-    with caplog.at_level(logging.INFO, logger="memforge.genes.conversation_gene"):
+    with caplog.at_level(logging.INFO, logger="apive.genes.conversation_gene"):
         to_c = await _hold_open(workspace, teams, _selection(CHAT, Z_CHAT))
     removed_by_c = _removed(caplog)
     held_under_c = await _held(workspace)
@@ -636,7 +636,7 @@ async def test_a_chain_of_three_removes_what_every_superseded_target_added(works
 
     await workspace.save(_selection(CHAT, W_CHAT))
     to_d = await workspace.db.get_open_projection_scope_transition(SOURCE_ID)
-    with caplog.at_level(logging.INFO, logger="memforge.genes.conversation_gene"):
+    with caplog.at_level(logging.INFO, logger="apive.genes.conversation_gene"):
         state, _missing = await workspace.collect_and_sync(teams)
 
     assert removed_by_c == {(Y_CHAT, "removed_from_scope")}

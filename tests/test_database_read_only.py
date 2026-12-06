@@ -5,7 +5,7 @@ import sqlite3
 import aiosqlite
 import pytest
 
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 
 @pytest.mark.asyncio

@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.genes.jira_gene import JiraGene
-from memforge.models import ChangelogEntry
-from memforge.storage.database import Database
+from apive.genes.jira_gene import JiraGene
+from apive.models import ChangelogEntry
+from apive.storage.database import Database
 from tests.gene_fixture import FakeGene
 from tests.test_sync_bookkeeping import _hold_document
 
@@ -109,7 +109,7 @@ class _RefusingChangelogStore:
 
 
 async def test_a_changelog_failure_does_not_fail_the_sync(db: Database, caplog) -> None:
-    from memforge.pipeline.sync import GeneSyncOrchestrator
+    from apive.pipeline.sync import GeneSyncOrchestrator
     from tests.llm_fixture import NoopMemoryExtractor
     from tests.memory_store_fixture import OrchestratorMemoryStore
     from tests.test_sync_bookkeeping import NoopMemoryEngine, StubDocumentStore

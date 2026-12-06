@@ -1,0 +1,25 @@
+"""Stable Document identities of files a device reads."""
+
+from __future__ import annotations
+
+import hashlib
+
+from apive.models import slugify
+
+
+def build_local_markdown_doc_id(
+    *,
+    source_id: str,
+    vault_id: str,
+    relative_path: str,
+) -> str:
+    identity = "|".join([source_id.strip(), vault_id.strip(), relative_path.strip()])
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+    return "-".join(
+        [
+            "local-md",
+            slugify(source_id)[:30],
+            slugify(relative_path)[:50] or "doc",
+            digest,
+        ]
+    )

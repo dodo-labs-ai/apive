@@ -411,7 +411,7 @@ test("a sync after an upgrade shows that it retries the items an earlier version
   await userEvent.click(within(table).getByText("Payroll wiki"));
   const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
   const notice = within(drawer).getByText("Retrying 2 items after upgrade").closest("[role=status]");
-  expect(notice).toHaveTextContent("MemForge was upgraded");
+  expect(notice).toHaveTextContent("Apive was upgraded");
   expect(within(drawer).getAllByText("Retrying")).toHaveLength(2);
 });
 
@@ -824,8 +824,8 @@ test("one banner per device that needs an update, shown only to the execution ow
   await within(table).findByText("Team wiki");
   const banners = screen.getAllByText(/needs an update to sync/).map((banner) => banner.textContent);
   expect(banners).toEqual([
-    "MemForge on Alex's MacBook needs an update to sync 2 sources.",
-    "MemForge on Build box needs an update to sync 1 source.",
+    "Apive on Alex's MacBook needs an update to sync 2 sources.",
+    "Apive on Build box needs an update to sync 1 source.",
   ]);
 
   const memberRow = within(table).getByText("Team wiki").closest("tr")!;
@@ -854,12 +854,12 @@ test("Sync now on a waiting source opens the update dialog instead of queuing a 
   await userEvent.click(await within(table).findByRole("button", { name: "More actions for Release wiki" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Sync now" }));
 
-  const dialog = await screen.findByRole("dialog", { name: "Update MemForge on Alex's MacBook" });
-  expect(within(dialog).getByText(/This computer runs MemForge 0.2.0b8. The server runs 0.2.0b7/)).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Update Apive on Alex's MacBook" });
+  expect(within(dialog).getByText(/This computer runs Apive 0.2.0b8. The server runs 0.2.0b7/)).toBeInTheDocument();
   const waiting = within(dialog).getByRole("list", { name: "Sources waiting for the update" });
   expect(within(waiting).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Release wiki", "Build notes"]);
-  expect(within(dialog).getByText("memforge upgrade")).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Copy memforge upgrade" })).toBeInTheDocument();
+  expect(within(dialog).getByText("apive upgrade")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Copy apive upgrade" })).toBeInTheDocument();
   expect(within(dialog).getByText("Syncs wait until the update. Nothing is removed, and they start on their own after it.")).toBeInTheDocument();
   expect(calls.some((request) => request.method === "POST")).toBe(false);
 });
@@ -870,14 +870,14 @@ test("the update dialog closes itself once the device reports a matching contrac
 
   const banner = (await screen.findByText(/needs an update to sync/)).closest("[role=status]") as HTMLElement;
   await userEvent.click(within(banner).getByRole("button", { name: "Update" }));
-  const dialog = await screen.findByRole("dialog", { name: "Update MemForge on Alex's MacBook" });
+  const dialog = await screen.findByRole("dialog", { name: "Update Apive on Alex's MacBook" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Check again" }));
-  expect(screen.getByRole("dialog", { name: "Update MemForge on Alex's MacBook" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Update Apive on Alex's MacBook" })).toBeInTheDocument();
 
   state = "online";
   await userEvent.click(within(dialog).getByRole("button", { name: "Check again" }));
   await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Updated. Syncing again."));
-  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Update MemForge on Alex's MacBook" })).not.toBeInTheDocument());
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Update Apive on Alex's MacBook" })).not.toBeInTheDocument());
 });
 
 test("an offline device is started before it is updated", async () => {
@@ -886,12 +886,12 @@ test("an offline device is started before it is updated", async () => {
 
   const banner = (await screen.findByText(/needs an update to sync/)).closest("[role=status]") as HTMLElement;
   await userEvent.click(within(banner).getByRole("button", { name: "Update" }));
-  const dialog = await screen.findByRole("dialog", { name: "Update MemForge on Alex's MacBook" });
+  const dialog = await screen.findByRole("dialog", { name: "Update Apive on Alex's MacBook" });
   state = "offline";
   await userEvent.click(within(dialog).getByRole("button", { name: "Check again" }));
 
-  expect(await within(dialog).findByText("memforge daemon start")).toBeInTheDocument();
-  expect(within(dialog).queryByText("memforge upgrade")).not.toBeInTheDocument();
+  expect(await within(dialog).findByText("apive daemon start")).toBeInTheDocument();
+  expect(within(dialog).queryByText("apive upgrade")).not.toBeInTheDocument();
 });
 
 test("Runs on names the execution device, and the row shows what it still lacks", async () => {

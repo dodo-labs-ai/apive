@@ -6,26 +6,26 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.evals.memory_relation_cases import (
+from apive.config import AppConfig
+from apive.evals.memory_relation_cases import (
     RelationCaseSkip,
     seed_memory_relation_cases,
 )
-from memforge.evals.offline_evaluation import (
+from apive.evals.offline_evaluation import (
     AgentEvaluationCaseKind,
     AgentEvaluationPopulation,
     MemoryRelationReplayExecutor,
     OfflineAgentEvaluation,
     relation_label_metrics,
 )
-from memforge.llm.structured import RelationCandidateResponse
-from memforge.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from memforge.memory.memory_relation import (
+from apive.llm.structured import RelationCandidateResponse
+from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationLabel,
 )
-from memforge.models import Memory, MemoryReview, content_hash
-from memforge.storage.database import Database
+from apive.models import Memory, MemoryReview, content_hash
+from apive.storage.database import Database
 from tests.llm_fixture import FIXTURE_MODEL, fixture_budget
 from tests.relation_evidence_fixture import (
     primary_evidence_unit_fixture,
@@ -362,9 +362,9 @@ def test_relation_label_metrics_ignores_codes_outside_the_label_set() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("operator", "status"), [(False, 403), (True, 200)])
 async def test_seed_route_requires_a_maintenance_operator(db: Database, tmp_path, operator: bool, status: int) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     app = create_admin_app(
         db=db,
@@ -514,10 +514,10 @@ async def test_replay_scores_the_label_discovery_records(
 async def test_case_outputs_route_returns_pinned_input_and_labels(
     db: Database, tmp_path, operator: bool, status: int
 ) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     run_id = await _executed_relation_run(db)
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     app = create_admin_app(
         db=db,

@@ -2,8 +2,8 @@
 from datetime import datetime, timezone
 
 import pytest
-from memforge.models import SyncState
-from memforge.storage.database import Database
+from apive.models import SyncState
+from apive.storage.database import Database
 
 
 async def _columns(db, table):
@@ -155,7 +155,7 @@ async def test_agent_concept_rebuild_restores_foreign_key_enforcement(tmp_path):
 
 @pytest.mark.asyncio
 async def test_backfill_maps_legacy_scope_to_project_key(tmp_path):
-    from memforge.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
+    from apive.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
 
     db = Database(str(tmp_path / "legacy.db"))
     await db.connect()  # fresh schema + all migrations already applied

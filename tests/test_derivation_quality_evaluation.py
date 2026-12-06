@@ -7,8 +7,8 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from memforge.config import AppConfig
-from memforge.evals.offline_evaluation import (
+from apive.config import AppConfig
+from apive.evals.offline_evaluation import (
     AgentEvaluationCase,
     AgentEvaluationCaseKind,
     AgentEvaluationPopulation,
@@ -18,17 +18,17 @@ from memforge.evals.offline_evaluation import (
     deterministic_checks,
     run_verdict,
 )
-from memforge.evals.offline_run import render_report_markdown, report_verdict, wait_for_report
-from memforge.evals.source_unit_derivation_cases import (
+from apive.evals.offline_run import render_report_markdown, report_verdict, wait_for_report
+from apive.evals.source_unit_derivation_cases import (
     DerivationCaseRequest,
     seed_source_unit_derivation_cases,
 )
-from memforge.models import MemoryExtractionResult
-from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot, plan_projection_evidence_work
-from memforge.release import current_release
-from memforge.source_derivation import source_unit_derivation_context_to_payload
-from memforge.source_projection import source_projection_to_payload
-from memforge.storage.database import Database
+from apive.models import MemoryExtractionResult
+from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, plan_projection_evidence_work
+from apive.release import current_release
+from apive.source_derivation import source_unit_derivation_context_to_payload
+from apive.source_projection import source_projection_to_payload
+from apive.storage.database import Database
 from tests.llm_fixture import fixture_request_planner
 from tests.test_sync_bookkeeping import ProjectionFragmentRecordingExtractor, _stage_completed_v9_recovery_attempt
 
@@ -420,10 +420,10 @@ def test_the_verdict_waits_for_every_result_and_lets_no_failure_or_doubt_pass(re
 
 
 async def test_the_seed_route_pins_cases_for_a_maintenance_operator_only(db, tmp_path) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     await _synced_document(db)
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     body = {
         "selection_policy_version": "quick-v1",
@@ -450,8 +450,8 @@ async def test_the_seed_route_pins_cases_for_a_maintenance_operator_only(db, tmp
 async def test_a_run_admitted_without_code_or_model_pins_the_serving_release_and_generation_model(
     db, tmp_path,
 ) -> None:
-    from memforge.runtime import resolve_models
-    from memforge.server.admin_api import create_admin_app
+    from apive.runtime import resolve_models
+    from apive.server.admin_api import create_admin_app
 
     await _synced_document(db)
     seeded = await seed_source_unit_derivation_cases(
@@ -459,7 +459,7 @@ async def test_a_run_admitted_without_code_or_model_pins_the_serving_release_and
         requests=[DerivationCaseRequest(doc_id=DOC_ID, rubric=RUBRIC)],
         role=AgentEvaluationRole.SENTINEL, selection_policy_version="quick-v1", actor=ACTOR,
     )
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     config.llm.enrichment_model = "openai/gpt-5-mini"
     config.llm.enrichment_api_key = "generation-key"
@@ -533,9 +533,9 @@ def test_the_summary_counts_checks_and_lists_what_did_not_pass() -> None:
 def _projection_reading_an_image(payload: bytes):
     from datetime import datetime, timezone
 
-    from memforge.models import ContentItem, NormalizedContent, RawContent
-    from memforge.pipeline.source_projection_adapters import project_source_item
-    from memforge.source_artifacts import StoredSourceArtifact
+    from apive.models import ContentItem, NormalizedContent, RawContent
+    from apive.pipeline.source_projection_adapters import project_source_item
+    from apive.source_artifacts import StoredSourceArtifact
 
     item = ContentItem(
         item_id="confluence-123", title="Page", source_url="https://example.test/123",
@@ -575,7 +575,7 @@ class _ArtifactStore:
     ids=["stored_as_pinned", "deleted", "altered"],
 )
 def test_replay_reads_a_pinned_image_only_as_it_was_stored(stored, refusal) -> None:
-    from memforge.evals.offline_evaluation import OfflineArtifactUnavailable, pinned_image_loader
+    from apive.evals.offline_evaluation import OfflineArtifactUnavailable, pinned_image_loader
 
     projection = _projection_reading_an_image(b"PNG-bytes")
     [image_observation] = [

@@ -16,12 +16,12 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-import memforge.runtime as runtime
-from memforge.config import AppConfig
-from memforge.genes.toolkit.github_api import GitHubRateLimitError
-from memforge.genes.toolkit.http import ConnectorUnreachableError
-from memforge.models import SourceSyncRun, SyncState
-from memforge.storage.database import Database
+import apive.runtime as runtime
+from apive.config import AppConfig
+from apive.genes.toolkit.github_api import GitHubRateLimitError
+from apive.genes.toolkit.http import ConnectorUnreachableError
+from apive.models import SourceSyncRun, SyncState
+from apive.storage.database import Database
 from tests.test_document_absence import JIRA_CONFIG
 from tests.test_stored_input_currency import SOURCE_ID, Harness, JiraProvider
 from tests.test_stored_input_currency import db as db

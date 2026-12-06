@@ -15,9 +15,9 @@ from urllib.error import URLError
 
 import pytest
 
-import memforge.tool_client as tool_client
-from memforge.api_target import build_host_target, build_target
-from memforge.tool_client import ToolClient
+import apive.tool_client as tool_client
+from apive.api_target import build_host_target, build_target
+from apive.tool_client import ToolClient
 from tests.device_report_fixture import device_report
 
 
@@ -47,7 +47,7 @@ def test_health_uses_edition_owned_host_contract():
     self_hosted = _RecordingClient({"status": "ok"})
     cloud = _RecordingClient(
         {"status": "ok"},
-        origin="https://memforge.example.com",
+        origin="https://apive.example.com",
     )
 
     assert self_hosted.health() == {"status": "ok"}
@@ -206,7 +206,7 @@ def test_start_source_processing_posts_snapshot_identity():
 
 def test_start_source_processing_resolves_the_workspace_resource_url(monkeypatch):
     client = ToolClient(
-        target=build_target(origin="https://memforge-dev.example.com", edition="cloud"),
+        target=build_target(origin="https://apive-dev.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="team_alpha",
     )
@@ -224,7 +224,7 @@ def test_start_source_processing_resolves_the_workspace_resource_url(monkeypatch
     assert calls == [
         (
             "POST",
-            "https://memforge-dev.example.com/api/v1/sources/src-local/process?workspace_id=team_alpha",
+            "https://apive-dev.example.com/api/v1/sources/src-local/process?workspace_id=team_alpha",
             {"force_full_sync": False},
         )
     ]
@@ -322,40 +322,40 @@ def test_local_agent_job_heartbeat_sends_user_progress():
 
 def test_tool_client_uses_target_for_workspace_resource_calls():
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="ws-a",
     )
 
     assert (
         client._resource_url("/sources/src-github/adapter/packages")
-        == "https://memforge.example.com/api/v1/sources/src-github/adapter/packages?workspace_id=ws-a"
+        == "https://apive.example.com/api/v1/sources/src-github/adapter/packages?workspace_id=ws-a"
     )
 
 
 def test_tool_client_can_scope_server_level_client_to_job_workspace():
     server_client = ToolClient(
-        target=build_host_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_host_target(origin="https://apive.example.com", edition="cloud"),
         api_token="token",
     )
 
     scoped = server_client.for_workspace("team_alpha")
 
-    assert scoped.target.api_base == "https://memforge.example.com/api/v1"
+    assert scoped.target.api_base == "https://apive.example.com/api/v1"
     assert scoped.workspace_id == "team_alpha"
     assert scoped.api_token == "token"
 
 
 def test_control_plane_daemon_jobs_use_host_origin_not_workspace_resource():
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="ws-a",
     )
 
     assert (
         client._host_url("/api/cloud/local-agent/jobs/lease")
-        == "https://memforge.example.com/api/cloud/local-agent/jobs/lease"
+        == "https://apive.example.com/api/cloud/local-agent/jobs/lease"
     )
     with pytest.raises(ValueError, match="host_path_must_start_with_api"):
         client._host_url("/cloud/local-agent/jobs/lease")
@@ -370,15 +370,15 @@ def test_control_plane_lease_unavailable_reports_attempted_host_url(monkeypatch)
 
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: UnavailableOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="ws-a",
     )
 
     result = client.lease_local_agent_jobs(device=DEVICE)
 
-    assert result["error"] == "MemForge API unavailable"
-    assert result["api_url"] == "https://memforge.example.com/api/cloud/local-agent/jobs/lease"
+    assert result["error"] == "Apive API unavailable"
+    assert result["api_url"] == "https://apive.example.com/api/cloud/local-agent/jobs/lease"
 
 
 def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
@@ -405,7 +405,7 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
 
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="team_alpha",
     )
@@ -413,7 +413,7 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
     result = client.search(query="artifact cache", intent="known_item")
 
     assert result == {"results": []}
-    assert captured["url"] == "https://memforge.example.com/api/v1/memories/search?workspace_id=team_alpha"
+    assert captured["url"] == "https://apive.example.com/api/v1/memories/search?workspace_id=team_alpha"
     assert captured["authorization"] == "Bearer tok"
     assert json.loads(captured["body"].decode()) == {
         "top_k": 20,
@@ -432,10 +432,10 @@ def test_tool_client_forwards_structured_memory_search_facets():
         source_filter={
             "source_ids": ["src-codex-session"],
             "clients": ["codex"],
-            "repo_identifiers": ["github.example.com/acme/memforge-cloud"],
+            "repo_identifiers": ["github.example.com/acme/apive-cloud"],
         },
         include_private=True,
-        active_repo_identifier="github.example.com/acme/memforge-cloud",
+        active_repo_identifier="github.example.com/acme/apive-cloud",
         status="active",
     )
 
@@ -450,10 +450,10 @@ def test_tool_client_forwards_structured_memory_search_facets():
                 "source_filter": {
                     "source_ids": ["src-codex-session"],
                     "clients": ["codex"],
-                    "repo_identifiers": ["github.example.com/acme/memforge-cloud"],
+                    "repo_identifiers": ["github.example.com/acme/apive-cloud"],
                 },
                 "include_private": True,
-                "active_repo_identifier": "github.example.com/acme/memforge-cloud",
+                "active_repo_identifier": "github.example.com/acme/apive-cloud",
                 "status": "active",
             },
         )
@@ -495,10 +495,10 @@ def test_tool_client_create_memory_posts_user_memory_payload():
 
     result = client.create_memory(
         content="Use readable confirmation previews before memory mutations.",
-        provenance="User asked to remember this after reviewing the MemForge MCP UX.",
+        provenance="User asked to remember this after reviewing the Apive MCP UX.",
         memory_type="convention",
         client="codex",
-        repo_identifier="github.com/dodo-labs-ai/mem-forge",
+        repo_identifier="github.com/dodo-labs-ai/apive",
     )
 
     assert result["memory_id"] == "mem-new"
@@ -508,10 +508,10 @@ def test_tool_client_create_memory_posts_user_memory_payload():
             "/api/v1/memories/create",
             {
                 "content": "Use readable confirmation previews before memory mutations.",
-                "provenance": "User asked to remember this after reviewing the MemForge MCP UX.",
+                "provenance": "User asked to remember this after reviewing the Apive MCP UX.",
                 "memory_type": "convention",
                 "client": "codex",
-                "repo_identifier": "github.com/dodo-labs-ai/mem-forge",
+                "repo_identifier": "github.com/dodo-labs-ai/apive",
             },
         )
     ]
@@ -626,7 +626,7 @@ def test_tool_client_fetches_resource_through_hosted_workspace(monkeypatch):
 
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="team_alpha",
     )
@@ -636,7 +636,7 @@ def test_tool_client_fetches_resource_through_hosted_workspace(monkeypatch):
     assert result["text"] == "# Source"
     assert (
         captured["url"]
-        == "https://memforge.example.com/api/v1/documents/doc-1/content?workspace_id=team_alpha"
+        == "https://apive.example.com/api/v1/documents/doc-1/content?workspace_id=team_alpha"
     )
     assert captured["authorization"] == "Bearer tok"
 
@@ -670,7 +670,7 @@ def test_tool_client_fetches_source_artifact_through_hosted_workspace(monkeypatc
 
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="team_alpha",
     )
@@ -686,7 +686,7 @@ def test_tool_client_fetches_source_artifact_through_hosted_workspace(monkeypatc
     assert result["sha256"] == "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
     assert (
         captured["url"]
-        == "https://memforge.example.com"
+        == "https://apive.example.com"
         "/api/v1/source-artifacts/obsrev-1?workspace_id=team_alpha"
     )
     assert captured["authorization"] == "Bearer tok"
@@ -738,10 +738,10 @@ def test_tool_client_file_mode_verifies_resource_integrity(
         def open(self, request, timeout):
             return FakeResponse()
 
-    monkeypatch.setenv("MEMFORGE_ARTIFACT_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id="team_alpha",
     )
@@ -763,7 +763,7 @@ def _http_error(status_code: int, body: bytes):
     import io
     from urllib.error import HTTPError
 
-    return HTTPError("https://memforge.example.test", status_code, "error", hdrs=None, fp=io.BytesIO(body))
+    return HTTPError("https://apive.example.test", status_code, "error", hdrs=None, fp=io.BytesIO(body))
 
 
 def _failing_client(monkeypatch, error, *, workspace_id: str | None = None) -> tuple[ToolClient, list[str]]:
@@ -776,7 +776,7 @@ def _failing_client(monkeypatch, error, *, workspace_id: str | None = None) -> t
 
     monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FailingOpener())
     client = ToolClient(
-        target=build_target(origin="https://memforge.example.com", edition="cloud"),
+        target=build_target(origin="https://apive.example.com", edition="cloud"),
         api_token="tok",
         workspace_id=workspace_id,
     )
@@ -792,7 +792,7 @@ def test_http_error_carries_routing_code_and_selectable_workspaces(monkeypatch):
     client, _urls = _failing_client(monkeypatch, _http_error(409, json.dumps(body).encode()))
 
     assert client.list_sources() == {
-        "error": "MemForge API request failed",
+        "error": "Apive API request failed",
         "status_code": 409,
         "code": "workspace_selection_required",
         "detail": "Select a workspace for this request.",
@@ -857,14 +857,14 @@ def test_push_source_artifact_and_resource_fetch_share_error_parsing(monkeypatch
 
 
 def test_list_workspaces_never_carries_a_workspace_selector():
-    client = _RecordingClient({"workspaces": []}, origin="https://memforge.example.com")
+    client = _RecordingClient({"workspaces": []}, origin="https://apive.example.com")
     scoped = client.for_workspace("team_alpha")
     scoped_calls: list[tuple[str, str]] = []
     scoped._http_json = lambda method, url, body: scoped_calls.append((method, url)) or {"workspaces": []}  # type: ignore[method-assign]
 
     scoped.list_workspaces()
 
-    assert scoped_calls == [("GET", "https://memforge.example.com/api/v1/workspaces")]
+    assert scoped_calls == [("GET", "https://apive.example.com/api/v1/workspaces")]
 
 
 def test_workspace_scoped_client_sends_workspace_query(monkeypatch):
@@ -872,4 +872,4 @@ def test_workspace_scoped_client_sends_workspace_query(monkeypatch):
 
     client.list_sources()
 
-    assert urls == ["https://memforge.example.com/api/v1/sources?workspace_id=team_alpha"]
+    assert urls == ["https://apive.example.com/api/v1/sources?workspace_id=team_alpha"]

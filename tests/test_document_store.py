@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.document_store import LocalDocumentStore
 
 
 def test_same_title_documents_have_distinct_local_artifacts(tmp_path) -> None:

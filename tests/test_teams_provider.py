@@ -7,20 +7,20 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from memforge.conversations.port import (
+from apive.conversations.port import (
     ConversationAccess,
     Interval,
     PollOutcome,
     ThreadingModel,
 )
-from memforge.genes.teams_client import TeamsChatClient, TeamsMessagePoll
-from memforge.genes.teams_provider import (
+from apive.genes.teams_client import TeamsChatClient, TeamsMessagePoll
+from apive.genes.teams_provider import (
     TeamsConversationProvider,
     teams_conversation_ref,
     teams_message_record,
     teams_provider_message,
 )
-from memforge.source_adapters.teams import message_record
+from apive.source_adapters.teams import message_record
 
 SENT = datetime(2026, 7, 14, 10, 0, tzinfo=timezone.utc)
 EDITED = datetime(2026, 7, 14, 11, 0, tzinfo=timezone.utc)

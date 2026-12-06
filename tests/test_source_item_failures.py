@@ -9,16 +9,16 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.config import AppConfig, SyncConfig
-from memforge.models import ScopeListing, ScopeListingKind, SyncState
-from memforge.pipeline.sync import GeneSyncOrchestrator
-from memforge.release import current_release
-from memforge.runtime import SourceSyncWorker, SyncService, failed_item_health, failed_item_retry_for_run
-from memforge.source_activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
-from memforge.source_derivation import DERIVATION_RELEASE_SUPERSEDED
-from memforge.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
-from memforge.source_runs import SourceRuns
-from memforge.storage.database import Database
+from apive.config import AppConfig, SyncConfig
+from apive.models import ScopeListing, ScopeListingKind, SyncState
+from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.release import current_release
+from apive.runtime import SourceSyncWorker, SyncService, failed_item_health, failed_item_retry_for_run
+from apive.source_activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
+from apive.source_derivation import DERIVATION_RELEASE_SUPERSEDED
+from apive.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
+from apive.source_runs import SourceRuns
+from apive.storage.database import Database
 from tests.test_stored_input_currency import (
     SOURCE_ID,
     SPRINT_HISTORY,
@@ -246,7 +246,7 @@ async def test_a_deterministic_failure_is_left_alone_although_fetch_extended_the
 
 @pytest.mark.asyncio
 async def test_a_new_release_retries_each_failure_of_the_earlier_release_once(db, monkeypatch):
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-1")
     harness = await breakable(db)
     _change(harness, "PAY-1")
     harness.engine = engine = _FailingLifecycleEngine(db, "PAY-1", lambda: KeyError("obs"))
@@ -260,7 +260,7 @@ async def test_a_new_release_retries_each_failure_of_the_earlier_release_once(db
     assert await source_runs.retry_failures_of_earlier_releases() == 0
 
     # The fix ships in the next release; startup queues one reprocess of the failed Document.
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
     engine.failure = None
     assert await source_runs.retry_failures_of_earlier_releases() == 1
     run = await db.get_latest_source_sync_run(source_id=SOURCE_ID)
@@ -316,7 +316,7 @@ async def _first_sync_failing_to_fetch(db: Database, monkeypatch, *, source_type
     The release then changes, and the next run opens its own Gene, as each
     run of the sync worker does.
     """
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-1")
     await db.upsert_source(
         id=SOURCE_ID, type=source_type, name="Source", config_json="{}", access_policy="workspace",
         owner_user_id="dev",
@@ -327,7 +327,7 @@ async def _first_sync_failing_to_fetch(db: Database, monkeypatch, *, source_type
     assert (await harness.sync(retry=SCHEDULED)).last_sync_status == "partial"
     assert await db.find_source_unit_by_document_id(SOURCE_ID, doc_id("PAY-1"), current_only=True) is None
     harness.provider = connecting_provider(source_type)
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
     return harness
 
 
@@ -379,7 +379,7 @@ async def test_a_source_that_never_completed_a_sync_syncs_to_retry_its_failed_do
 @pytest.mark.asyncio
 @pytest.mark.parametrize("new_release", [False, True], ids=["same_release", "new_release"])
 async def test_a_derivation_of_an_earlier_release_is_neither_resumed_nor_replayed(db, monkeypatch, new_release):
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-1")
     harness = await breakable(db)
     _change(harness, "PAY-1")
     harness.engine = _FailingLifecycleEngine(db, "PAY-1", lambda: sqlite3.OperationalError("database is locked"))
@@ -390,7 +390,7 @@ async def test_a_derivation_of_an_earlier_release_is_neither_resumed_nor_replaye
     harness.engine.failure = None
     harness.extractor.fragment_calls.clear()
     if new_release:
-        monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+        monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
 
     state = await harness.sync(retry=SCHEDULED)
 
@@ -418,14 +418,14 @@ async def test_a_derivation_of_an_earlier_release_is_neither_resumed_nor_replaye
 async def test_a_staged_derivation_of_an_earlier_release_enters_the_ledger_when_a_reprocess_supersedes_it(
     db, monkeypatch,
 ):
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-1")
     harness = await breakable(db)
     _change(harness, "PAY-1")
     harness.engine = _FailingLifecycleEngine(db, "PAY-1", lambda: sqlite3.OperationalError("database is locked"))
     await harness.sync(retry=SCHEDULED)
     await db.delete_source_item_failures(SOURCE_ID, [doc_id("PAY-1")])
     harness.engine.failure = None
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
 
     # A reprocess of another Document supersedes the staged derivation without deriving PAY-1.
     assert (await harness.reprocess("PAY-2")).last_sync_status == "success"
@@ -584,8 +584,8 @@ async def test_failed_item_health_counts_the_documents_a_new_release_retries(db)
 async def test_a_source_that_cannot_ask_for_one_document_retries_the_revision_that_failed(
     db, monkeypatch, retried_by,
 ):
-    monkeypatch.setattr("memforge.pipeline.sync.source_rediscovers_documents", lambda *args: False)
-    monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-1")
+    monkeypatch.setattr("apive.pipeline.sync.source_rediscovers_documents", lambda *args: False)
+    monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-1")
     harness = await breakable(db)
     entry_id = _change(harness, "PAY-1")
     harness.provider.broken["PAY-1"] = ("normalize", ValueError)
@@ -598,7 +598,7 @@ async def test_a_source_that_cannot_ask_for_one_document_retries_the_revision_th
     if retried_by == "requested_sync":
         state = await harness.sync()
     else:
-        monkeypatch.setenv("MEMFORGE_DEPLOYMENT_REVISION", "release-2")
+        monkeypatch.setenv("APIVE_DEPLOYMENT_REVISION", "release-2")
         assert await _source_runs(harness).retry_failures_of_earlier_releases() == 1
         state = await harness.reprocess("PAY-1")
 
@@ -650,7 +650,7 @@ async def test_a_server_query_listing_settles_a_failed_document_its_rediscovery_
 
 @pytest.mark.asyncio
 async def test_a_server_query_listing_keeps_untried_a_failed_document_it_cannot_rediscover(db, monkeypatch):
-    monkeypatch.setattr("memforge.pipeline.sync.source_rediscovers_documents", lambda *args: False)
+    monkeypatch.setattr("apive.pipeline.sync.source_rediscovers_documents", lambda *args: False)
     harness = await _gone_before_it_committed(db, BreakableProvider())
 
     state = await harness.sync()

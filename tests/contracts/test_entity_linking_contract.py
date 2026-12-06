@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 
-from memforge.storage.adapters.protocols import (
+from apive.storage.adapters.protocols import (
     DEFAULT_ENTITY_LINK_LIMIT,
     EntityLinkCandidate,
     EntityLinkResult,

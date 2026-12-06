@@ -9,16 +9,16 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import (
+from apive.config import AppConfig
+from apive.models import (
     Memory,
     MemoryExtractionResult,
     SyncState,
     content_hash,
 )
-from memforge.pipeline.sync import GeneSyncOrchestrator
-from memforge.source_adapters.teams import MESSAGE_SCHEMA
-from memforge.storage.database import Database
+from apive.pipeline.sync import GeneSyncOrchestrator
+from apive.source_adapters.teams import MESSAGE_SCHEMA
+from apive.storage.database import Database
 from tests.device_report_fixture import DAEMON_DEVICE, DEVICE_ID, connect_device, device_report
 from tests.legacy_capture_tables import CAPTURE_TABLES_SCHEMA
 from tests.memory_store_fixture import OrchestratorMemoryStore
@@ -33,7 +33,7 @@ from tests.generation_model_fixture import GENERATION_KEY
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    cfg = AppConfig(base_dir=tmp_path / "memforge")
+    cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.server.jwt_secret = "test-secret"
     # A sync starts only while a generation model can be called; no test calls it.
     cfg.llm.enrichment_api_key = GENERATION_KEY
@@ -57,7 +57,7 @@ def _workspace_role(request: Request) -> str:
 
 
 def _app(tmp_path: Path, database: Database, *, workspace_id: str = "default"):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     return create_admin_app(
         db=database,
@@ -122,7 +122,7 @@ def _teams_payload(name: str = "PCC Agent Dev") -> dict:
 
 
 def test_public_teams_config_migrates_legacy_history_and_hides_internal_knobs() -> None:
-    from memforge.server.admin_api import _public_source_config
+    from apive.server.admin_api import _public_source_config
 
     public = _public_source_config(
         "teams",
@@ -1032,7 +1032,7 @@ def test_teams_scope_transition_is_attached_to_collection_job(tmp_path):
 
 def test_a_collection_job_carries_a_stored_transition_with_its_scopes_canonicalized_again(tmp_path):
     """A transition stored before Jira's ``query_mode`` existed reaches the device with the field's default."""
-    from memforge.source_projection import ProjectionScopeTransition
+    from apive.source_projection import ProjectionScopeTransition
 
     database = _connect_database(tmp_path)
     try:
@@ -1096,20 +1096,20 @@ def test_teams_initial_history_change_does_not_create_destructive_scope_transiti
 
 
 def test_local_agent_data_plane_is_lease_fenced_and_completion_is_idempotent(tmp_path):
-    from memforge.conversations.collect import CollectedAttempt
-    from memforge.conversations.manifest import (
+    from apive.conversations.collect import CollectedAttempt
+    from apive.conversations.manifest import (
         ConversationEvidence,
         PollEvidence,
         manifest_to_payload,
         request_from_payload,
     )
-    from memforge.conversations.port import (
+    from apive.conversations.port import (
         ConversationAccess,
         ConversationStatus,
         PollOutcome,
         ProviderMessage,
     )
-    from memforge.genes.teams_provider import teams_conversation_ref, teams_message_record
+    from apive.genes.teams_provider import teams_conversation_ref, teams_message_record
 
     database = _connect_database(tmp_path)
     try:

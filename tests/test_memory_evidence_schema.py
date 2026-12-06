@@ -3,12 +3,12 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 
-from memforge.memory.evidence import (
+from apive.memory.evidence import (
     AuthorityCase,
     EvidenceRelationRecord,
     RelationType,
 )
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 
 @pytest_asyncio.fixture

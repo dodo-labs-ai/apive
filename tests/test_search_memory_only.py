@@ -13,13 +13,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge import runtime
-from memforge.config import AppConfig, RetrievalConfig
-from memforge.models import Memory, content_hash
-from memforge.search_assembly import assemble_search_engine
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.retrieval.hits import memories_in_item_order
+from apive import runtime
+from apive.config import AppConfig, RetrievalConfig
+from apive.models import Memory, content_hash
+from apive.search_assembly import assemble_search_engine
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 from tests.vector_index_fixture import use_collection_as_index
 

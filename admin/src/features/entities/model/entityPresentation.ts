@@ -11,12 +11,12 @@ export function canonicalNameHint(entity: Entity): string | null {
   return entity.display_name && entity.display_name !== entity.canonical_name ? entity.canonical_name : null;
 }
 
-/** Alias sources a workspace admin wrote; every other source is an alias MemForge recorded while resolving names. */
+/** Alias sources a workspace admin wrote; every other source is an alias Apive recorded while resolving names. */
 const MANUAL_ALIAS_SOURCES: ReadonlySet<string> = new Set(["admin_manual", "manual"]);
 
 /** Where an alias came from, in words. */
 export function aliasOrigin(alias: EntityAlias): string {
-  return MANUAL_ALIAS_SOURCES.has(alias.source) ? "Added by an admin" : "Found by MemForge";
+  return MANUAL_ALIAS_SOURCES.has(alias.source) ? "Added by an admin" : "Found by Apive";
 }
 
 const ENTITY_CURATION_FORBIDDEN = "entity_curation_forbidden";

@@ -41,14 +41,14 @@ export function siteCheckRefusal(answer: SiteCheckAnswer, onComputer: boolean): 
       return {
         tone: "warn",
         title: "This site needs a GitHub sign-in",
-        message: "MemForge reads it from its repository.",
+        message: "Apive reads it from its repository.",
         usesRepository: true,
       };
     case "sign_in":
       return {
         tone: "danger",
         title: "This site needs a sign-in",
-        message: "MemForge cannot use a sign-in for a website. Enter the URL of a site that opens without one.",
+        message: "Apive cannot use a sign-in for a website. Enter the URL of a site that opens without one.",
         usesRepository: false,
       };
     case "unreachable":

@@ -7,12 +7,12 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.source_adapters.conversation import project_native
-from memforge.conversations.records import record_revision
-from memforge.conversations.units import UnitKind
-from memforge.genes.teams_gene import TeamsGene
-from memforge.models import ConfigFieldType, ContentItem
-from memforge.source_adapters.teams import message_record, teams_unit_shape
+from apive.source_adapters.conversation import project_native
+from apive.conversations.records import record_revision
+from apive.conversations.units import UnitKind
+from apive.genes.teams_gene import TeamsGene
+from apive.models import ConfigFieldType, ContentItem
+from apive.source_adapters.teams import message_record, teams_unit_shape
 
 
 def test_metadata_fields():

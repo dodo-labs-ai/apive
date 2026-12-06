@@ -7,8 +7,8 @@ import json
 from collections.abc import Sequence
 from dataclasses import replace
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import (
     ActiveSupportEvidence,
     EvidencePartKind,
     EvidenceReference,
@@ -19,8 +19,8 @@ from memforge.memory.evidence import (
     evidence_reference_id_for,
     memory_unit_support_assertion_id,
 )
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.storage.database import Database
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.storage.database import Database
 
 _BINARY_ARTIFACT_PROFILE = "binary-artifact"
 _EMPTY_PRESENTATION_SHA256 = hashlib.sha256(b"").hexdigest()

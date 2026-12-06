@@ -7,11 +7,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import ContentItem, RawContent
-from memforge.pipeline.source_projection_adapters import _stable_id, project_source_item
-from memforge.source_projection import ProjectionCoverage, SourceRelationType
-from memforge.source_types import source_type_descriptor
-from memforge.genes.notion_gene import NotionGene
+from apive.models import ContentItem, RawContent
+from apive.pipeline.source_projection_adapters import _stable_id, project_source_item
+from apive.source_projection import ProjectionCoverage, SourceRelationType
+from apive.source_types import source_type_descriptor
+from apive.genes.notion_gene import NotionGene
 
 SOURCE_ID = "src-notion"
 PAGE = "1f3c2a4b5d6e4f708a9b0c1d2e3f4a5b"

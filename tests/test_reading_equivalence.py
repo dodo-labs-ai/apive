@@ -7,33 +7,33 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index, canonical_record_is_tombstoned
-from memforge.pipeline.projection_context import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.source_structure.evidence_fragments import build_revision_fragment_index, canonical_record_is_tombstoned
+from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     ExtractionAuthority,
     ProjectionEvidencePlanningFailure,
     ProjectionEvidencePlanningFailureCode,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.reading_equivalence import compare_readings
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.support_reading import (
+from apive.pipeline.reading_equivalence import compare_readings
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.support_reading import (
     EvidenceCorrespondence,
     SupportRoute,
     SupportWorkItem,
     plan_support_revision,
 )
-from memforge.source_adapters.contracts import (
+from apive.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
     EvidenceRepresentationContract,
     RecordSection,
     canonical_record_profile,
 )
-from memforge.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
-from memforge.source_representation import PLAIN_TEXT_PROFILE, _SUPPORTED_REPRESENTATION_CONTRACTS
+from apive.source_projection import AnchorKind, SourceAnchor, SourceObservationRevision
+from apive.source_representation import PLAIN_TEXT_PROFILE, _SUPPORTED_REPRESENTATION_CONTRACTS
 from tests.test_confluence_native_evidence import projection as page
 from tests.test_reading_order_and_record_framing import CONVERSATION, _messages, _window
 from tests.test_revision_assessment import memory, revisions

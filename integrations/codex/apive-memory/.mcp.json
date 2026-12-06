@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "apive": {
+      "command": "python3",
+      "args": [
+        "scripts/apive_mcp.py"
+      ],
+      "cwd": ".",
+      "env": {
+        "APIVE_MCP_CLIENT": "codex"
+      }
+    }
+  }
+}

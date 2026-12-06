@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.storage.database import Database
-from memforge.storage.adapters.protocols import (
+from apive.storage.database import Database
+from apive.storage.adapters.protocols import (
     KeywordSearch,
     RelationalStore,
     VectorStore,
 )
-from memforge.storage.adapters.sqlite.factory import build_sqlite_adapters
+from apive.storage.adapters.sqlite.factory import build_sqlite_adapters
 
 
 class FakeCollection:

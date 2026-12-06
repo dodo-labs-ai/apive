@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.models import (
+from apive.models import (
     ContentItem,
     EntityAlias,
     RESERVED_PROJECT_KEYS,
@@ -42,9 +42,9 @@ from memforge.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.source_item_failures import SourceItemFailure
-from memforge.storage.adapters.protocols import (
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.source_item_failures import SourceItemFailure
+from apive.storage.adapters.protocols import (
     EntityResolutionScope,
     EntityUpsert,
     RelationalStore,
@@ -520,7 +520,7 @@ class RelationalStoreContract:
         await store.insert_memory(
             make_memory(
                 "m-notes-target",
-                repo_identifier="github.example.com/acme/memforge-cloud",
+                repo_identifier="github.example.com/acme/apive-cloud",
             )
         )
         await store.insert_memory(
@@ -529,7 +529,7 @@ class RelationalStoreContract:
                 repo_identifier="github.example.com/acme/other",
             )
         )
-        await store.insert_memory(make_memory("m-jira", repo_identifier="github.example.com/acme/memforge-cloud"))
+        await store.insert_memory(make_memory("m-jira", repo_identifier="github.example.com/acme/apive-cloud"))
         await store.upsert_document(make_document("doc-notes-target", source="src-notes"))
         await store.upsert_document(make_document("doc-notes-other-repo", source="src-notes"))
         await store.upsert_document(make_document("doc-jira"))
@@ -553,7 +553,7 @@ class RelationalStoreContract:
             ["m-notes-target", "m-notes-other-repo", "m-jira"],
             MemorySourceFilter(
                 source_ids=("src-notes",),
-                repo_identifiers=("github.example.com/acme/memforge-cloud",),
+                repo_identifiers=("github.example.com/acme/apive-cloud",),
             ),
             None,
         )

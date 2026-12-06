@@ -15,15 +15,15 @@ import pytest
 from click.testing import CliRunner
 from rich.console import Console
 
-from memforge.main import cli
-from memforge.storage import database as database_module
-from memforge.storage.database import (
+from apive.main import cli
+from apive.storage import database as database_module
+from apive.storage.database import (
     Database,
     MigrationFailed,
     SchemaNewerThanRelease,
     latest_schema_version,
 )
-from memforge.storage.recovery_points import (
+from apive.storage.recovery_points import (
     PRE_RESTORE,
     PRE_UPGRADE,
     RETAINED_RECOVERY_POINTS,
@@ -44,7 +44,7 @@ def base_dir(tmp_path) -> Path:
 
 @pytest.fixture
 def db_path(base_dir) -> Path:
-    return base_dir / "db" / "memforge.db"
+    return base_dir / "db" / "apive.db"
 
 
 @pytest.fixture
@@ -189,8 +189,8 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
         import os
         import sys
 
-        from memforge.storage import database
-        from memforge.storage.database import Database
+        from apive.storage import database
+        from apive.storage.database import Database
 
         probe = database.latest_schema_version() + 1
         database.MIGRATIONS = [
@@ -278,7 +278,7 @@ async def test_upgrade_takes_a_recovery_point_of_database_and_vectors_first(
     assert point.reason == PRE_UPGRADE
     assert point.schema_version == PREVIOUS
     assert point.id.startswith(f"{PRE_UPGRADE}-")
-    assert f"-schema-{PREVIOUS}-memforge-" in point.id
+    assert f"-schema-{PREVIOUS}-apive-" in point.id
     assert _schema(point.database_path) == PREVIOUS
     assert _source_ids(point.database_path) == {"src-before-upgrade"}
     assert point.includes_vectors
@@ -333,7 +333,7 @@ async def test_upgrade_is_refused_while_another_process_has_the_data_open(db_pat
     try:
         _forget_migrations_after(db_path, PREVIOUS)
         upgrading = Database(str(db_path), recovery_points=points)
-        with pytest.raises(DataRootBusy, match="Another MemForge process has the data"):
+        with pytest.raises(DataRootBusy, match="Another Apive process has the data"):
             await upgrading.connect()
         await upgrading.close()
     finally:
@@ -382,7 +382,7 @@ def test_a_new_recovery_point_removes_what_an_interrupted_one_left(db_path, poin
     _set_schema(db_path, 7)
     leftover = points.directory / ".partial-interrupted"
     (leftover / "chroma").mkdir(parents=True)
-    (leftover / "memforge.db").write_bytes(b"partial copy")
+    (leftover / "apive.db").write_bytes(b"partial copy")
 
     point = points.create(PRE_UPGRADE)
 
@@ -444,7 +444,7 @@ async def test_retries_by_another_release_keep_a_point_the_older_release_reads(
     await database.close()
     [before_upgrade] = points.list()
 
-    monkeypatch.setattr("memforge.storage.recovery_points.installed_release", lambda: "9.9.9")
+    monkeypatch.setattr("apive.storage.recovery_points.installed_release", lambda: "9.9.9")
     monkeypatch.setattr(database_module, "installed_release", lambda: "9.9.9")
     for _ in range(RETAINED_RECOVERY_POINTS + 1):
         database = Database(str(db_path), recovery_points=points)
@@ -492,7 +492,7 @@ async def test_older_release_refuses_a_newer_schema_and_names_the_point_to_resto
     message = str(refused.value)
     assert f"has schema {LATEST + 1}" in message
     assert f"reads schema {LATEST} and older, and has not changed it" in message
-    assert f"memforge backup restore {readable.id}" in message
+    assert f"apive backup restore {readable.id}" in message
     assert db_path.read_bytes() == before
     assert points.list() == taken
 
@@ -504,10 +504,10 @@ async def test_older_release_refuses_a_newer_schema_and_names_the_point_to_resto
 
 @pytest.fixture
 def installation_env(base_dir, monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(base_dir))
-    for name in ("MEMFORGE_STORAGE_DB_PATH", "MEMFORGE_STORAGE_CHROMA_PATH", "MEMFORGE_STORAGE_DOCS_PATH"):
+    monkeypatch.setenv("APIVE_BASE_DIR", str(base_dir))
+    for name in ("APIVE_STORAGE_DB_PATH", "APIVE_STORAGE_CHROMA_PATH", "APIVE_STORAGE_DOCS_PATH"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("memforge.main.console", Console(width=400))
+    monkeypatch.setattr("apive.main.console", Console(width=400))
 
 
 def test_cli_refuses_a_newer_schema_with_the_restore_command(
@@ -522,7 +522,7 @@ def test_cli_refuses_a_newer_schema_with_the_restore_command(
     result = CliRunner().invoke(cli, ["memories", "stats"])
 
     assert result.exit_code == 1
-    assert "memforge backup restore pre-upgrade-" in " ".join(result.output.split())
+    assert "apive backup restore pre-upgrade-" in " ".join(result.output.split())
 
 
 # ---------------------------------------------------------------------------
@@ -564,13 +564,13 @@ async def test_restore_puts_the_pre_upgrade_data_back_and_keeps_what_it_replaced
     assert _schema(db_path) == LATEST
 
 
-async def test_restore_is_refused_while_memforge_has_the_data_open(db_path, chroma_path, points) -> None:
+async def test_restore_is_refused_while_apive_has_the_data_open(db_path, chroma_path, points) -> None:
     await _previous_release_installation(db_path, chroma_path)
     running = Database(str(db_path), recovery_points=points)
     await running.connect()
     try:
         [point] = points.list()
-        with pytest.raises(DataRootBusy, match="Stop the MemForge server"):
+        with pytest.raises(DataRootBusy, match="Stop the Apive server"):
             points.restore(point.id, readable_schema_version=LATEST)
     finally:
         await running.close()
@@ -673,7 +673,7 @@ async def test_interrupted_restore_is_refused_until_it_is_run_again(
         raise KeyboardInterrupt
 
     with monkeypatch.context() as interrupted:
-        interrupted.setattr("memforge.storage.recovery_points._copy_database", stop_before_the_database)
+        interrupted.setattr("apive.storage.recovery_points._copy_database", stop_before_the_database)
         with pytest.raises(KeyboardInterrupt):
             points.restore(point.id, readable_schema_version=LATEST)
     [replaced] = [existing for existing in points.list() if existing.reason == PRE_RESTORE]
@@ -681,7 +681,7 @@ async def test_interrupted_restore_is_refused_until_it_is_run_again(
     assert "src-after-upgrade" in _source_ids(db_path)
 
     opening = Database(str(db_path), recovery_points=points)
-    with pytest.raises(RecoveryPointError, match=f"memforge backup restore {point.id}` again"):
+    with pytest.raises(RecoveryPointError, match=f"apive backup restore {point.id}` again"):
         await opening.connect()
     await opening.close()
 

@@ -6,9 +6,9 @@ import json
 
 import aiosqlite
 
-from memforge.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
-from memforge.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
-from memforge.storage.database import MIGRATIONS, SCHEMA, Database
+from apive.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
+from apive.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
+from apive.storage.database import MIGRATIONS, SCHEMA, Database
 
 CONFIGS = {
     "src-long": {"conversation_ids": ["19:a@thread.v2"], "initial_history_days": 500},

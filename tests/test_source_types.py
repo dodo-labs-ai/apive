@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.genes import GENE_REGISTRY
-from memforge.genes import source_rediscovers_documents
-from memforge.genes.base import Gene
-from memforge.genes.document_gene import DocumentGene
-from memforge.genes.family import CollectionFamilyKind
-from memforge.models import ScopeListingKind
-from memforge.source_types import (
+from apive.genes import GENE_REGISTRY
+from apive.genes import source_rediscovers_documents
+from apive.genes.base import Gene
+from apive.genes.document_gene import DocumentGene
+from apive.genes.family import CollectionFamilyKind
+from apive.models import ScopeListingKind
+from apive.source_types import (
     SourceTypeDescriptor,
     load_reference,
     register_source_type,
@@ -46,7 +46,7 @@ def test_every_builtin_source_type_has_one_complete_descriptor() -> None:
 
 
 def test_a_type_exports_pdfs_exactly_when_its_gene_reads_pdf_material() -> None:
-    from memforge.genes.base import Gene
+    from apive.genes.base import Gene
 
     for descriptor in registered_source_types():
         renders = descriptor.gene_class().fetch_pdf_material is not Gene.fetch_pdf_material
@@ -62,7 +62,7 @@ def test_an_unknown_source_type_has_no_descriptor() -> None:
 
 def test_a_second_descriptor_for_a_registered_type_is_refused() -> None:
     with pytest.raises(ValueError, match="already registered"):
-        register_source_type(SourceTypeDescriptor(source_type="jira", gene="memforge.genes.jira_gene:JiraGene"))
+        register_source_type(SourceTypeDescriptor(source_type="jira", gene="apive.genes.jira_gene:JiraGene"))
 
 
 def test_a_source_type_name_must_be_lowercase() -> None:
@@ -72,9 +72,9 @@ def test_a_source_type_name_must_be_lowercase() -> None:
 
 def test_a_reference_that_cannot_load_fails_loudly() -> None:
     with pytest.raises(ModuleNotFoundError):
-        load_reference("memforge.genes.no_such_gene:NoSuchGene")
+        load_reference("apive.genes.no_such_gene:NoSuchGene")
     with pytest.raises(ValueError, match="module:name"):
-        load_reference("memforge.genes.jira_gene")
+        load_reference("apive.genes.jira_gene")
 
 
 BUILTIN_FAMILIES = {

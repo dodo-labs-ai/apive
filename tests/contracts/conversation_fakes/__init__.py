@@ -64,9 +64,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from memforge.conversations.port import ConversationProvider
-from memforge.genes.family import CollectionFamilyKind
-from memforge.source_types import registered_source_types
+from apive.conversations.port import ConversationProvider
+from apive.genes.family import CollectionFamilyKind
+from apive.source_types import registered_source_types
 
 __all__ = [
     "NOW",

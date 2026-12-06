@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 
 import pytest
 
-from memforge.genes.toolkit.paging import CursorPage, OffsetPage, PagingErrors, paged_by_cursor, paged_by_offset
+from apive.genes.toolkit.paging import CursorPage, OffsetPage, PagingErrors, paged_by_cursor, paged_by_offset
 
 
 class ListingBroken(Exception):

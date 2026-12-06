@@ -17,10 +17,10 @@ from datetime import timedelta
 
 import pytest
 
-from memforge.conversations.coverage import proven_interval
-from memforge.conversations.intake import _require_consistent_poll
-from memforge.conversations.manifest import PollEvidence
-from memforge.conversations.port import (
+from apive.conversations.coverage import proven_interval
+from apive.conversations.intake import _require_consistent_poll
+from apive.conversations.manifest import PollEvidence
+from apive.conversations.port import (
     ConversationAccess,
     ConversationPoll,
     ConversationProvider,
@@ -29,9 +29,9 @@ from memforge.conversations.port import (
     Interval,
     PollOutcome,
 )
-from memforge.conversations.records import record_created_at
-from memforge.genes.teams_gene import TeamsGene
-from memforge.source_types import source_type_descriptor
+from apive.conversations.records import record_created_at
+from apive.genes.teams_gene import TeamsGene
+from apive.source_types import source_type_descriptor
 from tests.contracts.conversation_fakes import (
     NOW,
     ConversationProviderFakes,

@@ -26,7 +26,7 @@ from unittest.mock import patch
 
 import httpx
 
-from memforge.genes.toolkit.http import ConnectorHttpClient
+from apive.genes.toolkit.http import ConnectorHttpClient
 
 Handler = Callable[[httpx.Request], Any]
 

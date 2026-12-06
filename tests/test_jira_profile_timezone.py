@@ -16,8 +16,8 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from memforge.genes import jira_gene
-from memforge.genes.jira_gene import JiraGene, _delta_clause, _readable_no_later_than
+from apive.genes import jira_gene
+from apive.genes.jira_gene import JiraGene, _delta_clause, _readable_no_later_than
 from tests.connector_http_fixture import FakeConnectorHttp
 
 BASE_URL = "https://jira.example.test"
@@ -30,7 +30,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 @pytest.fixture(autouse=True)
 def own_origin_limiters(monkeypatch):
     """Give each test its own Atlassian origin limiters, so no pacing carries over from another test."""
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
 
 
 class FakeJira:
@@ -109,7 +109,7 @@ async def test_a_utc_profile_rounds_the_cursor_down_to_its_minute():
     ids=["missing", "null", "empty", "unknown"],
 )
 async def test_a_profile_without_a_known_timezone_writes_the_literal_at_utc_minus_12(profile, caplog):
-    with caplog.at_level(logging.WARNING, logger="memforge.genes.jira_gene"):
+    with caplog.at_level(logging.WARNING, logger="apive.genes.jira_gene"):
         jql = await _incremental_jql(FakeJira(profile))
 
     # 09:30:10 UTC is 21:30:10 the day before at UTC-12. Any profile timezone

@@ -12,29 +12,29 @@ from pathlib import Path
 import chromadb
 import pytest
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge import runtime
-from memforge.config import AppConfig
-from memforge.llm.bindings import (
+from apive.retrieval.hits import memories_in_item_order
+from apive import runtime
+from apive.config import AppConfig
+from apive.llm.bindings import (
     ModelBinding,
     ValidationResult,
     build_binding,
     embedding_identity,
     embedding_profile,
 )
-from memforge.llm.embedding import (
+from apive.llm.embedding import (
     EmbeddingIndexMismatch,
     EmbeddingRuntime,
     EmbeddingSettings,
     embed_documents_for_index,
     embed_query_for_index,
 )
-from memforge.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
-from memforge.llm.providers import ModelConfigError
-from memforge.memory.repair import MemoryIndexRepairer
-from memforge.model_settings import ModelSettings
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.retrieval.vector_index import (
+from apive.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
+from apive.llm.providers import ModelConfigError
+from apive.memory.repair import MemoryIndexRepairer
+from apive.model_settings import ModelSettings
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.retrieval.vector_index import (
     STORED_VECTORS_COLLECTION,
     create_index_collection,
     delete_index_collection,
@@ -42,11 +42,11 @@ from memforge.retrieval.vector_index import (
     open_vector_index,
     settle_memory_vector_index,
 )
-from memforge.runtime import DefaultRuntimeProvider
-from memforge.storage.adapters.sqlite import SqliteVectorStore
-from memforge.vector_corpora import MEMORY_CORPUS, collection_name_for
-from memforge.storage.database import Database
-from memforge.vector_index_errors import NoVectorIndex
+from apive.runtime import DefaultRuntimeProvider
+from apive.storage.adapters.sqlite import SqliteVectorStore
+from apive.vector_corpora import MEMORY_CORPUS, collection_name_for
+from apive.storage.database import Database
+from apive.vector_index_errors import NoVectorIndex
 from tests.embedding_fixture import embedding_invocation, texts_transport
 from tests.vector_index_fixture import EmbeddingModels
 
@@ -334,7 +334,7 @@ def test_deleting_an_index_collection_removes_its_vector_files(tmp_path) -> None
 
 
 def test_verification_counts_the_vectors_and_those_of_the_declared_length_with_finite_values(monkeypatch) -> None:
-    from memforge.retrieval import vector_index
+    from apive.retrieval import vector_index
 
     monkeypatch.setattr(vector_index, "_VERIFY_PAGE_SIZE", 2)
     vectors = [
@@ -371,7 +371,7 @@ async def test_opening_returns_the_index_in_use_with_its_fingerprint(db, tmp_pat
 async def test_every_default_reader_and_writer_opens_the_index_through_the_one_function(
     db, tmp_path, models, monkeypatch
 ) -> None:
-    from memforge.retrieval import vector_index
+    from apive.retrieval import vector_index
 
     opened: list[str] = []
     open_index = vector_index.open_vector_index
@@ -496,7 +496,7 @@ async def test_a_memory_kept_before_any_embedding_model_is_embedded_by_the_first
 ) -> None:
     import httpx
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path, model="")
     app = create_admin_app(db=db, config=config, principal_resolver=lambda _request: "dev")
@@ -614,7 +614,7 @@ async def test_search_answers_from_its_other_channels_while_the_index_belongs_to
 
     config.llm.embedding_model = "embed-c"
     engine = await runtime.build_search_engine(db, config)
-    with caplog.at_level("WARNING", logger="memforge.retrieval.search"):
+    with caplog.at_level("WARNING", logger="apive.retrieval.search"):
         by_vector = await engine.search("unrelated words only", top_k=5)
         by_keyword = await engine.search("release pipeline", top_k=5)
 
@@ -675,7 +675,7 @@ async def test_the_api_answers_a_write_that_waits_for_the_index_with_a_code(
 ) -> None:
     import httpx
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
     if stored_dimension is None:
@@ -902,7 +902,7 @@ def _embedding_health_once_checked(config: AppConfig, db: Database) -> dict:
     """Start a server, let it check its models, and return what health says of the embedding model."""
     from fastapi.testclient import TestClient
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     with TestClient(create_admin_app(db=db, config=config)) as client:
         for _ in range(400):

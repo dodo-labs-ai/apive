@@ -5,16 +5,16 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.server.admin_api import create_admin_app
-from memforge.server.principal import resolve_workspace_role
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.server.admin_api import create_admin_app
+from apive.server.principal import resolve_workspace_role
+from apive.storage.database import Database
 
 
 def _app(tmp_path: Path):
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
-    database = Database(str(tmp_path / "memforge.sqlite"))
+    database = Database(str(tmp_path / "apive.sqlite"))
     asyncio.run(database.connect())
     return create_admin_app(db=database, config=config), database
 
@@ -83,9 +83,9 @@ def test_self_hosted_data_plane_resolves_omitted_or_explicit_local_workspace(
             obsolete = client.get("/api/projects")
 
         assert implicit.status_code == 200
-        assert implicit.headers["MemForge-Workspace"] == "local"
+        assert implicit.headers["Apive-Workspace"] == "local"
         assert explicit.status_code == 200
-        assert explicit.headers["MemForge-Workspace"] == "local"
+        assert explicit.headers["Apive-Workspace"] == "local"
         assert inaccessible.status_code == 404
         assert inaccessible.json() == {
             "code": "workspace_not_found_or_inaccessible",

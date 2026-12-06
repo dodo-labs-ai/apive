@@ -10,10 +10,10 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.genes import GENE_REGISTRY
-from memforge.models import ConfigFieldType, comparison_string
-from memforge.source_types import source_type_descriptor
-from memforge.source_types.form import effective_value
+from apive.genes import GENE_REGISTRY
+from apive.models import ConfigFieldType, comparison_string
+from apive.source_types import source_type_descriptor
+from apive.source_types.form import effective_value
 from tests.documentation_site_fixture import open_every_site
 from tests.test_source_authority_api import _app, _connect_database, _teams_payload
 from tests.test_startup_runtime import TEST_SOURCE_KEY
@@ -44,7 +44,7 @@ SUBMITTED = {
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     open_every_site(monkeypatch)
 
 
@@ -180,7 +180,7 @@ def test_jira_fact_reads_issue_types_of_any_item(client, issue_types):
 
 def test_form_module_imports_on_its_own():
     completed = subprocess.run(
-        [sys.executable, "-c", "import memforge.source_types.form"],
+        [sys.executable, "-c", "import apive.source_types.form"],
         capture_output=True,
         text=True,
         check=False,

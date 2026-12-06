@@ -18,9 +18,9 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from memforge.genes import local_markdown_gene
-from memforge.genes.local_markdown_gene import LocalMarkdownGene
-from memforge.local_agent.document_identity import build_local_markdown_doc_id
+from apive.genes import local_markdown_gene
+from apive.genes.local_markdown_gene import LocalMarkdownGene
+from apive.local_agent.document_identity import build_local_markdown_doc_id
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     LONG_AGO,

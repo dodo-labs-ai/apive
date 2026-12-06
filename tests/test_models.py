@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memforge.models import (
+from apive.models import (
     Memory,
     MemoryStatus,
     RawMemory,

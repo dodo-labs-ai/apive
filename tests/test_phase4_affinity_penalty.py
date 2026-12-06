@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
-from memforge.memory.search import (
+from apive.models import SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY
+from apive.memory.search import (
     CROSS_PROJECT_PENALTY,
     W_RECENCY_DEFAULT,
     W_RRF_DEFAULT,
     _affinity_penalty,
 )
-from memforge.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope
 
 
 def _scope(*, mode: str = "project-first", active: str | None = "PAY") -> AccessScope:
@@ -81,13 +81,13 @@ async def test_project_mode_upstream_prunes_other_projects(tmp_path):
     survive the SQL/predicate filter. UNSORTED and other projects are
     NOT visible (a hard exclusion, not a penalty).
     """
-    from memforge.models import (
+    from apive.models import (
         Memory,
         Visibility,
         content_hash,
     )
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
-    from memforge.storage.database import Database
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.database import Database
 
     db = Database(str(tmp_path / "p4mode.db"))
     await db.connect()
@@ -124,13 +124,13 @@ async def test_project_first_mode_keeps_all_projects_visible(tmp_path):
     """`scope_mode == "project-first"` (the default) leaves the predicate
     open: cross-project candidates remain visible and are weighted, not
     pruned."""
-    from memforge.models import (
+    from apive.models import (
         Memory,
         Visibility,
         content_hash,
     )
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
-    from memforge.storage.database import Database
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.database import Database
 
     db = Database(str(tmp_path / "p4mode_first.db"))
     await db.connect()
@@ -166,9 +166,9 @@ async def test_fetch_ranking_metadata_returns_updated_at_and_project_key(tmp_pat
     """The ranking-metadata fetch returns both columns in a single mapping
     so the ranker can compute recency and the affinity penalty without a
     second roundtrip."""
-    from memforge.models import Memory, Visibility, content_hash
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
-    from memforge.storage.database import Database
+    from apive.models import Memory, Visibility, content_hash
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.database import Database
 
     db = Database(str(tmp_path / "p4meta.db"))
     await db.connect()
@@ -203,13 +203,13 @@ async def test_project_first_visibility_survives_real_cross_project_rows(tmp_pat
     search active on PAY still sees RISK candidates so the ranker can
     apply the affinity penalty.
     """
-    from memforge.models import (
+    from apive.models import (
         Memory,
         Visibility,
         content_hash,
     )
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
-    from memforge.storage.database import Database
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.storage.database import Database
 
     db = Database(str(tmp_path / "p4mode_visibility.db"))
     await db.connect()

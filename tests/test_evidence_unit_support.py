@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
     EvidenceReference,
@@ -23,9 +23,9 @@ from memforge.memory.evidence import (
     evidence_unit_id_v2,
     evidence_unit_revision_lineage_is_valid,
 )
-from memforge.memory.lifecycle_plan import ReconciliationScope
-from memforge.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
-from memforge.models import (
+from apive.memory.lifecycle_plan import ReconciliationScope
+from apive.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
+from apive.models import (
     ContentItem,
     DocumentRecord,
     Memory,
@@ -37,24 +37,24 @@ from memforge.models import (
     ReconcileOperation,
     content_hash,
 )
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ProjectionFragmentMemoryCandidate,
     ProjectionFragmentMemoryExtractionResponse,
 )
-from memforge.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.memory_extractor import MemoryExtractor
-from memforge.pipeline.projection_context import ExtractionAuthority, ExtractionRequest
-from memforge.pipeline.projection_evidence import build_projected_claim_evidence
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_projection import AnchorKind, ProjectionCoverage, SourceAnchor
-from memforge.source_access import source_is_discoverable
-from memforge.storage.database import Database
+from apive.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.memory_extractor import MemoryExtractor
+from apive.pipeline.projection_context import ExtractionAuthority, ExtractionRequest
+from apive.pipeline.projection_evidence import build_projected_claim_evidence
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_projection import AnchorKind, ProjectionCoverage, SourceAnchor
+from apive.source_access import source_is_discoverable
+from apive.storage.database import Database
 from tests.llm_fixture import NoopMemoryExtractor, fixture_request_planner
 from tests.test_revision_assessment import revisions
 from tests.unit_support_fixture import active_support_evidence, record_unit_context, record_unit_support
-from memforge.source_derivation import (
+from apive.source_derivation import (
     SourceUnitDerivationContext,
     SourceUnitDerivationRequest,
     SourceUnitDeriver,

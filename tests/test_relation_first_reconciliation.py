@@ -17,24 +17,24 @@ from tests.revision_client_fixture import (
 
 import pytest
 
-from memforge.llm.structured import StructuredLlmError
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import (
+from apive.llm.structured import StructuredLlmError
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import (
     EvidencePartKind,
     RelationDirection,
     ResolvedEvidencePart,
     ResolvedEvidenceSelection,
 )
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.memory.relation_classifier import SameUnitRelationType
-from memforge.models import (
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.memory.relation_classifier import SameUnitRelationType
+from apive.models import (
     Memory,
     RawMemory,
     ReconcileAction,
     content_hash,
 )
-from memforge.pipeline.reconciler import ReconciliationResult, reconcile_memories
-from memforge.pipeline.support_relation_coordinator import (
+from apive.pipeline.reconciler import ReconciliationResult, reconcile_memories
+from apive.pipeline.support_relation_coordinator import (
     RelationLedgerEntry,
     RevisionCompositionProof,
     coordinate,
@@ -554,7 +554,7 @@ async def test_a_candidate_whose_relation_row_stays_invalid_is_consumed_without_
 
         async def assess_claim_revisions(self, prompt: str, **kwargs):
             self.calls += 1
-            from memforge.llm.structured import ClaimRevisionWireResponse
+            from apive.llm.structured import ClaimRevisionWireResponse
             from tests.revision_client_fixture import catalog_payload
             return ClaimRevisionWireResponse.model_validate(dict(results=[
                 dict(candidate_id=claim["id"], relations=[], uncertain_existing_ids=[])
@@ -630,7 +630,7 @@ def test_unresolved_pair_preserves_related_component_and_allows_independent_work
 
 @pytest.mark.asyncio
 async def test_refinements_whose_comparison_stays_invalid_leave_their_edges_uncertain() -> None:
-    from memforge.pipeline.reconciler import RelationLine, join_support_and_relation
+    from apive.pipeline.reconciler import RelationLine, join_support_and_relation
 
     class InvalidComparisonClient(RevisionClientFixture):
         async def classify_same_unit_pairs(self, prompt: str, **kwargs):

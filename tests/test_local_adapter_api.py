@@ -9,10 +9,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from tests.leased_job_store import LeasedJobStore
-from memforge.config import AppConfig
-from memforge.local_agent.source_contract import LocalAgentLease
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.config import AppConfig
+from apive.local_agent.source_contract import LocalAgentLease
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.generation_model_fixture import GENERATION_KEY
 
 
@@ -77,7 +77,7 @@ def _create_teams_source(client: TestClient, *, name: str = "Teams Channel") -> 
 
 
 def test_create_local_markdown_source_generates_internal_vault_id(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = _connect_database(tmp_path)
@@ -110,7 +110,7 @@ def test_create_local_markdown_source_generates_internal_vault_id(tmp_path):
 
 
 def test_update_local_markdown_source_preserves_internal_vault_id(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = _connect_database(tmp_path)
@@ -139,7 +139,7 @@ def test_update_local_markdown_source_preserves_internal_vault_id(tmp_path):
 
 def test_to_markdown_conversions():
     """The gene's content-type converter handles every supported file type."""
-    from memforge.genes.local_markdown_gene import _to_markdown
+    from apive.genes.local_markdown_gene import _to_markdown
 
     assert _to_markdown("text/markdown", "# Keep\n\nx").startswith("# Keep")
     assert _to_markdown("text/plain", "plain") == "plain"
@@ -179,7 +179,7 @@ class _FailOnceThenCleanUp:
         self.cleaned = 0
 
     async def __call__(self, **kwargs):
-        from memforge.storage.source_cleanup import SourceArtifactCleanupService
+        from apive.storage.source_cleanup import SourceArtifactCleanupService
 
         self.calls += 1
         if self.calls == 1:
@@ -193,7 +193,7 @@ def _cleanup_uris(database: Database) -> list[str]:
 
 
 def test_a_retried_artifact_upload_survives_cleanup_of_the_failed_attempt(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = _connect_database(tmp_path)

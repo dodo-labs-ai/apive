@@ -4,8 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import (
     AccessContext,
     AuthorityCase,
     CandidateBucket,
@@ -25,7 +25,7 @@ from memforge.memory.evidence import (
     relation_run_id_for,
     validate_evidence_references,
 )
-from memforge.source_projection import AnchorKind, SourceAnchor
+from apive.source_projection import AnchorKind, SourceAnchor
 
 
 def _unit(**overrides) -> EvidenceUnit:

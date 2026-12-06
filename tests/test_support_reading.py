@@ -4,17 +4,17 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import ActiveSupportEvidence
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.projection_fragments import SupportRevalidationLimitation
-from memforge.pipeline.support_reading import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import ActiveSupportEvidence
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.projection_fragments import SupportRevalidationLimitation
+from apive.pipeline.support_reading import (
     EvidenceCorrespondence as Status,
     SupportRoute,
     SupportWorkItem,
     plan_support_revision,
 )
-from memforge.source_projection import ProjectionCoverage
+from apive.source_projection import ProjectionCoverage
 from tests.test_revision_assessment import memory, revisions
 
 RULE = "Two reviewers approve US releases."
@@ -209,7 +209,7 @@ def test_corrupt_raw_or_display_integrity_is_a_technical_failure():
 @pytest.mark.parametrize("retired", [False, True])
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_whole_artifact_integrity_uses_authoritative_byte_digest(retired, corrupt):
-    from memforge.source_structure.evidence_fragments import build_revision_fragment_index
+    from apive.source_structure.evidence_fragments import build_revision_fragment_index
     from tests.test_projected_lifecycle_integration import _projection_with_artifact
 
     base = _projection_with_artifact(run_id="artifact-integrity", payload=b"opaque-native-bytes",

@@ -16,12 +16,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.local_agent.broker import DeviceSourceDirectory
-from memforge.local_agent.device_report import DeviceSourceReadiness, NotReadyReason, SourceToken
-from memforge.server.admin_api import create_admin_app
-from memforge.server.local_agent_host_api import build_local_agent_host_router
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.local_agent.broker import DeviceSourceDirectory
+from apive.local_agent.device_report import DeviceSourceReadiness, NotReadyReason, SourceToken
+from apive.server.admin_api import create_admin_app
+from apive.server.local_agent_host_api import build_local_agent_host_router
+from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, device_report
 
 OWNER = "owner-user"
@@ -239,7 +239,7 @@ def test_a_sync_job_succeeds_only_naming_the_sync_run_it_started(broker, payload
 
 
 def test_an_app_that_does_not_serve_daemons_answers_no_daemon_route(tmp_path):
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     app = create_admin_app(config=config, serves_daemons=False, principal_resolver=lambda request: OWNER)

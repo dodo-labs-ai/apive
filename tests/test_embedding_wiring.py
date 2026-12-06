@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.retrieval.hits import memories_in_item_order
-from memforge import runtime
-from memforge.config import AppConfig
-from memforge.llm.embedding import EmbeddingRuntime
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.llm.providers import ResolvedInvocation
-from memforge.runtime import build_embedding_runtime, resolve_models
-from memforge.storage.database import Database
+from apive.retrieval.hits import memories_in_item_order
+from apive import runtime
+from apive.config import AppConfig
+from apive.llm.embedding import EmbeddingRuntime
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.llm.providers import ResolvedInvocation
+from apive.runtime import build_embedding_runtime, resolve_models
+from apive.storage.database import Database
 from tests.embedding_fixture import embedding_response
 from tests.vector_index_fixture import use_collection_as_index
 
@@ -249,7 +249,7 @@ async def test_search_answers_from_its_other_channels_when_the_query_cannot_be_e
 async def test_a_memory_created_through_the_api_is_embedded_at_the_configured_endpoint(
     db, tmp_path, provider, collection
 ) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(
         db=db,

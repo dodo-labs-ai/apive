@@ -217,7 +217,7 @@ describe("Save and validate", () => {
     const notice = await within(generation).findByText("These settings failed validation and are not in use");
     const status = notice.closest('[role="status"]') as HTMLElement;
     expect(status).toHaveTextContent("The provider does not know this model. Check the model name.");
-    expect(status).toHaveTextContent("MemForge keeps using OpenAI gpt-5.4.");
+    expect(status).toHaveTextContent("Apive keeps using OpenAI gpt-5.4.");
     expect(within(inUse(generation)).getByText("gpt-5.4")).toBeInTheDocument();
     expect(within(generation).getByText("Ready")).toBeInTheDocument();
     expect(within(generation).getByLabelText("Model")).toHaveValue("gpt-9");
@@ -256,7 +256,7 @@ describe("Save and validate", () => {
     const embedding = await card("Embedding model");
 
     expect(within(embedding).getByText("These settings are saved but not in use")).toBeInTheDocument();
-    expect(within(embedding).getByText("MemForge keeps using Ollama nomic-embed-text.")).toBeInTheDocument();
+    expect(within(embedding).getByText("Apive keeps using Ollama nomic-embed-text.")).toBeInTheDocument();
     expect(within(embedding).getByLabelText("Model")).toHaveValue("text-embedding-3-small");
     await userEvent.click(within(embedding).getByRole("button", { name: "Save and validate" }));
 
@@ -720,11 +720,11 @@ test("a model whose key variable is not set on the server asks for a key instead
 
   expect(within(inUse(generation)).getByText("Not available to the server")).toBeInTheDocument();
   expect(within(inUse(generation)).getByRole("status")).toHaveTextContent(
-    "The server reads the API key of this model from MEMFORGE_ENRICHMENT_API_KEY, which is not set. MemForge keeps using this model.",
+    "The server reads the API key of this model from APIVE_ENRICHMENT_API_KEY, which is not set. Apive keeps using this model.",
   );
   expect(
     within(generation).getByText(
-      "MEMFORGE_ENRICHMENT_API_KEY is not set on the server. Enter a key here, or set the variable and restart the server.",
+      "APIVE_ENRICHMENT_API_KEY is not set on the server. Enter a key here, or set the variable and restart the server.",
     ),
   ).toBeInTheDocument();
   expect(within(generation).queryByText(/Leave blank to keep it/)).not.toBeInTheDocument();
@@ -1085,7 +1085,7 @@ describe("the model in use", () => {
 
     expect(await within(generation).findByText("Needs revalidation")).toBeInTheDocument();
     expect(within(inUse(generation)).getByRole("status")).toHaveTextContent(
-      "The provider rejected the credentials. Check the API key. MemForge keeps using this model.",
+      "The provider rejected the credentials. Check the API key. Apive keeps using this model.",
     );
     expect(writes(calls)).toEqual([`POST ${SETTINGS_ROUTE}/generation/active/validate`]);
   });
@@ -1457,9 +1457,9 @@ describe("an embedding model whose vectors cannot be compared with the stored on
       const notice = (await within(embedding).findByText("These settings passed validation and wait for the search index")).closest(
         '[role="status"]',
       ) as HTMLElement;
-      expect(notice).toHaveTextContent("the search index is rebuilt before MemForge uses the model");
+      expect(notice).toHaveTextContent("the search index is rebuilt before Apive uses the model");
       expect(notice).toHaveTextContent("Thresholds not calibrated");
-      expect(notice).toHaveTextContent("MemForge keeps using Ollama nomic-embed-text.");
+      expect(notice).toHaveTextContent("Apive keeps using Ollama nomic-embed-text.");
       expect(within(inUse(embedding)).getByText("nomic-embed-text")).toBeInTheDocument();
       expect(within(embedding).queryByRole("button", { name: "Save and validate" })).not.toBeInTheDocument();
 
@@ -1484,7 +1484,7 @@ describe("an embedding model whose vectors cannot be compared with the stored on
       expect(within(index).getByText(/Search keeps working on the current index/)).toBeInTheDocument();
 
       expect(await within(embedding).findByText("Search index rebuilt", undefined, NEXT_READ)).toBeInTheDocument();
-      expect(within(embedding).getByText("MemForge now uses this model.")).toBeInTheDocument();
+      expect(within(embedding).getByText("Apive now uses this model.")).toBeInTheDocument();
       expect(within(inUse(embedding)).getByText("mxbai-embed-large")).toBeInTheDocument();
       expect(within(index).getByText("Ollama mxbai-embed-large")).toBeInTheDocument();
       expect(within(index).getByRole("status")).toHaveTextContent("Vector search is on. The index was rebuilt just now.");
@@ -1624,7 +1624,7 @@ describe("the token limits of a generation model", () => {
 
     const step = within(generation).getByText("One more step: enter the token limits").closest('[role="status"]') as HTMLElement;
     expect(step).toHaveTextContent(
-      "The model answered, but MemForge has no token limits for it. Enter its context window and maximum output, then validate again.",
+      "The model answered, but Apive has no token limits for it. Enter its context window and maximum output, then validate again.",
     );
     expect(step).toHaveClass("bg-tone-warn-soft");
     expect(step).not.toHaveTextContent(/is in use/);
@@ -1632,7 +1632,7 @@ describe("the token limits of a generation model", () => {
     expect(within(generation).queryByText("These settings failed validation and are not in use")).not.toBeInTheDocument();
     const limits = within(generation).getByRole("group", { name: "Token limits" });
     expect(limits).toHaveAccessibleDescription(
-      "MemForge sizes every request to these limits, so that the model is never sent more than it can read or asked for more than it can write. It has none for this model: take them from the model card or from your model server.",
+      "Apive sizes every request to these limits, so that the model is never sent more than it can read or asked for more than it can write. It has none for this model: take them from the model card or from your model server.",
     );
     await userEvent.type(within(limits).getByLabelText("Context window"), "32768");
     await userEvent.type(within(limits).getByLabelText("Maximum output"), "4096");
@@ -1660,7 +1660,7 @@ describe("the token limits of a generation model", () => {
     expect(within(limits).getByLabelText("Context window (optional)")).toHaveValue("32768");
     expect(within(limits).getByLabelText("Maximum output (optional)")).toHaveValue("4096");
     expect(limits).toHaveAccessibleDescription(
-      "MemForge sizes every request to these limits, so that the model is never sent more than it can read or asked for more than it can write.",
+      "Apive sizes every request to these limits, so that the model is never sent more than it can read or asked for more than it can write.",
     );
     expect(within(generation).getByRole("button", { name: "Save and validate" })).toBeDisabled();
 
@@ -1717,7 +1717,7 @@ describe("the token limits of a generation model", () => {
       expect(within(limits).getByLabelText("Maximum output")).toHaveValue("32768");
       expect(within(limits).getByText("Filled in from the OpenRouter model list. You can change them.")).toBeInTheDocument();
       expect(within(step).queryByRole("button", { name: "Fill from the model list" })).not.toBeInTheDocument();
-      expect(within(step).getByText("MemForge keeps using OpenAI gpt-5.4.")).toBeInTheDocument();
+      expect(within(step).getByText("Apive keeps using OpenAI gpt-5.4.")).toBeInTheDocument();
       expect(writes(calls)).toEqual([`POST ${SETTINGS_ROUTE}/generation/discover-models`]);
     });
 

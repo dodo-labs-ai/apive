@@ -7,21 +7,21 @@ from dataclasses import replace
 import pytest
 from pydantic import ValidationError
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     ChangeImpactWireResponse,
     LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from memforge.evidence_role import EvidenceRole
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.revision_work import (
+from apive.evidence_role import EvidenceRole
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.revision_work import (
     CHANGE_IMPACT_CONTRACT,
     CHANGE_IMPACT_PROMPT,
     SUPPORT_ASSESSMENT_CONTRACT,
     RevisionWorkExecutor,
 )
-from memforge.pipeline.support_reading import SupportRoute, SupportWorkItem, plan_support_revision
+from apive.pipeline.support_reading import SupportRoute, SupportWorkItem, plan_support_revision
 from tests.revision_client_fixture import change_impact_payload
 from tests.test_revision_assessment import memory, revisions
 from tests.test_revision_work import CHANGED, RULE, Client, Store, payload, receipts, work_items
@@ -203,7 +203,7 @@ async def test_change_impact_failure_routes_to_support_assessment_without_a_labe
 
     client, store = FailingImpactClient(), Store()
     executor = RevisionWorkExecutor(client=client, model="fixture", store=store, derivation_id="root")
-    with caplog.at_level(logging.WARNING, logger="memforge.pipeline.revision_work"):
+    with caplog.at_level(logging.WARNING, logger="apive.pipeline.revision_work"):
         results = await executor.assess_many(work_items(CHANGED, 2))
 
     # Both works shared the failed request, so both are read; neither is rebound.
@@ -235,7 +235,7 @@ async def test_change_impact_output_that_stays_invalid_isolates_one_work_and_rou
 
     client, store = OmittingImpactClient(), Store()
     executor = RevisionWorkExecutor(client=client, model="fixture", store=store, derivation_id="root")
-    with caplog.at_level(logging.WARNING, logger="memforge.pipeline.revision_work"):
+    with caplog.at_level(logging.WARNING, logger="apive.pipeline.revision_work"):
         results = await executor.assess_many(work_items(CHANGED, 2))
 
     # WRK-0000's row is accepted and rebound; only WRK-0001 is read by Support Assessment.
@@ -367,7 +367,7 @@ async def test_refused_change_impact_reply_is_a_failure_not_a_label(monkeypatch)
     async def completion(**kwargs):
         return response
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", completion)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", completion)
     set_native_schema_support(monkeypatch, True)
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model="gpt-4o", base_url=None, api_key=None, timeout_s=10, num_retries=0))

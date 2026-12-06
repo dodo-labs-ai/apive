@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.llm.request_budget import RequestBudget
-from memforge.llm.structured import (
+from apive.llm.request_budget import RequestBudget
+from apive.llm.structured import (
     OUTPUT_TRUNCATED, LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError,
     SupportAssessmentWireResponse,
 )
-from memforge.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
-from memforge.pipeline.support_wire import SupportWireAliases
+from apive.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
+from apive.pipeline.support_wire import SupportWireAliases
 from tests.test_revision_work import CHANGED, Client, Store, payload, work_items
 
 
@@ -143,7 +143,7 @@ async def test_valid_support_json_with_incomplete_transport_is_rejected(monkeypa
         response.choices[0].finish_reason = signal
     async def completion(**kwargs):
         return response
-    monkeypatch.setattr('memforge.llm.structured.litellm.acompletion', completion)
+    monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
     set_native_schema_support(monkeypatch, True)
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model='gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))

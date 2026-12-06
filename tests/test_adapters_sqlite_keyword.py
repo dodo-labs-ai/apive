@@ -6,14 +6,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
-from memforge.retrieval.query_plan import build_lexical_query_plan
-from memforge.retrieval.query_plan import sanitize_fts_query
-from memforge.storage.database import Database
-from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
-from memforge.storage.adapters.protocols import KeywordSearch
-from memforge.storage.adapters.sqlite.keyword import SqliteKeywordSearch
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.retrieval.query_plan import build_lexical_query_plan
+from apive.retrieval.query_plan import sanitize_fts_query
+from apive.storage.database import Database
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.adapters.protocols import KeywordSearch
+from apive.storage.adapters.sqlite.keyword import SqliteKeywordSearch
 
 
 def _scope(statuses=("active",)) -> AccessScope:
@@ -549,7 +549,7 @@ async def test_metadata_search_applies_repo_identifier_filter(db):
         _memory(
             "m-repo",
             "Repository investigation summary",
-            repo_identifier="github.example.com/acme/memforge-cloud",
+            repo_identifier="github.example.com/acme/apive-cloud",
         )
     )
     await db.upsert_source(
@@ -577,7 +577,7 @@ async def test_metadata_search_applies_repo_identifier_filter(db):
         None,
         limit=10,
         source_filter=MemorySourceFilter(
-            repo_identifiers=("github.example.com/acme/memforge-cloud",),
+            repo_identifiers=("github.example.com/acme/apive-cloud",),
         ),
     )
 

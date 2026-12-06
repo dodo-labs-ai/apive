@@ -7,11 +7,11 @@ import sys
 
 import pytest
 
-from memforge.storage.adapters.context import AccessScope
+from apive.storage.adapters.context import AccessScope
 
 
 def test_retrieval_case_resources_are_importable_from_package() -> None:
-    case_dir = resources.files("memforge.evals.retrieval.cases")
+    case_dir = resources.files("apive.evals.retrieval.cases")
 
     assert case_dir.joinpath("manifest.yaml").is_file()
     assert case_dir.joinpath("metadata_lexical.yaml").is_file()
@@ -20,7 +20,7 @@ def test_retrieval_case_resources_are_importable_from_package() -> None:
 
 
 def test_load_case_set_validates_manifest_cases_and_scope_shape() -> None:
-    from memforge.evals.retrieval import load_case_set
+    from apive.evals.retrieval import load_case_set
 
     case_set = load_case_set("retrieval-core-v1")
 
@@ -70,7 +70,7 @@ def test_load_case_set_validates_manifest_cases_and_scope_shape() -> None:
 
 
 def test_case_set_hash_uses_canonical_content_and_excludes_hash_field() -> None:
-    from memforge.evals.retrieval import compute_case_set_sha, load_case_set, validate_case_set_sha
+    from apive.evals.retrieval import compute_case_set_sha, load_case_set, validate_case_set_sha
 
     case_set = load_case_set("retrieval-core-v1")
 
@@ -88,7 +88,7 @@ def test_case_set_hash_uses_canonical_content_and_excludes_hash_field() -> None:
 
 
 def test_case_set_validation_rejects_missing_fixture_references() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest = {
         "case_schema_version": 1,
@@ -152,7 +152,7 @@ def test_case_set_validation_rejects_missing_fixture_references() -> None:
 
 
 def test_case_set_validation_rejects_unknown_case_fields() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["required_channel"] = ["bm25_metadata_tokens"]
@@ -169,7 +169,7 @@ def test_case_set_validation_rejects_unknown_case_fields() -> None:
     ],
 )
 def test_case_set_validation_rejects_unknown_ranked_intent(field_path, value) -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     target = cases["cases.yaml"][0]
@@ -182,7 +182,7 @@ def test_case_set_validation_rejects_unknown_ranked_intent(field_path, value) ->
 
 
 def test_case_set_validation_rejects_wrong_scalar_types() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["top_k"] = "10"
@@ -192,7 +192,7 @@ def test_case_set_validation_rejects_wrong_scalar_types() -> None:
 
 
 def test_case_set_validation_rejects_non_positive_schema_version() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     manifest["case_schema_version"] = 0
@@ -202,7 +202,7 @@ def test_case_set_validation_rejects_non_positive_schema_version() -> None:
 
 
 def test_case_set_validation_rejects_missing_core_case_fields() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     for field_name in ("query", "top_k", "fixture_variant", "entities"):
         manifest, cases = _minimal_valid_case_set_data()
@@ -213,7 +213,7 @@ def test_case_set_validation_rejects_missing_core_case_fields() -> None:
 
 
 def test_case_set_validation_rejects_path_unsafe_case_id() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["id"] = "../unsafe"
@@ -223,7 +223,7 @@ def test_case_set_validation_rejects_path_unsafe_case_id() -> None:
 
 
 def test_case_set_validation_rejects_boolean_top_k() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["top_k"] = False
@@ -233,7 +233,7 @@ def test_case_set_validation_rejects_boolean_top_k() -> None:
 
 
 def test_case_set_validation_rejects_non_positive_top_k() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["top_k"] = 0
@@ -243,7 +243,7 @@ def test_case_set_validation_rejects_non_positive_top_k() -> None:
 
 
 def test_case_set_validation_rejects_negative_offset() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["offset"] = -1
@@ -253,7 +253,7 @@ def test_case_set_validation_rejects_negative_offset() -> None:
 
 
 def test_case_set_validation_rejects_null_query() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["query"] = None
@@ -263,7 +263,7 @@ def test_case_set_validation_rejects_null_query() -> None:
 
 
 def test_case_set_validation_rejects_unknown_source_filter_and_time_range_fields() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["source_filter"] = {"source_id": "src-payroll"}
@@ -279,7 +279,7 @@ def test_case_set_validation_rejects_unknown_source_filter_and_time_range_fields
 
 
 def test_case_set_validation_rejects_string_booleans_in_scope() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["scope"]["include_private"] = "false"
@@ -289,7 +289,7 @@ def test_case_set_validation_rejects_string_booleans_in_scope() -> None:
 
 
 def test_case_set_validation_rejects_required_channels_scalar() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["expected"]["required_channels"] = {
@@ -301,7 +301,7 @@ def test_case_set_validation_rejects_required_channels_scalar() -> None:
 
 
 def test_case_set_validation_rejects_expected_relevant_sequence() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["expected"]["relevant"] = []
@@ -322,7 +322,7 @@ def test_case_set_validation_rejects_invalid_ranked_channel_results(
     ranked_channel_results,
     error,
 ) -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["ranked_channel_results"] = ranked_channel_results
@@ -332,7 +332,7 @@ def test_case_set_validation_rejects_invalid_ranked_channel_results(
 
 
 def test_case_set_validation_rejects_ranked_channel_memory_absent_from_fixture() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     cases["cases.yaml"][0]["ranked_channel_results"] = {
@@ -344,7 +344,7 @@ def test_case_set_validation_rejects_ranked_channel_memory_absent_from_fixture()
 
 
 def test_case_set_validation_rejects_missing_source_subscription_rows() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest = {
         "case_schema_version": 1,
@@ -414,7 +414,7 @@ def test_case_set_validation_rejects_missing_source_subscription_rows() -> None:
 
 
 def test_case_set_validation_rejects_document_source_not_in_fixture() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     manifest["fixtures"]["default"]["documents"] = [
@@ -429,7 +429,7 @@ def test_case_set_validation_rejects_document_source_not_in_fixture() -> None:
 
 
 def test_case_set_validation_rejects_missing_document_source_id_with_doc_id() -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set_from_data
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set_from_data
 
     manifest, cases = _minimal_valid_case_set_data()
     manifest["fixtures"]["default"]["documents"] = [
@@ -443,8 +443,8 @@ def test_case_set_validation_rejects_missing_document_source_id_with_doc_id() ->
 
 
 def test_case_set_yaml_rejects_duplicate_keys(tmp_path, monkeypatch) -> None:
-    from memforge.evals.retrieval import CaseSetValidationError, load_case_set
-    from memforge.evals.retrieval import schema
+    from apive.evals.retrieval import CaseSetValidationError, load_case_set
+    from apive.evals.retrieval import schema
 
     case_dir = tmp_path / "cases"
     case_dir.mkdir()
@@ -497,7 +497,7 @@ fixtures:
 
 
 def test_hash_case_set_module_checks_packaged_manifest(capsys) -> None:
-    from memforge.evals.retrieval import hash_case_set
+    from apive.evals.retrieval import hash_case_set
 
     exit_code = hash_case_set.main(["--case-set", "retrieval-core-v1", "--check"])
 
@@ -508,7 +508,7 @@ def test_hash_case_set_module_checks_packaged_manifest(capsys) -> None:
 
 
 def test_hash_case_set_module_reports_stale_manifest_on_check(tmp_path) -> None:
-    source_case_dir = resources.files("memforge.evals.retrieval.cases")
+    source_case_dir = resources.files("apive.evals.retrieval.cases")
     case_dir = tmp_path / "cases"
     case_dir.mkdir()
     for name in (
@@ -535,7 +535,7 @@ def test_hash_case_set_module_reports_stale_manifest_on_check(tmp_path) -> None:
         [
             sys.executable,
             "-m",
-            "memforge.evals.retrieval.hash_case_set",
+            "apive.evals.retrieval.hash_case_set",
             "--case-set",
             "retrieval-core-v1",
             "--check",
@@ -553,10 +553,10 @@ def test_hash_case_set_module_reports_stale_manifest_on_check(tmp_path) -> None:
 
 
 def test_hash_case_set_module_writes_manifest_sha(tmp_path, monkeypatch, capsys) -> None:
-    from memforge.evals.retrieval import compute_case_set_sha, load_case_set
-    from memforge.evals.retrieval import hash_case_set, schema
+    from apive.evals.retrieval import compute_case_set_sha, load_case_set
+    from apive.evals.retrieval import hash_case_set, schema
 
-    source_case_dir = resources.files("memforge.evals.retrieval.cases")
+    source_case_dir = resources.files("apive.evals.retrieval.cases")
     case_dir = tmp_path / "cases"
     case_dir.mkdir()
     for name in (

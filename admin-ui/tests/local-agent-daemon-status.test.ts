@@ -53,7 +53,7 @@ assert.doesNotMatch(
 
 assert.match(
   componentSource,
-  /memforge adapter daemon run/,
+  /apive adapter daemon run/,
   "LocalAgentDaemonStatus offline state should still surface the daemon start command in the Add Source flow",
 );
 

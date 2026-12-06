@@ -87,7 +87,7 @@ interface SourcesResponse {
 }
 
 // Shape returned by POST /memories/search. Mirrors `SearchResult`
-// (memforge.models). Only the fields the list view actually renders are
+// (apive.models). Only the fields the list view actually renders are
 // declared here; provenance is fetched from memory detail when needed.
 interface SearchHit {
   memory_id: string;

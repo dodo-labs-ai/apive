@@ -11,10 +11,10 @@ import pytest
 from litellm.caching.llm_caching_handler import LLMClientCache
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
-from memforge.llm.bindings import build_binding, compile_binding
-from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
-from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
-from memforge.llm.transport import (
+from apive.llm.bindings import build_binding, compile_binding
+from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.llm.transport import (
     install_no_redirect_http_client,
     is_retryable_provider_error,
     provider_retry_after_seconds,
@@ -36,7 +36,7 @@ class _StatusError(Exception):
 
 
 def test_importing_a_model_client_installs_a_client_that_refuses_redirects() -> None:
-    import memforge.llm.structured  # noqa: F401
+    import apive.llm.structured  # noqa: F401
 
     session = litellm.aclient_session
 

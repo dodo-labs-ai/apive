@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: memforge-api
+          - image: apive-api
             dockerfile: Dockerfile
-          - image: memforge-admin-ui
+          - image: apive-admin-ui
             dockerfile: admin/Dockerfile
     steps:
       # This job can push what newcomers run, so its actions and the emulator and
@@ -56,7 +56,7 @@ jobs:
           tags: ghcr.io/dodo-labs-ai/${{ matrix.image }}:${{ steps.release.outputs.version }}
           labels: |
             org.opencontainers.image.title=${{ matrix.image }}
-            org.opencontainers.image.source=https://github.com/dodo-labs-ai/mem-forge
+            org.opencontainers.image.source=https://github.com/dodo-labs-ai/apive
             org.opencontainers.image.version=${{ steps.release.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0

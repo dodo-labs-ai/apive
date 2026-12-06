@@ -36,7 +36,7 @@ function unanswered(error: unknown): boolean {
  * Processes every document of a source again, one of two ways, chosen in the dialog.
  *
  * - **Process the documents again** runs the current models on the documents
- *   MemForge has, the way to apply a model or adapter change. A dry run
+ *   Apive has, the way to apply a model or adapter change. A dry run
  *   first counts the documents that can be processed and the model calls
  *   they take, and only those are queued. When the dry run cannot answer,
  *   every document is still queued; when the server refuses, the refusal
@@ -46,7 +46,7 @@ function unanswered(error: unknown): boolean {
  *   document, unchanged ones included, at the cost of a first sync's model
  *   calls. It repairs content a sync left stale.
  *
- * The cheaper way, the documents MemForge has, is chosen first when both are
+ * The cheaper way, the documents Apive has, is chosen first when both are
  * offered and the server accepts it.
  */
 export function ProcessAgainDialog({ source, ways, onOpenChange }: ProcessAgainDialogProps) {
@@ -72,7 +72,7 @@ export function ProcessAgainDialog({ source, ways, onOpenChange }: ProcessAgainD
       report.unavailable_unit_count > 0
         ? ` ${pluralize(report.unavailable_unit_count, "document")} can't be processed again and stay as they are.`
         : "";
-    return `Runs the current models on the documents MemForge has: ${pluralize(readable.length, "document")}, about ${formatCount(report.estimated_model_calls)} model calls.${unavailable}`;
+    return `Runs the current models on the documents Apive has: ${pluralize(readable.length, "document")}, about ${formatCount(report.estimated_model_calls)} model calls.${unavailable}`;
   }
 
   const choices: Choice[] = ways.map((option) =>

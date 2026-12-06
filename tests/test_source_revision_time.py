@@ -13,23 +13,23 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from memforge.genes.github_repo_gene import LAST_COMMIT_AT_KEY, GitHubRepoGene
-from memforge.genes.jira_gene import JiraGene
-from memforge.genes.teams_client import TeamsChatClient
-from memforge.genes.teams_gene import TeamsGene
+from apive.genes.github_repo_gene import LAST_COMMIT_AT_KEY, GitHubRepoGene
+from apive.genes.jira_gene import JiraGene
+from apive.genes.teams_client import TeamsChatClient
+from apive.genes.teams_gene import TeamsGene
 from tests.conversation_fixture import teams_unit_payload
 from tests.test_documentation_website_gene import SITE, Site, discovered, html, selected
-from memforge.genes.local_markdown_gene import LocalMarkdownGene, _uncommitted_paths
-from memforge.local_agent.teams_contract import MILLISECONDS_PER_SECOND
-from memforge.memory.memory_relation import load_relation_subjects
-from memforge.models import ContentItem, Memory, NormalizedContent, RawContent
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_artifacts import StoredSourceArtifact
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.storage.database import Database
+from apive.genes.local_markdown_gene import LocalMarkdownGene, _uncommitted_paths
+from apive.local_agent.teams_contract import MILLISECONDS_PER_SECOND
+from apive.memory.memory_relation import load_relation_subjects
+from apive.models import ContentItem, Memory, NormalizedContent, RawContent
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_artifacts import StoredSourceArtifact
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.storage.database import Database
 from tests.relation_evidence_fixture import primary_evidence_unit_fixture
 
-# The time MemForge fetched or received the content; never a source time.
+# The time Apive fetched or received the content; never a source time.
 SYNC_TIME = datetime(2026, 9, 26, 8, 0, tzinfo=timezone.utc)
 SOURCE_TIME = "2026-03-02T23:30:00-05:00"
 SOURCE_TIME_UTC = "2026-03-03T04:30:00+00:00"

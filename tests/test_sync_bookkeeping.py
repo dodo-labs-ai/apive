@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memforge.pipeline.revision_assessment import revision_inference_capability_hash
+from apive.pipeline.revision_assessment import revision_inference_capability_hash
 
 import asyncio
 import gc
@@ -21,38 +21,38 @@ from PIL import Image
 from markdown_it import MarkdownIt
 from apscheduler.triggers.date import DateTrigger
 
-import memforge.source_derivation as source_derivation_module
+import apive.source_derivation as source_derivation_module
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmError,
 )
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.github_repo_gene import github_renamed_from
-from memforge.genes.toolkit.pdf import PdfMaterial
-from memforge.github_repo_utils import build_github_repo_doc_id
-from memforge.memory.audit import AuditContext, MemoryAuditLogger
-from memforge.memory.engine import (
+from apive.genes.base import SourceConfigurationError
+from apive.genes.github_repo_gene import github_renamed_from
+from apive.genes.toolkit.pdf import PdfMaterial
+from apive.github_repo_utils import build_github_repo_doc_id
+from apive.memory.audit import AuditContext, MemoryAuditLogger
+from apive.memory.engine import (
     DeferredProjectedLifecycleHandle,
     MemoryEngine,
     SourceUnitLifecycleDeferred,
     SourceUnitLifecycleExecutionError,
 )
-from memforge.memory.lifecycle_planner import (
+from apive.memory.lifecycle_planner import (
     lifecycle_access_context_hash,
     lifecycle_plan_id,
 )
-from memforge.memory.relation_candidate_retrieval import RelationCandidateRetriever
-from memforge.memory.lifecycle_plan import (
+from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
+from apive.memory.lifecycle_plan import (
     CoverageProof,
     LifecyclePlan,
     ReconciliationScope,
     StaleGuard,
 )
-from memforge.memory.store import MemoryStore
-from memforge.local_agent.source_contract import local_agent_source_config_revision
-from memforge.models import (
+from apive.memory.store import MemoryStore
+from apive.local_agent.source_contract import local_agent_source_config_revision
+from apive.models import (
     ContentItem,
     DocumentRecord,
     GeneMetadata,
@@ -68,17 +68,17 @@ from memforge.models import (
     FailedDoc,
     content_hash,
 )
-from memforge.pipeline.sync_memory import MemorySample, SyncMemoryObserver
-from memforge.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
-from memforge.source_projection import (
+from apive.pipeline.sync_memory import MemorySample, SyncMemoryObserver
+from apive.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
+from apive.source_projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStatus,
 )
-from memforge.source_projection_config import (
+from apive.source_projection_config import (
     canonical_projection_scope,
     projection_scope_transition_id,
 )
-from memforge.pipeline.sync import (
+from apive.pipeline.sync import (
     DocumentLifecycleAdmission,
     ExtractionAdmission,
     ExtractionWorkPool,
@@ -87,14 +87,14 @@ from memforge.pipeline.sync import (
     _aggregate_extraction_metrics,
     summarize_failed_documents,
 )
-from memforge.runtime import SyncService
-from memforge.source_activity import SourceActivityKind, SourceSyncHeartbeat
-from memforge.source_artifacts import (
+from apive.runtime import SyncService
+from apive.source_activity import SourceActivityKind, SourceSyncHeartbeat
+from apive.source_artifacts import (
     RawSourceArtifact,
     SourceArtifactDownload,
 )
-from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot
-from memforge.source_derivation import (
+from apive.pipeline.projection_context import CommittedSourceUnitSnapshot
+from apive.source_derivation import (
     DERIVATION_INPUT_SUPERSEDED,
     SourceDerivationAttempt,
     SourceUnitDerivationContext,
@@ -103,20 +103,20 @@ from memforge.source_derivation import (
     source_derivation_context_identity_hash,
     source_derivation_manifest,
 )
-from memforge.pipeline.extraction_contract import (
+from apive.pipeline.extraction_contract import (
     CONTRACT_SUPERSEDED,
     PROJECTION_EXTRACTION_CONTRACT_VERSION,
 )
-from memforge.config import AgentEvaluationConfig, AppConfig, SyncConfig
-from memforge.evals.agent_evaluation import (
+from apive.config import AgentEvaluationConfig, AppConfig, SyncConfig
+from apive.evals.agent_evaluation import (
     AgentAssessmentQuery,
     AgentRuntimeEventQuery,
     bind_source_lifecycle_outcome,
 )
-from memforge.storage.database import Database
-from memforge.storage.database import MIGRATIONS
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.scheduler import SOURCE_SCHEDULE_SCAN_JOB_ID, SyncScheduler
+from apive.storage.database import Database
+from apive.storage.database import MIGRATIONS
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.scheduler import SOURCE_SCHEDULE_SCAN_JOB_ID, SyncScheduler
 from tests.device_report_fixture import leasing_device
 from tests.memory_store_fixture import OrchestratorMemoryStore
 from tests.llm_fixture import AdmittingClient, NoopMemoryExtractor, fixture_request_planner
@@ -3187,7 +3187,7 @@ class FailingLifecycleOutboxMemoryStore(OrchestratorMemoryStore):
         self.drain_calls = 0
 
     async def attempt_lifecycle_vector_delivery(self, lifecycle_plan_id=None, *, source_id=None):
-        from memforge.memory.lifecycle_plan import (
+        from apive.memory.lifecycle_plan import (
             LifecycleVectorDeliveryResult,
             LifecycleVectorDeliveryState,
         )
@@ -7013,7 +7013,7 @@ async def test_database_rejects_direct_enqueue_while_source_is_deleting(db: Data
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_executes_leased_run_and_completes_it(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-run"
     await db.upsert_source(
@@ -7147,7 +7147,7 @@ async def test_source_sync_worker_executes_leased_run_and_completes_it(db: Datab
 async def test_source_sync_worker_gives_each_retry_attempt_a_new_lifecycle_cycle(
     db: Database,
 ):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-retry-cycle"
     await db.upsert_source(
@@ -7217,7 +7217,7 @@ async def test_source_sync_worker_gives_each_retry_attempt_a_new_lifecycle_cycle
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_rejects_legacy_unsupported_run_without_runtime(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-retired-type-worker-policy"
     await db.upsert_source(
@@ -7263,7 +7263,7 @@ async def test_source_sync_worker_rejects_legacy_unsupported_run_without_runtime
 async def test_legacy_incremental_local_run_without_watermark_fails_closed(
     db: Database,
 ):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-legacy-incremental"
     await db.upsert_source(
@@ -7312,7 +7312,7 @@ async def test_legacy_incremental_local_run_without_watermark_fails_closed(
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_rejects_stale_run_config_revision(db: Database, monkeypatch):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-stale-config"
     await db.upsert_source(
@@ -7361,7 +7361,7 @@ async def test_source_sync_worker_rejects_stale_run_config_revision(db: Database
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_marks_missing_source_terminal(db: Database, monkeypatch):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     await db.upsert_source(
         id="src-deleted-before-run",
@@ -7399,7 +7399,7 @@ async def test_source_sync_worker_marks_missing_source_terminal(db: Database, mo
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_delays_retryable_failure(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-fail-backoff"
     await db.upsert_source(
@@ -7453,7 +7453,7 @@ async def test_source_sync_worker_delays_retryable_failure(db: Database):
 async def test_source_sync_worker_terminalizes_expired_run_after_execution_budget_is_exhausted(
     db: Database,
 ):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-expired-attempt-budget"
     await db.upsert_source(
@@ -7504,7 +7504,7 @@ async def test_source_sync_worker_terminalizes_expired_run_after_execution_budge
 async def test_source_sync_worker_persists_initial_progress_before_provider_work(
     db: Database,
 ):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-initial-progress"
     await db.upsert_source(
@@ -7560,7 +7560,7 @@ async def test_source_sync_worker_persists_initial_progress_before_provider_work
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_retries_failed_final_state(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-final-state-failed"
     await db.upsert_source(
@@ -7616,7 +7616,7 @@ async def test_source_sync_worker_retries_failed_final_state(db: Database):
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-final-state-terminal"
     await db.upsert_source(
@@ -7669,7 +7669,7 @@ async def test_source_sync_worker_terminalizes_non_retryable_final_state(db: Dat
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_does_not_replay_partial_final_state(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-final-state-partial"
     await db.upsert_source(
@@ -7732,7 +7732,7 @@ async def test_source_sync_worker_does_not_replay_partial_final_state(db: Databa
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_heartbeats_while_run_is_active(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-heartbeat"
     await db.upsert_source(
@@ -7792,7 +7792,7 @@ async def test_source_sync_worker_heartbeats_while_run_is_active(db: Database):
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_persists_pipeline_progress_while_run_is_active(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-progress"
     await db.upsert_source(
@@ -7850,7 +7850,7 @@ async def test_source_sync_worker_persists_pipeline_progress_while_run_is_active
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_resumes_progress_from_an_expired_lease(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-recovered-progress"
     await db.upsert_source(
@@ -7926,7 +7926,7 @@ async def test_source_sync_worker_resumes_progress_from_an_expired_lease(db: Dat
 
 
 def test_reconciliation_without_measurable_work_is_indeterminate():
-    from memforge.sync_progress import source_sync_progress_from_pipeline
+    from apive.sync_progress import source_sync_progress_from_pipeline
 
     assert source_sync_progress_from_pipeline(
         {"phase": "detecting_deletions", "current": 0, "total": 0},
@@ -7935,7 +7935,7 @@ def test_reconciliation_without_measurable_work_is_indeterminate():
 
 
 def test_derivation_recovery_progress_is_distinct_from_removed_item_reconciliation():
-    from memforge.sync_progress import source_sync_progress_from_pipeline
+    from apive.sync_progress import source_sync_progress_from_pipeline
 
     assert source_sync_progress_from_pipeline(
         {
@@ -7964,7 +7964,7 @@ def test_derivation_recovery_progress_is_distinct_from_removed_item_reconciliati
 
 
 def test_recovered_source_sync_progress_preserves_run_level_work():
-    from memforge.sync_progress import SourceSyncProgressAccumulator
+    from apive.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator(
         {
@@ -7991,7 +7991,7 @@ def test_recovered_source_sync_progress_preserves_run_level_work():
 
 
 def test_recovered_source_sync_progress_does_not_reuse_a_changed_workset():
-    from memforge.sync_progress import SourceSyncProgressAccumulator
+    from apive.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator(
         {
@@ -8011,7 +8011,7 @@ def test_recovered_source_sync_progress_does_not_reuse_a_changed_workset():
 
 
 def test_source_sync_progress_preserves_attempt_counts_between_phases():
-    from memforge.sync_progress import SourceSyncProgressAccumulator
+    from apive.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator()
     progress.update(
@@ -8033,7 +8033,7 @@ def test_source_sync_progress_preserves_attempt_counts_between_phases():
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_does_not_complete_after_losing_lease(db: Database, monkeypatch):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-lost-lease"
     await db.upsert_source(
@@ -8091,7 +8091,7 @@ async def test_source_sync_worker_does_not_complete_after_losing_lease(db: Datab
 
 @pytest.mark.asyncio
 async def test_source_sync_worker_run_forever_polls_until_cancelled(db: Database):
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     source_id = "src-worker-loop"
     await db.upsert_source(
@@ -8152,7 +8152,7 @@ async def test_source_sync_worker_run_forever_polls_until_cancelled(db: Database
 async def test_idle_source_sync_worker_skips_relation_runtime_without_ready_work(
     db: Database,
 ) -> None:
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     class BlockingRuntimeProvider:
         async def build_sync_runtime(self, db, config, **kwargs):
@@ -8176,7 +8176,7 @@ async def test_source_sync_worker_interleaves_relation_work_during_source_backlo
     db: Database,
     monkeypatch,
 ) -> None:
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     worker = runtime.SourceSyncWorker(db, AppConfig(), worker_id="worker-fairness")
     source_runs = 0
@@ -8209,7 +8209,7 @@ async def test_source_sync_worker_drains_vector_outbox_without_a_source_run(
     db: Database,
     monkeypatch,
 ) -> None:
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     class Delivery:
         pending = True
@@ -8262,7 +8262,7 @@ async def test_source_sync_worker_drains_review_owned_vector_outbox(
     db: Database,
     monkeypatch,
 ) -> None:
-    import memforge.runtime as runtime
+    import apive.runtime as runtime
 
     class Delivery:
         pending = False
@@ -8505,30 +8505,30 @@ async def test_cancel_source_terminates_durable_pending_run(db: Database):
 
 
 def test_sync_max_active_sources_can_be_set_from_env(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SYNC_MAX_ACTIVE_SOURCES", "2")
+    monkeypatch.setenv("APIVE_SYNC_MAX_ACTIVE_SOURCES", "2")
 
     assert AppConfig().sync.max_active_sources == 2
 
 
 def test_sync_max_extraction_workers_can_be_set_from_env(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SYNC_MAX_EXTRACTION_WORKERS", "6")
+    monkeypatch.setenv("APIVE_SYNC_MAX_EXTRACTION_WORKERS", "6")
 
     assert AppConfig().sync.max_extraction_workers == 6
 
 
 def test_sync_max_document_lifecycles_can_be_set_from_env(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SYNC_MAX_DOCUMENT_LIFECYCLES", "1")
+    monkeypatch.setenv("APIVE_SYNC_MAX_DOCUMENT_LIFECYCLES", "1")
 
     assert AppConfig().sync.max_document_lifecycles == 1
 
 
 def test_sync_worker_config_can_be_disabled_from_env(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SYNC_SCHEDULER_ENABLED", "false")
-    monkeypatch.setenv("MEMFORGE_SYNC_WORKER_ENABLED", "false")
-    monkeypatch.setenv("MEMFORGE_SYNC_WORKER_POLL_SECONDS", "0.25")
-    monkeypatch.setenv("MEMFORGE_SYNC_WORKER_RETRY_BASE_SECONDS", "2.5")
-    monkeypatch.setenv("MEMFORGE_SYNC_WORKER_RETRY_MAX_SECONDS", "5")
-    monkeypatch.setenv("MEMFORGE_SYNC_WORKER_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("APIVE_SYNC_SCHEDULER_ENABLED", "false")
+    monkeypatch.setenv("APIVE_SYNC_WORKER_ENABLED", "false")
+    monkeypatch.setenv("APIVE_SYNC_WORKER_POLL_SECONDS", "0.25")
+    monkeypatch.setenv("APIVE_SYNC_WORKER_RETRY_BASE_SECONDS", "2.5")
+    monkeypatch.setenv("APIVE_SYNC_WORKER_RETRY_MAX_SECONDS", "5")
+    monkeypatch.setenv("APIVE_SYNC_WORKER_MAX_ATTEMPTS", "2")
 
     config = AppConfig()
 
@@ -9192,7 +9192,7 @@ async def test_scope_reentry_reextracts_exact_revision_without_reusing_retired_m
             del args, kwargs
 
         async def attempt_lifecycle_vector_delivery(self, lifecycle_plan_id: str):
-            from memforge.memory.lifecycle_plan import (
+            from apive.memory.lifecycle_plan import (
                 LifecycleVectorDeliveryResult,
                 LifecycleVectorDeliveryState,
             )
@@ -9428,11 +9428,11 @@ async def test_sync_gene_records_source_unit_llm_summary_for_changed_and_noop_ru
         )
 
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.supports_response_schema",
+        "apive.llm.structured.litellm.supports_response_schema",
         lambda **kwargs: False,
     )
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.acompletion",
+        "apive.llm.structured.litellm.acompletion",
         fake_acompletion,
     )
     structured_client = LiteLlmStructuredClient(
@@ -9553,11 +9553,11 @@ async def test_source_unit_llm_summary_is_recorded_when_lifecycle_execution_fail
         raise TimeoutError("provider unavailable")
 
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.supports_response_schema",
+        "apive.llm.structured.litellm.supports_response_schema",
         lambda **kwargs: False,
     )
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.acompletion",
+        "apive.llm.structured.litellm.acompletion",
         failing_acompletion,
     )
     structured_client = LiteLlmStructuredClient(
@@ -9636,8 +9636,8 @@ async def test_recovery_records_actual_failed_calls_in_source_unit_summary(db: D
             await asyncio.sleep(0.1)
         raise TimeoutError("private provider failure")
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", unavailable)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", unavailable)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_: False)
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(
             model="anthropic/test",
@@ -10300,7 +10300,7 @@ async def test_external_blocker_does_not_consume_commit_attempt_budget(
         eligible_blocker_unit_id=success_unit_id,
     )
     monkeypatch.setattr(
-        "memforge.pipeline.sync.MAX_LIFECYCLE_CONVERGENCE_ATTEMPTS",
+        "apive.pipeline.sync.MAX_LIFECYCLE_CONVERGENCE_ATTEMPTS",
         1,
     )
 
@@ -11052,7 +11052,7 @@ async def test_sync_run_keeps_success_when_vector_delivery_raises(
     db: Database,
     monkeypatch,
 ) -> None:
-    import memforge.pipeline.sync as sync_pipeline
+    import apive.pipeline.sync as sync_pipeline
 
     source_id = "src-run-vector-pending"
     markdown = "# Jira 0\n\nBody"

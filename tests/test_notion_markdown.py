@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from memforge.genes.notion_markdown import notion_markdown
+from apive.genes.notion_markdown import notion_markdown
 
 
 def test_blocks_are_separated_so_commonmark_never_joins_them() -> None:

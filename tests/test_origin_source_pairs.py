@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import Memory, content_hash
-from memforge.server.admin_api import _pick_origin_source_type
-from memforge.storage.database import Database
+from apive.models import Memory, content_hash
+from apive.server.admin_api import _pick_origin_source_type
+from apive.storage.database import Database
 
 
 @pytest.fixture

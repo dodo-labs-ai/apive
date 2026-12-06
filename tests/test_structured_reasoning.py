@@ -5,9 +5,9 @@ from __future__ import annotations
 import litellm
 import pytest
 
-from memforge.llm.capability import CapabilityCheckResponse
-from memforge.llm.providers import ResolvedInvocation
-from memforge.llm.structured import (
+from apive.llm.capability import CapabilityCheckResponse
+from apive.llm.providers import ResolvedInvocation
+from apive.llm.structured import (
     ChangeImpactWireResponse,
     LiteLlmStructuredClient,
     StructuredLlmCallTelemetry,
@@ -35,13 +35,13 @@ def model_capacity(monkeypatch):
             info = {}
         return {**info, "max_input_tokens": 200_000, "context_window": 200_000, "max_output_tokens": 64_000}
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.get_model_info", model_info)
+    monkeypatch.setattr("apive.llm.structured.litellm.get_model_info", model_info)
 
 
 @pytest.fixture(autouse=True)
 def json_text_schema(monkeypatch):
     """The route answers with the schema written in its prompt, as an OpenRouter alias does."""
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_kwargs: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: False)
 
 
 def _response(
@@ -279,7 +279,7 @@ async def test_a_rejection_that_is_not_about_reasoning_is_not_sent_again_without
 
 
 async def test_a_route_that_rejects_native_schema_falls_back_with_reasoning_still_off(monkeypatch) -> None:
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: True)
 
     async def transport(**kwargs):
         calls.append(kwargs)

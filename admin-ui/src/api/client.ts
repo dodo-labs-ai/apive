@@ -1,7 +1,7 @@
 import axios from "axios";
 import type { QueryClient } from "@tanstack/react-query";
 
-/** Host-level local-agent job control route served by the MemForge server. */
+/** Host-level local-agent job control route served by the Apive server. */
 export const LOCAL_AGENT_HOST_BASE_URL = "/api/cloud/local-agent";
 
 const STANDALONE_TARGET: WorkspaceApiTarget = Object.freeze({

@@ -48,8 +48,8 @@ const DEVICE_STATES: Readonly<Record<ChooserDevice["state"], { label: string; to
 
 const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: string; detail: string; command: string | null }>> = {
   set_up: {
-    title: "Set up MemForge on your computer",
-    detail: "Install MemForge on the computer that should run this source, then set up its daemon.",
+    title: "Set up Apive on your computer",
+    detail: "Install Apive on the computer that should run this source, then set up its daemon.",
     command: DEVICE_SETUP_COMMAND,
   },
   choose: {
@@ -58,13 +58,13 @@ const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: stri
     command: null,
   },
   start: {
-    title: "Start MemForge on that computer",
+    title: "Start Apive on that computer",
     detail: "The chosen computer is offline. Start its daemon, or choose another computer.",
     command: DAEMON_START_COMMAND,
   },
   update: {
-    title: "Update MemForge on that computer",
-    detail: "The chosen computer needs the server's MemForge version to read this source.",
+    title: "Update Apive on that computer",
+    detail: "The chosen computer needs the server's Apive version to read this source.",
     command: DEVICE_UPGRADE_COMMAND,
   },
 };
@@ -166,7 +166,7 @@ export function DeviceChoicePanel({
                 choices={choice.devices.map((device) => ({
                   value: device.id,
                   label: device.name,
-                  description: `${DEVICE_STATES[device.state].label}, runs MemForge ${device.version}`,
+                  description: `${DEVICE_STATES[device.state].label}, runs Apive ${device.version}`,
                 }))}
                 value={choice.chosen?.id ?? ""}
                 onValueChange={choice.choose}
@@ -449,7 +449,7 @@ export function DeviceSetupStep({
           summary={
             needsCredential
               ? `${deviceName} holds no ${credentialNoun} for this source yet.${
-                  owner ? " Sign in with the browser on that computer; MemForge keeps the session there." : ""
+                  owner ? " Sign in with the browser on that computer; Apive keeps the session there." : ""
                 }`
               : "This source syncs once that computer reports it is ready."
           }
@@ -609,8 +609,8 @@ export function ChosenDeviceStep({
             title={waiting.title}
             summary={
               device.state === "offline"
-                ? `${submitLabel} waits until ${device.name} is online. Run this on that computer to start MemForge.`
-                : `${submitLabel} waits until ${device.name} runs this server's MemForge version. Run this on that computer to update it.`
+                ? `${submitLabel} waits until ${device.name} is online. Run this on that computer to start Apive.`
+                : `${submitLabel} waits until ${device.name} runs this server's Apive version. Run this on that computer to update it.`
             }
             tone="warn"
           />
@@ -629,7 +629,7 @@ export function ChosenDeviceStep({
 function HttpsHint() {
   return (
     <p className="text-xs text-muted-foreground">
-      Entering a token needs HTTPS. Open MemForge over HTTPS, or on this computer's loopback address, to enter it.
+      Entering a token needs HTTPS. Open Apive over HTTPS, or on this computer's loopback address, to enter it.
     </p>
   );
 }

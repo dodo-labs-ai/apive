@@ -12,9 +12,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from memforge.genes import github_repo_gene, jira_gene
-from memforge.genes.github_repo_gene import GitHubRepoGene
-from memforge.genes.jira_gene import JiraGene
+from apive.genes import github_repo_gene, jira_gene
+from apive.genes.github_repo_gene import GitHubRepoGene
+from apive.genes.jira_gene import JiraGene
 from tests.connector_http_fixture import FakeConnectorHttp
 
 JIRA_CONFIG = {"base_url": "https://jira.example.test", "auth_mode": "pat", "pat": "jira-pat", "projects": ["PAY"]}
@@ -23,7 +23,7 @@ REPO_CONFIG = {"repo_url": "https://github.example.test/payroll/architecture", "
 
 @pytest.fixture(autouse=True)
 def own_origin_limiters(monkeypatch):
-    monkeypatch.setattr("memforge.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
+    monkeypatch.setattr("apive.genes.atlassian_auth._ATLASSIAN_REQUEST_LIMITERS", {})
 
 
 def _provider(accepted_token: str, path: str, body: dict):

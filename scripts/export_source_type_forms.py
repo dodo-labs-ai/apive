@@ -18,8 +18,8 @@ from typing import Sequence
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.server.admin_api import create_admin_app
+from apive.config import AppConfig
+from apive.server.admin_api import create_admin_app
 
 
 def export_source_type_forms() -> str:

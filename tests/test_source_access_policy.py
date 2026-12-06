@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.source_access import (
+from apive.source_access import (
     SourceAccessPolicy,
     SourceAccessState,
     memory_visibility_for_source,

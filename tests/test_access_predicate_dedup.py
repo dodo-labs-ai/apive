@@ -11,17 +11,17 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.memory.audit import MemoryAuditLogger
-from memforge.memory.store import MemoryStore
-from memforge.models import (
+from apive.memory.audit import MemoryAuditLogger
+from apive.memory.store import MemoryStore
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -147,7 +147,7 @@ async def test_workspace_write_does_not_corroborate_other_users_private(store_fi
 
     # Seed a doc row so the source linkage on insert succeeds.
     from datetime import datetime, timezone
-    from memforge.models import DocumentRecord
+    from apive.models import DocumentRecord
 
     now = datetime.now(timezone.utc)
     await db.upsert_document(

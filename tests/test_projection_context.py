@@ -6,18 +6,18 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import ContentItem, NormalizedContent, RawContent
-from memforge.llm.structured import StructuredLlmImage
-from memforge.pipeline.extraction_requests import plan_extraction_requests
-from memforge.pipeline.projection_context import (
+from apive.models import ContentItem, NormalizedContent, RawContent
+from apive.llm.structured import StructuredLlmImage
+from apive.pipeline.extraction_requests import plan_extraction_requests
+from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     ExtractionAuthority,
     plan_projection_evidence_work,
     preceding_observation_id,
 )
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_artifacts import (
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_artifacts import (
     StoredSourceArtifact,
 )
 from tests.llm_fixture import NoopMemoryExtractor

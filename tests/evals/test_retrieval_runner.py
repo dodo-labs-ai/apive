@@ -5,14 +5,14 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.config import DEFAULT_RRF_K
+from apive.config import DEFAULT_RRF_K
 from tests.embedding_fixture import unconfigured_embedding
 
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_executes_core_hard_cases(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     report = await run_sqlite_case_set(
         load_case_set("retrieval-core-v1"),
@@ -41,7 +41,7 @@ async def test_sqlite_runner_executes_core_hard_cases(tmp_path) -> None:
     ):
         product_case = report.case_results[case_id]
         assert product_case.retrieval_intent["resolved_intent"] == "general_hybrid"
-        assert product_case.ranked_ids[:2] == ("mem-workspace-setup", "mem-memforge-release-notes")
+        assert product_case.ranked_ids[:2] == ("mem-workspace-setup", "mem-langchain-release-notes")
     assert report.case_results["bare_code_symbol_lookup"].retrieval_intent["resolved_intent"] == "known_item"
     symbol_with_words = report.case_results["code_symbol_with_words_keeps_exact_symbol_first"]
     assert symbol_with_words.retrieval_intent["resolved_intent"] == "general_hybrid"
@@ -62,8 +62,8 @@ async def test_sqlite_runner_executes_core_hard_cases(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_injects_ranked_channels_and_reports_vector_contribution(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     report = await run_sqlite_case_set(
         load_case_set("retrieval-core-v1"),
@@ -92,8 +92,8 @@ async def test_sqlite_runner_injects_ranked_channels_and_reports_vector_contribu
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_reports_requested_and_fallback_intent_resolution(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     report = await run_sqlite_case_set(
         load_case_set("retrieval-core-v1"),
@@ -131,8 +131,8 @@ async def test_sqlite_runner_reports_requested_and_fallback_intent_resolution(tm
 
 @pytest.mark.asyncio
 async def test_search_engine_embedding_provider_degrades_on_exception() -> None:
-    from memforge.config import RetrievalConfig
-    from memforge.search_assembly import assemble_search_engine
+    from apive.config import RetrievalConfig
+    from apive.search_assembly import assemble_search_engine
 
     def broken_provider(_query: str) -> list[float]:
         raise RuntimeError("boom")
@@ -151,8 +151,8 @@ async def test_search_engine_embedding_provider_degrades_on_exception() -> None:
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_reports_required_channel_failure(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     case_set = load_case_set("retrieval-core-v1").replace_case(
         "metadata_title_exact",
@@ -173,8 +173,8 @@ async def test_sqlite_runner_reports_required_channel_failure(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_requires_all_declared_channels(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     case_set = load_case_set("retrieval-core-v1")
     target_case = case_set.get_case("metadata_title_exact")
@@ -194,8 +194,8 @@ async def test_sqlite_runner_requires_all_declared_channels(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_sqlite_runner_applies_time_range(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.runner import run_sqlite_case_set
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.runner import run_sqlite_case_set
 
     case_set = load_case_set("retrieval-core-v1")
     listing_case = case_set.get_case("queryless_source_listing")
@@ -221,8 +221,8 @@ async def test_sqlite_runner_applies_time_range(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_sqlite_fixture_preserves_visibility_and_repo(tmp_path) -> None:
-    from memforge.evals.retrieval import load_case_set
-    from memforge.evals.retrieval.fixtures.corpus import seed_sqlite_fixture
+    from apive.evals.retrieval import load_case_set
+    from apive.evals.retrieval.fixtures.corpus import seed_sqlite_fixture
 
     fixture = deepcopy(load_case_set("retrieval-core-v1").manifest.fixtures["default"])
     fixture["memories"].append(

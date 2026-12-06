@@ -9,12 +9,12 @@ import pytest
 
 
 def test_llm_base_url_env_can_be_cleared_for_provider_env_auth(monkeypatch):
-    from memforge.config import AppConfig
+    from apive.config import AppConfig
 
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_MODEL", "provider/chat-model")
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_BASE_URL", "")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_MODEL", "provider/embedding-model")
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", "")
+    monkeypatch.setenv("APIVE_ENRICHMENT_MODEL", "provider/chat-model")
+    monkeypatch.setenv("APIVE_ENRICHMENT_BASE_URL", "")
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "provider/embedding-model")
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", "")
 
     config = AppConfig()
 
@@ -24,28 +24,28 @@ def test_llm_base_url_env_can_be_cleared_for_provider_env_auth(monkeypatch):
     assert config.llm.embedding_base_url == ""
 
 
-@pytest.mark.parametrize("variable", ["MEMFORGE_MEMORY_EXTRACTION_MAX_TOKENS", "MEMFORGE_ENRICHMENT_MAX_TOKENS"])
+@pytest.mark.parametrize("variable", ["APIVE_MEMORY_EXTRACTION_MAX_TOKENS", "APIVE_ENRICHMENT_MAX_TOKENS"])
 def test_a_task_output_limit_variable_is_warned_about_and_has_no_effect(monkeypatch, caplog, variable):
     from dataclasses import asdict
 
-    from memforge.config import AppConfig
+    from apive.config import AppConfig
 
     unset = asdict(AppConfig().llm)
     monkeypatch.setenv(variable, "24576")
 
-    with caplog.at_level(logging.WARNING, logger="memforge.config"):
+    with caplog.at_level(logging.WARNING, logger="apive.config"):
         config = AppConfig()
 
     assert asdict(config.llm) == unset
-    [warning] = [record for record in caplog.records if record.name == "memforge.config"]
+    [warning] = [record for record in caplog.records if record.name == "apive.config"]
     assert warning.levelno == logging.WARNING
     assert f"{variable} has no effect" in warning.getMessage()
 
 
 @pytest.mark.asyncio
 async def test_structured_client_omits_empty_base_url_and_api_key(monkeypatch):
-    from memforge.llm import structured
-    from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+    from apive.llm import structured
+    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
 
     captured = {}
 
@@ -79,8 +79,8 @@ async def test_structured_client_omits_empty_base_url_and_api_key(monkeypatch):
 
 
 def _embedding_runtime(route: str, *, base_url: str | None = None, api_key: str | None = None):
-    from memforge.llm.embedding import EmbeddingRuntime, EmbeddingSettings
-    from memforge.llm.providers import ResolvedInvocation
+    from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
+    from apive.llm.providers import ResolvedInvocation
 
     return EmbeddingRuntime(
         EmbeddingSettings(
@@ -226,9 +226,9 @@ async def test_openai_compatible_embedding_rejects_invalid_response_indexes(monk
 
 
 def test_rerank_model_follows_the_generation_model() -> None:
-    from memforge.config import AppConfig
-    from memforge.llm.providers import ResolvedInvocation
-    from memforge.runtime import ResolvedModels, _retrieval_config_for_models
+    from apive.config import AppConfig
+    from apive.llm.providers import ResolvedInvocation
+    from apive.runtime import ResolvedModels, _retrieval_config_for_models
 
     config = AppConfig()
     models = ResolvedModels(
@@ -260,6 +260,6 @@ def test_rerank_model_follows_the_generation_model() -> None:
     ],
 )
 def test_endpoint_origin_normalizes_scheme_host_and_port(url, origin) -> None:
-    from memforge.llm.providers import endpoint_origin
+    from apive.llm.providers import endpoint_origin
 
     assert endpoint_origin(url) == origin

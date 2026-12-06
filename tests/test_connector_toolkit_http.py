@@ -10,8 +10,8 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
-from memforge.genes.atlassian_auth import AtlassianRequestLimiter
-from memforge.genes.toolkit.http import ConnectorHttpClient, ConnectorUnreachableError, RetryPolicy
+from apive.genes.atlassian_auth import AtlassianRequestLimiter
+from apive.genes.toolkit.http import ConnectorHttpClient, ConnectorUnreachableError, RetryPolicy
 from tests.connector_http_fixture import FakeConnectorHttp
 
 BASE_URL = "https://provider.example.test"

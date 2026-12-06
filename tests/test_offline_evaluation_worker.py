@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from memforge.config import AppConfig
-from memforge.evals.offline_evaluation import (
+from apive.config import AppConfig
+from apive.evals.offline_evaluation import (
     AgentEvaluationCaseKind,
     AgentEvaluationCohortItem,
     AgentEvaluationExecutionState,
@@ -18,13 +18,13 @@ from memforge.evals.offline_evaluation import (
     OfflineAgentEvaluation,
     OfflineArtifactUnavailable,
 )
-from memforge.evals.external_annotation import (
+from apive.evals.external_annotation import (
     ImportedAnnotation,
     LangfuseAnnotationBinding,
 )
-from memforge.evals.offline_worker import OfflineEvaluationWorker
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
+from apive.evals.offline_worker import OfflineEvaluationWorker
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
 
 
 class _Executor:

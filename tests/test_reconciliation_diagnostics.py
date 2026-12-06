@@ -9,13 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.llm.structured import (
+from apive.llm.structured import (
     LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmMetricsCollector,
 )
-from memforge.models import RawMemory
-from memforge.pipeline.reconciler import reconcile_memories
+from apive.models import RawMemory
+from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
 from tests.revision_client_fixture import catalog_payload, sparse_response
 from tests.test_relation_first_reconciliation import _memory
@@ -30,14 +30,14 @@ from tests.test_projected_lifecycle_integration import (
 
 @pytest.mark.asyncio
 async def test_mandatory_provider_failure_preserves_support_and_revision_without_plan(db, monkeypatch):
-    from memforge.memory.engine import MemoryEngine, SourceUnitLifecycleExecutionError
-    from memforge.storage.adapters.sqlite import build_sqlite_adapters
+    from apive.memory.engine import MemoryEngine, SourceUnitLifecycleExecutionError
+    from apive.storage.adapters.sqlite import build_sqlite_adapters
 
     async def unavailable(**kwargs):
         raise TimeoutError("private provider response")
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", unavailable)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", unavailable)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_: False)
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(
             model="anthropic/test",
@@ -112,8 +112,8 @@ async def test_failed_second_call_is_counted_without_losing_unit_totals(monkeypa
             usage=None,
         )
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", provider)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", provider)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_: False)
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(
             model="anthropic/test",
@@ -152,7 +152,7 @@ async def test_failed_second_call_is_counted_without_losing_unit_totals(monkeypa
 
 
 def test_lifecycle_binder_retains_optional_safe_diagnostics():
-    from memforge.evals.agent_evaluation import bind_source_lifecycle_outcome
+    from apive.evals.agent_evaluation import bind_source_lifecycle_outcome
 
     values = dict(
         source_id="src-1",
@@ -206,8 +206,8 @@ async def test_failed_parallel_batch_counts_every_provider_sibling(monkeypatch):
         await first_failed.wait()
         raise TimeoutError("second batch failed")
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", provider)
-    monkeypatch.setattr("memforge.llm.structured.litellm.supports_response_schema", lambda **_: False)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", provider)
+    monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_: False)
     client = LiteLlmStructuredClient(
         StructuredLlmConfig(
             model="anthropic/test",

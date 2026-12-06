@@ -12,12 +12,12 @@ import json
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 
-from memforge.llm.structured import SupportAssessmentWireResponse
-from memforge.memory.engine import MemoryEngine
-from memforge.models import RawMemory
-from memforge.source_projection import SourceProjection
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.llm.structured import SupportAssessmentWireResponse
+from apive.memory.engine import MemoryEngine
+from apive.models import RawMemory
+from apive.source_projection import SourceProjection
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.revision_client_fixture import (
     FixtureRelationDecision,
     FixtureRelationResponse,

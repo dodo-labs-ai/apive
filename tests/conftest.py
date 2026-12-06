@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 # litellm loads its model table when it is first imported. A test module may
-# import litellm before memforge.llm, which selects the packaged copy for the
+# import litellm before apive.llm, which selects the packaged copy for the
 # product, so the suite selects it here as well.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
@@ -22,9 +22,9 @@ def migrated_database_template(tmp_path_factory):
     of the result. A test that prepares its own file, such as an earlier schema
     to migrate, opens exactly the file it prepared.
     """
-    from memforge.storage.database import Database
+    from apive.storage.database import Database
 
-    template = tmp_path_factory.mktemp("database-template") / "memforge.db"
+    template = tmp_path_factory.mktemp("database-template") / "apive.db"
 
     async def build() -> None:
         database = Database(str(template))
@@ -49,7 +49,7 @@ def migrated_database_template(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def own_device_files(tmp_path_factory, monkeypatch):
     """Keep each test's device identity and credential index out of the real home directory."""
-    from memforge.local_agent import device_credentials, device_identity
+    from apive.local_agent import device_credentials, device_identity
 
     directory = tmp_path_factory.mktemp("device")
     monkeypatch.setattr(device_identity, "device_identity_path", lambda: directory / "device.json")
@@ -64,7 +64,7 @@ def no_unstored_model_checks():
     A process keeps those checks for as long as it runs; a test is a process
     start of its own.
     """
-    from memforge.llm import bindings
+    from apive.llm import bindings
 
     bindings._unstored_checks.clear()
     yield
@@ -80,7 +80,7 @@ def no_model_checks_at_server_start():
     check with ``model_checks_at_server_start``. Yields the check a server
     runs outside the tests.
     """
-    from memforge.server import admin_api
+    from apive.server import admin_api
 
     check_models = admin_api._validate_models_after_startup
 
@@ -95,6 +95,6 @@ def no_model_checks_at_server_start():
 @pytest.fixture
 def model_checks_at_server_start(monkeypatch, no_model_checks_at_server_start):
     """Let the server started by this test check its active model bindings."""
-    from memforge.server import admin_api
+    from apive.server import admin_api
 
     monkeypatch.setattr(admin_api, "_validate_models_after_startup", no_model_checks_at_server_start)

@@ -7,10 +7,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from memforge.auth.browser_session import BrowserSessionStore
-from memforge.config import AppConfig
-from memforge.models import SyncState
-from memforge.storage.database import Database
+from apive.auth.browser_session import BrowserSessionStore
+from apive.config import AppConfig
+from apive.models import SyncState
+from apive.storage.database import Database
 
 TEST_SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 
@@ -75,7 +75,7 @@ def test_sqlite_database_satisfies_browser_session_store_contract() -> None:
 
 
 def test_cookie_header_post_filters_domain_path_and_secure_scope():
-    from memforge.auth.jira_capture import _cookie_header_from_jar
+    from apive.auth.jira_capture import _cookie_header_from_jar
 
     jar = CookieJar()
     jar.set_cookie(_cookie("root", "ok", ".example.test", "/", secure=False))
@@ -105,10 +105,10 @@ def test_cookie_header_post_filters_domain_path_and_secure_scope():
 
 @pytest.mark.asyncio
 async def test_jira_auth_session_is_encrypted_redacted_and_shared_by_origin(db, monkeypatch):
-    from memforge.auth.jira_auth import JiraAuthSessionService
-    from memforge.source_secrets import decrypt_secret
+    from apive.auth.jira_auth import JiraAuthSessionService
+    from apive.source_secrets import decrypt_secret
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     service = JiraAuthSessionService(
         db, session_validator=lambda origin, cookie, tls_config=None: {"accountId": "user-123"}
     )
@@ -150,9 +150,9 @@ async def test_jira_auth_session_is_encrypted_redacted_and_shared_by_origin(db, 
 
 @pytest.mark.asyncio
 async def test_store_uploaded_session_validates_and_stores(db, monkeypatch):
-    from memforge.auth.jira_auth import JiraAuthSessionService
+    from apive.auth.jira_auth import JiraAuthSessionService
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     service = JiraAuthSessionService(
         db,
         session_validator=lambda origin, cookie, tls_config=None: {"accountId": "user-123", "displayName": "Ann"},
@@ -168,9 +168,9 @@ async def test_store_uploaded_session_validates_and_stores(db, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_cookie_header_for_sync_marks_expired_without_rescrape(db, monkeypatch):
-    from memforge.auth.jira_auth import JiraAuthSessionMissingError, JiraAuthSessionService
+    from apive.auth.jira_auth import JiraAuthSessionMissingError, JiraAuthSessionService
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     good = JiraAuthSessionService(
         db,
         session_validator=lambda origin, cookie, tls_config=None: {"accountId": "user-123"},
@@ -189,7 +189,7 @@ async def test_cookie_header_for_sync_marks_expired_without_rescrape(db, monkeyp
 
 @pytest.mark.asyncio
 async def test_cookie_header_for_sync_without_stored_session_raises_missing(db):
-    from memforge.auth.jira_auth import JiraAuthSessionMissingError, JiraAuthSessionService
+    from apive.auth.jira_auth import JiraAuthSessionMissingError, JiraAuthSessionService
 
     # Sync runs on the server, which never scrapes a browser; with no stored
     # session there is simply nothing to use.
@@ -200,9 +200,9 @@ async def test_cookie_header_for_sync_without_stored_session_raises_missing(db):
 
 @pytest.mark.asyncio
 async def test_store_uploaded_session_failure_is_persisted_as_expired(db, monkeypatch):
-    from memforge.auth.jira_auth import JiraAuthSessionError, JiraAuthSessionService
+    from apive.auth.jira_auth import JiraAuthSessionError, JiraAuthSessionService
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
     def reject(origin, cookie, tls_config=None):
         raise JiraAuthSessionError("Jira rejected the uploaded cookie")
@@ -227,9 +227,9 @@ async def test_jira_auth_session_refresh_resets_matching_sources_only_after_prin
     tmp_path,
     monkeypatch,
 ):
-    from memforge.auth.jira_auth import JiraAuthSessionService, JiraPrincipalChangedError
+    from apive.auth.jira_auth import JiraAuthSessionService, JiraPrincipalChangedError
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     service = JiraAuthSessionService(
         db, session_validator=lambda origin, cookie, tls_config=None: {"accountId": "old-user"}
     )
@@ -293,9 +293,9 @@ async def test_jira_auth_session_refresh_resets_matching_sources_only_after_prin
 def test_admin_allows_jira_browser_session_source_without_source_cookie(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -326,9 +326,9 @@ def test_admin_allows_jira_browser_session_source_without_source_cookie(tmp_path
 def test_admin_rejects_source_owned_jira_cookie(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     app = create_admin_app(config=_config(tmp_path))
 
     with TestClient(app) as client:
@@ -353,10 +353,10 @@ def test_admin_rejects_source_owned_jira_cookie(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_runtime_resolves_jira_browser_session_without_persisting_cookie(db, tmp_path, monkeypatch):
-    from memforge.auth.jira_auth import JiraAuthSessionService
-    from memforge import runtime
+    from apive.auth.jira_auth import JiraAuthSessionService
+    from apive import runtime
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     await JiraAuthSessionService(db).store_validated_session(
         base_url="https://jira.example.test",
         cookie_header="JSESSIONID=runtime",
@@ -434,7 +434,7 @@ async def test_runtime_resolves_jira_browser_session_without_persisting_cookie(d
 
     import dataclasses
 
-    from memforge.auth import browser_session as bs
+    from apive.auth import browser_session as bs
 
     monkeypatch.setattr(
         bs,
@@ -459,10 +459,10 @@ async def test_runtime_resolves_jira_browser_session_without_persisting_cookie(d
 
 @pytest.mark.asyncio
 async def test_runtime_keeps_legacy_jira_pat_source_in_pat_mode(db, tmp_path, monkeypatch):
-    from memforge import runtime
-    from memforge.source_secrets import prepare_source_config_for_storage
+    from apive import runtime
+    from apive.source_secrets import prepare_source_config_for_storage
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source = {
         "id": "src-legacy-pat",
         "type": "jira",
@@ -534,7 +534,7 @@ async def test_runtime_keeps_legacy_jira_pat_source_in_pat_mode(db, tmp_path, mo
 
     import dataclasses
 
-    from memforge.auth import browser_session as bs
+    from apive.auth import browser_session as bs
 
     monkeypatch.setattr(
         bs,
@@ -562,10 +562,10 @@ async def test_sync_service_marks_shared_jira_session_expired_when_sync_reports_
     tmp_path,
     monkeypatch,
 ):
-    from memforge.auth.jira_auth import JiraAuthSessionService
-    from memforge import runtime
+    from apive.auth.jira_auth import JiraAuthSessionService
+    from apive import runtime
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     await db.upsert_source(
         id="src-expired",
         type="jira",
@@ -604,8 +604,8 @@ async def test_sync_service_marks_shared_jira_session_expired_when_sync_reports_
 
 
 async def test_validate_treats_html_login_page_as_not_accepted(monkeypatch):
-    from memforge.auth import jira_auth
-    from memforge.auth.jira_auth import JiraAuthSessionMissingError, validate_jira_cookie_session
+    from apive.auth import jira_auth
+    from apive.auth.jira_auth import JiraAuthSessionMissingError, validate_jira_cookie_session
 
     def handler(request: httpx.Request) -> httpx.Response:
         # SSO often answers an expired session with a 200 HTML login page.
@@ -624,8 +624,8 @@ async def test_validate_treats_html_login_page_as_not_accepted(monkeypatch):
 
 
 async def test_validate_reports_unreachable_origin_clearly(monkeypatch):
-    from memforge.auth import jira_auth
-    from memforge.auth.jira_auth import JiraAuthSessionError, validate_jira_cookie_session
+    from apive.auth import jira_auth
+    from apive.auth.jira_auth import JiraAuthSessionError, validate_jira_cookie_session
 
     async def _instant(_seconds):
         return None
@@ -652,8 +652,8 @@ async def test_validate_reports_unreachable_origin_clearly(monkeypatch):
 
 
 async def test_validate_retries_once_on_timeout_then_succeeds(monkeypatch):
-    from memforge.auth import jira_auth
-    from memforge.auth.jira_auth import validate_jira_cookie_session
+    from apive.auth import jira_auth
+    from apive.auth.jira_auth import validate_jira_cookie_session
 
     calls = {"n": 0}
 
@@ -678,8 +678,8 @@ async def test_validate_retries_once_on_timeout_then_succeeds(monkeypatch):
 
 
 async def test_validate_retries_on_transient_connect_error_then_succeeds(monkeypatch):
-    from memforge.auth import jira_auth
-    from memforge.auth.jira_auth import validate_jira_cookie_session
+    from apive.auth import jira_auth
+    from apive.auth.jira_auth import validate_jira_cookie_session
 
     async def _instant(_seconds):
         return None

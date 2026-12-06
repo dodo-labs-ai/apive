@@ -11,24 +11,24 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig, SyncConfig
-from memforge.models import ContentItem, GeneMetadata, NormalizedContent, RawContent, SyncState
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.source_projection_adapters import DEFAULT_SOURCE_PROJECTION_ADAPTER
-from memforge.pipeline.stored_document import (
+from apive.config import AppConfig, SyncConfig
+from apive.models import ContentItem, GeneMetadata, NormalizedContent, RawContent, SyncState
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.source_projection_adapters import DEFAULT_SOURCE_PROJECTION_ADAPTER
+from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
     load_stored_source_document,
     reprocess_preview,
 )
-from memforge.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from memforge.runtime import SourceSyncWorker, SyncService
-from memforge.source_activity import SourceSyncRunActive
-from memforge.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from memforge.source_projection import ProjectionScopeTransition
-from memforge.source_projection_config import canonical_projection_scope, source_access_context
-from memforge.storage.database import Database
-from memforge.storage.document_store import StoredDocumentArtifact
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.runtime import SourceSyncWorker, SyncService
+from apive.source_activity import SourceSyncRunActive
+from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.source_projection import ProjectionScopeTransition
+from apive.source_projection_config import canonical_projection_scope, source_access_context
+from apive.storage.database import Database
+from apive.storage.document_store import StoredDocumentArtifact
 from tests.memory_store_fixture import OrchestratorMemoryStore
 from tests.gene_fixture import FakeGene
 from tests.test_sync_bookkeeping import (
@@ -148,7 +148,7 @@ class JiraGene(FakeGene):
 def stored_input_is_the_only_copy(monkeypatch):
     """The Jira Source here cannot ask its provider for one Document, so a reprocess reads only what it stored."""
 
-    from memforge.genes.jira_gene import JiraGene as ProviderJiraGene
+    from apive.genes.jira_gene import JiraGene as ProviderJiraGene
 
     monkeypatch.setattr(ProviderJiraGene, "rediscovers_documents", classmethod(lambda cls, config: False))
 
@@ -637,7 +637,7 @@ def _admin_config(tmp_path: Path) -> AppConfig:
 
 @pytest.mark.asyncio
 async def test_the_reprocess_route_previews_then_queues_one_run(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
     app = create_admin_app(db=db, config=_admin_config(tmp_path), document_store=harness.store)
@@ -670,7 +670,7 @@ async def test_the_reprocess_route_previews_then_queues_one_run(db, tmp_path):
 
 @pytest.mark.asyncio
 async def test_the_reprocess_route_reads_every_current_document_when_asked_for_all(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
     app = create_admin_app(db=db, config=_admin_config(tmp_path), document_store=harness.store)
@@ -690,7 +690,7 @@ async def test_the_reprocess_route_reads_every_current_document_when_asked_for_a
 
 @pytest.mark.asyncio
 async def test_the_image_documents_route_counts_then_queues_the_documents_with_an_image(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
     app = create_admin_app(db=db, config=_admin_config(tmp_path), document_store=harness.store)
@@ -716,7 +716,7 @@ async def test_the_image_documents_route_counts_then_queues_the_documents_with_a
 
 @pytest.mark.asyncio
 async def test_a_source_deleted_while_the_image_documents_are_queued_is_reported(db, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
 
@@ -734,7 +734,7 @@ async def test_a_source_deleted_while_the_image_documents_are_queued_is_reported
 
 @pytest.mark.asyncio
 async def test_the_reprocess_route_says_a_source_without_documents_has_none_to_reprocess(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
     await db.upsert_source(
@@ -750,7 +750,7 @@ async def test_the_reprocess_route_says_a_source_without_documents_has_none_to_r
 
 @pytest.mark.asyncio
 async def test_documents_with_an_image_are_those_of_active_sources_the_viewer_manages(db):
-    from memforge.server.source_admin_service import image_documents_by_source
+    from apive.server.source_admin_service import image_documents_by_source
 
     await synced(db)
     managed = await image_documents_by_source(db, viewer_id="dev", viewer_role="member")
@@ -766,7 +766,7 @@ async def test_documents_with_an_image_are_those_of_active_sources_the_viewer_ma
 
 @pytest.mark.asyncio
 async def test_an_artifact_removed_by_a_later_sync_no_longer_makes_an_image_document(db):
-    from memforge.server.source_admin_service import image_documents_by_source
+    from apive.server.source_admin_service import image_documents_by_source
 
     harness = await synced(db)
     harness.gene.provider_open = True
@@ -797,14 +797,14 @@ async def test_an_artifact_a_model_cannot_read_does_not_make_an_image_document(d
         ),
     )
 
-    from memforge.server.source_admin_service import image_documents_by_source
+    from apive.server.source_admin_service import image_documents_by_source
 
     assert await image_documents_by_source(db, viewer_id="dev", viewer_role="owner") == {}
 
 
 @pytest.mark.asyncio
 async def test_the_reprocess_route_refuses_an_open_projection_scope_transition(db, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     harness = await synced(db)
     await db.create_projection_scope_transition(

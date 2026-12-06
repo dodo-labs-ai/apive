@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from memforge.conversations.records import MessageIdentity
-from memforge.conversations.units import Span, window_unit_key
-from memforge.conversations.windows import assign_to_windows
+from apive.conversations.records import MessageIdentity
+from apive.conversations.units import Span, window_unit_key
+from apive.conversations.windows import assign_to_windows
 
 CONVERSATION = "19:chat@thread.v2"
 

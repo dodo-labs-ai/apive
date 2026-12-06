@@ -72,7 +72,7 @@
         "type": "object"
       },
       "AcquisitionManifestRequest": {
-        "description": "A device run's manifest (:class:`~memforge.local_agent.document_acquisition.AcquisitionManifest`).",
+        "description": "A device run's manifest (:class:`~apive.local_agent.document_acquisition.AcquisitionManifest`).",
         "properties": {
           "local_agent_attempt_count": {
             "minimum": 1.0,
@@ -4224,7 +4224,7 @@
         "type": "object"
       },
       "LocalAgentServerContracts": {
-        "description": "The server's MemForge version and the acquisition contract of each document type.",
+        "description": "The server's Apive version and the acquisition contract of each document type.",
         "properties": {
           "acquisition_contracts": {
             "additionalProperties": {
@@ -6899,7 +6899,7 @@
         "type": "object"
       },
       "MemorySearchResultDetail": {
-        "description": "One ranked Memory, as ``SearchResult`` (memforge.models) carries it.\n\n``relevance_score`` is the Memory's own ranking score; the order of a\nresult page is set by the item's ``score``.",
+        "description": "One ranked Memory, as ``SearchResult`` (apive.models) carries it.\n\n``relevance_score`` is the Memory's own ranking score; the order of a\nresult page is set by the item's ``score``.",
         "properties": {
           "corroborated_by": {
             "title": "Corroborated By",
@@ -7218,7 +7218,7 @@
                 "type": "null"
               }
             ],
-            "description": "'saved' for a key entered in Settings and stored encrypted, 'environment' for a key read from a MEMFORGE_* variable, null when the binding uses no key.",
+            "description": "'saved' for a key entered in Settings and stored encrypted, 'environment' for a key read from a APIVE_* variable, null when the binding uses no key.",
             "title": "Source"
           }
         },
@@ -7939,7 +7939,7 @@
             "$ref": "#/components/schemas/VectorIndexResponse"
           },
           "writable": {
-            "description": "False when the deployment environment manages model settings (MEMFORGE_LLM_CONFIG_WRITABLE), so every write is refused.",
+            "description": "False when the deployment environment manages model settings (APIVE_LLM_CONFIG_WRITABLE), so every write is refused.",
             "title": "Writable",
             "type": "boolean"
           }
@@ -9717,7 +9717,7 @@
             "type": "string"
           },
           "installed_version": {
-            "description": "The MemForge version the device runs.",
+            "description": "The Apive version the device runs.",
             "title": "Installed Version",
             "type": "string"
           },
@@ -9742,7 +9742,7 @@
             "type": "array"
           },
           "required_version": {
-            "description": "The server's MemForge version, which `memforge upgrade` installs.",
+            "description": "The server's Apive version, which `apive upgrade` installs.",
             "title": "Required Version",
             "type": "string"
           },
@@ -12708,16 +12708,16 @@
     }
   },
   "info": {
-    "description": "Management API for the MemForge agent memory layer.",
-    "title": "MemForge Admin API",
+    "description": "Management API for the Apive agent memory layer.",
+    "title": "Apive Admin API",
     "version": "0.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
-    "/.well-known/memforge": {
+    "/.well-known/apive": {
       "get": {
         "description": "Declare the origin-scoped OSS protocol contract.",
-        "operationId": "capabilities__well_known_memforge_get",
+        "operationId": "capabilities__well_known_apive_get",
         "responses": {
           "200": {
             "content": {

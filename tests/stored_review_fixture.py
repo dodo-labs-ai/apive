@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from memforge.models import MemoryReview
-from memforge.storage.database import Database
+from apive.models import MemoryReview
+from apive.storage.database import Database
 
 
 async def insert_stored_memory_review(db: Database, review: MemoryReview) -> None:

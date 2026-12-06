@@ -17,14 +17,14 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge.config import AppConfig
-from memforge.local_agent.device_report import declared_acquisition_contracts
-from memforge.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
-from memforge.release import installed_version
-from memforge.storage.database import Database
-from memforge.local_agent.device_report import READY, DeviceSourceReadiness, NotReadyReason, SourceToken
+import apive.server.admin_api as admin_api
+from apive.config import AppConfig
+from apive.local_agent.device_report import declared_acquisition_contracts
+from apive.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.release import installed_version
+from apive.storage.database import Database
+from apive.local_agent.device_report import READY, DeviceSourceReadiness, NotReadyReason, SourceToken
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
 
 PRINCIPAL_HEADER = "X-Test-Principal"
@@ -45,7 +45,7 @@ def _principal(request: Request) -> str:
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ def database(tmp_path):
 
 @pytest.fixture
 def client(tmp_path, database):
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     app = admin_api.create_admin_app(

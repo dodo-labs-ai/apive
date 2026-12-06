@@ -6,11 +6,11 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.source_structure.evidence_fragments import build_revision_fragment_index
-from memforge.source_structure.evidence_fragments import verify_text_evidence_view
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
-from memforge.source_adapters.jira import (
+from apive.source_structure.evidence_fragments import build_revision_fragment_index
+from apive.source_structure.evidence_fragments import verify_text_evidence_view
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.pipeline.support_reading import EvidenceCorrespondence, SupportRoute
+from apive.source_adapters.jira import (
     CANONICAL_RECORD_SCHEMAS,
     CURRENT_OBSERVATION_PROFILES,
     LEGACY_OBSERVATION_PROFILES,
@@ -20,7 +20,7 @@ from memforge.source_adapters.jira import (
     core_revised_at,
     issue_record,
 )
-from memforge.source_adapters.jira_html import parse_rendered_html
+from apive.source_adapters.jira_html import parse_rendered_html
 from tests.test_confluence_native_evidence import planned
 from tests.test_source_projection_adapters import _inputs, _item, _jira_payload
 
@@ -79,7 +79,7 @@ def test_renderer_link_icons_are_decoration_but_image_and_link_identities_are_ma
 
 
 def test_legacy_jira_schema_upgrade_plans_current_reading_and_next_revision_stays_incremental():
-    from memforge.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
+    from apive.pipeline.projection_context import CommittedSourceUnitSnapshot, ExtractionAuthority, plan_projection_evidence_work
 
     base = projection("Keep A.", "<p>Keep A.</p>")
     core = base.observation_revisions[0]
@@ -433,8 +433,8 @@ def test_adapter_owns_history_classification_and_core_field_time():
 
 @pytest.mark.parametrize('old_count,new_count', [(1, 2), (2, 1), (2, 0)])
 def test_history_parent_population_change_keeps_all_current_value_views(old_count, new_count):
-    from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-    from memforge.pipeline.projection_context import (
+    from apive.pipeline.revision_assessment import RevisionAssessmentContext
+    from apive.pipeline.projection_context import (
         CommittedSourceUnitSnapshot, ExtractionAuthority,
         plan_projection_evidence_work,
     )
@@ -462,7 +462,7 @@ def test_history_parent_population_change_keeps_all_current_value_views(old_coun
     '<table><tr><th><ins>Condition</ins></th></tr><tr><td>Keep it.</td></tr></table>',
 ])
 def test_jira_underline_is_not_an_insertion_event_and_legacy_format_remains_pinned(html):
-    from memforge.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
+    from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
 
     latest = RENDERED_HTML_FORMAT.parse(html)
     underline = RENDERED_HTML_FORMAT.parse(html.replace('<ins>', '<u>').replace('</ins>', '</u>'))
@@ -474,7 +474,7 @@ def test_jira_underline_is_not_an_insertion_event_and_legacy_format_remains_pinn
 
 
 def test_jira_format_upgrade_preserves_historical_text_views():
-    from memforge.source_adapters.contracts import canonical_record_profile
+    from apive.source_adapters.contracts import canonical_record_profile
 
     projected = projection('+Keep the condition.+', '<p><ins>Keep the condition.</ins></p>')
     revision = projected.observation_revisions[0]
@@ -503,7 +503,7 @@ def test_jira_format_upgrade_preserves_historical_text_views():
 
 @pytest.mark.parametrize("tag", ['del', 's', 'strike'])
 def test_current_jira_strikethrough_preserves_authored_text_without_a_deletion_event(tag):
-    from memforge.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
+    from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
 
     html = f'<p><{tag}>Old condition.</{tag}> Current condition.</p>'
     latest = RENDERED_HTML_FORMAT.parse(html).fragments[0]

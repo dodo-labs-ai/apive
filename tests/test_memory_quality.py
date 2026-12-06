@@ -12,15 +12,15 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.models import SearchResult
-from memforge.retrieval.hits import MemoryHit
-from memforge.config import AppConfig
-from memforge.memory.store import MemoryStore
-from memforge.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
-from memforge.retrieval.contracts import MemoryQuery
-from memforge.storage.database import Database
+from apive.models import SearchResult
+from apive.retrieval.hits import MemoryHit
+from apive.config import AppConfig
+from apive.memory.store import MemoryStore
+from apive.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
+from apive.retrieval.contracts import MemoryQuery
+from apive.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import unconfigured_embedding
 from tests.vector_index_fixture import use_collection_as_index
 
@@ -92,7 +92,7 @@ def _raw(content: str, context: str) -> RawMemory:
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return config
 
@@ -194,7 +194,7 @@ async def _fts_has_memory(db: Database, memory_id: str) -> bool:
 
 
 def test_classifier_skips_document_metadata_candidate():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(_raw(METADATA_CONTENT, METADATA_CONTEXT))
 
@@ -203,7 +203,7 @@ def test_classifier_skips_document_metadata_candidate():
 
 
 def test_classifier_skips_reference_only_link_list_candidate():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(_raw(LINK_CONTENT, LINK_CONTEXT))
 
@@ -212,7 +212,7 @@ def test_classifier_skips_reference_only_link_list_candidate():
 
 
 def test_classifier_skips_unresolved_design_question():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(_raw(OPEN_QUESTION_CONTENT, OPEN_QUESTION_CONTEXT))
 
@@ -221,7 +221,7 @@ def test_classifier_skips_unresolved_design_question():
 
 
 def test_classifier_skips_attachment_event_without_attachment_content_claim():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(_raw(ATTACHMENT_EVENT_CONTENT, ATTACHMENT_EVENT_CONTEXT))
 
@@ -240,7 +240,7 @@ def test_classifier_consumes_provider_neutral_observation_semantics(
     semantic_class: str,
     expected_reason: str,
 ) -> None:
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw("A provider event occurred.", "opaque provider payload"),
@@ -252,7 +252,7 @@ def test_classifier_consumes_provider_neutral_observation_semantics(
 
 
 def test_classifier_keeps_claim_extracted_from_attachment_content():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -266,7 +266,7 @@ def test_classifier_keeps_claim_extracted_from_attachment_content():
 
 
 def test_classifier_rejects_attachment_claim_when_evidence_is_only_upload_event():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -281,7 +281,7 @@ def test_classifier_rejects_attachment_claim_when_evidence_is_only_upload_event(
 
 
 def test_classifier_skips_operational_field_history_without_durable_claim():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(OPERATIONAL_HISTORY_CONTENT, OPERATIONAL_HISTORY_CONTEXT),
@@ -294,7 +294,7 @@ def test_classifier_skips_operational_field_history_without_durable_claim():
 
 @pytest.mark.parametrize("field", ["status", "priority", "assignee", "labels"])
 def test_classifier_skips_pure_operational_history_for_shared_fields(field: str):
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -309,7 +309,7 @@ def test_classifier_skips_pure_operational_history_for_shared_fields(field: str)
 
 
 def test_classifier_keeps_mixed_history_that_contains_a_durable_root_cause():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -327,7 +327,7 @@ def test_classifier_keeps_mixed_history_that_contains_a_durable_root_cause():
 
 
 def test_classifier_skips_resolution_field_history_without_rationale():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -342,7 +342,7 @@ def test_classifier_skips_resolution_field_history_without_rationale():
 
 
 def test_classifier_keeps_resolution_rationale_from_comment_evidence():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -356,11 +356,11 @@ def test_classifier_keeps_resolution_rationale_from_comment_evidence():
 
 
 def test_classifier_skips_memory_system_narration():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
-            "MemForge memories are loaded at SessionStart and used as warm context for l3-demo.",
+            "Apive memories are loaded at SessionStart and used as warm context for l3-demo.",
             "",
         )
     )
@@ -370,7 +370,7 @@ def test_classifier_skips_memory_system_narration():
 
 
 def test_classifier_skips_candidate_citing_internal_memory_id():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(
         _raw(
@@ -384,7 +384,7 @@ def test_classifier_skips_candidate_citing_internal_memory_id():
 
 
 def test_classifier_keeps_conditional_ap_rule():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     quality = classify_memory_candidate(_raw(CONDITIONAL_RULE_CONTENT, CONDITIONAL_RULE_CONTEXT))
 
@@ -393,7 +393,7 @@ def test_classifier_keeps_conditional_ap_rule():
 
 
 def test_classifier_keeps_useful_memory_with_link_list_context():
-    from memforge.memory.quality import classify_memory_candidate
+    from apive.memory.quality import classify_memory_candidate
 
     raw = _raw(
         "The on-demand AP group follows the Payroll Processing concept for out-of-sequence validation.",
@@ -444,11 +444,11 @@ async def test_store_source_cascade_cleans_indexes_for_retired_memories(db: Data
 
 @pytest.mark.asyncio
 async def test_admin_memory_detail_exposes_service_artifact_urls_only(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    docs_dir = tmp_path / "memforge" / "documents"
+    docs_dir = tmp_path / "apive" / "documents"
     docs_dir.mkdir(parents=True)
-    from memforge.storage.document_store import document_artifact_identity
+    from apive.storage.document_store import document_artifact_identity
     docs_dir = docs_dir / "src-confluence" / document_artifact_identity("doc-pdf-uri")
     docs_dir.mkdir(parents=True)
     source_pdf = docs_dir / "source.pdf"
@@ -487,7 +487,7 @@ async def test_memory_detail_represents_unprojected_legacy_provenance_without_re
     db: Database,
     tmp_path: Path,
 ) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     doc = await _insert_document(db, doc_id="doc-legacy-unprojected")
     memory = await _insert_memory(
@@ -529,14 +529,14 @@ async def test_memory_detail_represents_unprojected_legacy_provenance_without_re
 async def test_pinned_evidence_does_not_link_to_another_revisions_latest_input(
     db: Database, tmp_path: Path, monkeypatch, same_revision: bool,
 ) -> None:
-    from memforge.evidence_role import EvidenceRole
-    from memforge.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
-    from memforge.server.admin_api import create_admin_app
-    from memforge.source_projection import AnchorKind, SourceAnchor
+    from apive.evidence_role import EvidenceRole
+    from apive.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
+    from apive.server.admin_api import create_admin_app
+    from apive.source_projection import AnchorKind, SourceAnchor
 
-    docs_dir = tmp_path / "memforge" / "documents"
+    docs_dir = tmp_path / "apive" / "documents"
     docs_dir.mkdir(parents=True)
-    from memforge.storage.document_store import document_artifact_identity
+    from apive.storage.document_store import document_artifact_identity
     docs_dir = docs_dir / "src-confluence" / document_artifact_identity("pinned-link")
     docs_dir.mkdir(parents=True)
     markdown = docs_dir / "latest.md"
@@ -574,17 +574,17 @@ async def test_pinned_evidence_does_not_link_to_another_revisions_latest_input(
 
 @pytest.mark.asyncio
 async def test_admin_document_artifact_urls_serve_docker_safe_content(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    docs_dir = tmp_path / "memforge" / "documents"
+    docs_dir = tmp_path / "apive" / "documents"
     docs_dir.mkdir(parents=True)
-    from memforge.storage.document_store import document_artifact_identity
+    from apive.storage.document_store import document_artifact_identity
     docs_dir = docs_dir / "src-confluence" / document_artifact_identity("doc-artifact-url")
     docs_dir.mkdir(parents=True)
     source_md = docs_dir / "source.md"
     source_pdf = docs_dir / "source.pdf"
     source_md.write_text("# Source\n\nDurable memory evidence.", encoding="utf-8")
-    source_pdf.write_bytes(b"%PDF-1.4\n%memforge\n")
+    source_pdf.write_bytes(b"%PDF-1.4\n%apive\n")
 
     doc = await _insert_document(
         db,
@@ -632,14 +632,14 @@ async def test_admin_document_artifact_urls_serve_docker_safe_content(db: Databa
     assert markdown_artifact.status_code == 200
     assert markdown_artifact.text == "# Source\n\nDurable memory evidence."
     assert pdf_artifact.status_code == 200
-    assert pdf_artifact.content == b"%PDF-1.4\n%memforge\n"
+    assert pdf_artifact.content == b"%PDF-1.4\n%apive\n"
     assert pdf_head.status_code == 200
     assert missing_artifact.status_code == 404
     assert missing_document.status_code == 404
     assert content.status_code == 200
     assert content.text == "# Source\n\nDurable memory evidence."
     assert pdf.status_code == 200
-    assert pdf.content == b"%PDF-1.4\n%memforge\n"
+    assert pdf.content == b"%PDF-1.4\n%apive\n"
     assert unit_content.text == content.text
     assert unit_pdf.content == pdf.content
     assert unit_manifest.json()["source_unit_id"] == unit.id
@@ -651,11 +651,11 @@ async def test_memory_detail_and_source_artifact_route_preserve_exact_image_evid
     db: Database,
     tmp_path: Path,
 ) -> None:
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.document_store import LocalDocumentStore
-    from memforge.evidence_role import EvidenceRole
-    from memforge.memory.evidence import EvidenceReference, EvidencePartKind, evidence_part_set_digest
-    from memforge.source_projection import SourceAnchor, AnchorKind
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.document_store import LocalDocumentStore
+    from apive.evidence_role import EvidenceRole
+    from apive.memory.evidence import EvidenceReference, EvidencePartKind, evidence_part_set_digest
+    from apive.source_projection import SourceAnchor, AnchorKind
 
     class StreamingOnlyLocalDocumentStore(LocalDocumentStore):
         def read_artifact(self, uri: str) -> bytes:
@@ -928,7 +928,7 @@ def test_artifact_content_disposition_rejects_path_and_header_injection(
     filename: str,
     expected: str,
 ) -> None:
-    from memforge.server.admin_api import _inline_content_disposition
+    from apive.server.admin_api import _inline_content_disposition
 
     assert _inline_content_disposition(filename) == expected
 
@@ -938,8 +938,8 @@ async def test_admin_document_content_uses_exact_document_identity_for_same_titl
     db: Database,
     tmp_path: Path,
 ) -> None:
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.document_store import LocalDocumentStore
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.document_store import LocalDocumentStore
 
     config = _config(tmp_path)
     document_store = LocalDocumentStore(config.storage.docs_path)
@@ -985,11 +985,11 @@ async def test_admin_document_content_uses_exact_document_identity_for_same_titl
 
 @pytest.mark.asyncio
 async def test_admin_document_content_alias_falls_back_to_raw_source(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    docs_dir = tmp_path / "memforge" / "documents"
+    docs_dir = tmp_path / "apive" / "documents"
     docs_dir.mkdir(parents=True)
-    from memforge.storage.document_store import document_artifact_identity
+    from apive.storage.document_store import document_artifact_identity
     docs_dir = docs_dir / "src-confluence" / document_artifact_identity("doc-raw-artifact-url")
     docs_dir.mkdir(parents=True)
     raw_source = docs_dir / "source.html"
@@ -1020,8 +1020,8 @@ async def test_admin_document_content_alias_falls_back_to_raw_source(db: Databas
 
 @pytest.mark.asyncio
 async def test_admin_document_artifacts_can_use_non_filesystem_store(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.document_store import StoredDocumentArtifact
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.document_store import StoredDocumentArtifact
 
     class MemoryBackedDocumentStore:
         def belongs_to_document(self, uri, *, source_id, doc_id):
@@ -1102,7 +1102,7 @@ async def test_admin_document_artifacts_reject_local_paths_outside_docs_root(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     outside = tmp_path / "outside-secret.md"
     outside.write_text("should not be served", encoding="utf-8")
@@ -1131,8 +1131,8 @@ async def test_delete_source_uses_injected_document_store(
     tmp_path: Path,
     monkeypatch,
 ):
-    from memforge.server import admin_api
-    from memforge.server.admin_api import create_admin_app
+    from apive.server import admin_api
+    from apive.server.admin_api import create_admin_app
 
     class RecordingDocumentStore:
         def __init__(self) -> None:
@@ -1202,7 +1202,7 @@ async def test_delete_source_is_idempotent_when_source_is_already_absent(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(db=db, config=_config(tmp_path))
     with TestClient(app) as client:
@@ -1222,8 +1222,8 @@ async def test_delete_source_succeeds_and_retains_cleanup_task_when_artifact_del
     tmp_path: Path,
     monkeypatch,
 ):
-    from memforge.server import admin_api
-    from memforge.server.admin_api import create_admin_app
+    from apive.server import admin_api
+    from apive.server.admin_api import create_admin_app
 
     class UnavailableDocumentStore:
         def delete_artifact(self, uri: str) -> None:
@@ -1294,8 +1294,8 @@ async def test_delete_source_restores_previous_status_when_delete_transaction_fa
     tmp_path: Path,
     monkeypatch,
 ):
-    from memforge.server import admin_api
-    from memforge.server.admin_api import create_admin_app
+    from apive.server import admin_api
+    from apive.server.admin_api import create_admin_app
 
     class FailingMemoryStore:
         async def delete_source_cascade(self, source_id: str, *, source_activity=None):
@@ -1326,7 +1326,7 @@ async def test_delete_source_restores_previous_status_when_delete_transaction_fa
 
 
 def test_sync_previous_content_read_does_not_bypass_document_store(tmp_path: Path):
-    from memforge.pipeline.sync import GeneSyncOrchestrator
+    from apive.pipeline.sync import GeneSyncOrchestrator
 
     outside = tmp_path / "outside-previous.md"
     outside.write_text("previous content", encoding="utf-8")
@@ -1357,9 +1357,9 @@ def test_sync_previous_content_read_does_not_bypass_document_store(tmp_path: Pat
 
 
 def test_sync_previous_content_is_read_only_from_the_inputs_own_object(tmp_path: Path):
-    from memforge.models import slugify
-    from memforge.pipeline.sync import GeneSyncOrchestrator
-    from memforge.storage.document_store import LocalDocumentStore
+    from apive.models import slugify
+    from apive.pipeline.sync import GeneSyncOrchestrator
+    from apive.storage.document_store import LocalDocumentStore
 
     doc_store = LocalDocumentStore(str(tmp_path))
     own_uri = doc_store.store_normalized("src-confluence", "doc-own", "Source Page", "own previous content")
@@ -1416,7 +1416,7 @@ def _confluence_stored_input(
 
 
 def test_confluence_gene_declares_pdf_artifact_requirement() -> None:
-    from memforge.genes.confluence_gene import ConfluenceGene
+    from apive.genes.confluence_gene import ConfluenceGene
 
     item = ContentItem(
         item_id="confluence-1",
@@ -1449,7 +1449,7 @@ def test_confluence_gene_declares_pdf_artifact_requirement() -> None:
 
 @pytest.mark.asyncio
 async def test_admin_memory_list_search_accepts_hyphenated_jira_id(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     doc = await _insert_document(db, doc_id="jira-PAY-176425")
     memory = await _insert_memory(
@@ -1482,10 +1482,10 @@ async def test_admin_memory_search_endpoint_uses_service_search_engine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.storage.adapters.context import allowed_search_statuses
-    from memforge.models import SearchResult
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+    from apive.storage.adapters.context import allowed_search_statuses
+    from apive.models import SearchResult
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 
     calls = []
 
@@ -1552,9 +1552,9 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.storage.filters import MemoryTimeRange
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+    from apive.storage.filters import MemoryTimeRange
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 
     calls = []
 
@@ -1702,7 +1702,7 @@ async def test_get_memory_sources_orders_extracted_before_corroborated(db: Datab
 
 @pytest.mark.asyncio
 async def test_admin_memory_search_response_keeps_each_page_shape(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     listing_page = {
         "query_analysis": {"detected_entities": [], "strategies_used": ["source_time_listing"]},
@@ -1781,8 +1781,8 @@ async def test_admin_memory_search_validates_source_ids_without_hydrating_admin_
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     await db.upsert_source(
         "src-alpha", "jira", "Alpha Defects", "{}", access_policy="workspace", owner_user_id="dev"
@@ -1803,7 +1803,7 @@ async def test_admin_memory_search_validates_source_ids_without_hydrating_admin_
         raise AssertionError("search source-id validation must not hydrate all source admin rows")
 
     monkeypatch.setattr(
-        "memforge.server.admin_api.list_source_admin_rows",
+        "apive.server.admin_api.list_source_admin_rows",
         fail_admin_row_hydration,
     )
 
@@ -1840,7 +1840,7 @@ async def test_admin_memory_search_validates_source_ids_without_hydrating_admin_
 
 @pytest.mark.asyncio
 async def test_admin_memory_list_search_accepts_fts_operator_text(db: Database, tmp_path: Path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     await _insert_document(db, doc_id="jira-PAY-176426")
     await _insert_memory(
@@ -1862,7 +1862,7 @@ async def test_retire_memory_route_cleans_search_indexes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     memory = await _insert_memory(
         db,
@@ -1892,7 +1892,7 @@ async def test_admin_pending_review_status_cleans_search_indexes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     memory = await _insert_memory(
         db,
@@ -1918,7 +1918,7 @@ async def test_admin_memory_update_with_empty_content_keeps_content(
     db: Database,
     tmp_path: Path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     content = "Admin updates with empty content leave the memory text unchanged."
     memory = await _insert_memory(db, mem_id="mem-admin-empty-content", content=content)
@@ -1936,8 +1936,8 @@ async def test_admin_memory_update_with_empty_content_keeps_content(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("foreign_kind", ["sibling", "other_source", "title_keyed"])
 async def test_foreign_document_objects_are_not_served_or_linked(db, tmp_path, foreign_kind):
-    from memforge.server.admin_api import create_admin_app
-    from memforge.storage.document_store import LocalDocumentStore
+    from apive.server.admin_api import create_admin_app
+    from apive.storage.document_store import LocalDocumentStore
 
     config = _config(tmp_path)
     store = LocalDocumentStore(config.storage.docs_path)

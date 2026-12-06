@@ -19,7 +19,7 @@ describe("modelSetupMessage", () => {
   test("a fresh installation is told to choose a generation model", () => {
     expect(modelSetupMessage(makeModelSettings(NO_MODELS))).toEqual({
       title: "No generation model is set up",
-      body: "MemForge cannot write memories from your sources until you choose one.",
+      body: "Apive cannot write memories from your sources until you choose one.",
     });
   });
 
@@ -33,7 +33,7 @@ describe("modelSetupMessage", () => {
 
   test("an installation the deployment manages is told who has to act", () => {
     expect(modelSetupMessage(makeModelSettings({ ...NO_MODELS, writable: false }))?.body).toBe(
-      "MemForge cannot write memories from your sources until the deployment environment names one.",
+      "Apive cannot write memories from your sources until the deployment environment names one.",
     );
   });
 
@@ -57,10 +57,10 @@ describe("modelSetupMessage", () => {
 
     expect(message({})).toEqual({
       title: "One more step: set the token limits of the generation model",
-      body: "The model answered, but MemForge has no token limits for it. Enter them in Settings.",
+      body: "The model answered, but Apive has no token limits for it. Enter them in Settings.",
     });
     expect(message({ config_source: "deployment" })?.body).toBe(
-      "The model answered, but MemForge has no token limits for it. Set them on the server; Settings names the variables.",
+      "The model answered, but Apive has no token limits for it. Set them on the server; Settings names the variables.",
     );
   });
 });

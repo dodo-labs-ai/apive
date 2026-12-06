@@ -80,7 +80,7 @@ async function renderFrames(theme, fps, dir, options) {
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: ["ignore", "ignore", "inherit"] });
 const [flag, target, times] = process.argv.slice(2);
-const work = await mkdtemp(join(tmpdir(), "memforge-demo-"));
+const work = await mkdtemp(join(tmpdir(), "apive-demo-"));
 try {
   if (flag === "--stills") {
     await mkdir(target, { recursive: true });
@@ -109,7 +109,7 @@ try {
         await renderFrames(theme, 30, frames, { scale: 1.5, pace: "relaxed" });
         run("ffmpeg", ["-v", "error", "-y", "-framerate", "30", "-i", join(frames, "f%05d.png"),
           "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-          join(target, `memforge-demo-${theme}.mp4`)]);
+          join(target, `apive-demo-${theme}.mp4`)]);
       }));
     }
   }

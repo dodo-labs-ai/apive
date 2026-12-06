@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from memforge.memory.audit import AuditContext, MemoryAuditEvent, MemoryAuditLogger
-from memforge.memory.evidence import (
+from apive.memory.audit import AuditContext, MemoryAuditEvent, MemoryAuditLogger
+from apive.memory.evidence import (
     AuthorityCase,
     CandidateBucket,
     EvidenceContentProvenance,
@@ -21,15 +21,15 @@ from memforge.memory.evidence import (
     RelationRunRecord,
     RelationType,
 )
-from memforge.memory.lifecycle_plan import (
+from apive.memory.lifecycle_plan import (
     LifecycleVectorOperation,
     LifecycleVectorTask,
     LifecycleVectorTaskStatus,
 )
-from memforge.models import Memory, MemorySource, content_hash
-from memforge.memory.store import MemoryStore
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.models import Memory, MemorySource, content_hash
+from apive.memory.store import MemoryStore
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import stand_in_embedding
 
 
@@ -256,7 +256,7 @@ async def _insert_user_memory_doc(db: Database, doc_id: str = "doc-1") -> None:
         """INSERT INTO documents
            (doc_id, source, source_url, title, space_or_project, last_modified, version, content_hash, last_synced)
            VALUES (?, 'user_memory', ?, ?, ?, ?, ?, ?, ?)""",
-        (doc_id, f"memforge://user-memory/{doc_id}", doc_id, "TEST", now, "1", f"hash-{doc_id}", now),
+        (doc_id, f"apive://user-memory/{doc_id}", doc_id, "TEST", now, "1", f"hash-{doc_id}", now),
     )
     await db.db.commit()
 

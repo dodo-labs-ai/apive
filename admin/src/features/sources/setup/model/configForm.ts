@@ -6,7 +6,7 @@ import type { components } from "@/api/schema.gen";
  *
  * `GET /genes/{type}/config-schema` describes a type's form: groups, fields,
  * labelled choices and `visible_when` conditions. This module mirrors the
- * server's shared form check (`memforge.source_types.form`), so the setup
+ * server's shared form check (`apive.source_types.form`), so the setup
  * pages show, hide and require exactly what save checks:
  *
  * - **Comparison string.** A condition and a choice compare values as

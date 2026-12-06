@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from memforge.config import AppConfig
-from memforge.llm import bindings
-from memforge.llm.bindings import (
+from apive.config import AppConfig
+from apive.llm import bindings
+from apive.llm.bindings import (
     ValidationResult,
     binding_from_record,
     binding_from_settings,
@@ -28,10 +28,10 @@ from memforge.llm.bindings import (
     state_after_check,
     validation_record,
 )
-from memforge.llm.providers import ModelConfigError, ResolvedInvocation
-from memforge.runtime import resolve_models
-from memforge.source_secrets import decrypt_secret
-from memforge.storage.database import Database
+from apive.llm.providers import ModelConfigError, ResolvedInvocation
+from apive.runtime import resolve_models
+from apive.source_secrets import decrypt_secret
+from apive.storage.database import Database
 
 SECRET_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 GENERATION_KEY = "generation-secret-key-1111"
@@ -40,7 +40,7 @@ EMBEDDING_KEY = "embedding-secret-key-2222"
 
 @pytest.fixture(autouse=True)
 def secret_key(monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", SECRET_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", SECRET_KEY)
 
 
 @pytest.fixture
@@ -204,7 +204,7 @@ async def test_environment_values_describe_a_kind_with_nothing_stored(db, tmp_pa
     assert binding is not None
     assert binding.config_source == "environment"
     assert binding.state == "not_validated"
-    assert binding.secret_ref == "env:MEMFORGE_ENRICHMENT_API_KEY"
+    assert binding.secret_ref == "env:APIVE_ENRICHMENT_API_KEY"
     assert binding.saved_at is None
     assert await db.get_model_binding("generation", "active") is None
     assert await resolve_active_invocation(db, config, "generation") == ResolvedInvocation(
@@ -318,7 +318,7 @@ async def test_a_binding_whose_key_is_gone_resolves_to_no_invocation(db, tmp_pat
         kind="generation",
         provider="openai",
         model_id="gpt-5-mini",
-        secret_ref="env:MEMFORGE_ENRICHMENT_API_KEY",
+        secret_ref="env:APIVE_ENRICHMENT_API_KEY",
         config_source="settings",
     )
     await db.put_model_binding("generation", "active", binding_record(binding))
@@ -490,7 +490,7 @@ def test_the_digest_changes_with_the_key_the_binding_refers_to() -> None:
 
     saved = build_binding(**settings, secret_ref="secret:one")
     replaced = build_binding(**settings, secret_ref="secret:two")
-    from_environment = build_binding(**settings, secret_ref="env:MEMFORGE_ENRICHMENT_API_KEY")
+    from_environment = build_binding(**settings, secret_ref="env:APIVE_ENRICHMENT_API_KEY")
 
     assert len({saved.digest, replaced.digest, from_environment.digest}) == 3
 
@@ -736,14 +736,14 @@ async def _database_with_llm_config(path: Path, row: dict[str, str | None] | Non
 @pytest.fixture
 def default_environment(monkeypatch, tmp_path) -> None:
     """An installation whose model variables are unset and that has no configuration file."""
-    monkeypatch.setenv("MEMFORGE_BASE_DIR", str(tmp_path / "mem"))
+    monkeypatch.setenv("APIVE_BASE_DIR", str(tmp_path / "mem"))
     for name in (
-        "MEMFORGE_ENRICHMENT_MODEL",
-        "MEMFORGE_ENRICHMENT_BASE_URL",
-        "MEMFORGE_ENRICHMENT_API_KEY",
-        "MEMFORGE_EMBEDDING_MODEL",
-        "MEMFORGE_EMBEDDING_BASE_URL",
-        "MEMFORGE_EMBEDDING_API_KEY",
+        "APIVE_ENRICHMENT_MODEL",
+        "APIVE_ENRICHMENT_BASE_URL",
+        "APIVE_ENRICHMENT_API_KEY",
+        "APIVE_EMBEDDING_MODEL",
+        "APIVE_EMBEDDING_BASE_URL",
+        "APIVE_EMBEDDING_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -851,8 +851,8 @@ async def test_a_database_without_a_stored_row_translates_to_no_bindings(tmp_pat
 
 
 async def test_a_stored_column_left_empty_takes_its_environment_value(tmp_path, default_environment, monkeypatch) -> None:
-    monkeypatch.setenv("MEMFORGE_ENRICHMENT_API_KEY", GENERATION_KEY)
-    monkeypatch.setenv("MEMFORGE_EMBEDDING_BASE_URL", "https://embed.environment.example.test/v1")
+    monkeypatch.setenv("APIVE_ENRICHMENT_API_KEY", GENERATION_KEY)
+    monkeypatch.setenv("APIVE_EMBEDDING_BASE_URL", "https://embed.environment.example.test/v1")
     path = tmp_path / "earlier.db"
     await _database_with_llm_config(
         path,
@@ -870,7 +870,7 @@ async def test_a_stored_column_left_empty_takes_its_environment_value(tmp_path, 
 
     assert generation.route == "anthropic/claude-opus-4"
     assert generation.endpoint == "https://api.anthropic.com"
-    assert generation.secret_ref == "env:MEMFORGE_ENRICHMENT_API_KEY"
+    assert generation.secret_ref == "env:APIVE_ENRICHMENT_API_KEY"
     assert generation_key == GENERATION_KEY
     assert embedding.route == "openai/text-embedding-3-small"
     assert embedding.endpoint == "https://embed.environment.example.test/v1"
@@ -935,7 +935,7 @@ async def test_a_stored_model_without_any_key_stays_the_model_and_waits_for_the_
     assert (generation.route, generation.endpoint, generation.secret_ref) == (
         "anthropic/claude-opus-ui",
         "http://proxy.internal:4000/anthropic",
-        "env:MEMFORGE_ENRICHMENT_API_KEY",
+        "env:APIVE_ENRICHMENT_API_KEY",
     )
     assert without_key.generation is None
     assert (with_key.generation.route, with_key.generation.api_base, with_key.generation.api_key) == (
@@ -980,7 +980,7 @@ async def test_stored_settings_no_binding_accepts_are_dropped_with_a_warning(
     )
     config = AppConfig(base_dir=tmp_path / "mem")
 
-    with caplog.at_level("WARNING", logger="memforge.llm.bindings"):
+    with caplog.at_level("WARNING", logger="apive.llm.bindings"):
         database = await _opened_and_translated(path, config)
     try:
         generation = await database.get_model_binding("generation", "active")
@@ -1007,14 +1007,14 @@ async def test_a_key_that_cannot_be_encrypted_stops_the_translation_and_keeps_th
     )
     config = AppConfig(base_dir=tmp_path / "mem")
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", "not-a-usable-secret-key")
+    monkeypatch.setenv("APIVE_SECRET_KEY", "not-a-usable-secret-key")
     database = Database(str(path))
     await database.connect()
     try:
         with pytest.raises(ModelConfigError) as refused:
             await database.translate_llm_config(config.llm)
         kept = _tables(path)
-        monkeypatch.setenv("MEMFORGE_SECRET_KEY", SECRET_KEY)
+        monkeypatch.setenv("APIVE_SECRET_KEY", SECRET_KEY)
         translated = await database.translate_llm_config(config.llm)
         models = await resolve_models(database, config)
     finally:
@@ -1072,7 +1072,7 @@ async def test_translation_by_another_process_leaves_nothing_to_translate(tmp_pa
 async def test_plaintext_keys_leave_the_write_ahead_log_once_no_other_connection_reads(
     tmp_path, default_environment, caplog, monkeypatch
 ) -> None:
-    monkeypatch.setattr("memforge.storage.database._BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr("apive.storage.database._BUSY_TIMEOUT_MS", 50)
     path = tmp_path / "earlier.db"
     await _database_with_llm_config(
         path,
@@ -1083,7 +1083,7 @@ async def test_plaintext_keys_leave_the_write_ahead_log_once_no_other_connection
     reader.execute("BEGIN")
     reader.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()
 
-    with caplog.at_level("WARNING", logger="memforge.storage.database"):
+    with caplog.at_level("WARNING", logger="apive.storage.database"):
         database = await _opened_and_translated(path, config)
     try:
         held = GENERATION_KEY.encode() in _database_bytes(path)
@@ -1105,7 +1105,7 @@ async def test_plaintext_keys_leave_the_write_ahead_log_once_no_other_connection
 async def test_closing_the_database_erases_plaintext_keys_a_reader_held_back(
     tmp_path, default_environment, monkeypatch
 ) -> None:
-    monkeypatch.setattr("memforge.storage.database._BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr("apive.storage.database._BUSY_TIMEOUT_MS", 50)
     path = tmp_path / "earlier.db"
     await _database_with_llm_config(
         path,

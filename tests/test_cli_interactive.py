@@ -1,4 +1,4 @@
-"""Tests for the bare `memforge` interactive dispatch and surrounding contract."""
+"""Tests for the bare `apive` interactive dispatch and surrounding contract."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from pathlib import Path
 
 from click.testing import CliRunner
 
-import memforge.main as main
-from memforge.main import cli
+import apive.main as main
+from apive.main import cli
 
 
-def test_bare_memforge_dispatches_to_interactive(monkeypatch):
-    """Running `memforge` with no subcommand calls the Clack dispatcher."""
+def test_bare_apive_dispatches_to_interactive(monkeypatch):
+    """Running `apive` with no subcommand calls the Clack dispatcher."""
     calls: list[tuple] = []
 
     def fake_dispatch() -> int:
@@ -28,7 +28,7 @@ def test_bare_memforge_dispatches_to_interactive(monkeypatch):
     assert calls == [("dispatch",)]
 
 
-def test_bare_memforge_propagates_dispatch_exit_code(monkeypatch):
+def test_bare_apive_propagates_dispatch_exit_code(monkeypatch):
     monkeypatch.setattr(main, "_dispatch_interactive", lambda: 7)
 
     result = CliRunner().invoke(cli, [])
@@ -44,7 +44,7 @@ def test_dispatch_interactive_falls_back_to_help_when_disabled(monkeypatch):
     result = runner.invoke(cli, [])
 
     assert result.exit_code == 0
-    assert "MemForge" in result.output
+    assert "Apive" in result.output
 
 
 def test_scriptable_subcommands_remain_unaffected(monkeypatch):
@@ -59,7 +59,7 @@ def test_scriptable_subcommands_remain_unaffected(monkeypatch):
 
 
 def test_old_auth_jira_command_is_removed():
-    """`memforge auth jira` must not exist; the canonical path is `adapter auth jira`."""
+    """`apive auth jira` must not exist; the canonical path is `adapter auth jira`."""
     result = CliRunner().invoke(cli, ["auth", "jira", "--help"])
     assert result.exit_code != 0
 
@@ -100,7 +100,7 @@ def test_interactive_cache_key_uses_public_distribution_name(monkeypatch, tmp_pa
 
     cache_key = main._interactive_cache_key(resource_dir)
 
-    assert requested == ["memforge-ai"]
+    assert requested == ["apive"]
     assert cache_key.startswith("1.2.3-")
 
 

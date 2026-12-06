@@ -9,18 +9,18 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import Memory, MemorySource, content_hash
-from memforge.pipeline.stored_document import (
+from apive.config import AppConfig
+from apive.models import Memory, MemorySource, content_hash
+from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
     load_stored_source_document,
 )
-from memforge.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from memforge.source_activity import SourceActivityKind
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
-from memforge.storage.source_cleanup import SourceArtifactCleanupService
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.source_activity import SourceActivityKind
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
+from apive.storage.source_cleanup import SourceArtifactCleanupService
 from tests.test_stored_input_currency import SPRINT_HISTORY, JiraProvider, authored, doc_id
 from tests.test_sync_bookkeeping import (
     FailingMemoryExtractor,
@@ -141,7 +141,7 @@ async def workspace(tmp_path):
 def stored_input_only(monkeypatch):
     """Jira cannot be asked for one Document here, so a reprocess reads only the stored input."""
 
-    from memforge.genes.jira_gene import JiraGene
+    from apive.genes.jira_gene import JiraGene
 
     monkeypatch.setattr(JiraGene, "rediscovers_documents", classmethod(lambda cls, config: False))
 
@@ -265,7 +265,7 @@ async def test_content_links_read_the_input_of_the_supporting_sources_unit(works
     config.server.jwt_secret = "test-secret"
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(
         db=workspace.db, config=config, document_store=workspace.store, principal_resolver=lambda request: "dev",
@@ -480,7 +480,7 @@ async def test_a_document_link_falls_back_to_the_next_copy_when_the_newest_is_mi
     config.server.jwt_secret = "test-secret"
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(db=workspace.db, config=config, document_store=workspace.store)
     with TestClient(app) as client:
@@ -542,8 +542,8 @@ async def test_a_busy_source_does_not_hold_up_other_sources_cleanup(workspace):
 
 @pytest.mark.asyncio
 async def test_the_scheduler_cleans_up_released_objects(workspace, tmp_path):
-    from memforge.runtime import SyncService
-    from memforge.scheduler import ARTIFACT_CLEANUP_JOB_ID, SyncScheduler
+    from apive.runtime import SyncService
+    from apive.scheduler import ARTIFACT_CLEANUP_JOB_ID, SyncScheduler
 
     await workspace.add_source(TEAM)
     released = workspace.store.store_raw(

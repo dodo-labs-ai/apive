@@ -13,7 +13,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from memforge.storage.database import Database
+from apive.storage.database import Database
 
 DEVICE_ACQUISITION = 134
 NEW_JOB_COLUMNS = ("device_id", "lease_device_id", "leased_at", "acquisition_contract", "uncounted_attempt_count")

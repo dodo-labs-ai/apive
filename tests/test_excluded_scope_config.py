@@ -8,14 +8,14 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from memforge import runtime
-from memforge.config import AppConfig
-from memforge.genes.base import SourceConfigurationError
-from memforge.genes.confluence_gene import ConfluenceGene
-from memforge.genes.jira_gene import JiraGene, JiraQueryRejected
-from memforge.models import SyncState
-from memforge.source_projection_config import canonical_projection_scope, excluded_scope_config
-from memforge.storage.database import Database
+from apive import runtime
+from apive.config import AppConfig
+from apive.genes.base import SourceConfigurationError
+from apive.genes.confluence_gene import ConfluenceGene
+from apive.genes.jira_gene import JiraGene, JiraQueryRejected
+from apive.models import SyncState
+from apive.source_projection_config import canonical_projection_scope, excluded_scope_config
+from apive.storage.database import Database
 
 
 @pytest.mark.parametrize(

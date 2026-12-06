@@ -5,10 +5,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import Entity, EntityAlias, Memory, content_hash
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.adapters.protocols import ActiveMemorySupportState
+from apive.config import AppConfig
+from apive.models import Entity, EntityAlias, Memory, content_hash
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.adapters.protocols import ActiveMemorySupportState
 
 
 def _config(tmp_path: Path) -> AppConfig:
@@ -143,7 +143,7 @@ class AdapterOnlyEntityDb:
 
 
 def test_entity_admin_routes_use_adapter_methods_without_sqlite_db(tmp_path: Path) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     database = AdapterOnlyEntityDb()
     app = create_admin_app(db=database, config=_config(tmp_path))

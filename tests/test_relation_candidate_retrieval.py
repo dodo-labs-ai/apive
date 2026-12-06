@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from memforge.memory.evidence import (
+from apive.memory.evidence import (
     CandidateBucket,
     CandidateMemory,
     build_candidate_universe,
 )
-from memforge.memory.relation_candidate_retrieval import (
+from apive.memory.relation_candidate_retrieval import (
     Nomination,
     RelationCandidateSelection,
     RelationCandidateRetriever,
@@ -18,8 +18,8 @@ from memforge.memory.relation_candidate_retrieval import (
     StaleCandidateSelectionError,
     nominate_candidates,
 )
-from memforge.retrieval.rank_fusion import RankedChannelItem
-from memforge.storage.adapters.protocols import (
+from apive.retrieval.rank_fusion import RankedChannelItem
+from apive.storage.adapters.protocols import (
     ActiveMemorySupportState,
 )
 

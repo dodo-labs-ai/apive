@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the publishable MemForge Python distributions without installing them."""
+"""Verify the publishable Apive Python distributions without installing them."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import tomllib
 import zipfile
 
 
-EXPECTED_DISTRIBUTION_NAME = "memforge-ai"
-EXPECTED_ARTIFACT_STEM = "memforge_ai"
-EXPECTED_CONSOLE_SCRIPT = "memforge = memforge.main:cli"
-RELEASE_TAG_PREFIX = "memforge-ai-v"
+EXPECTED_DISTRIBUTION_NAME = "apive"
+EXPECTED_ARTIFACT_STEM = "apive"
+EXPECTED_CONSOLE_SCRIPT = "apive = apive.main:cli"
+RELEASE_TAG_PREFIX = "apive-v"
 
 
 def _project_metadata(project_root: Path) -> tuple[str, str]:
@@ -51,11 +51,11 @@ def _verify_wheel(wheel: Path, *, version: str) -> None:
             raise SystemExit(f"unexpected wheel metadata: Name={name!r} Version={artifact_version!r}")
         entry_points = archive.read(entry_points_path).decode("utf-8")
         if EXPECTED_CONSOLE_SCRIPT not in entry_points:
-            raise SystemExit("wheel does not expose the memforge console script")
+            raise SystemExit("wheel does not expose the apive console script")
         required_members = {
-            "memforge/__init__.py",
-            "memforge/main.py",
-            "memforge/interactive_cli/index.mjs",
+            "apive/__init__.py",
+            "apive/main.py",
+            "apive/interactive_cli/index.mjs",
         }
         missing = sorted(required_members.difference(names))
         if missing:

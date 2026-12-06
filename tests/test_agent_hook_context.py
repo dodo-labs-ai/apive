@@ -6,9 +6,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import Memory, SyncState, content_hash
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.models import Memory, SyncState, content_hash
+from apive.storage.database import Database
 from tests.embedding_fixture import fixed_vector_transport
 
 
@@ -25,7 +25,7 @@ def _memory(
     mem_id: str,
     content: str,
     *,
-    project_key: str | None = "mem-forge",
+    project_key: str | None = "apive",
 ) -> Memory:
     now = datetime.now(timezone.utc)
     return Memory(
@@ -41,7 +41,7 @@ def _memory(
 
 
 def test_hook_context_skips_trivial_prompt(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "hooks.db"))
@@ -58,8 +58,8 @@ def test_hook_context_skips_trivial_prompt(tmp_path):
                 json={
                     "client": "codex",
                     "hook": "UserPromptSubmit",
-                    "workspace": "/workspace/mem-forge",
-                    "repo": "mem-forge",
+                    "workspace": "/workspace/apive",
+                    "repo": "apive",
                     "branch": "codex/agent-hook-integration",
                     "prompt": "format this sentence",
                 },
@@ -75,7 +75,7 @@ def test_hook_context_skips_trivial_prompt(tmp_path):
 
 
 def test_hook_context_injects_relevant_memories_for_project_prompt(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     # The hook searches through the search engine, which always embeds the
     # query. A fixed vector keeps the vector channel quiet so BM25 surfaces the
@@ -90,7 +90,7 @@ def test_hook_context_injects_relevant_memories_for_project_prompt(tmp_path, mon
         await database.insert_memory(
             _memory(
                 "mem-hook-1",
-                "In the mem-forge project, MemForge lifecycle cleanup must route through MemoryStore so SQLite, FTS, and Chroma stay consistent.",
+                "In the apive project, Apive lifecycle cleanup must route through MemoryStore so SQLite, FTS, and Chroma stay consistent.",
             )
         )
 
@@ -103,10 +103,10 @@ def test_hook_context_injects_relevant_memories_for_project_prompt(tmp_path, mon
                 json={
                     "client": "claude-code",
                     "hook": "UserPromptSubmit",
-                    "workspace": "/workspace/mem-forge",
-                    "repo": "mem-forge",
+                    "workspace": "/workspace/apive",
+                    "repo": "apive",
                     "branch": "codex/agent-hook-integration",
-                    "prompt": "Before changing MemForge lifecycle cleanup, what should route through MemoryStore?",
+                    "prompt": "Before changing Apive lifecycle cleanup, what should route through MemoryStore?",
                     "max_memories": 3,
                 },
             )
@@ -114,7 +114,7 @@ def test_hook_context_injects_relevant_memories_for_project_prompt(tmp_path, mon
         assert response.status_code == 200
         body = response.json()
         assert body["should_inject"] is True
-        assert "MemForge Memory Context" in body["context_markdown"]
+        assert "Apive Memory Context" in body["context_markdown"]
         assert body["memories"][0]["id"] == "mem-hook-1"
         assert "MemoryStore" in body["context_markdown"]
     finally:
@@ -122,7 +122,7 @@ def test_hook_context_injects_relevant_memories_for_project_prompt(tmp_path, mon
 
 
 def test_hook_context_recent_changes_use_access_predicate(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     monkeypatch.setattr("litellm.aembedding", fixed_vector_transport([0.0] * 8))
 
@@ -141,8 +141,8 @@ def test_hook_context_recent_changes_use_access_predicate(tmp_path, monkeypatch)
         await database.insert_memory(
             _memory(
                 "mem-hook-2",
-                "MemForge hook context surfaces recent changes from any project.",
-                project_key="mem-forge",
+                "Apive hook context surfaces recent changes from any project.",
+                project_key="apive",
             )
         )
 
@@ -155,8 +155,8 @@ def test_hook_context_recent_changes_use_access_predicate(tmp_path, monkeypatch)
                 json={
                     "client": "codex",
                     "hook": "SessionStart",
-                    "workspace": "/workspace/mem-forge",
-                    "repo": "mem-forge",
+                    "workspace": "/workspace/apive",
+                    "repo": "apive",
                     "branch": "codex/agent-hook-integration",
                     "max_memories": 1,
                 },
@@ -175,7 +175,7 @@ def test_hook_context_recent_changes_use_access_predicate(tmp_path, monkeypatch)
 
 
 def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "hooks.db"))
@@ -204,8 +204,8 @@ def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
                 json={
                     "client": "codex",
                     "hook": "UserPromptSubmit",
-                    "workspace": "/workspace/mem-forge",
-                    "repo": "mem-forge",
+                    "workspace": "/workspace/apive",
+                    "repo": "apive",
                     "prompt": "format this sentence",
                 },
             )
@@ -225,9 +225,9 @@ def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
 
 
 async def test_hook_context_caps_the_memories_that_passage_items_hold(tmp_path):
-    from memforge.agent_hooks import AgentHookContextRequest, build_agent_hook_context
-    from memforge.models import SearchResult
-    from memforge.retrieval.hits import MemoryHit, PassageCard, PassageHit
+    from apive.agent_hooks import AgentHookContextRequest, build_agent_hook_context
+    from apive.models import SearchResult
+    from apive.retrieval.hits import MemoryHit, PassageCard, PassageHit
 
     def memory(memory_id: str) -> SearchResult:
         return SearchResult(memory_id=memory_id, memory_type="fact", summary=f"Fact {memory_id}.", relevance_score=1.0)
@@ -250,7 +250,7 @@ async def test_hook_context_caps_the_memories_that_passage_items_hold(tmp_path):
         context = await build_agent_hook_context(
             database,
             AgentHookContextRequest(
-                client="codex", hook="SessionStart", workspace="/workspace/mem-forge", repo="mem-forge",
+                client="codex", hook="SessionStart", workspace="/workspace/apive", repo="apive",
                 prompt="payroll approvals", max_memories=2, include_recent_changes=False,
             ),
             principal_user_id="alice",

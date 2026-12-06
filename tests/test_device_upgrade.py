@@ -1,4 +1,4 @@
-"""``memforge upgrade``: install exactly the server's MemForge version the way it was installed (ADR 0058)."""
+"""``apive upgrade``: install exactly the server's Apive version the way it was installed (ADR 0058)."""
 
 from __future__ import annotations
 
@@ -8,35 +8,35 @@ import subprocess
 import pytest
 from click.testing import CliRunner
 
-import memforge.main as main
-from memforge.local_agent import device_identity
-from memforge.local_agent.upgrade import InstallMethod, UnknownInstallMethod, install_method
-from memforge.release import installed_version
+import apive.main as main
+from apive.local_agent import device_identity
+from apive.local_agent.upgrade import InstallMethod, UnknownInstallMethod, install_method
+from apive.release import installed_version
 from tests.test_daemon_service import FakeServiceManager
 
 SERVER_VERSION = "9.9.9b1"
 
 
 def _pipx_installation(root):
-    venv = root / "pipx" / "venvs" / "memforge-ai"
+    venv = root / "pipx" / "venvs" / "apive"
     (venv / "bin").mkdir(parents=True)
     (venv / "pipx_metadata.json").write_text("{}", encoding="utf-8")
-    (venv / "bin" / "memforge").write_text("#!/bin/sh\n", encoding="utf-8")
+    (venv / "bin" / "apive").write_text("#!/bin/sh\n", encoding="utf-8")
     (root / "bin").mkdir()
-    (root / "bin" / "memforge").symlink_to(venv / "bin" / "memforge")
-    return root / "bin" / "memforge"
+    (root / "bin" / "apive").symlink_to(venv / "bin" / "apive")
+    return root / "bin" / "apive"
 
 
 def test_the_install_method_is_read_from_where_the_executable_lives(tmp_path) -> None:
     executable = _pipx_installation(tmp_path)
-    checkout = tmp_path / "checkout" / ".venv" / "bin" / "memforge"
+    checkout = tmp_path / "checkout" / ".venv" / "bin" / "apive"
     checkout.parent.mkdir(parents=True)
     checkout.write_text("#!/bin/sh\n", encoding="utf-8")
 
     method = install_method(executable)
 
-    assert method == InstallMethod(name="pipx", package="memforge-ai")
-    assert method.install_command(SERVER_VERSION) == ["pipx", "install", "--force", f"memforge-ai=={SERVER_VERSION}"]
+    assert method == InstallMethod(name="pipx", package="apive")
+    assert method.install_command(SERVER_VERSION) == ["pipx", "install", "--force", f"apive=={SERVER_VERSION}"]
     with pytest.raises(UnknownInstallMethod):
         install_method(checkout)
 
@@ -94,7 +94,7 @@ def upgrade(monkeypatch, tmp_path):
     )
 
     def run():
-        return CliRunner().invoke(main.cli, ["upgrade"], env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")})
+        return CliRunner().invoke(main.cli, ["upgrade"], env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")})
 
     return run, manager, installs
 
@@ -111,7 +111,7 @@ def test_upgrade_installs_the_servers_version_and_restarts_the_daemon_through_it
         "upgraded": True,
         "install_method": "pipx",
     }
-    assert installs == [["pipx", "install", "--force", f"memforge-ai=={SERVER_VERSION}"]]
+    assert installs == [["pipx", "install", "--force", f"apive=={SERVER_VERSION}"]]
     assert manager.installs[0]["api_url"] == "https://stored.example"
     assert manager.replacements[0].committed is True
 
@@ -139,11 +139,11 @@ def test_upgrade_restores_the_service_when_the_daemon_does_not_report_the_new_ve
     result = run()
 
     assert result.exit_code == 1
-    assert f"did not report MemForge {SERVER_VERSION}" in result.output
-    assert f"MemForge {installed_version()} was installed again" in result.output
+    assert f"did not report Apive {SERVER_VERSION}" in result.output
+    assert f"Apive {installed_version()} was installed again" in result.output
     assert installs == [
-        ["pipx", "install", "--force", f"memforge-ai=={SERVER_VERSION}"],
-        ["pipx", "install", "--force", f"memforge-ai=={installed_version()}"],
+        ["pipx", "install", "--force", f"apive=={SERVER_VERSION}"],
+        ["pipx", "install", "--force", f"apive=={installed_version()}"],
     ]
     assert manager.replacements[0].rolled_back is True
 
@@ -168,12 +168,12 @@ def test_upgrade_names_the_installed_version_when_the_previous_one_cannot_be_ins
     result = run()
 
     assert result.exit_code == 1
-    assert f"MemForge {SERVER_VERSION} stays installed" in result.output
+    assert f"Apive {SERVER_VERSION} stays installed" in result.output
     assert manager.replacements[0].rolled_back is True
 
 
 def test_upgrade_names_the_installed_version_when_the_service_cannot_be_restored(upgrade, monkeypatch) -> None:
-    from memforge.local_agent.service import DaemonServiceError
+    from apive.local_agent.service import DaemonServiceError
 
     run, manager, installs = upgrade
     _Server.reported_version = "0.0.1"
@@ -198,5 +198,5 @@ def test_upgrade_names_the_installed_version_when_the_service_cannot_be_restored
     result = run()
 
     assert result.exit_code == 1
-    assert f"MemForge {installed_version()} was installed again" in result.output
+    assert f"Apive {installed_version()} was installed again" in result.output
     assert "its service could not be restored: launchctl bootstrap failed" in result.output

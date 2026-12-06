@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.auth.jira_auth import JiraAuthSessionMissingError
+from apive.auth.jira_auth import JiraAuthSessionMissingError
 
 
 class FakeBrowserSession:
@@ -20,8 +20,8 @@ class FakeBrowserSession:
 
 
 async def test_capture_prefers_silent_profile_before_system_browser_cookie():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     session = FakeBrowserSession([JiraBrowserCapture.captured("SESSION=silent")])
 
@@ -39,8 +39,8 @@ async def test_capture_prefers_silent_profile_before_system_browser_cookie():
 async def test_capture_runs_sync_browser_boundary_outside_the_event_loop():
     import asyncio
 
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     class LoopCheckingBrowserSession(FakeBrowserSession):
         def capture(self, **kwargs):
@@ -59,8 +59,8 @@ async def test_capture_runs_sync_browser_boundary_outside_the_event_loop():
 
 
 async def test_capture_uses_interactive_profile_only_after_silent_paths_fail():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     session = FakeBrowserSession(
         [
@@ -88,8 +88,8 @@ async def test_capture_uses_interactive_profile_only_after_silent_paths_fail():
 
 
 async def test_capture_rejects_invalid_system_cookie_before_interactive_profile():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     session = FakeBrowserSession(
         [
@@ -116,8 +116,8 @@ async def test_capture_rejects_invalid_system_cookie_before_interactive_profile(
 
 
 async def test_capture_and_prevalidate_returns_cookie_and_principal():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     session = FakeBrowserSession([JiraBrowserCapture.interaction_required()])
     result = await jira_capture.capture_and_prevalidate(
@@ -134,8 +134,8 @@ async def test_capture_and_prevalidate_returns_cookie_and_principal():
 
 
 async def test_capture_and_prevalidate_awaits_async_validator_principal():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     async def async_validator(origin, cookie, tls_config=None):
         return {"accountId": "user-2", "displayName": "Bo"}
@@ -152,8 +152,8 @@ async def test_capture_and_prevalidate_awaits_async_validator_principal():
 
 
 async def test_capture_keeps_valid_system_session_when_profile_store_fails():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     class StoreFailingBrowserSession(FakeBrowserSession):
         def store(self, **kwargs):
@@ -170,8 +170,8 @@ async def test_capture_keeps_valid_system_session_when_profile_store_fails():
 
 
 async def test_capture_and_prevalidate_raises_when_session_dead():
-    from memforge.auth import jira_capture
-    from memforge.auth.jira_browser_session import JiraBrowserCapture
+    from apive.auth import jira_capture
+    from apive.auth.jira_browser_session import JiraBrowserCapture
 
     async def dead_validator(origin, cookie, tls_config=None):
         raise JiraAuthSessionMissingError("not accepted")

@@ -11,59 +11,59 @@ from typing import Callable, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CANONICAL = ROOT / "src" / "memforge" / "plugin_mcp_proxy.py"
+CANONICAL = ROOT / "src" / "apive" / "plugin_mcp_proxy.py"
 GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_mcp.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_mcp.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_mcp.py",
 )
-HOOK_CANONICAL = ROOT / "src" / "memforge" / "hook_adapter.py"
+HOOK_CANONICAL = ROOT / "src" / "apive" / "hook_adapter.py"
 HOOK_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_hook_adapter.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_hook_adapter.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_hook_adapter.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_hook_adapter.py",
 )
-REPO_IDENTITY_CANONICAL = ROOT / "src" / "memforge" / "repo_identity.py"
+REPO_IDENTITY_CANONICAL = ROOT / "src" / "apive" / "repo_identity.py"
 REPO_IDENTITY_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_repo_identity.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_repo_identity.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repo_identity.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repo_identity.py",
 )
-REPOSITORY_CONTEXT_CANONICAL = ROOT / "src" / "memforge" / "repository_context.py"
+REPOSITORY_CONTEXT_CANONICAL = ROOT / "src" / "apive" / "repository_context.py"
 REPOSITORY_CONTEXT_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_repository_context.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_repository_context.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repository_context.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repository_context.py",
 )
-API_TARGET_CANONICAL = ROOT / "src" / "memforge" / "api_target.py"
+API_TARGET_CANONICAL = ROOT / "src" / "apive" / "api_target.py"
 API_TARGET_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_api_target.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_api_target.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_api_target.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_api_target.py",
 )
-CAPABILITY_DISCOVERY_CANONICAL = ROOT / "src" / "memforge" / "capability_discovery.py"
+CAPABILITY_DISCOVERY_CANONICAL = ROOT / "src" / "apive" / "capability_discovery.py"
 CAPABILITY_DISCOVERY_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_capability_discovery.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_capability_discovery.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_capability_discovery.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_capability_discovery.py",
 )
-PLUGIN_CONFIG_CANONICAL = ROOT / "src" / "memforge" / "plugin_config.py"
+PLUGIN_CONFIG_CANONICAL = ROOT / "src" / "apive" / "plugin_config.py"
 PLUGIN_CONFIG_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_plugin_config.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_plugin_config.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_plugin_config.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_plugin_config.py",
 )
-WORKSPACE_BINDINGS_CANONICAL = ROOT / "src" / "memforge" / "workspace_bindings.py"
+WORKSPACE_BINDINGS_CANONICAL = ROOT / "src" / "apive" / "workspace_bindings.py"
 WORKSPACE_BINDINGS_GENERATED_COPIES = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "scripts" / "memforge_workspace_bindings.py",
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "scripts" / "memforge_workspace_bindings.py",
+    ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_workspace_bindings.py",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_workspace_bindings.py",
 )
 SETUP_SKILL_CANONICAL = (
-    ROOT / "integrations" / "codex" / "memforge-memory" / "skills" / "memforge-setup" / "SKILL.md"
+    ROOT / "integrations" / "codex" / "apive-memory" / "skills" / "apive-setup" / "SKILL.md"
 )
 SETUP_SKILL_GENERATED_COPIES = (
-    ROOT / "integrations" / "claude-code" / "memforge-memory" / "skills" / "memforge-setup" / "SKILL.md",
+    ROOT / "integrations" / "claude-code" / "apive-memory" / "skills" / "apive-setup" / "SKILL.md",
 )
 SETUP_HELPER_CANONICAL = (
     ROOT
     / "integrations"
     / "codex"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-setup"
+    / "apive-setup"
     / "scripts"
     / "workspace_config.py"
 )
@@ -71,9 +71,9 @@ SETUP_HELPER_GENERATED_COPIES = (
     ROOT
     / "integrations"
     / "claude-code"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-setup"
+    / "apive-setup"
     / "scripts"
     / "workspace_config.py",
 )
@@ -81,27 +81,27 @@ DAEMON_SETUP_SKILL_CANONICAL = (
     ROOT
     / "integrations"
     / "codex"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "SKILL.md"
 )
 DAEMON_SETUP_SKILL_GENERATED_COPIES = (
     ROOT
     / "integrations"
     / "claude-code"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "SKILL.md",
 )
 DAEMON_SETUP_OPENAI_CANONICAL = (
     ROOT
     / "integrations"
     / "codex"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "agents"
     / "openai.yaml"
 )
@@ -109,9 +109,9 @@ DAEMON_SETUP_OPENAI_GENERATED_COPIES = (
     ROOT
     / "integrations"
     / "claude-code"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "agents"
     / "openai.yaml",
 )
@@ -119,9 +119,9 @@ DAEMON_SETUP_OPERATIONS_CANONICAL = (
     ROOT
     / "integrations"
     / "codex"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "references"
     / "operations.md"
 )
@@ -129,28 +129,28 @@ DAEMON_SETUP_OPERATIONS_GENERATED_COPIES = (
     ROOT
     / "integrations"
     / "claude-code"
-    / "memforge-memory"
+    / "apive-memory"
     / "skills"
-    / "memforge-daemon-setup"
+    / "apive-daemon-setup"
     / "references"
     / "operations.md",
 )
 CANONICAL_PLUGIN_CONFIG_TARGET_IMPORT = b"""if __package__:
-    from .api_target import MemForgeTarget, build_target
+    from .api_target import ApiveTarget, build_target
     from .capability_discovery import discover_target
 else:  # pragma: no cover - direct file load used by packaged integrations
-    from memforge.api_target import MemForgeTarget, build_target
-    from memforge.capability_discovery import discover_target
+    from apive.api_target import ApiveTarget, build_target
+    from apive.capability_discovery import discover_target
 """
 PACKAGED_PLUGIN_CONFIG_TARGET_IMPORT = b"""if __package__:
-    from .memforge_api_target import MemForgeTarget, build_target
-    from .memforge_capability_discovery import discover_target
+    from .apive_api_target import ApiveTarget, build_target
+    from .apive_capability_discovery import discover_target
 else:  # pragma: no cover - direct file load used by packaged integrations
-    from memforge_api_target import MemForgeTarget, build_target
-    from memforge_capability_discovery import discover_target
+    from apive_api_target import ApiveTarget, build_target
+    from apive_capability_discovery import discover_target
 """
-CANONICAL_CAPABILITY_TARGET_IMPORT = b"from memforge.api_target import (\n"
-PACKAGED_CAPABILITY_TARGET_IMPORT = b"from memforge_api_target import (\n"
+CANONICAL_CAPABILITY_TARGET_IMPORT = b"from apive.api_target import (\n"
+PACKAGED_CAPABILITY_TARGET_IMPORT = b"from apive_api_target import (\n"
 
 
 def packaged_plugin_config_content(canonical_content: bytes) -> bytes:
@@ -234,7 +234,7 @@ def _display_path(path: Path) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Generate packaged plugin runtime copies from canonical MemForge sources.",
+        description="Generate packaged plugin runtime copies from canonical Apive sources.",
     )
     parser.add_argument(
         "--check",

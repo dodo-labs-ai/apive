@@ -9,23 +9,23 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.memory.audit import AuditContext, MemoryAuditLogger
-from memforge.memory.evidence import (
+from apive.config import AppConfig
+from apive.memory.audit import AuditContext, MemoryAuditLogger
+from apive.memory.evidence import (
     EvidenceContentProvenance,
     EvidenceUnit,
     MemoryUnitSupportAssertion,
     memory_unit_support_assertion_id,
 )
-from memforge.memory.lifecycle_service import (
+from apive.memory.lifecycle_service import (
     CreateMemoryResult,
     MemoryLifecycleConflict,
     MemoryLifecycleService,
 )
-from memforge.memory.review_decision import memory_review_decision_fingerprint
-from memforge.memory.review_service import ReviewService, ReviewStaleConflict
-from memforge.memory.store import MemoryStore
-from memforge.models import (
+from apive.memory.review_decision import memory_review_decision_fingerprint
+from apive.memory.review_service import ReviewService, ReviewStaleConflict
+from apive.memory.store import MemoryStore
+from apive.models import (
     ContentItem,
     DocumentRecord,
     Memory,
@@ -34,13 +34,13 @@ from memforge.models import (
     Visibility,
     content_hash,
 )
-from memforge.pipeline.source_projection_adapters import project_source_item
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.search_assembly import assemble_search_engine
-from memforge.server.source_admin_service import can_manage_source
-from memforge.storage.adapters.protocols import ActiveMemorySupportState
-from memforge.storage.database import Database
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.search_assembly import assemble_search_engine
+from apive.server.source_admin_service import can_manage_source
+from apive.storage.adapters.protocols import ActiveMemorySupportState
+from apive.storage.database import Database
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.unit_support_fixture import primary_reference, record_unit_support
 from tests.embedding_fixture import unconfigured_embedding
 from tests.vector_index_fixture import use_collection_as_index
@@ -101,7 +101,7 @@ def _authority(actor_user_id: str, workspace_role: str) -> _TestCorrectionAuthor
 
 
 def _api_config(tmp_path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return config
 
@@ -289,7 +289,7 @@ async def test_create_memory_writes_private_user_memory_with_provenance(db: Data
         memory_type="fact",
         owner_user_id="riley@example.com",
         client="codex",
-        repo_identifier="github.com/dodo-labs-ai/mem-forge",
+        repo_identifier="github.com/dodo-labs-ai/apive",
     )
 
     stored = await db.get_memory(result.memory_id)
@@ -300,7 +300,7 @@ async def test_create_memory_writes_private_user_memory_with_provenance(db: Data
     assert stored.visibility == Visibility.PRIVATE.value
     assert stored.owner_user_id == "riley@example.com"
     assert stored.project_key == "UNSORTED"
-    assert stored.repo_identifier == "github.com/dodo-labs-ai/mem-forge"
+    assert stored.repo_identifier == "github.com/dodo-labs-ai/apive"
     assert [(source.doc_id, source.source_type) for source in sources] == [
         (f"user-memory-{result.memory_id}", "user_memory")
     ]
@@ -779,7 +779,7 @@ async def test_maintenance_closure_route_reports_an_unsupported_private_memory_i
     db: Database,
     tmp_path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     old = _private_memory("m-unsupported-private", "An unsupported private note.", owner_user_id="owner@example.test")
     await db.insert_memory(old)
@@ -828,7 +828,7 @@ async def test_workspace_member_cannot_use_maintenance_closure_route(
     db: Database,
     tmp_path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     old = _private_memory("m-member-route", "A private note.", owner_user_id="owner@example.test")
     await db.insert_memory(old)
@@ -864,7 +864,7 @@ async def test_workspace_admin_without_explicit_operator_grant_cannot_close_memo
     db: Database,
     tmp_path,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     old = _private_memory("m-ungranted-admin-route", "A private note.", owner_user_id="owner@example.test")
     await db.insert_memory(old)
@@ -899,12 +899,12 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
     tmp_path,
     monkeypatch,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     async def fake_embed(self, _text: str) -> list[float]:
         return [0.1, 0.2, 0.3]
 
-    monkeypatch.setattr("memforge.memory.store.MemoryStore._embed", fake_embed)
+    monkeypatch.setattr("apive.memory.store.MemoryStore._embed", fake_embed)
 
     class RoundTripRuntimeProvider:
         def build_adapters(self, database, config, *, audit_logger=None):
@@ -986,7 +986,7 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
     document = evidence["document"]
     assert document["doc_id"] == f"user-memory-{payload['memory_id']}"
     assert document["title"] == f"User memory {payload['memory_id']}"
-    assert document["source_url"] == f"memforge://user-memory/user-memory-{payload['memory_id']}"
+    assert document["source_url"] == f"apive://user-memory/user-memory-{payload['memory_id']}"
     assert document["content_url"] is None
     assert document["pdf_url"] is None
     [item] = evidence["items"]
@@ -1017,12 +1017,12 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
 
 @pytest.mark.asyncio
 async def test_create_memory_route_requires_provenance(db: Database, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     async def fake_embed(self, _text: str) -> list[float]:
         return [0.1, 0.2, 0.3]
 
-    monkeypatch.setattr("memforge.memory.store.MemoryStore._embed", fake_embed)
+    monkeypatch.setattr("apive.memory.store.MemoryStore._embed", fake_embed)
 
     app = create_admin_app(
         db=db,
@@ -1046,12 +1046,12 @@ async def test_create_memory_route_requires_provenance(db: Database, tmp_path, m
 
 @pytest.mark.asyncio
 async def test_create_memory_route_rejects_legacy_reason_field(db: Database, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     async def fake_embed(self, _text: str) -> list[float]:
         return [0.1, 0.2, 0.3]
 
-    monkeypatch.setattr("memforge.memory.store.MemoryStore._embed", fake_embed)
+    monkeypatch.setattr("apive.memory.store.MemoryStore._embed", fake_embed)
 
     app = create_admin_app(
         db=db,
@@ -1078,7 +1078,7 @@ async def test_create_memory_route_rejects_legacy_reason_field(db: Database, tmp
 
 @pytest.mark.asyncio
 async def test_retire_memory_route_returns_conflict_for_stale_content_hash(db: Database, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     memory = _memory("mem-retire-route", "Route guarded fact")
     await db.insert_memory(memory)
@@ -1099,7 +1099,7 @@ async def test_retire_memory_route_returns_conflict_for_stale_content_hash(db: D
 
 @pytest.mark.asyncio
 async def test_retire_memory_route_audits_request_principal(db: Database, tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     memory = _memory("mem-retire-route-audit", "Route audited fact")
     await db.insert_memory(memory)
@@ -1137,7 +1137,7 @@ def _private_memory(mem_id: str, content: str, *, owner_user_id: str) -> Memory:
 
 
 def _member_app(db: Database, tmp_path, *, user_id: str, workspace_role: str = "member"):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     return create_admin_app(
         db=db,
@@ -1297,12 +1297,12 @@ async def test_purge_memory_route_removes_retired_workspace_memory_and_audits_ac
 
 @pytest.mark.asyncio
 async def test_propose_memory_correction_route_audits_request_principal(db: Database, tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     async def fake_embed(self, _text: str) -> list[float]:
         return [0.1, 0.2, 0.3]
 
-    monkeypatch.setattr("memforge.memory.store.MemoryStore._embed", fake_embed)
+    monkeypatch.setattr("apive.memory.store.MemoryStore._embed", fake_embed)
 
     memory = _memory("mem-replace-route-audit", "Route replacement audited fact")
     await db.insert_memory(memory)
@@ -1351,12 +1351,12 @@ async def test_propose_memory_correction_route_creates_review_for_workspace_memb
     tmp_path,
     monkeypatch,
 ):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     async def fake_embed(self, _text: str) -> list[float]:
         return [0.1, 0.2, 0.3]
 
-    monkeypatch.setattr("memforge.memory.store.MemoryStore._embed", fake_embed)
+    monkeypatch.setattr("apive.memory.store.MemoryStore._embed", fake_embed)
     use_collection_as_index(monkeypatch, RecordingCollection())
     old = await _source_backed_memory(db, suffix="route-review", source_owner="source-owner")
     app = create_admin_app(

@@ -8,11 +8,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from memforge.config import AppConfig
-from memforge.runtime import DefaultRuntimeProvider
-from memforge.source_structure.source_passages import passage_id
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.runtime import DefaultRuntimeProvider
+from apive.source_structure.source_passages import passage_id
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
 from tests.source_passage_fixture import page_projection
 
 MONTHLY, APPROVERS = passage_id("rev-1", 0), passage_id("rev-1", 1)
@@ -43,9 +43,9 @@ class NoPassagesRuntime:
 
 
 async def _get(db: Database, tmp_path: Path, url: str, runtime_provider=None) -> httpx.Response:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(db=db, config=config, runtime_provider=runtime_provider or DefaultRuntimeProvider())
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:

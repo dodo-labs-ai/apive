@@ -67,7 +67,7 @@ function updateLocalSyncAttention(source: Source): SourceAttention {
     return {
       reason: "update_local_sync",
       title: "Update local sync",
-      detail: "MemForge on your computer needs an update to sync this source.",
+      detail: "Apive on your computer needs an update to sync this source.",
       action: "update_device",
       actionLabel: "Update",
     };
@@ -75,7 +75,7 @@ function updateLocalSyncAttention(source: Source): SourceAttention {
   return {
     reason: "update_local_sync",
     title: `Waiting for ${source.ownership.execution_owner_user_id} to update local sync`,
-    detail: "This source syncs again once MemForge on their computer is updated.",
+    detail: "This source syncs again once Apive on their computer is updated.",
     action: null,
     actionLabel: null,
   };

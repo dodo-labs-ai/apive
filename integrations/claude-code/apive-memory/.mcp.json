@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "apive": {
+      "command": "sh",
+      "args": [
+        "-lc",
+        "root=$CLAUDE_PLUGIN_ROOT; if [ -z \"$root\" ]; then root=$PLUGIN_ROOT; fi; if [ -z \"$root\" ]; then root=.; fi; cd \"$root\" && exec python3 scripts/apive_mcp.py"
+      ],
+      "env": {
+        "APIVE_MCP_CLIENT": "claude-code"
+      }
+    }
+  }
+}

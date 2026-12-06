@@ -7,7 +7,7 @@ import json
 import aiosqlite
 import pytest
 
-from memforge.storage.database import Database, MIGRATIONS, SCHEMA
+from apive.storage.database import Database, MIGRATIONS, SCHEMA
 from tests.legacy_capture_tables import CAPTURE_TABLES_SCHEMA
 
 

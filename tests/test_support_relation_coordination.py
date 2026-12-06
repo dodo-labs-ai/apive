@@ -7,9 +7,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.llm.structured import CandidateAdmissionResponse, ClaimRevisionWireResponse, StructuredLlmError, SupportAssessmentWireResponse
-from memforge.models import RawMemory
-from memforge.storage.database import Database
+from apive.llm.structured import CandidateAdmissionResponse, ClaimRevisionWireResponse, StructuredLlmError, SupportAssessmentWireResponse
+from apive.models import RawMemory
+from apive.storage.database import Database
 from tests.coordination_fixture import (
     AUDIT,
     DOC_ID,
@@ -202,7 +202,7 @@ async def test_a_candidate_whose_relation_stays_invalid_is_unresolved_and_the_re
     page, memory = await seeded_page(db, TWO, RETENTION)
 
     revision = page.next(TWO, RETENTION, AUDIT)
-    with caplog.at_level("WARNING", logger="memforge.memory.engine"):
+    with caplog.at_level("WARNING", logger="apive.memory.engine"):
         stats = await page.commit(_OmitsRow(AUDIT), revision, RETENTION, AUDIT)
 
     current = await db.get_current_source_unit_projection(page.unit_id)
@@ -278,8 +278,8 @@ async def test_a_relation_error_without_a_response_to_validate_leaves_the_revisi
 async def test_a_model_failure_yields_the_same_sync_outcome_in_every_stage(
     db: Database, stage: str, category: str, retried_at_once: bool,
 ) -> None:
-    from memforge.llm.structured import SupportAssessmentWireResponse
-    from memforge.memory.engine import SourceUnitLifecycleExecutionError
+    from apive.llm.structured import SupportAssessmentWireResponse
+    from apive.memory.engine import SourceUnitLifecycleExecutionError
 
     page, _memory = await seeded_page(db, TWO, RETENTION)
     committed = page.current
@@ -340,7 +340,7 @@ async def test_support_and_relation_run_concurrently(db: Database) -> None:
 
 @pytest.mark.asyncio
 async def test_a_failure_raised_on_one_line_cancels_the_other_and_propagates_unchanged() -> None:
-    from memforge.memory.engine import _run_concurrently
+    from apive.memory.engine import _run_concurrently
 
     started, cancelled = asyncio.Event(), asyncio.Event()
 

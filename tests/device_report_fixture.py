@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
-from memforge.local_agent.device_report import (
+from apive.local_agent.device_report import (
     READY,
     DeviceReport,
     DeviceSourceReadiness,

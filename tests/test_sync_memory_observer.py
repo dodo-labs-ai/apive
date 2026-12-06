@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from memforge.pipeline.sync_memory import (
+from apive.pipeline.sync_memory import (
     MemorySample,
     ProcessMemoryReclaimer,
     ProcessMemorySampler,

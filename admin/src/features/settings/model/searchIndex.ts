@@ -84,17 +84,17 @@ function requestedDimensions(model: ModelBinding): number | null {
 function sameNameDifference(built: EmbeddingProfile, inUse: ModelBinding, name: string): string {
   const address = inUse.profile?.endpoint ?? inUse.endpoint;
   if (!sameAddress(built.endpoint, address) && built.endpoint !== null && address !== null) {
-    return `This index was built with ${name} at ${built.endpoint}, and MemForge now reaches that model at ${address}.`;
+    return `This index was built with ${name} at ${built.endpoint}, and Apive now reaches that model at ${address}.`;
   }
   const requested = requestedDimensions(inUse);
   if (built.requested_dimensions !== requested) {
-    return `This index was built with ${name} asked for ${vectorSize(built.requested_dimensions)}, and MemForge now asks it for ${vectorSize(requested)}.`;
+    return `This index was built with ${name} asked for ${vectorSize(built.requested_dimensions)}, and Apive now asks it for ${vectorSize(requested)}.`;
   }
   const returned = inUse.profile?.dimension ?? null;
   if (returned !== null && returned !== built.dimension) {
     return `This index holds ${vectorSize(built.dimension)} from ${name}, and that model now returns ${vectorSize(returned)}.`;
   }
-  return `This index was built with other settings of ${name} than the ones MemForge now uses.`;
+  return `This index was built with other settings of ${name} than the ones Apive now uses.`;
 }
 
 function offDetail(vectorIndex: VectorIndex, inUse: ModelBinding | null, providers: Providers): string {
@@ -105,7 +105,7 @@ function offDetail(vectorIndex: VectorIndex, inUse: ModelBinding | null, provide
   if (profile !== null && inUse !== null && built === used) {
     return `${sameNameDifference(profile, inUse, used)} ${WITHOUT_VECTORS}`;
   }
-  return `This index was built with ${built ?? "another embedding model"}, and MemForge now uses ${used}. ${WITHOUT_VECTORS}`;
+  return `This index was built with ${built ?? "another embedding model"}, and Apive now uses ${used}. ${WITHOUT_VECTORS}`;
 }
 
 /**
@@ -125,7 +125,7 @@ export function searchIndexSummary(
     return {
       tone: "warn",
       headline: "No search index yet.",
-      detail: "MemForge builds it once the embedding model has passed validation.",
+      detail: "Apive builds it once the embedding model has passed validation.",
     };
   }
   if (status === "reindexing") {
@@ -157,16 +157,16 @@ export interface SearchIndexMark {
   text: string;
 }
 
-/** The index holds vectors that were in place before MemForge recorded which model builds an index. */
+/** The index holds vectors that were in place before Apive recorded which model builds an index. */
 const CARRIED_OVER: SearchIndexMark = {
   label: "Carried over",
-  text: "These vectors were stored before MemForge recorded which model builds an index, so it takes them to come from the model in use. Rebuild the index if another model made them.",
+  text: "These vectors were stored before Apive recorded which model builds an index, so it takes them to come from the model in use. Rebuild the index if another model made them.",
 };
 
 /** The similarity thresholds were tuned on another embedding model than this one. */
 export const THRESHOLDS_NOT_CALIBRATED: SearchIndexMark = {
   label: "Thresholds not calibrated",
-  text: "MemForge's thresholds for recognizing duplicates and near matches were tuned on another model. They apply unchanged, so expect duplicate detection to be somewhat more or less strict with this one.",
+  text: "Apive's thresholds for recognizing duplicates and near matches were tuned on another model. They apply unchanged, so expect duplicate detection to be somewhat more or less strict with this one.",
 };
 
 /**
@@ -216,7 +216,7 @@ export function rebuildProgress(vectorIndex: VectorIndex): RebuildProgress | nul
 const REBUILD_FAILURES: Record<string, string> = {
   embedding_dimension_mismatch: "The model returned vectors of another size than when it was validated. Validate the model again.",
   vector_count_mismatch: "The new index did not hold one vector for every memory.",
-  vector_invalid: "The model returned a vector MemForge cannot use.",
+  vector_invalid: "The model returned a vector Apive cannot use.",
   memories_changed: "Memories changed while the index was being rebuilt.",
   candidate_changed: "The embedding model settings were saved again while the index was being rebuilt.",
   reindex_lease_lost: "The rebuild stopped reporting and was given up.",

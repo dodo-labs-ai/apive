@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.retrieval.query_plan import QueryIdentity, build_lexical_query_plan
+from apive.retrieval.query_plan import QueryIdentity, build_lexical_query_plan
 
 _NO_IDENTIFIERS = QueryIdentity(identifiers=(), has_free_text=True)
 
 
 @pytest.mark.parametrize("requested", ["general_hybrid", "known_item"])
 def test_requested_ranked_intent_is_honored(requested: str) -> None:
-    from memforge.retrieval.intents import resolve_retrieval_intent
+    from apive.retrieval.intents import resolve_retrieval_intent
 
     resolution = resolve_retrieval_intent(
         requested,
@@ -27,7 +27,7 @@ def test_requested_ranked_intent_is_honored(requested: str) -> None:
 
 
 def test_relationship_intent_falls_back_without_a_traversable_entity() -> None:
-    from memforge.retrieval.intents import resolve_retrieval_intent
+    from apive.retrieval.intents import resolve_retrieval_intent
 
     resolution = resolve_retrieval_intent(
         "relationship",
@@ -45,7 +45,7 @@ def test_relationship_intent_falls_back_without_a_traversable_entity() -> None:
 
 
 def test_relationship_intent_is_honored_with_a_traversable_entity() -> None:
-    from memforge.retrieval.intents import resolve_retrieval_intent
+    from apive.retrieval.intents import resolve_retrieval_intent
 
     resolution = resolve_retrieval_intent(
         "relationship",
@@ -73,7 +73,7 @@ def test_omitted_intent_uses_only_deterministic_identity_evidence(
     has_strong_metadata_identity,
     resolved,
 ) -> None:
-    from memforge.retrieval.intents import resolve_retrieval_intent
+    from apive.retrieval.intents import resolve_retrieval_intent
 
     resolution = resolve_retrieval_intent(
         None,
@@ -91,11 +91,11 @@ def test_omitted_intent_uses_only_deterministic_identity_evidence(
 @pytest.mark.parametrize(
     "query",
     [
-        "How do I configure workspaces in MemForge?",
-        "在 MemForge 里怎么配置工作区？",
+        "How do I configure workspaces in LangChain?",
+        "在 LangChain 里怎么配置工作区？",
         "How does GitHub sync pull requests?",
         "GitHub 的同步是怎么工作的？",
-        "What is MemForge?",
+        "What is LangChain?",
         "Which OpenAI model does PostgreSQL search use for Acme Payroll?",
         "how does getUserName work",
         "PersistCutOffBlockerHintsCommand blocker hint",
@@ -105,7 +105,7 @@ def test_omitted_intent_uses_only_deterministic_identity_evidence(
     ],
 )
 def test_ambiguous_name_inside_a_question_is_not_a_known_item(query) -> None:
-    from memforge.retrieval.intents import names_one_item
+    from apive.retrieval.intents import names_one_item
 
     assert not names_one_item(build_lexical_query_plan(query).identity)
 
@@ -114,19 +114,19 @@ def test_ambiguous_name_inside_a_question_is_not_a_known_item(query) -> None:
     "query",
     [
         "PersistCutOffBlockerHintsCommand",
-        "MemForge",
+        "LangChain",
         "getUserName",
         "GitHub/GitLab",
         '"Create Access Review in Quarterly Payroll"',
         "“Create Access Review in Quarterly Payroll”",
         "Cargo.toml",
         "Node.js",
-        "src/memforge",
+        "src/apive",
         "pkg/errors",
     ],
 )
 def test_query_made_only_of_names_is_a_known_item(query) -> None:
-    from memforge.retrieval.intents import names_one_item
+    from apive.retrieval.intents import names_one_item
 
     assert names_one_item(build_lexical_query_plan(query).identity)
 
@@ -139,11 +139,11 @@ def test_query_made_only_of_names_is_a_known_item(query) -> None:
         "123e4567-e89b-12d3-a456-426614174000 owner",
         "why does persist_cutoff_blocker_hints run twice",
         "where is VALIDATION_STATE written",
-        "who imports src/memforge/retrieval/search.py",
+        "who imports src/apive/retrieval/search.py",
         "files under a/b/c",
         "what is in docs/architecture.md",
         "why does litellm.aembedding time out",
-        "what does memforge.retrieval.search export",
+        "what does apive.retrieval.search export",
         "PayrollCutoffCommand.resolveWindow return value",
         "where is search.py tested",
         "what does README.md say about setup",
@@ -155,11 +155,11 @@ def test_query_made_only_of_names_is_a_known_item(query) -> None:
         "core/Cargo.toml",
         "read ~/notes.md",
         "contents of /etc/hosts",
-        "see https://github.com/dodo-labs-ai/mem-forge for details",
+        "see https://github.com/dodo-labs-ai/apive for details",
     ],
 )
 def test_self_identifying_identifier_anywhere_is_a_known_item(query) -> None:
-    from memforge.retrieval.intents import names_one_item
+    from apive.retrieval.intents import names_one_item
 
     assert names_one_item(build_lexical_query_plan(query).identity)
 
@@ -180,7 +180,7 @@ def test_self_identifying_identifier_anywhere_is_a_known_item(query) -> None:
     ],
 )
 def test_slash_and_dot_prose_is_not_a_known_item(query) -> None:
-    from memforge.retrieval.intents import names_one_item
+    from apive.retrieval.intents import names_one_item
 
     identity = build_lexical_query_plan(query).identity
 
@@ -189,7 +189,7 @@ def test_slash_and_dot_prose_is_not_a_known_item(query) -> None:
 
 
 def test_unknown_intent_is_rejected() -> None:
-    from memforge.retrieval.intents import resolve_retrieval_intent
+    from apive.retrieval.intents import resolve_retrieval_intent
 
     with pytest.raises(ValueError, match="unsupported retrieval intent"):
         resolve_retrieval_intent(
@@ -201,7 +201,7 @@ def test_unknown_intent_is_rejected() -> None:
 
 
 def test_each_ranked_intent_has_one_fixed_normalized_fusion_policy() -> None:
-    from memforge.retrieval.intents import RANKED_RETRIEVAL_INTENTS, fusion_weights
+    from apive.retrieval.intents import RANKED_RETRIEVAL_INTENTS, fusion_weights
 
     policies = {
         intent: fusion_weights(intent)

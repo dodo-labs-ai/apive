@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.memory.lifecycle_plan import (
+from apive.memory.lifecycle_plan import (
     CoverageProof,
     IncumbentAuthority,
     IncumbentDecision,
@@ -268,7 +268,7 @@ def test_plan_rejects_mutation_for_memory_outside_incumbent_ledger() -> None:
 
 def test_skipped_support_is_exact_scoped_keep_and_never_authorizes_new_attachment():
     from dataclasses import replace
-    from memforge.memory.lifecycle_plan import lifecycle_plan_to_payload, plan_skips_support_revalidation
+    from apive.memory.lifecycle_plan import lifecycle_plan_to_payload, plan_skips_support_revalidation
 
     plan = LifecyclePlan(
         id="skip-plan", scope=_scope(),
@@ -305,7 +305,7 @@ def test_skipped_support_is_exact_scoped_keep_and_never_authorizes_new_attachmen
 
 
 def test_an_applied_plan_payload_maps_each_decided_memory_to_its_skipped_supports():
-    from memforge.memory.lifecycle_plan import (
+    from apive.memory.lifecycle_plan import (
         RetainedSupportEdge,
         lifecycle_plan_to_payload,
         skipped_supports_by_memory_from_plan_payload,

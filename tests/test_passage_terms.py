@@ -9,12 +9,12 @@ from collections import Counter
 
 import pytest
 
-from memforge.source_structure.source_passages import passage_id
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import SqlitePassageStore
-from memforge.storage.database import Database
-from memforge.storage.passage_terms import passage_term_counts, query_terms, query_words
-from memforge.storage.passages import unit_title_text
+from apive.source_structure.source_passages import passage_id
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import SqlitePassageStore
+from apive.storage.database import Database
+from apive.storage.passage_terms import passage_term_counts, query_terms, query_words
+from apive.storage.passages import unit_title_text
 from tests.source_passage_fixture import page_projection, table_rows
 
 # Text that exercises every rule of the tokenizer: separators, underscores and

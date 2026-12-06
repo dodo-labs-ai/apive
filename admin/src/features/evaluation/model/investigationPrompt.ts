@@ -10,7 +10,7 @@ const NONE = "none";
 export function buildInvestigationPrompt(sourceName: string, group: IssueGroup, evaluationCase: EvaluationCase): string {
   const or = (value: string | null) => value ?? NONE;
   return [
-    "Investigate this MemForge online-evaluation case read-only.",
+    "Investigate this Apive online-evaluation case read-only.",
     "Determine whether it is an evaluator false positive or a real runtime pipeline defect, identify the failing/degraded stage, and recommend the next bounded verification.",
     "Do not rerun source ingestion, mutate Memories, or rewrite lifecycle history without separate authorization.",
     "",

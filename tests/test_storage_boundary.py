@@ -11,7 +11,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import memforge
+import apive
 
 STORE_NAMES = frozenset({"db", "_db", "database", "_database", "store", "_store"})
 CONNECTION_ATTRIBUTES = frozenset({"db", "conn", "connection"})
@@ -27,7 +27,7 @@ def _terminal_name(node: ast.expr) -> str | None:
 
 
 def _offenders() -> list[str]:
-    package = Path(memforge.__file__).parent
+    package = Path(apive.__file__).parent
     offenders = []
     for path in sorted(package.rglob("*.py")):
         relative = path.relative_to(package)

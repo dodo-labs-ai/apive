@@ -1,6 +1,6 @@
 """Shared lexical query-plan policy tests."""
 
-from memforge.retrieval.query_plan import build_lexical_query_plan
+from apive.retrieval.query_plan import build_lexical_query_plan
 
 
 def test_metadata_query_plan_requires_three_of_five_ordinary_terms() -> None:
@@ -61,38 +61,38 @@ def test_metadata_query_plan_keeps_modifiers_when_they_are_the_only_terms() -> N
 
 def test_query_identity_records_each_identifier_kind_and_surrounding_text() -> None:
     plan = build_lexical_query_plan(
-        'PAYR-181363 "No process tree found" in src/memforge/retrieval/search.py '
-        "via litellm.aembedding and persist_cutoff_blocker_hints for MemForge"
+        'PAYR-181363 "No process tree found" in src/apive/retrieval/search.py '
+        "via litellm.aembedding and persist_cutoff_blocker_hints for LangChain"
     )
 
     assert [(identifier.kind, identifier.value) for identifier in plan.identity.identifiers] == [
         ("external_id", "PAYR-181363"),
         ("quoted_phrase", "No process tree found"),
-        ("path", "src/memforge/retrieval/search.py"),
+        ("path", "src/apive/retrieval/search.py"),
         ("dotted_name", "litellm.aembedding"),
         ("snake_case", "persist_cutoff_blocker_hints"),
-        ("camel_case", "MemForge"),
+        ("camel_case", "LangChain"),
     ]
     assert plan.identity.has_free_text
 
 
 def test_query_identity_has_no_free_text_when_only_identifiers_and_punctuation_remain() -> None:
-    plan = build_lexical_query_plan("MemForge, GitHub?")
+    plan = build_lexical_query_plan("LangChain, GitHub?")
 
     assert [identifier.kind for identifier in plan.identity.identifiers] == ["camel_case", "camel_case"]
     assert not plan.identity.has_free_text
 
 
 def test_query_identity_counts_free_text_in_any_script() -> None:
-    plan = build_lexical_query_plan("在 MemForge 里怎么配置工作区？")
+    plan = build_lexical_query_plan("在 LangChain 里怎么配置工作区？")
 
-    assert [identifier.value for identifier in plan.identity.identifiers] == ["MemForge"]
+    assert [identifier.value for identifier in plan.identity.identifiers] == ["LangChain"]
     assert plan.identity.has_free_text
 
 
 def test_query_identity_does_not_change_exact_anchors() -> None:
     plan = build_lexical_query_plan(
-        "Does OpenAI or PostgreSQL in getUserName reach litellm.aembedding via src/memforge/x.py?"
+        "Does OpenAI or PostgreSQL in getUserName reach litellm.aembedding via src/apive/x.py?"
     )
 
     assert plan.metadata.exact_anchors == ()

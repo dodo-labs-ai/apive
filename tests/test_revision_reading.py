@@ -4,18 +4,18 @@ import hashlib
 import json
 from dataclasses import replace
 
-from memforge.source_structure.evidence_fragments import (
+from apive.source_structure.evidence_fragments import (
     EvidenceFragment,
     build_revision_fragment_index,
     canonical_record_field_ranges,
 )
-from memforge.source_structure.revision_reading import build_revision_reading_index
-from memforge.source_projection import (
+from apive.source_structure.revision_reading import build_revision_reading_index
+from apive.source_projection import (
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,
     SourceObservationRevision,
 )
-from memforge.source_representation import (
+from apive.source_representation import (
     BINARY_ARTIFACT_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
     PLAIN_TEXT_PROFILE,

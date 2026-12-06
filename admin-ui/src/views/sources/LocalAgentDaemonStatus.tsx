@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { timeAgo } from "@/utils/date";
 import { useLocalAgentDaemonStatus } from "./localAgentDaemonStatusQuery";
 
-const LOCAL_AGENT_DAEMON_COMMAND = "memforge adapter daemon run";
+const LOCAL_AGENT_DAEMON_COMMAND = "apive adapter daemon run";
 
 interface LocalAgentDaemonStatusProps {
   className?: string;

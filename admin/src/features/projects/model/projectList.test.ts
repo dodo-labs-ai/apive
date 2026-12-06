@@ -11,9 +11,9 @@ test("lists own projects by name and the built-in ones after them", () => {
     project("UNSORTED", "Unsorted"),
     project("PAY", "payments"),
     project("SHARED", "Shared"),
-    project("MEMFORGE", "MemForge"),
+    project("APIVE", "Apive"),
   ]);
-  expect(own.map((item) => item.key)).toEqual(["MEMFORGE", "PAY"]);
+  expect(own.map((item) => item.key)).toEqual(["APIVE", "PAY"]);
   expect(builtIn.map((item) => item.key)).toEqual(["SHARED", "UNSORTED"]);
 });
 

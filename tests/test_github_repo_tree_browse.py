@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.genes import github_repo_gene
-from memforge.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET
-from memforge.server.admin_api import _github_repo_tree_items
-from memforge.storage.database import Database
+from apive.config import AppConfig
+from apive.genes import github_repo_gene
+from apive.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET
+from apive.server.admin_api import _github_repo_tree_items
+from apive.storage.database import Database
 from tests.github_api_fixture import FakeGitHub
 
 REPO_URL = "https://github.example.test/payroll/architecture"
@@ -79,7 +79,7 @@ async def database(tmp_path):
 
 
 def _browse(database, tmp_path, github: FakeGitHub, config: dict, **request):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     app_config = AppConfig(base_dir=tmp_path / "mem")
     app_config.server.jwt_secret = "test-secret"

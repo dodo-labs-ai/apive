@@ -7,19 +7,19 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
-import memforge
-import memforge.main as main
-import memforge.runtime as runtime_module
-from memforge.genes.conversation_gene import CollectionAttempt
-from memforge.genes.teams_gene import TeamsGene
-from memforge.main import cli
-from memforge.pipeline.collection_family import (
+import apive
+import apive.main as main
+import apive.runtime as runtime_module
+from apive.genes.conversation_gene import CollectionAttempt
+from apive.genes.teams_gene import TeamsGene
+from apive.main import cli
+from apive.pipeline.collection_family import (
     ConversationFamily,
     DocumentFamily,
     collection_family,
 )
-from memforge.storage.database import Database
-from memforge.storage.document_store import LocalDocumentStore
+from apive.storage.database import Database
+from apive.storage.document_store import LocalDocumentStore
 from tests.gene_fixture import FakeGene
 
 FAMILY_CLASSES = {"ConversationGene", "DocumentGene"}
@@ -60,7 +60,7 @@ async def test_a_document_run_needs_no_collection_attempt(db, tmp_path) -> None:
 
 
 def test_only_the_family_module_asks_a_gene_class_for_its_family() -> None:
-    package = Path(memforge.__file__).parent
+    package = Path(apive.__file__).parent
     offenders = []
     for path in sorted(package.rglob("*.py")):
         if path.relative_to(package) in FAMILY_CLASSIFIERS:
@@ -116,7 +116,7 @@ def test_the_cli_syncs_only_sources_with_a_sync_run(monkeypatch, tmp_path) -> No
     monkeypatch.setattr(runtime_module, "build_sync_runtime", fake_build_sync_runtime)
     monkeypatch.setattr(runtime_module, "run_source_sync", fake_run_source_sync)
 
-    result = CliRunner().invoke(cli, ["sync"], env={"MEMFORGE_CLI_CONFIG": str(tmp_path / "cli.toml")})
+    result = CliRunner().invoke(cli, ["sync"], env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")})
 
     assert result.exit_code == 0, result.output
     assert synced == ["src-wiki"]
@@ -142,7 +142,7 @@ class _PdfStore:
 async def test_document_discovery_reads_from_the_cursor_unless_a_full_discovery_is_due(monkeypatch, tmp_path) -> None:
     from datetime import datetime, timezone
 
-    from memforge.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
+    from apive.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
     from tests.source_type_fixture import register_test_source_type
 
     register_test_source_type(monkeypatch, "pdf_test", _PdfGene, exports_pdf=True)

@@ -1,7 +1,7 @@
-# Set up MemForge with a coding agent
+# Set up Apive with a coding agent
 
 This guide is for a coding agent, such as Claude Code or Codex, that a person
-asked to set up MemForge on their machine. Follow the steps in order and run
+asked to set up Apive on their machine. Follow the steps in order and run
 each command yourself. Where a step says the person acts, tell them exactly
 what to do, then wait for them.
 
@@ -10,12 +10,12 @@ Rules for the whole setup:
 - Never ask for, read, print or write an API key, token or other credential.
   The person enters them in the admin UI, so they never pass through this
   conversation. Do not read `.env`, and leave its model settings empty.
-- Never remove MemForge's data: do not run `docker compose down -v` or
+- Never remove Apive's data: do not run `docker compose down -v` or
   `docker volume rm`.
-- MemForge listens on `127.0.0.1` only. Do not change the port bindings in
+- Apive listens on `127.0.0.1` only. Do not change the port bindings in
   `compose.yaml` or expose the service on a network.
 - If a command fails, show the person the error and stop. The
-  [quickstart](https://github.com/dodo-labs-ai/mem-forge/blob/main/docs/quickstart.md)
+  [quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md)
   covers slow registries, proxies and port conflicts.
 - Your sandbox may need the person's approval to reach the network or the
   Docker socket. Ask for it when a command is blocked.
@@ -24,29 +24,29 @@ Rules for the whole setup:
 
 ```bash
 docker compose version
-docker compose ls --all --filter name=memforge
-docker volume ls -q --filter name=memforge_memforge-data
+docker compose ls --all --filter name=apive
+docker volume ls -q --filter name=apive_apive-data
 ```
 
-MemForge needs Docker with Compose v2. If the first command fails, ask the
+Apive needs Docker with Compose v2. If the first command fails, ask the
 person to install or start Docker, and continue when it works.
 
-If the second command lists a `memforge` project, or the third lists
-`memforge_memforge-data`, MemForge is already set up on this machine and has
+If the second command lists an `apive` project, or the third lists
+`apive_apive-data`, Apive is already set up on this machine and has
 data. Stop and ask the person whether to use that install: starting another
 checkout would upgrade its data to that checkout's release. To use it, run the
 remaining steps from the checkout the second command lists under CONFIG FILES,
 or the one the person names.
 
-## 2. Start MemForge
+## 2. Start Apive
 
-Ask the person where to keep MemForge, suggesting `~/mem-forge`. Do not clone
+Ask the person where to keep Apive, suggesting `~/apive`. Do not clone
 it inside their own project. Then clone it there and move to the latest release:
 
 ```bash
-git clone https://github.com/dodo-labs-ai/mem-forge.git ~/mem-forge
-cd ~/mem-forge
-git checkout -q "$(git describe --tags --abbrev=0 --match 'memforge-ai-v*')"
+git clone https://github.com/dodo-labs-ai/apive.git ~/apive
+cd ~/apive
+git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
 ```
 
 In the checkout, create `.env` unless one exists, and start the stack:
@@ -74,14 +74,14 @@ or a plugin that is already installed counts as done.
 
 ```bash
 # Claude Code
-claude plugin marketplace add dodo-labs-ai/mem-forge
-claude plugin install memory@memforge
+claude plugin marketplace add dodo-labs-ai/apive
+claude plugin install memory@apive
 ```
 
 ```bash
 # Codex
-codex plugin marketplace add dodo-labs-ai/mem-forge
-codex plugin add memory@memforge
+codex plugin marketplace add dodo-labs-ai/apive
+codex plugin add memory@apive
 ```
 
 Ask the person whether they also use the other agent, and install it there
@@ -114,7 +114,7 @@ Tell the person:
 > team uses, enter the credentials the form asks for, and run a sync. Turn on **Sync automatically** to keep it current.
 
 Link them to
-[Add a source](https://github.com/dodo-labs-ai/mem-forge/blob/main/docs/quickstart.md#4-add-a-source)
+[Add a source](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#4-add-a-source)
 for where each source's credentials come from. To follow the sync, list the
 sources:
 
@@ -128,10 +128,10 @@ Each source's `memory_count` grows as the sync runs.
 
 Tell the person what you set up: the checkout directory, the admin UI at
 http://localhost:5174, and that `docker compose up -d` in the checkout starts
-MemForge again later. Then ask them to start a new agent session in their
+Apive again later. Then ask them to start a new agent session in their
 project and try:
 
 ```text
-Before you change this, check MemForge for decisions and conventions that
+Before you change this, check Apive for decisions and conventions that
 apply, and show the source for each one you rely on.
 ```

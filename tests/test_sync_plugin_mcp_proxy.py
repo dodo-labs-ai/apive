@@ -25,7 +25,7 @@ def _load_sync_module():
 def test_check_reports_stale_copy_without_mutating_it(tmp_path):
     sync_module = _load_sync_module()
     canonical = tmp_path / "plugin_mcp_proxy.py"
-    generated = tmp_path / "memforge_mcp.py"
+    generated = tmp_path / "apive_mcp.py"
     canonical.write_text("canonical\n")
     generated.write_text("stale\n")
 
@@ -42,7 +42,7 @@ def test_check_reports_stale_copy_without_mutating_it(tmp_path):
 def test_sync_replaces_stale_copy_and_matches_canonical_mode(tmp_path):
     sync_module = _load_sync_module()
     canonical = tmp_path / "plugin_mcp_proxy.py"
-    generated = tmp_path / "memforge_mcp.py"
+    generated = tmp_path / "apive_mcp.py"
     canonical.write_text("canonical\n")
     canonical.chmod(0o755)
     generated.write_text("stale\n")
@@ -89,14 +89,14 @@ def test_repo_plugin_copies_pass_the_check_command():
 
 def test_daemon_setup_skill_has_discoverable_metadata_and_packaged_operations():
     for client in ("codex", "claude-code"):
-        skill = ROOT / "integrations" / client / "memforge-memory" / "skills" / "memforge-daemon-setup"
+        skill = ROOT / "integrations" / client / "apive-memory" / "skills" / "apive-daemon-setup"
         content = (skill / "SKILL.md").read_text()
         frontmatter_match = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
         assert frontmatter_match is not None
         frontmatter = yaml.safe_load(frontmatter_match.group(1))
         interface = yaml.safe_load((skill / "agents" / "openai.yaml").read_text())["interface"]
 
-        assert frontmatter["name"] == "memforge-daemon-setup"
+        assert frontmatter["name"] == "apive-daemon-setup"
         assert "daemon" in frontmatter["description"].lower()
-        assert "$memforge-daemon-setup" in interface["default_prompt"]
+        assert "$apive-daemon-setup" in interface["default_prompt"]
         assert (skill / "references" / "operations.md").is_file()

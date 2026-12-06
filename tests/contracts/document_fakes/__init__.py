@@ -22,7 +22,7 @@ each scope the time :data:`IN_THE_CURSOR_MINUTE`: after ``CHANGED_SINCE``, but
 in the same minute. Model the provider's own comparison exactly, at its own
 precision and in its own timezone, never more leniently: the suite then shows
 that ``discover(CHANGED_SINCE)`` still yields that item, as
-:meth:`~memforge.genes.document_gene.DocumentGene.discover` requires. A fake
+:meth:`~apive.genes.document_gene.DocumentGene.discover` requires. A fake
 Jira, for example, reads ``updated >= '2026-03-01 01:30'`` as a minute in the
 account's profile timezone, which ``/rest/api/2/myself`` answers.
 
@@ -78,10 +78,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 
-from memforge.genes.document_gene import DocumentGene
-from memforge.genes.family import CollectionFamilyKind
-from memforge.models import ContentItem
-from memforge.source_types import registered_source_types
+from apive.genes.document_gene import DocumentGene
+from apive.genes.family import CollectionFamilyKind
+from apive.models import ContentItem
+from apive.source_types import registered_source_types
 
 __all__ = [
     "CHANGED_SINCE",

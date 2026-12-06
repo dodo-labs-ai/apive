@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from memforge.genes.jira_gene import issue_content_item
+from apive.genes.jira_gene import issue_content_item
 
 
 def test_handles_null_optional_fields():

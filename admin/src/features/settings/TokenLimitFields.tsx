@@ -42,7 +42,7 @@ export function TokenLimitFields({ id, names, missing, listedBy, setsContextWind
           Token limits
         </h3>
         <p id={purposeId} className="text-xs text-muted-foreground">
-          MemForge sizes every request to these limits, so that the model is never sent more than it can read or asked
+          Apive sizes every request to these limits, so that the model is never sent more than it can read or asked
           for more than it can write.
           {missing ? " It has none for this model: take them from the model card or from your model server." : null}
         </p>

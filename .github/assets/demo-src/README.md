@@ -6,7 +6,7 @@ fonts and icons. It renders one frame for any time `t` through
 `window.render(t)`, so every frame is reproducible.
 
 The story follows a new hire's first ticket: without team memory the agent
-guesses; with MemForge it answers from the team's docs and cites them; the
+guesses; with Apive it answers from the team's docs and cites them; the
 admin UI shows the sources syncing and a memory that a changed doc updated.
 
 ## Render

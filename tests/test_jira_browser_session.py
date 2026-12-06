@@ -70,7 +70,7 @@ class FakeCookieStore:
 
 
 def test_jira_browser_session_uses_origin_scoped_headless_profile(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
 
     context = FakeContext(
         [
@@ -108,7 +108,7 @@ def test_jira_browser_session_uses_origin_scoped_headless_profile(tmp_path: Path
 
 
 def test_jira_browser_session_requests_interaction_when_silent_profile_has_no_session(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
 
     session = JiraBrowserSession(
         profile_root=tmp_path,
@@ -128,7 +128,7 @@ def test_jira_browser_session_requests_interaction_when_silent_profile_has_no_se
 
 
 def test_jira_browser_session_rejects_sso_page_cookies_without_active_principal(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserCaptureStatus, JiraBrowserSession
 
     context = FakeContext(
         [{"name": "SSO", "value": "redirect-cookie", "expires": -1}],
@@ -153,7 +153,7 @@ def test_jira_browser_session_rejects_sso_page_cookies_without_active_principal(
 
 
 def test_jira_browser_session_stores_validated_system_cookies_in_keychain_boundary(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserSession
 
     context = FakeContext([])
     launcher = FakeLauncher(context)
@@ -175,7 +175,7 @@ def test_jira_browser_session_stores_validated_system_cookies_in_keychain_bounda
 
 
 def test_jira_browser_session_injects_keychain_cookie_into_headless_context(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserSession
 
     context = FakeContext(
         [
@@ -203,7 +203,7 @@ def test_jira_browser_session_injects_keychain_cookie_into_headless_context(tmp_
 
 
 def test_jira_browser_session_forgets_keychain_cookie(tmp_path: Path):
-    from memforge.auth.jira_browser_session import JiraBrowserSession
+    from apive.auth.jira_browser_session import JiraBrowserSession
 
     cookie_store = FakeCookieStore("JSESSIONID=stored")
     session = JiraBrowserSession(

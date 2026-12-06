@@ -10,22 +10,22 @@ import aiosqlite
 import pytest
 import pytest_asyncio
 
-from memforge.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
-from memforge.memory.lifecycle_plan import (
+from apive.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
+from apive.memory.lifecycle_plan import (
     CoverageProof,
     LifecyclePlan,
     ReconciliationScope,
     StaleGuard,
 )
-from memforge.models import ContentItem, NormalizedContent, RawContent, SourceUnitInput
-from memforge.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
-from memforge.source_projection import (
+from apive.models import ContentItem, NormalizedContent, RawContent, SourceUnitInput
+from apive.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
+from apive.source_projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStale,
     ProjectionScopeTransitionStatus,
     SourceProjection,
 )
-from memforge.storage.database import MIGRATIONS, SCHEMA, Database
+from apive.storage.database import MIGRATIONS, SCHEMA, Database
 
 SOURCE = "src-docs"
 OTHER_SOURCE = "src-other"

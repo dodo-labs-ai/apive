@@ -1,6 +1,6 @@
 # Security Policy
 
-MemForge handles source-system credentials, memories agents save on a user's
+Apive handles source-system credentials, memories agents save on a user's
 request, and memory derived from private workspaces. Treat all of those as
 sensitive.
 
@@ -13,7 +13,7 @@ branch until versioned releases are introduced.
 
 Please do not open a public issue for suspected credential exposure,
 authentication bypass, or data leakage. Report privately through GitHub security
-advisories for `dodo-labs-ai/mem-forge`.
+advisories for `dodo-labs-ai/apive`.
 
 Include:
 
@@ -26,7 +26,7 @@ Include:
 
 - Do not commit `.env`, local databases, transcript exports, Chroma data, or
   browser-cookie artifacts.
-- Prefer `MEMFORGE_*` environment variables for local secrets.
+- Prefer `APIVE_*` environment variables for local secrets.
 - The memory plugins send no session content. A coding agent saves memory only
   through a `create_memory` call the user confirms, so review what it proposes
   to save before confirming.

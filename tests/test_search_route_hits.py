@@ -15,17 +15,17 @@ from pathlib import Path
 import httpx
 import pytest
 
-from memforge.config import AppConfig, RetrievalConfig
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
-from memforge.models import DocumentRecord, Memory, MemorySource, content_hash
-from memforge.retrieval.passage_ranking import PassageRanking
-from memforge.search_assembly import assemble_search_engine
-from memforge.server.admin_api import create_admin_app
-from memforge.source_projection import AnchorKind, SourceAnchor
-from memforge.source_structure.source_passages import compile_source_passages, passage_id
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.config import AppConfig, RetrievalConfig
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.models import DocumentRecord, Memory, MemorySource, content_hash
+from apive.retrieval.passage_ranking import PassageRanking
+from apive.search_assembly import assemble_search_engine
+from apive.server.admin_api import create_admin_app
+from apive.source_projection import AnchorKind, SourceAnchor
+from apive.source_structure.source_passages import compile_source_passages, passage_id
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 from tests.search_item_fixture import MemoryCollection, PassageVectors
 from tests.source_passage_fixture import page_projection
 from tests.embedding_fixture import unconfigured_embedding
@@ -111,7 +111,7 @@ async def test_a_ranked_search_returns_a_passage_row_with_its_memories_and_a_mem
     await _memory(db, collection, "mem-held", "Fact mem-held about the quarterly ledger.")
     await _memory(db, collection, "mem-alone", "Fact mem-alone about the quarterly ledger.")
     await _supported_in_approvers(db, "mem-held")
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     app = create_admin_app(db=db, config=config, runtime_provider=PassageRuntime(collection, PassageVectors([APPROVERS])))
 

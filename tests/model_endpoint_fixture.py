@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import httpx
 
-from memforge.llm.transport import NoRedirectAsyncClient
+from apive.llm.transport import NoRedirectAsyncClient
 
 Respond = Callable[[httpx.Request], httpx.Response]
 

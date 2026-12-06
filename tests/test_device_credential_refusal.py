@@ -15,8 +15,8 @@ import json
 import httpx
 import pytest
 
-from memforge.genes.toolkit.http import ConnectorRateLimited, provider_answer
-from memforge.local_agent.credential_check import (
+from apive.genes.toolkit.http import ConnectorRateLimited, provider_answer
+from apive.local_agent.credential_check import (
     ProviderUnavailable,
     sign_in_failure,
     sign_in_with_provider,
@@ -24,12 +24,12 @@ from memforge.local_agent.credential_check import (
     confirm_refusal,
     refused_by_provider,
 )
-from memforge.local_agent.device_credentials import CredentialSite, DeviceCredentialStore
-from memforge.local_agent.device_report import NOT_READY_CREDENTIAL, SourceToken
-from memforge.local_agent.device_sources import source_readiness_on_device
+from apive.local_agent.device_credentials import CredentialSite, DeviceCredentialStore
+from apive.local_agent.device_report import NOT_READY_CREDENTIAL, SourceToken
+from apive.local_agent.device_sources import source_readiness_on_device
 from tests.test_daemon_service import FakeKeyring
 
-SERVER = "https://memforge.example.test"
+SERVER = "https://apive.example.test"
 REPO_CONFIG = {"repo_url": "https://github.example.com/acme/docs", "ref": "main"}
 OTHER_REPO_CONFIG = {"repo_url": "https://github.example.com/acme/handbook", "ref": "main"}
 SITE = CredentialSite(source_type="github_repo", origin="https://github.example.com")
@@ -100,7 +100,7 @@ def test_a_site_that_asks_for_a_token_the_source_runs_without_stops_the_source_u
 
     assert sentence == (
         "https://github.example.com requires a token for Source src-a. "
-        "Enter the token in the Source's Configure page in MemForge."
+        "Enter the token in the Source's Configure page in Apive."
     )
     assert provider.signed_in_with == [None]
     reopened = _reopened(store)
@@ -126,7 +126,7 @@ def test_a_site_token_that_stopped_working_is_refused_for_the_source_it_failed_f
 
     assert sentence == (
         "https://github.example.com did not accept this device's token for Source src-a. "
-        "Enter another token in the Source's Configure page in MemForge."
+        "Enter another token in the Source's Configure page in Apive."
     )
     assert provider.signed_in_with == [TOKEN]
     assert store.token_of("src-a", "github_repo", REPO_CONFIG).check == "refused"

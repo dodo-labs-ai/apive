@@ -13,15 +13,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import (
+from apive.config import AppConfig
+from apive.models import (
     Memory,
     SHARED_PROJECT_KEY,
     Visibility,
     content_hash,
 )
-from memforge.storage.adapters.context import LOCAL_DEV_USER_ID
-from memforge.storage.database import Database
+from apive.storage.adapters.context import LOCAL_DEV_USER_ID
+from apive.storage.database import Database
 from tests.embedding_fixture import unconfigured_embedding
 
 
@@ -58,9 +58,9 @@ def _install_search_engine(monkeypatch, vector_ids: list[str]) -> None:
     """Serve admin searches from SQLite with a vector channel that matches ``vector_ids``."""
 
     async def fake_build_search_engine(_provider, db, config, *, audit_logger=None):
-        from memforge.config import RetrievalConfig
-        from memforge.search_assembly import assemble_search_engine
-        from memforge.storage.adapters.sqlite import build_sqlite_adapters
+        from apive.config import RetrievalConfig
+        from apive.search_assembly import assemble_search_engine
+        from apive.storage.adapters.sqlite import build_sqlite_adapters
 
         class _Coll:
             def upsert(self, **_):
@@ -88,7 +88,7 @@ def _install_search_engine(monkeypatch, vector_ids: list[str]) -> None:
             embedding_provider=lambda _query: [0.1, 0.1, 0.1],
         )
 
-    from memforge import runtime as runtime_module
+    from apive import runtime as runtime_module
 
     monkeypatch.setattr(
         runtime_module.DefaultRuntimeProvider,
@@ -102,7 +102,7 @@ async def test_request_body_user_id_is_not_access_authority(tmp_path, monkeypatc
     # Seed U2's private memory. Send a search whose body claims to be U2. The
     # server must derive identity from the request, not from the body, and
     # must not return U2's private memory to the resolved principal (U1).
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "principal.db"))
@@ -167,7 +167,7 @@ async def test_request_body_user_id_is_not_access_authority(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_memory_reads_include_the_callers_own_private_memories_by_default(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     cfg = _config(tmp_path)
     database = Database(str(tmp_path / "own-private.db"))
@@ -205,7 +205,7 @@ async def test_memory_reads_include_the_callers_own_private_memories_by_default(
 
 
 def test_recent_memory_listing_includes_the_callers_own_private_memories_by_default(tmp_path):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
     scopes = []
 

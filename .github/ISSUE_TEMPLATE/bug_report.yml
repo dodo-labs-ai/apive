@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem in MemForge
+description: Report a reproducible problem in Apive
 title: "[Bug]: "
 labels: ["bug"]
 body:

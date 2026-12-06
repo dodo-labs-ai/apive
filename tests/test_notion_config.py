@@ -8,12 +8,12 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.genes.notion_api import notion_link_id
-from memforge.genes.notion_gene import NotionGene
-from memforge.genes.toolkit.config import SourceConfigInvalid
-from memforge.server.admin_api import _validate_source_config
-from memforge.source_projection_config import canonical_projection_scope
-from memforge.source_types import source_type_descriptor
+from apive.genes.notion_api import notion_link_id
+from apive.genes.notion_gene import NotionGene
+from apive.genes.toolkit.config import SourceConfigInvalid
+from apive.server.admin_api import _validate_source_config
+from apive.source_projection_config import canonical_projection_scope
+from apive.source_types import source_type_descriptor
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config, _project_binding
 
 PAGE = "1f3c2a4b5d6e4f708a9b0c1d2e3f4a5b"
@@ -127,9 +127,9 @@ def test_notion_credentials_changed_when_a_new_token_is_supplied(incoming, chang
 
 
 def test_creating_a_notion_source_saves_ids_and_redacts_the_token(tmp_path, monkeypatch) -> None:
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
     app = create_admin_app(config=cfg)
 
@@ -169,9 +169,9 @@ def test_creating_a_notion_source_saves_ids_and_redacts_the_token(tmp_path, monk
 
 @pytest.fixture
 def admin_client(tmp_path, monkeypatch):
-    from memforge.server.admin_api import create_admin_app
+    from apive.server.admin_api import create_admin_app
 
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     with TestClient(create_admin_app(config=_config(tmp_path))) as client:
         yield client
 

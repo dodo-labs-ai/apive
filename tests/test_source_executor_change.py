@@ -20,14 +20,14 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-import memforge.server.admin_api as admin_api
-from memforge.config import AppConfig
-from memforge.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
-from memforge.models import SyncState
-from memforge.source_activity import SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE
-from memforge.source_item_failures import SourceItemFailure
-from memforge.source_types import source_type_descriptor
-from memforge.storage.database import Database
+import apive.server.admin_api as admin_api
+from apive.config import AppConfig
+from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
+from apive.models import SyncState
+from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE
+from apive.source_item_failures import SourceItemFailure
+from apive.source_types import source_type_descriptor
+from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
 from tests.generation_model_fixture import assume_generation_model
 
@@ -57,7 +57,7 @@ def _principal(request: Request) -> str:
 
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
-    monkeypatch.setenv("MEMFORGE_SECRET_KEY", TEST_SOURCE_KEY)
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
 
 
 @pytest.fixture
@@ -75,7 +75,7 @@ def database(tmp_path):
 
 @pytest.fixture
 def client(tmp_path, database):
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     app = admin_api.create_admin_app(
@@ -379,7 +379,7 @@ def test_the_change_waits_while_a_sync_runs_and_cancels_a_pending_one(client, da
 def test_an_executor_the_type_does_not_declare_is_refused(client, database, monkeypatch):
     from dataclasses import replace
 
-    from memforge import source_types
+    from apive import source_types
 
     source_id = _create(client)
     monkeypatch.setitem(
@@ -492,7 +492,7 @@ def test_the_same_executor_changes_nothing(client, database):
 
 
 def test_only_a_source_manager_changes_the_executor(tmp_path, database):
-    config = AppConfig(base_dir=tmp_path / "memforge-members")
+    config = AppConfig(base_dir=tmp_path / "apive-members")
     config.sync.scheduler_enabled = False
     config.sync.worker_enabled = False
     app = admin_api.create_admin_app(

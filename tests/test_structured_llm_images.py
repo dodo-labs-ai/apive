@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from memforge.llm.structured_images import (
+from apive.llm.structured_images import (
     MAX_STRUCTURED_LLM_IMAGE_DIMENSION,
     MAX_STRUCTURED_LLM_IMAGE_TRANSPORT_BYTES,
     StructuredLlmImage,

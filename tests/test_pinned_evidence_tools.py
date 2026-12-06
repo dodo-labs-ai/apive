@@ -6,14 +6,14 @@ import json
 
 import pytest
 
-from memforge import plugin_mcp_proxy as proxy
-from memforge import tool_client
-from memforge.api_target import build_target
+from apive import plugin_mcp_proxy as proxy
+from apive import tool_client
+from apive.api_target import build_target
 
 
 @pytest.fixture(params=["proxy", "client"])
 def resource_reader(request, monkeypatch):
-    target = build_target(origin="https://memforge.example.test", edition="cloud")
+    target = build_target(origin="https://apive.example.test", edition="cloud")
     if request.param == "proxy":
         return proxy, lambda args: proxy._handle_get_resource(args, target=target, workspace_id="test-space")
     client = tool_client.ToolClient(target=target, workspace_id="test-space", api_token="test-token")
@@ -49,7 +49,7 @@ def test_pinned_json_is_complete_verified_and_workspace_routed(resource_reader, 
 
     class Opener:
         def open(self, request, timeout):
-            assert request.full_url == "https://memforge.example.test" + locator + "?workspace_id=test-space"
+            assert request.full_url == "https://apive.example.test" + locator + "?workspace_id=test-space"
             return Response()
 
     monkeypatch.setattr(module, "build_opener", lambda *args: Opener())
@@ -130,11 +130,11 @@ def test_tool_results_keep_every_script_readable():
 
 
 def test_proxy_relative_pinned_resource_keeps_workspace_locator():
-    target = build_target(origin="https://memforge.example.test", edition="cloud")
+    target = build_target(origin="https://apive.example.test", edition="cloud")
     locator = "/api/v1/memories/mem-1/evidence/eu-1/resource?workspace_id=test-space"
     parsed = proxy._parse_resource_url(locator, target)
     assert parsed.relative_url == locator
-    assert parsed.request_url == "https://memforge.example.test" + locator
+    assert parsed.request_url == "https://apive.example.test" + locator
     assert proxy._parse_resource_url(locator, target, workspace_id="another-space") is None
 
 
@@ -163,7 +163,7 @@ def test_a_passage_resource_is_read_whole_and_workspace_routed(resource_reader, 
 
     class Opener:
         def open(self, request, timeout):
-            assert request.full_url == "https://memforge.example.test" + locator + "?workspace_id=test-space"
+            assert request.full_url == "https://apive.example.test" + locator + "?workspace_id=test-space"
             return Response()
 
     monkeypatch.setattr(module, "build_opener", lambda *args: Opener())

@@ -181,7 +181,7 @@ function EntityDetailView({ entity, onRefetch }: EntityDetailViewProps) {
         <StatCard
           label="First seen"
           value={entity.created_at ? formatDate(entity.created_at) : "—"}
-          detail="When MemForge first recorded it"
+          detail="When Apive first recorded it"
         />
       </div>
 

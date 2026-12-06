@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from memforge.local_agent.source_contract import local_agent_sync_job_payload
-from memforge.storage.database import Database
+from apive.local_agent.source_contract import local_agent_sync_job_payload
+from apive.storage.database import Database
 from tests.device_report_fixture import leasing_device
 
 

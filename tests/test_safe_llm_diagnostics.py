@@ -3,8 +3,8 @@ import json
 import pytest
 from pydantic import BaseModel
 
-from memforge.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
-from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
+from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
 from tests.test_structured_llm import CompletionResponse, set_native_schema_support
 
 
@@ -16,13 +16,13 @@ class ScoresResponse(BaseModel):
 @pytest.mark.parametrize('key', ['field with spaces', 'quote"/中文', 'x' * 300, 'plain'])
 @pytest.mark.parametrize('recover', [True, False])
 async def test_diagnostics_preserve_recovery_and_original_failure(monkeypatch, key, recover):
-    from memforge.evals.agent_evaluation import _require_safe_diagnostic_path
+    from apive.evals.agent_evaluation import _require_safe_diagnostic_path
     calls = []
     async def completion(**kwargs):
         calls.append(kwargs)
         value = 1 if recover and len(calls) > 1 else 'invalid'
         return CompletionResponse(json.dumps({'scores': {key: value}}))
-    monkeypatch.setattr('memforge.llm.structured.litellm.acompletion', completion)
+    monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
     set_native_schema_support(monkeypatch, True)
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model='openai/gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))
@@ -51,8 +51,8 @@ async def test_broken_diagnostic_reporting_cannot_change_call_outcome(monkeypatc
         return CompletionResponse(json.dumps({'scores': {'field': 1 if recover else 'invalid'}}))
     def broken(*args, **kwargs):
         raise ValueError('PRIVATE_SOURCE_TEXT')
-    monkeypatch.setattr('memforge.llm.structured.litellm.acompletion', completion)
-    monkeypatch.setattr('memforge.evals.agent_evaluation.record_quality_signal', broken)
+    monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
+    monkeypatch.setattr('apive.evals.agent_evaluation.record_quality_signal', broken)
     set_native_schema_support(monkeypatch, True)
     client = LiteLlmStructuredClient(StructuredLlmConfig(
         model='openai/gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))
@@ -67,7 +67,7 @@ async def test_broken_diagnostic_reporting_cannot_change_call_outcome(monkeypatc
 
 
 def test_bounded_coordinate_preserves_normal_paths_and_redacts_unsafe_segments():
-    from memforge.diagnostics import diagnostic_path, is_diagnostic_path
+    from apive.diagnostics import diagnostic_path, is_diagnostic_path
     assert diagnostic_path(('memories', 0, 'content')) == 'memories.0.content'
     assert diagnostic_path(()) == '$'
     assert diagnostic_path(('scores', 'private key/中文')) == 'scores._'

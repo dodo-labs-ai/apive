@@ -12,9 +12,9 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
-from memforge.memory.candidate_admission import admit_candidates
-from memforge.pipeline.claim_revision import assess_claim_pairs
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.memory.candidate_admission import admit_candidates
+from apive.pipeline.claim_revision import assess_claim_pairs
 from tests.llm_fixture import admission_payload
 from tests.revision_client_fixture import catalog_payload
 from tests.test_candidate_admission import candidate as admission_candidate
@@ -37,10 +37,10 @@ def parse_path_client(monkeypatch, respond: Callable[[str], dict]) -> tuple[Lite
         prompts.append(prompt)
         return CompletionResponse(json.dumps(respond(prompt)))
 
-    monkeypatch.setattr("memforge.llm.structured.litellm.acompletion", completion)
-    monkeypatch.setattr("memforge.llm.request_budget.litellm.get_model_info", lambda _model: ROUTE_METADATA)
+    monkeypatch.setattr("apive.llm.structured.litellm.acompletion", completion)
+    monkeypatch.setattr("apive.llm.request_budget.litellm.get_model_info", lambda _model: ROUTE_METADATA)
     monkeypatch.setattr(
-        "memforge.llm.structured.litellm.token_counter",
+        "apive.llm.structured.litellm.token_counter",
         lambda *, model, messages: len(messages[0]["content"].split()),
     )
     set_native_schema_support(monkeypatch, False)

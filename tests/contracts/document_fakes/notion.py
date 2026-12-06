@@ -24,9 +24,9 @@ from datetime import datetime
 
 import httpx
 
-from memforge.genes import notion_gene
-from memforge.genes.notion_gene import NotionGene
-from memforge.models import ContentItem
+from apive.genes import notion_gene
+from apive.genes.notion_gene import NotionGene
+from apive.models import ContentItem
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,

@@ -81,7 +81,7 @@ describe("searchIndexSummary", () => {
       tone: "danger",
       headline: "Vector search is off.",
       detail:
-        "This index was built with OpenAI text-embedding-3-small, and MemForge now uses Ollama nomic-embed-text. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+        "This index was built with OpenAI text-embedding-3-small, and Apive now uses Ollama nomic-embed-text. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
     });
   });
 
@@ -103,9 +103,9 @@ describe("searchIndexSummary", () => {
       const asked = makeProfile({ requested_dimensions: 256, dimension: 256, fingerprint: "d4".repeat(32) });
 
       expect(detailFor({ profile: asked })).toContain(
-        "This index was built with Ollama nomic-embed-text asked for vectors of the model's own size, and MemForge now asks it for vectors of 256 numbers.",
+        "This index was built with Ollama nomic-embed-text asked for vectors of the model's own size, and Apive now asks it for vectors of 256 numbers.",
       );
-      expect(detailFor({ profile: null, parameters: { dimensions: 256 } })).toContain("MemForge now asks it for vectors of 256 numbers.");
+      expect(detailFor({ profile: null, parameters: { dimensions: 256 } })).toContain("Apive now asks it for vectors of 256 numbers.");
     });
 
     test("the address it is now reached at, also before the model has been validated there", () => {
@@ -113,14 +113,14 @@ describe("searchIndexSummary", () => {
 
       for (const inUse of [{ profile: makeProfile({ endpoint: moved, fingerprint: "e5".repeat(32) }) }, { profile: null, endpoint: moved }]) {
         expect(detailFor(inUse)).toContain(
-          `This index was built with Ollama nomic-embed-text at ${BUILT.endpoint}, and MemForge now reaches that model at ${moved}.`,
+          `This index was built with Ollama nomic-embed-text at ${BUILT.endpoint}, and Apive now reaches that model at ${moved}.`,
         );
       }
     });
 
     test("nothing it can name, when the settings it sees are the ones the index was built with", () => {
       expect(detailFor({ profile: null, endpoint: `${BUILT.endpoint}/` })).toBe(
-        "This index was built with other settings of Ollama nomic-embed-text than the ones MemForge now uses. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+        "This index was built with other settings of Ollama nomic-embed-text than the ones Apive now uses. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
       );
     });
   });
@@ -149,7 +149,7 @@ describe("searchIndexSummary", () => {
     expect(searchIndexSummary(waiting, EMBEDDING, PROVIDERS, NOW)).toEqual({
       tone: "warn",
       headline: "No search index yet.",
-      detail: "MemForge builds it once the embedding model has passed validation.",
+      detail: "Apive builds it once the embedding model has passed validation.",
     });
   });
 

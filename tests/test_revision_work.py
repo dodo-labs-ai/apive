@@ -8,11 +8,11 @@ from dataclasses import replace
 
 import pytest
 
-from memforge.llm.structured import ChangeImpactWireResponse, StructuredLlmError, SupportAssessmentWireResponse
-from memforge.evidence_role import EvidenceRole
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
-from memforge.pipeline.support_reading import SupportWorkItem, plan_support_revision
+from apive.llm.structured import ChangeImpactWireResponse, StructuredLlmError, SupportAssessmentWireResponse
+from apive.evidence_role import EvidenceRole
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
+from apive.pipeline.support_reading import SupportWorkItem, plan_support_revision
 from tests.revision_client_fixture import change_impact_response, continued, supported, unsupported
 from tests.test_revision_assessment import memory, old_support, revisions
 from tests.test_support_reading import part
@@ -46,7 +46,7 @@ class Client:
 
     def __init__(self, limit=8000, correction_reserve=256):
         # Synthetic quotas preserve the source-data allowance when fixed instructions grow.
-        from memforge.pipeline.extraction_contract import EVIDENCE_DISPLAY_RULES
+        from apive.pipeline.extraction_contract import EVIDENCE_DISPLAY_RULES
         self.limit = limit + len(EVIDENCE_DISPLAY_RULES) + len("\nFor a supported result only:\n")
         # Room kept in every first request for the correction of one row, as the route keeps it.
         self.correction_reserve = correction_reserve
@@ -55,7 +55,7 @@ class Client:
         self.fail_at = None
 
     def request_budget(self, model=None):
-        from memforge.llm.request_budget import RequestBudget
+        from apive.llm.request_budget import RequestBudget
         return RequestBudget(model or "fixture", self.limit, self.limit * 8, 32768, 1, "fixture")
 
     def request_fits(self, prompt, *, reserve_correction=True, **kwargs):
@@ -234,7 +234,7 @@ async def test_unknown_selector_gets_one_local_correction_not_a_completed_receip
 
     client = InvalidClient()
     executor = RevisionWorkExecutor(client=client, model="fixture")
-    with caplog.at_level(logging.WARNING, logger="memforge.pipeline.revision_work"):
+    with caplog.at_level(logging.WARNING, logger="apive.pipeline.revision_work"):
         [result] = (await executor.assess_many(work_items(CHANGED))).values()
     assert len(client.prompts) == 2 and "<correction>" in client.prompts[-1]
     # The claim alone stays invalid after its correction: UNRESOLVED(invalid_response) keeps it unchanged.
@@ -530,9 +530,9 @@ async def test_witness_union_is_monotonic_and_rehydrated():
 
 @pytest.mark.asyncio
 async def test_carried_record_witnesses_keep_field_interpretation_across_requests():
-    from memforge.memory.evidence import ActiveSupportEvidence
-    from memforge.source_adapters.jira import CANONICAL_RECORD_SCHEMAS
-    from memforge.source_representation import representation_profile_for_observation_contract
+    from apive.memory.evidence import ActiveSupportEvidence
+    from apive.source_adapters.jira import CANONICAL_RECORD_SCHEMAS
+    from apive.source_representation import representation_profile_for_observation_contract
 
     _, current = revisions("unused", "unused")
     record = json.dumps({"created": "2026-09-08", "items": [{
@@ -746,7 +746,7 @@ async def test_single_reading_group_over_capacity_is_unresolved_capacity(caplog)
 
     client = ListTooLargeClient(limit=100000)
     executor = RevisionWorkExecutor(client=client, model="fixture")
-    with caplog.at_level(logging.WARNING, logger="memforge.pipeline.revision_work"):
+    with caplog.at_level(logging.WARNING, logger="apive.pipeline.revision_work"):
         results = await executor.assess_many(items)
     assert results["rule"].supported is True
     assert results["other"].supported is None and results["other"].unresolved == "capacity"
@@ -811,7 +811,7 @@ async def test_matched_prior_evidence_is_a_selectable_candidate_not_a_required_p
 
 @pytest.mark.asyncio
 async def test_jira_partial_projection_missing_comment_is_unresolved_without_a_call():
-    from memforge.memory.evidence import ActiveSupportEvidence
+    from apive.memory.evidence import ActiveSupportEvidence
     from tests.test_source_projection_adapters import _inputs, _item, _jira_payload, project_source_item
 
     jira_item = _item(item_id="jira-PAY-12", extra={"issue_key": "PAY-12"})

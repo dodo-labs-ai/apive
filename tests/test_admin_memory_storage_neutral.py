@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.models import Memory, MemorySourceRef, content_hash
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
-from memforge.storage.admin_memory import (
+from apive.config import AppConfig
+from apive.models import Memory, MemorySourceRef, content_hash
+from apive.server.admin_api import create_admin_app
+from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
+from apive.storage.admin_memory import (
     MemoryAdminListFilters,
     MemoryAdminQueryPage,
 )
@@ -28,7 +28,7 @@ def _memory(memory_id: str) -> Memory:
 
 
 def _config(tmp_path) -> AppConfig:
-    cfg = AppConfig(base_dir=tmp_path / "memforge")
+    cfg = AppConfig(base_dir=tmp_path / "apive")
     cfg.llm.enrichment_api_key = ""
     cfg.llm.embedding_api_key = ""
     cfg.sync.worker_enabled = False
@@ -181,7 +181,7 @@ def test_memory_list_route_uses_injected_principal_resolver(tmp_path):
 def test_project_memory_counts_come_from_one_grouped_read():
     import asyncio
 
-    from memforge.server.memory_admin_service import count_project_memories
+    from apive.server.memory_admin_service import count_project_memories
 
     class FakeAdminReader:
         def __init__(self) -> None:

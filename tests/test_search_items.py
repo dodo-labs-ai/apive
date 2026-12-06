@@ -16,20 +16,20 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.config import RetrievalConfig
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
-from memforge.models import SHARED_PROJECT_KEY, DocumentRecord, Memory, MemorySource, content_hash
-from memforge.retrieval.contracts import MemoryQuery
-from memforge.retrieval.hits import PassageHit, SearchHit
-from memforge.retrieval.items import ITEM_FUSION_K
-from memforge.retrieval.passage_ranking import PassageRanking
-from memforge.retrieval.query_embedding import QueryEmbedder
-from memforge.retrieval.search import SearchEngine
-from memforge.search_assembly import assemble_search_engine
-from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.source_adapters.notion import CURRENT_OBSERVATION_PROFILES
-from memforge.source_projection import (
+from apive.config import RetrievalConfig
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.models import SHARED_PROJECT_KEY, DocumentRecord, Memory, MemorySource, content_hash
+from apive.retrieval.contracts import MemoryQuery
+from apive.retrieval.hits import PassageHit, SearchHit
+from apive.retrieval.items import ITEM_FUSION_K
+from apive.retrieval.passage_ranking import PassageRanking
+from apive.retrieval.query_embedding import QueryEmbedder
+from apive.retrieval.search import SearchEngine
+from apive.search_assembly import assemble_search_engine
+from apive.source_access_transition import SourceAccessTransitionService
+from apive.source_adapters.notion import CURRENT_OBSERVATION_PROFILES
+from apive.source_projection import (
     AnchorKind,
     ProjectionCoverage,
     SourceAnchor,
@@ -40,11 +40,11 @@ from memforge.source_projection import (
     SourceUnitRevision,
     UnitTitle,
 )
-from memforge.source_structure.source_passages import compile_source_passages, passage_id
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
-from memforge.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.source_structure.source_passages import compile_source_passages, passage_id
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
+from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
 from tests.search_item_fixture import MemoryCollection, PassageVectors
 from tests.source_passage_fixture import NoVectors, page_projection
 from tests.embedding_fixture import unconfigured_embedding

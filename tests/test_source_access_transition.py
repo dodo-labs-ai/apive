@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memforge.models import DocumentRecord, Memory, content_hash
-from memforge.source_access import source_is_discoverable
-from memforge.source_access_transition import SourceAccessTransitionService
-from memforge.storage.adapters.context import AccessScope
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
-from memforge.storage.database import Database
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.source_access import source_is_discoverable
+from apive.source_access_transition import SourceAccessTransitionService
+from apive.storage.adapters.context import AccessScope
+from apive.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.database import Database
 
 
 class RecordingMemoryStore:

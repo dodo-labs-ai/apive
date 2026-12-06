@@ -13,35 +13,35 @@ import pytest
 import pytest_asyncio
 from pydantic import ValidationError
 
-from memforge.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
-from memforge.llm.structured import (
+from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
+from apive.llm.structured import (
     ProjectionFragmentMemoryCandidate,
     ProjectionFragmentMemoryExtractionResponse,
     StructuredLlmImage,
 )
-from memforge.evidence_role import EvidenceRole
-from memforge.memory.evidence import EvidencePartKind
-from memforge.models import DocumentRecord
-from memforge.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
-from memforge.pipeline.revision_assessment import RevisionAssessmentContext
-from memforge.pipeline.projection_context import (
+from apive.evidence_role import EvidenceRole
+from apive.memory.evidence import EvidencePartKind
+from apive.models import DocumentRecord
+from apive.pipeline.memory_extractor import ExtractionReading, MemoryExtractor
+from apive.pipeline.revision_assessment import RevisionAssessmentContext
+from apive.pipeline.projection_context import (
     ExtractionAuthority,
     ExtractionRequest,
     plan_projection_evidence_work,
 )
-from memforge.pipeline.projection_fragments import (
+from apive.pipeline.projection_fragments import (
     FragmentSelectionError,
     FragmentSelectionErrorCode,
     compile_projection_fragment_catalog,
 )
-from memforge.source_derivation import (
+from apive.source_derivation import (
     SourceUnitDerivationContext,
     memory_extraction_output_payload,
     memory_extraction_result_from_output_payload,
     source_derivation_manifest,
 )
-from memforge.storage.database import Database
-from memforge.source_projection import (
+from apive.storage.database import Database
+from apive.source_projection import (
     AnchorKind,
     DeltaAxis,
     EvidenceCoordinateSpace,
@@ -56,7 +56,7 @@ from memforge.source_projection import (
     SourceUnit,
     SourceUnitRevision,
 )
-from memforge.source_representation import (
+from apive.source_representation import (
     BINARY_ARTIFACT_PROFILE,
     PLAIN_TEXT_PROFILE,
 )
@@ -79,7 +79,7 @@ def _canonical_projection(
     observation_type: str,
     content: str,
 ) -> SourceProjection:
-    from memforge.source_representation import legacy_representation_profile_for_observation_contract
+    from apive.source_representation import legacy_representation_profile_for_observation_contract
 
     # These retained JSON fixtures exercise the original Markdown declaration.
     # New provider HTML records are verified through the Jira adapter boundary.
@@ -854,7 +854,7 @@ async def test_prompt_requires_owned_primary_without_suppressing_other_eligible_
 def test_v9_derivation_identity_includes_model_presentation_policy(
     monkeypatch,
 ) -> None:
-    import memforge.source_derivation as source_derivation_module
+    import apive.source_derivation as source_derivation_module
 
     projection = _projection()
     now = datetime(2026, 9, 1, tzinfo=timezone.utc)

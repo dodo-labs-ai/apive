@@ -1,4 +1,4 @@
-// API types for the MemForge admin UI
+// API types for the Apive admin UI
 
 /**
  * Visibility levels carried on every memory. "private" is owner-only;

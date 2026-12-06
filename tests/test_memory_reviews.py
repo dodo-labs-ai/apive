@@ -11,24 +11,24 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.memory.audit import AuditContext, MemoryAuditLogger
-from memforge.memory.lifecycle_plan import LifecycleReviewStatus
-from memforge.memory.lifecycle_planner import lifecycle_memory_version
-from memforge.memory.review_decision import (
+from apive.config import AppConfig
+from apive.memory.audit import AuditContext, MemoryAuditLogger
+from apive.memory.lifecycle_plan import LifecycleReviewStatus
+from apive.memory.lifecycle_planner import lifecycle_memory_version
+from apive.memory.review_decision import (
     lifecycle_review_decision_fingerprint,
     memory_review_decision_fingerprint,
 )
-from memforge.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from memforge.memory.review_service import (
+from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
+from apive.memory.review_service import (
     ResolvedReview,
     ReviewAlreadyResolved,
     ReviewError,
     ReviewKindUnsupported,
     ReviewService,
 )
-from memforge.memory.store import MemoryStore
-from memforge.models import (
+from apive.memory.store import MemoryStore
+from apive.models import (
     DocumentRecord,
     Memory,
     MemoryReview,
@@ -37,9 +37,9 @@ from memforge.models import (
     ReviewStatus,
     content_hash,
 )
-from memforge.storage.database import Database
+from apive.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document
-from memforge.storage.adapters.sqlite import build_sqlite_adapters
+from apive.storage.adapters.sqlite import build_sqlite_adapters
 from tests.embedding_fixture import unconfigured_embedding
 from tests.stored_review_fixture import attach_stored_related_challenger, insert_stored_memory_review
 
@@ -150,7 +150,7 @@ async def _reject(review_service: ReviewService, review_id: str, **kwargs):
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return config
 
@@ -480,7 +480,7 @@ class TestReviewCrud:
         assert loaded.replacement_kind == "revision"
         assert {item.id: item.replacement_kind for item in listed}[review.id] == "revision"
 
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -533,7 +533,7 @@ class TestReviewCrud:
 
     @pytest.mark.asyncio
     async def test_review_list_includes_pending_challenger_snapshot(self, db, chroma, tmp_path):
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         incumbent, challenger, review = await _seed_supersede_review(db, chroma, suffix="queue")
 
@@ -569,12 +569,12 @@ class TestReviewCrud:
         chroma,
         tmp_path,
     ):
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         incumbent, challenger, review = await _seed_supersede_review(db, chroma, suffix="urls")
         docs_dir = Path(_config(tmp_path).storage.docs_path)
         docs_dir.mkdir(parents=True)
-        from memforge.storage.document_store import document_artifact_identity
+        from apive.storage.document_store import document_artifact_identity
         docs_dir = docs_dir / "src-confluence" / document_artifact_identity("doc-review-incumbent")
         docs_dir.mkdir(parents=True)
         incumbent_md = docs_dir / "incumbent.md"
@@ -627,8 +627,8 @@ class TestReviewCrud:
         chroma,
         tmp_path,
     ):
-        from memforge.server.admin_api import create_admin_app
-        from memforge.storage.document_store import StoredDocumentArtifact
+        from apive.server.admin_api import create_admin_app
+        from apive.storage.document_store import StoredDocumentArtifact
 
         class MemoryBackedDocumentStore:
             def belongs_to_document(self, uri, *, source_id, doc_id):
@@ -704,7 +704,7 @@ class TestUnifiedLifecycleReviewApi:
     @pytest.mark.asyncio
     async def test_queue_and_detail_present_lifecycle_review_as_two_user_decisions(self, db, tmp_path):
         review_id = await _seed_lifecycle_review(db)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -734,7 +734,7 @@ class TestUnifiedLifecycleReviewApi:
             reviewer="owner-1",
             review_note="Keep the current state.",
         )
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -748,7 +748,7 @@ class TestUnifiedLifecycleReviewApi:
     async def test_stale_lifecycle_review_is_read_only_history(self, db, tmp_path):
         review_id = await _seed_lifecycle_review(db)
         await db.resolve_lifecycle_review(review_id, LifecycleReviewStatus.STALE)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -782,7 +782,7 @@ class TestUnifiedLifecycleReviewApi:
     @pytest.mark.asyncio
     async def test_approving_a_pending_lifecycle_review_applies_its_plan(self, db, tmp_path):
         review_id = await _seed_decidable_lifecycle_review(db)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -810,7 +810,7 @@ class TestUnifiedLifecycleReviewApi:
             return None
 
         monkeypatch.setattr(db, "get_lifecycle_plan_payload", no_plan_payload)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -876,7 +876,7 @@ class TestUnifiedLifecycleReviewApi:
         assert lifecycle_page[0].source_id == "src-lifecycle"
         assert await db.count_lifecycle_reviews(status=LifecycleReviewStatus.PENDING) == 2
 
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -905,7 +905,7 @@ class TestUnifiedLifecycleReviewApi:
     @pytest.mark.asyncio
     async def test_keep_current_state_requires_and_records_a_note(self, db, tmp_path):
         review_id = await _seed_lifecycle_review(db)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -947,7 +947,7 @@ class TestUnifiedLifecycleReviewApi:
             ("2030-01-01T00:00:00+00:00", stale_incumbent.id),
         )
         await db.db.commit()
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -987,7 +987,7 @@ class TestUnifiedLifecycleReviewApi:
             )
         await db.db.commit()
 
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         bob_app = create_admin_app(
             db=db,
@@ -1023,7 +1023,7 @@ class TestUnifiedLifecycleReviewApi:
             ("alice", related.id),
         )
         await db.db.commit()
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         bob_app = create_admin_app(
             db=db,
@@ -1042,7 +1042,7 @@ class TestUnifiedLifecycleReviewApi:
         tmp_path,
     ):
         _, _, review = await _seed_supersede_review(db, chroma)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -1079,7 +1079,7 @@ class TestUnifiedLifecycleReviewApi:
         tmp_path,
     ):
         incumbent, challenger, review = await _seed_supersede_review(db, chroma)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -1127,7 +1127,7 @@ class TestUnifiedLifecycleReviewApi:
     ):
         incumbent, challenger, memory_review = await _seed_supersede_review(db, chroma)
         lifecycle_review_id = await _seed_lifecycle_review(db, review_id="review-lifecycle-batch")
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -1196,7 +1196,7 @@ class TestUnifiedLifecycleReviewApi:
         tmp_path,
     ):
         _, _, review = await _seed_supersede_review(db, chroma)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -1236,7 +1236,7 @@ class TestUnifiedLifecycleReviewApi:
         tmp_path,
     ):
         _, _, review = await _seed_supersede_review(db, chroma)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         config = _config(tmp_path)
         workspace_a = create_admin_app(db=db, config=config, workspace_id="workspace-a")
@@ -1757,7 +1757,7 @@ class TestUnconvertedCrossSourceReviews:
     @pytest.mark.asyncio
     async def test_review_api_does_not_list_or_show_them(self, db, chroma, tmp_path):
         _, _, review = await _seed_cross_source_review(db, chroma)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(db=db, config=_config(tmp_path))
         with TestClient(app) as client:
@@ -1804,7 +1804,7 @@ class TestReviewDecisionAuthority:
             excerpt="incumbent source",
             source_updated_at=None,
         )
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(
             db=db,
@@ -1830,7 +1830,7 @@ class TestReviewDecisionAuthority:
     @pytest.mark.asyncio
     async def test_memory_review_without_backing_sources_is_decidable_by_any_viewer(self, db, chroma, tmp_path):
         _, _, review = await _seed_supersede_review(db, chroma, suffix="unsourced")
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(
             db=db,
@@ -1857,7 +1857,7 @@ class TestReviewDecisionAuthority:
     )
     async def test_lifecycle_review_requires_managing_its_source(self, db, tmp_path, principal, role, can_decide):
         review_id = await _seed_lifecycle_review(db)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(
             db=db,
@@ -1899,7 +1899,7 @@ class TestReviewDecisionAuthority:
 
         monkeypatch.setattr(db, "get_source", _per_item_read)
         monkeypatch.setattr(db, "get_memory_sources", _per_item_read)
-        from memforge.server.admin_api import create_admin_app
+        from apive.server.admin_api import create_admin_app
 
         app = create_admin_app(
             db=db,

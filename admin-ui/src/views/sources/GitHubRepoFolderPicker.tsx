@@ -207,7 +207,7 @@ export function GitHubRepoFolderPicker({
                 {editorMode === "exclude" ? "Choose folders or files to exclude" : "Choose folders or files to include"}
               </p>
               <p className="text-xs text-muted-foreground">
-                Loaded from the remote repository by MemForge Cloud.
+                Loaded from the remote repository by Apive Cloud.
               </p>
             </div>
             <div className="flex gap-2">

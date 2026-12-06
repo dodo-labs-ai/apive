@@ -4,10 +4,10 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { AGENT_PLUGIN_SETUPS } from "./agentPlugins";
 
-/** The plugin README of a client, at the repository root's `integrations/<client>/memforge-memory/`. */
+/** The plugin README of a client, at the repository root's `integrations/<client>/apive-memory/`. */
 function pluginReadme(client: string): string {
   const root = path.resolve(import.meta.dirname, "../../../../..");
-  return readFileSync(path.join(root, "integrations", client, "memforge-memory", "README.md"), "utf8");
+  return readFileSync(path.join(root, "integrations", client, "apive-memory", "README.md"), "utf8");
 }
 
 test.each(AGENT_PLUGIN_SETUPS.map((setup) => [setup.name, setup] as const))(

@@ -16,17 +16,17 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from memforge.config import AppConfig
-from memforge.memory.lifecycle_plan import LifecycleReviewStatus
-from memforge.models import (
+from apive.config import AppConfig
+from apive.memory.lifecycle_plan import LifecycleReviewStatus
+from apive.models import (
     Memory,
     MemoryReview,
     ReviewKind,
     ReviewStatus,
     content_hash,
 )
-from memforge.server.admin_api import create_admin_app
-from memforge.storage.database import Database
+from apive.server.admin_api import create_admin_app
+from apive.storage.database import Database
 from tests.stored_review_fixture import attach_stored_related_challenger, insert_stored_memory_review
 
 SOURCE_ID = "src-queue"
@@ -46,7 +46,7 @@ async def db(tmp_path):
 
 
 def _config(tmp_path: Path) -> AppConfig:
-    config = AppConfig(base_dir=tmp_path / "memforge")
+    config = AppConfig(base_dir=tmp_path / "apive")
     config.sync.worker_enabled = False
     return config
 

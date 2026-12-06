@@ -11,16 +11,16 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from memforge.memory import candidate_admission
-from memforge.memory.candidate_admission import CANDIDATE_ADMISSION_CONTRACT, admit_candidates
-from memforge.models import RawMemory
-from memforge.pipeline import claim_revision, revision_work
-from memforge.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION, DIRECTIONAL_SUPPORT_RULE
-from memforge.pipeline.revision_assessment import REVISION_SUPPORT_CONTRACT, RevisionAssessmentContext
-from memforge.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
-from memforge.pipeline.unit_title import UNIT_TITLE_DEFINITION
-from memforge.source_projection import render_unit_title
-from memforge.storage.database import Database
+from apive.memory import candidate_admission
+from apive.memory.candidate_admission import CANDIDATE_ADMISSION_CONTRACT, admit_candidates
+from apive.models import RawMemory
+from apive.pipeline import claim_revision, revision_work
+from apive.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION, DIRECTIONAL_SUPPORT_RULE
+from apive.pipeline.revision_assessment import REVISION_SUPPORT_CONTRACT, RevisionAssessmentContext
+from apive.pipeline.revision_work import SUPPORT_ASSESSMENT_CONTRACT, RevisionWorkExecutor
+from apive.pipeline.unit_title import UNIT_TITLE_DEFINITION
+from apive.source_projection import render_unit_title
+from apive.storage.database import Database
 from tests.coordination_fixture import JIRA_DOCUMENT, SOURCE_ID, ScriptedClient, coordination_engine
 from tests.revision_client_fixture import FixtureSupport
 from tests.test_candidate_admission import AdmissionClient

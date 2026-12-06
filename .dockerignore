@@ -4,7 +4,7 @@
 .ruff_cache
 .venv
 .env
-.memforge
+.apive
 __pycache__
 *.py[cod]
 *.sqlite

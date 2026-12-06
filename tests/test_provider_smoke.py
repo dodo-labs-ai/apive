@@ -22,17 +22,17 @@ import pytest
 from litellm.caching.llm_caching_handler import LLMClientCache
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
-from memforge.llm.bindings import ModelBinding
-from memforge.llm.capability import CapabilityCheck
-from memforge.llm.providers import ResolvedInvocation
-from memforge.server import model_settings_api
-from memforge.server.model_settings_api import ModelDiscoveryResponse, ModelOption
+from apive.llm.bindings import ModelBinding
+from apive.llm.capability import CapabilityCheck
+from apive.llm.providers import ResolvedInvocation
+from apive.server import model_settings_api
+from apive.server.model_settings_api import ModelDiscoveryResponse, ModelOption
 from tests.model_endpoint_fixture import InMemorySharedClient, OllamaLookups, send_every_new_client_to
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "provider_smoke.py"
 SECRET = "sk-or-smoke-0123456789abcdef"
 OLLAMA = "http://127.0.0.1:11434"
-_CAPABILITY_ANSWER = {"probe": {"label": "memforge", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
+_CAPABILITY_ANSWER = {"probe": {"label": "apive", "confirmed": True, "items": ["alpha", "beta", "gamma"]}}
 
 
 def _load_script() -> types.ModuleType:
@@ -142,7 +142,7 @@ async def test_ollama_counts_as_available_only_when_its_server_answers(respond, 
 
 
 def _report(*rows: Any) -> Any:
-    return smoke.Report(date="2026-10-18", memforge_version="1.2.3", litellm_version="1.80.0", rows=rows)
+    return smoke.Report(date="2026-10-18", apive_version="1.2.3", litellm_version="1.80.0", rows=rows)
 
 
 def test_the_report_is_a_markdown_table_of_one_row_per_check_under_the_versions_it_ran_with() -> None:
@@ -154,7 +154,7 @@ def test_the_report_is_a_markdown_table_of_one_row_per_check_under_the_versions_
     )
 
     assert smoke.render_report(report).splitlines() == [
-        "**Provider smoke** 2026-10-18 · MemForge 1.2.3 · LiteLLM 1.80.0",
+        "**Provider smoke** 2026-10-18 · Apive 1.2.3 · LiteLLM 1.80.0",
         "",
         "| Provider | Kind | Check | Model | Result | Latency | Detail |",
         "| --- | --- | --- | --- | --- | --- | --- |",

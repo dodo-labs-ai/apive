@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from memforge.local_agent.source_contract import LocalAgentLease
-from memforge.storage.database import Database
+from apive.local_agent.source_contract import LocalAgentLease
+from apive.storage.database import Database
 
 
 class LeasedJobStore:

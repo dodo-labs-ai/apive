@@ -1,13 +1,13 @@
 # Contributing
 
-Thanks for helping improve MemForge. The project is young, so the best
+Thanks for helping improve Apive. The project is young, so the best
 contributions are small, well-tested, and easy to review.
 
 ## Development Setup
 
 ```bash
-git clone https://github.com/dodo-labs-ai/mem-forge.git
-cd mem-forge
+git clone https://github.com/dodo-labs-ai/apive.git
+cd apive
 make install ui-install
 ```
 
@@ -37,7 +37,7 @@ their output into the PR:
 
 | Your change touches | Also run |
 | --- | --- |
-| The LiteLLM version, `src/memforge/llm/transport.py`, `src/memforge/llm/providers.py`, or adds a provider or route | `uv run python scripts/provider_smoke.py` |
+| The LiteLLM version, `src/apive/llm/transport.py`, `src/apive/llm/providers.py`, or adds a provider or route | `uv run python scripts/provider_smoke.py` |
 | The Dockerfile, Compose files, database migrations, startup, or configuration defaults | `scripts/compose_smoke.sh` |
 | Prompts, extraction, judgement, decoding, decision contracts, answer schemas, or default models | `scripts/compose_smoke.sh --quality` |
 
@@ -120,7 +120,7 @@ The forms are a closed set per case kind:
 them without a model, and pinning a case refuses an expectation in another
 form or about an old memory the case does not hold.
 
-Maintainers own the judge in `src/memforge/evals/expectation_judge.py`: what
+Maintainers own the judge in `src/apive/evals/expectation_judge.py`: what
 each form means to it, its guide to each kind's output, its prompt, its labels
 and votes, and its default model. An expectation never tells the judge how to
 judge: "treat X as Y" or "ignore Z" is not a form. A rule in the judge never
@@ -145,10 +145,10 @@ in the same split. A change to the judge, its forms or its model is worked out
 against the `dev` cases and measured on the `test` cases:
 
 ```bash
-memforge eval judge-calibrate --split test
+apive eval judge-calibrate --split test
 ```
 
-It judges with the model `MEMFORGE_AGENT_EVALUATION_JUDGE_*` configures and
+It judges with the model `APIVE_AGENT_EVALUATION_JUDGE_*` configures and
 reports, per kind and form, the share of `met` labels the judge also found met
 (TPR) and of `not_met` labels it found not met (TNR), with every disagreement.
 Put the test summary in the pull request. A new case with an existing form
@@ -159,7 +159,7 @@ when the judge decided a case wrongly, so the mistake stays tested.
 
 Every source type has a synthetic snapshot in the quick cohort, so a change to
 how a type is read is checked by `--quality` as Markdown is. A snapshot is
-what the type's collection hands to the rest of MemForge for one item at one
+what the type's collection hands to the rest of Apive for one item at one
 revision; `--quality` creates one Source per type that replays it in place of
 the provider, syncs revision 1 and then revision 2, and pins the cases
 `cohort.json` lists for it. Everything after collection is the type's own
@@ -283,7 +283,7 @@ not state it or a paraphrase would not meet it. Never drop one because the
 model left out a fact that matters: that is the regression the case exists to
 catch. Replay is off
 in every other deployment: a Source that names a snapshot is refused unless
-`MEMFORGE_EVALUATION_SNAPSHOT_ROOT` names the folder its set lies below, which
+`APIVE_EVALUATION_SNAPSHOT_ROOT` names the folder its set lies below, which
 only `--quality` sets.
 
 Run the evaluation with any generation model you have. An expectation states
@@ -334,7 +334,7 @@ cp .env.test.example .env.test
 
 Then fill in the keys you have. Git ignores `.env.test`, and both scripts read
 it on start; a variable exported in your shell takes precedence. Keep these
-keys out of `.env`, which configures the MemForge you run.
+keys out of `.env`, which configures the Apive you run.
 
 For memory plugin changes, also run the focused Python tests:
 
@@ -344,7 +344,7 @@ uv run pytest tests/test_hook_adapter.py tests/test_workspace_bindings.py tests/
 
 ### MCP proxy integration copies
 
-Edit only `src/memforge/plugin_mcp_proxy.py`. The Codex and Claude Code plugin
+Edit only `src/apive/plugin_mcp_proxy.py`. The Codex and Claude Code plugin
 copies are generated delivery artifacts so each marketplace package can start
 standalone with system Python. Refresh both copies after a canonical change:
 

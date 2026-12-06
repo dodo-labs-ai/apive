@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/.well-known/memforge": {
+    "/.well-known/apive": {
         parameters: {
             query?: never;
             header?: never;
@@ -15,7 +15,7 @@ export interface paths {
          * Capabilities
          * @description Declare the origin-scoped OSS protocol contract.
          */
-        get: operations["capabilities__well_known_memforge_get"];
+        get: operations["capabilities__well_known_apive_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2751,7 +2751,7 @@ export interface components {
         };
         /**
          * AcquisitionManifestRequest
-         * @description A device run's manifest (:class:`~memforge.local_agent.document_acquisition.AcquisitionManifest`).
+         * @description A device run's manifest (:class:`~apive.local_agent.document_acquisition.AcquisitionManifest`).
          */
         AcquisitionManifestRequest: {
             /** Local Agent Attempt Count */
@@ -4482,7 +4482,7 @@ export interface components {
         };
         /**
          * LocalAgentServerContracts
-         * @description The server's MemForge version and the acquisition contract of each document type.
+         * @description The server's Apive version and the acquisition contract of each document type.
          */
         LocalAgentServerContracts: {
             /** Acquisition Contracts */
@@ -5387,7 +5387,7 @@ export interface components {
         };
         /**
          * MemorySearchResultDetail
-         * @description One ranked Memory, as ``SearchResult`` (memforge.models) carries it.
+         * @description One ranked Memory, as ``SearchResult`` (apive.models) carries it.
          *
          *     ``relevance_score`` is the Memory's own ranking score; the order of a
          *     result page is set by the item's ``score``.
@@ -5503,7 +5503,7 @@ export interface components {
             last4?: string | null;
             /**
              * Source
-             * @description 'saved' for a key entered in Settings and stored encrypted, 'environment' for a key read from a MEMFORGE_* variable, null when the binding uses no key.
+             * @description 'saved' for a key entered in Settings and stored encrypted, 'environment' for a key read from a APIVE_* variable, null when the binding uses no key.
              */
             source?: ("saved" | "environment") | null;
         };
@@ -5808,7 +5808,7 @@ export interface components {
             vector_index: components["schemas"]["VectorIndexResponse"];
             /**
              * Writable
-             * @description False when the deployment environment manages model settings (MEMFORGE_LLM_CONFIG_WRITABLE), so every write is refused.
+             * @description False when the deployment environment manages model settings (APIVE_LLM_CONFIG_WRITABLE), so every write is refused.
              */
             writable: boolean;
         };
@@ -6521,7 +6521,7 @@ export interface components {
             id: string;
             /**
              * Installed Version
-             * @description The MemForge version the device runs.
+             * @description The Apive version the device runs.
              */
             installed_version: string;
             /**
@@ -6536,7 +6536,7 @@ export interface components {
             not_ready: components["schemas"]["SourceNotReadyReasonResponse"][];
             /**
              * Required Version
-             * @description The server's MemForge version, which `memforge upgrade` installs.
+             * @description The server's Apive version, which `apive upgrade` installs.
              */
             required_version: string;
             /**
@@ -7761,7 +7761,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    capabilities__well_known_memforge_get: {
+    capabilities__well_known_apive_get: {
         parameters: {
             query?: never;
             header?: never;
