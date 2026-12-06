@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `apive.pipeline.sync_memory` is now `apive.pipeline.process_memory`, since it
+  observes process memory and has nothing to do with Memories. Its classes are
+  `ProcessMemorySample` and `SyncProcessMemoryObserver`, the sync runtime and
+  orchestrator fields are `process_memory_observer` and
+  `process_memory_reclaimer`, the logger is
+  `apive.pipeline.sync.process_memory`, and the log event is
+  `sync_process_memory`. Log queries on the old logger or event name need the
+  new one.
+
+- `apive.runtime` exposes `retrieval_config_for_models` and
+  `sqlite_passage_ranking`, so a runtime provider that extends the SQLite
+  runtime builds its search engine without the module's private helpers.
+
 - The admin UI follows the server's edition, which it reads from
   `/.well-known/apive`. Against an open-source server it shows no Memories,
   Entities, Review or Evaluation pages, sends a link to one of them to Sources,

@@ -63,7 +63,7 @@ from apive.pipeline.device_acquisition import (
 from apive.source_types import source_type_descriptor
 from apive.conversations.collections import StoredCollections
 from apive.pipeline.package_migration import AWAITS_PACKAGE_MIGRATION, awaits_package_migration
-from apive.pipeline.sync_memory import SyncMemoryObserver
+from apive.pipeline.process_memory import SyncProcessMemoryObserver
 from apive.pipeline.sync import (
     DocumentLifecycleAdmission,
     ExtractionWorkPool,
@@ -244,7 +244,7 @@ class SyncRuntime:
     embedding: EmbeddingRuntime
     extraction_pool: ExtractionWorkPool | None = None
     document_lifecycle_admission: DocumentLifecycleAdmission | None = None
-    memory_observer: SyncMemoryObserver | None = None
+    process_memory_observer: SyncProcessMemoryObserver | None = None
     runtime_event_trace_sink: "RuntimeEventTraceSink | None" = None
     # Builds the derivation consumer of each sync run from this runtime; with
     # none, a run records Source Projections only (OSS ADR 0062).
@@ -270,7 +270,7 @@ class SyncRuntime:
             derivation=self.derivation(self) if self.derivation is not None else None,
             max_concurrent=self.config.llm.enrichment_max_concurrent,
             document_lifecycle_admission=self.document_lifecycle_admission,
-            memory_observer=self.memory_observer,
+            process_memory_observer=self.process_memory_observer,
             runtime_event_trace_sink=self.runtime_event_trace_sink,
         )
 
@@ -828,7 +828,7 @@ async def build_active_embedding_runtime(
     )
 
 
-def _retrieval_config_for_models(config: AppConfig, models: ResolvedModels):
+def retrieval_config_for_models(config: AppConfig, models: ResolvedModels):
     """Use the generation model for the optional retrieval rerank."""
     return replace(config.retrieval, rerank_model=models.generation_route)
 
@@ -914,11 +914,16 @@ def _build_default_search_engine(
     return SearchEngine(
         memories=None,
         embedder=QueryEmbedder(embedding, _vector_store_in_use(db, config.storage.chroma_path, PASSAGE_CORPUS)),
-        config=_retrieval_config_for_models(config, models),
-        passages=PassageRanking(
-            adapters.passages,
-            SqlitePassageVectorStore(_index_opener(db, config.storage.chroma_path, PASSAGE_CORPUS)),
-        ),
+        config=retrieval_config_for_models(config, models),
+        passages=sqlite_passage_ranking(db, config, adapters.passages),
+    )
+
+
+def sqlite_passage_ranking(db: "Database", config: AppConfig, passages: PassageStore) -> PassageRanking:
+    """Rank ``passages`` with the passage corpus of the vector index in use at ``config.storage.chroma_path``."""
+    return PassageRanking(
+        passages,
+        SqlitePassageVectorStore(_index_opener(db, config.storage.chroma_path, PASSAGE_CORPUS)),
     )
 
 
@@ -967,7 +972,7 @@ def _build_default_sync_runtime(
         embedding=embedding,
         extraction_pool=extraction_pool,
         document_lifecycle_admission=document_lifecycle_admission,
-        memory_observer=SyncMemoryObserver(),
+        process_memory_observer=SyncProcessMemoryObserver(),
         runtime_event_trace_sink=runtime_event_trace_sink,
     )
 

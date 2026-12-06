@@ -20,11 +20,11 @@ from dataclasses import dataclass
 from typing import Any
 
 
-logger = logging.getLogger("apive.pipeline.sync.memory")
+logger = logging.getLogger("apive.pipeline.sync.process_memory")
 
 
 @dataclass(frozen=True)
-class MemorySample:
+class ProcessMemorySample:
     rss_mb: float | None
     peak_rss_mb: float | None
 
@@ -81,7 +81,7 @@ class ProcessMemorySampler:
         self._proc_status_path = proc_status_path
         self._proc_status_supported = os.path.exists(proc_status_path)
 
-    def sample(self) -> MemorySample:
+    def sample(self) -> ProcessMemorySample:
         if self._proc_status_supported:
             try:
                 with open(self._proc_status_path, encoding="utf-8") as handle:
@@ -95,7 +95,7 @@ class ProcessMemorySampler:
         return self._sample_from_getrusage()
 
     @staticmethod
-    def _sample_from_proc_status(text: str) -> MemorySample:
+    def _sample_from_proc_status(text: str) -> ProcessMemorySample:
         rss_kb: int | None = None
         peak_kb: int | None = None
         for line in text.splitlines():
@@ -103,7 +103,7 @@ class ProcessMemorySampler:
                 rss_kb = ProcessMemorySampler._parse_status_kb(line)
             elif line.startswith("VmHWM:"):
                 peak_kb = ProcessMemorySampler._parse_status_kb(line)
-        return MemorySample(
+        return ProcessMemorySample(
             rss_mb=round(rss_kb / 1024, 3) if rss_kb is not None else None,
             peak_rss_mb=round(peak_kb / 1024, 3) if peak_kb is not None else None,
         )
@@ -119,18 +119,18 @@ class ProcessMemorySampler:
             return None
 
     @staticmethod
-    def _sample_from_getrusage() -> MemorySample:
+    def _sample_from_getrusage() -> ProcessMemorySample:
         try:
             maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         except Exception:
-            return MemorySample(rss_mb=None, peak_rss_mb=None)
+            return ProcessMemorySample(rss_mb=None, peak_rss_mb=None)
 
         # Linux reports kilobytes; macOS reports bytes.
         divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
-        return MemorySample(rss_mb=None, peak_rss_mb=round(maxrss / divisor, 3))
+        return ProcessMemorySample(rss_mb=None, peak_rss_mb=round(maxrss / divisor, 3))
 
 
-class SyncMemoryObserver:
+class SyncProcessMemoryObserver:
     """Emit compact JSON RSS samples for source sync stages."""
 
     _INFO_STAGES = {
@@ -242,7 +242,7 @@ class SyncMemoryObserver:
                 self._run_max_active_seen = max(self._run_max_active_seen, max_seen)
 
             event: dict[str, Any] = {
-                "event": "sync_memory",
+                "event": "sync_process_memory",
                 "stage": stage,
                 "source_id": source_id,
                 "run_id": run_id,
@@ -274,13 +274,13 @@ class SyncMemoryObserver:
             chosen_level = self._choose_level(stage, rss_delta, level)
             return event, chosen_level
 
-    def _read_sample(self) -> MemorySample:
+    def _read_sample(self) -> ProcessMemorySample:
         try:
             sample = self._sampler.sample()
         except Exception:
-            return MemorySample(rss_mb=None, peak_rss_mb=None)
-        if not isinstance(sample, MemorySample):
-            return MemorySample(rss_mb=None, peak_rss_mb=None)
+            return ProcessMemorySample(rss_mb=None, peak_rss_mb=None)
+        if not isinstance(sample, ProcessMemorySample):
+            return ProcessMemorySample(rss_mb=None, peak_rss_mb=None)
         return sample
 
     def _choose_level(self, stage: str, rss_delta: float | None, level: str | None) -> str:

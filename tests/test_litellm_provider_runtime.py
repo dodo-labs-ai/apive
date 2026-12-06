@@ -228,7 +228,7 @@ async def test_openai_compatible_embedding_rejects_invalid_response_indexes(monk
 def test_rerank_model_follows_the_generation_model() -> None:
     from apive.config import AppConfig
     from apive.llm.providers import ResolvedInvocation
-    from apive.runtime import ResolvedModels, _retrieval_config_for_models
+    from apive.runtime import ResolvedModels, retrieval_config_for_models
 
     config = AppConfig()
     models = ResolvedModels(
@@ -236,7 +236,7 @@ def test_rerank_model_follows_the_generation_model() -> None:
         embedding=ResolvedInvocation(route="litellm_proxy/team-text-embedding"),
     )
 
-    retrieval = _retrieval_config_for_models(config, models)
+    retrieval = retrieval_config_for_models(config, models)
 
     assert retrieval.rerank_model == "litellm_proxy/team-claude-sonnet"
     assert config.retrieval.rerank_model != retrieval.rerank_model
