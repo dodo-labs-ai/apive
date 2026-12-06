@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "memforge-ai"
+version = "0.3.0"
+description = "MemForge is now Apive. This release installs apive."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["apive>=0.3.0b1"]
+
+[project.urls]
+Homepage = "https://apive.dev"
+Repository = "https://github.com/dodo-labs-ai/apive"
+Migration = "https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
