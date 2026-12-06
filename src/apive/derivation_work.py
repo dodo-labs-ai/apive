@@ -13,6 +13,7 @@ from apive.storage.memory_records.derivation_work import DerivationWork, WorkKin
 if TYPE_CHECKING:
     from apive.llm.batch_runner import ItemFailure, LlmRequest
 
+
 class DerivationWorkStore(Protocol):
     async def stage_derivation_work(self, *, derivation_id: str, work: DerivationWork) -> DerivationWork: ...
 

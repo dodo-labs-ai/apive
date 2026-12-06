@@ -4,11 +4,11 @@ The original remains Evidence. The fixed experimental capacity profile is
 documented only; it does not attest managed-route resolution or capacity.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
 import json
-from collections.abc import Mapping
 
 from PIL import Image, __version__ as pillow_version
 
