@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -47,6 +47,8 @@ from apive.source_projection_config import (
 from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import MemoryEngine
 from apive.memory.derivation_consumer import MemoryDerivationConsumer
+from apive.memory.workers import memory_workers
+from apive.module_work import ModuleWorker, module_workers
 from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
 from apive.memory.store import MemoryStore
@@ -435,6 +437,9 @@ class DefaultRuntimeProvider:
 
     def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None":
         return _default_vector_indexes(db, config)
+
+    def module_workers(self, db: "Database", config: AppConfig) -> Sequence[ModuleWorker]:
+        return memory_workers()
 
     def passage_store(self, db: "Database", config: AppConfig) -> PassageStore:
         # The store holds no state beyond the database, so each read builds its own.
@@ -1301,10 +1306,12 @@ class SourceSyncWorker:
         self._extraction_pool = get_process_extraction_work_pool(max_extraction_workers)
         max_document_lifecycles = max(0, int(config.sync.max_document_lifecycles))
         self._document_lifecycle_admission = get_process_document_lifecycle_admission(max_document_lifecycles)
-        # The runtimes idle work reuses between slices. Each is built for the
-        # models in use when it was built (see models_changed).
-        self._relation_runtime: SyncRuntime | None = None
+        # The runtimes idle work reuses between slices: one for passage
+        # vectors, one for the modules' work. Each is built for the models in
+        # use when it was built (see models_changed).
         self._vector_runtime: SyncRuntime | None = None
+        self._module_runtime: SyncRuntime | None = None
+        self._module_workers = tuple(module_workers(self.runtime_provider, db, config))
         self._models_version = 0
         # Where the background passage compile goes on; it starts over after a pass reaches the end.
         self._stale_passages_after: str | None = None
@@ -1318,8 +1325,8 @@ class SourceSyncWorker:
         started with.
         """
         self._models_version += 1
-        self._relation_runtime = None
         self._vector_runtime = None
+        self._module_runtime = None
 
     async def _build_runtime(self) -> SyncRuntime:
         """Build a sync runtime for the models in use once it is built."""
@@ -1368,64 +1375,6 @@ class SourceSyncWorker:
             logger.exception("Passage vector worker slice failed")
             return False
 
-    async def process_lifecycle_vector_delivery_once(self) -> bool:
-        """Process one bounded durable vector-outbox slice while the worker is idle."""
-
-        try:
-            from apive.memory.store import LIFECYCLE_VECTOR_DELIVERY_MAX_ATTEMPTS
-
-            pending = await self.db.list_ready_lifecycle_vector_tasks(
-                limit=1,
-                max_attempts=LIFECYCLE_VECTOR_DELIVERY_MAX_ATTEMPTS,
-            )
-            if not pending:
-                return False
-            if self._vector_runtime is None:
-                self._vector_runtime = await self._build_runtime()
-            result = await self._vector_runtime.memory_store.attempt_lifecycle_vector_delivery()
-            self._discard_runtime_of_another_index(result)
-            if result.attempted_tasks:
-                logger.info(
-                    "Lifecycle vector slice attempted=%d delivered=%d failed=%d pending=%s",
-                    result.attempted_tasks,
-                    result.delivered_tasks,
-                    result.failed_tasks,
-                    result.pending,
-                )
-            return bool(result.attempted_tasks)
-        except Exception:
-            logger.exception("Lifecycle vector worker slice failed")
-            return False
-
-    async def process_review_vector_delivery_once(self) -> bool:
-        """Process one bounded Review-owned vector-outbox slice."""
-
-        try:
-            from apive.memory.store import LIFECYCLE_VECTOR_DELIVERY_MAX_ATTEMPTS
-
-            pending = await self.db.list_ready_review_vector_tasks(
-                limit=1,
-                max_attempts=LIFECYCLE_VECTOR_DELIVERY_MAX_ATTEMPTS,
-            )
-            if not pending:
-                return False
-            if self._vector_runtime is None:
-                self._vector_runtime = await self._build_runtime()
-            result = await self._vector_runtime.memory_store.attempt_review_vector_delivery()
-            self._discard_runtime_of_another_index(result)
-            if result.attempted_tasks:
-                logger.info(
-                    "Review vector slice attempted=%d delivered=%d failed=%d pending=%s",
-                    result.attempted_tasks,
-                    result.delivered_tasks,
-                    result.failed_tasks,
-                    result.pending,
-                )
-            return bool(result.attempted_tasks)
-        except Exception:
-            logger.exception("Review vector worker slice failed")
-            return False
-
     def _discard_runtime_of_another_index(self, result: Any) -> None:
         """Build the vector runtime again once its model is not the index's.
 
@@ -1437,46 +1386,35 @@ class SourceSyncWorker:
         if EmbeddingIndexMismatch.__name__ in result.error_types:
             self._vector_runtime = None
 
-    async def _process_relation_discovery_once(self) -> bool:
-        try:
-            if self._relation_runtime is None:
-                from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET
+    async def process_module_work_once(self) -> bool:
+        """Run one bounded slice of each module's background work that has work ready.
 
-                if not await self.db.has_ready_relation_discovery_work(
-                    max_attempts=DEFAULT_RELATION_DISCOVERY_BUDGET.max_attempts,
-                ):
-                    return False
-                self._relation_runtime = await self._build_runtime()
-            processor = self._relation_runtime.relation_discovery
-            if processor is None:
-                return False
-            result = await processor.process_slice(
-                worker_id=f"{self.worker_id}:relation",
-            )
-            if result.attempted_work:
-                logger.info(
-                    "Relation discovery slice attempted=%d completed=%d failed=%d "
-                    "obsolete=%d pairs=%d llm_calls=%d elapsed_ms=%d exhausted_total=%d",
-                    result.attempted_work,
-                    result.completed_work,
-                    result.failed_work,
-                    result.obsolete_work,
-                    result.checked_candidate_pairs,
-                    result.llm_calls,
-                    result.elapsed_ms,
-                    result.exhausted_work,
-                )
-            return bool(result.attempted_work)
-        except Exception:
-            logger.exception("Relation discovery worker slice failed")
-            return False
+        The runtime is built once some module has work ready, and built again
+        after a slice reports it stale. A failed slice is logged and the next
+        module's slice still runs.
+        """
+
+        attempted = False
+        for worker in self._module_workers:
+            try:
+                if not await worker.has_ready_work(self.db):
+                    continue
+                if self._module_runtime is None:
+                    self._module_runtime = await self._build_runtime()
+                result = await worker.process_slice(self._module_runtime, worker_id=self.worker_id)
+                if result.runtime_stale:
+                    self._module_runtime = None
+                attempted = attempted or result.attempted
+            except Exception:
+                logger.exception("%s worker slice failed", worker.name)
+        return attempted
 
     async def process_bounded_maintenance_once(self) -> None:
-        """Interleave one bounded slice of each non-source lifecycle queue.
+        """Interleave one bounded slice of passage work and of each module's background work.
 
         Every queue waits while the vector index is rebuilt: its work writes
-        vectors, Memories or Source Passages, which a rebuild needs to stand
-        still. Source Passages missing for a current revision are compiled
+        vectors, Source Passages or what a module keeps, which a rebuild needs
+        to stand still. Source Passages missing for a current revision are compiled
         first, so that the passage vector work they queue is delivered in the
         same slice.
         """
@@ -1485,9 +1423,7 @@ class SourceSyncWorker:
             return
         await self._compile_stale_passages_once()
         await self.process_passage_vector_delivery_once()
-        await self.process_lifecycle_vector_delivery_once()
-        await self.process_review_vector_delivery_once()
-        await self._process_relation_discovery_once()
+        await self.process_module_work_once()
 
     async def _compile_stale_passages_once(self) -> None:
         try:
