@@ -785,7 +785,7 @@ async def test_promotion_makes_the_sync_worker_embed_with_the_binding_now_active
     worker = SourceSyncWorker(db, config)
     app.state.sync_worker = worker
     worker._vector_runtime = await worker._build_runtime()
-    worker._relation_runtime = worker._vector_runtime
+    worker._module_runtime = worker._vector_runtime
     before = worker._vector_runtime.memory_store.embedding.settings.invocation
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
@@ -793,7 +793,7 @@ async def test_promotion_makes_the_sync_worker_embed_with_the_binding_now_active
         promoted = await client.post(f"{API}/embedding/candidate/validate")
 
     assert promoted.json()["promoted"] is True
-    assert (worker._vector_runtime, worker._relation_runtime) == (None, None)
+    assert (worker._vector_runtime, worker._module_runtime) == (None, None)
     after = (await worker._build_runtime()).memory_store.embedding.settings.invocation
     assert (before.route, before.api_base, before.api_key) == (
         "openai/embed-model",

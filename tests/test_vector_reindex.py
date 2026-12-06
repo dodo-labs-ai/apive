@@ -1168,16 +1168,8 @@ async def test_the_workers_idle_work_waits_during_a_reindex(db, config, settings
     worker = SourceSyncWorker(db, config)
     slices: list[str] = []
 
-    async def lifecycle() -> bool:
-        slices.append("lifecycle")
-        return False
-
-    async def review() -> bool:
-        slices.append("review")
-        return False
-
-    async def relations() -> bool:
-        slices.append("relations")
+    async def module_work() -> bool:
+        slices.append("module work")
         return False
 
     async def passages() -> None:
@@ -1189,9 +1181,7 @@ async def test_the_workers_idle_work_waits_during_a_reindex(db, config, settings
 
     worker._compile_stale_passages_once = passages
     worker.process_passage_vector_delivery_once = passage_vectors
-    worker.process_lifecycle_vector_delivery_once = lifecycle
-    worker.process_review_vector_delivery_once = review
-    worker._process_relation_discovery_once = relations
+    worker.process_module_work_once = module_work
     indexes, target, record = await _hold_rebuild(settings, db)
 
     await worker.process_bounded_maintenance_once()
@@ -1200,7 +1190,7 @@ async def test_the_workers_idle_work_waits_during_a_reindex(db, config, settings
     await worker.process_bounded_maintenance_once()
 
     assert during == []
-    assert slices == ["passages", "passage vectors", "lifecycle", "review", "relations"]
+    assert slices == ["passages", "passage vectors", "module work"]
 
 
 async def test_the_worker_fills_the_passage_collection_of_the_index_in_use(db, config, settings, models) -> None:

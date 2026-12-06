@@ -79,6 +79,7 @@ from apive.source_projection_config import (
     projection_scope_transition_id,
 )
 from apive.memory.derivation_consumer import MemoryDerivationConsumer, MemoryExtractionFailure
+from apive.memory.workers import memory_workers
 from apive.pipeline.sync import (
     DocumentLifecycleAdmission,
     ExtractionAdmission,
@@ -8397,7 +8398,7 @@ async def test_source_sync_worker_interleaves_relation_work_during_source_backlo
         return True
 
     monkeypatch.setattr(worker, "run_once", always_has_source_work)
-    monkeypatch.setattr(worker, "_process_relation_discovery_once", process_relation_slice)
+    monkeypatch.setattr(worker, "process_module_work_once", process_relation_slice)
 
     with pytest.raises(asyncio.CancelledError):
         await worker.run_forever(poll_seconds=0.01)
@@ -8438,6 +8439,9 @@ async def test_source_sync_worker_drains_vector_outbox_without_a_source_run(
             self.runtime_builds += 1
             return self
 
+        def module_workers(self, db, config):
+            return memory_workers()
+
     provider = RuntimeProvider()
 
     async def pending_vector_task(**kwargs):
@@ -8452,7 +8456,7 @@ async def test_source_sync_worker_drains_vector_outbox_without_a_source_run(
         worker_id="worker-vector-outbox",
     )
 
-    processed = await worker.process_lifecycle_vector_delivery_once()
+    processed = await worker.process_module_work_once()
 
     assert processed
     assert provider.runtime_builds == 1
@@ -8489,6 +8493,9 @@ async def test_source_sync_worker_drains_review_owned_vector_outbox(
             del db, config, kwargs
             return self
 
+        def module_workers(self, db, config):
+            return memory_workers()
+
     provider = RuntimeProvider()
 
     async def pending_review_vector_task(**kwargs):
@@ -8503,7 +8510,7 @@ async def test_source_sync_worker_drains_review_owned_vector_outbox(
         worker_id="worker-review-vector-outbox",
     )
 
-    assert await worker.process_review_vector_delivery_once()
+    assert await worker.process_module_work_once()
     assert provider.memory_store.calls == 1
 
 
