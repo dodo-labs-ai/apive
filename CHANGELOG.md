@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The agent plugins take the Apive URL and its API token from one place: the
+  environment when it sets `APIVE_API_URL`, otherwise the `[apive]` table of
+  Codex's `config.toml`. Before, a URL from the environment could be sent the
+  token from `config.toml`, which belongs to another server. If you keep the
+  URL in one place and the token in the other, move them together.
+
 ## 0.3.0b1 - 2026-12-06
 
 - MemForge is now Apive. The Python package is `apive`, the command is
