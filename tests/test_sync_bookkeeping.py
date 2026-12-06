@@ -57,15 +57,6 @@ from tests.llm_fixture import (
 from tests.gene_fixture import (
     FakeGene,
 )
-from tests.generation_model_fixture import (
-    assume_generation_model,
-)
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 async def _no_device_source(source):
     raise AssertionError(f"no device Source is due here: {source['id']}")
 

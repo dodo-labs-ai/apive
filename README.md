@@ -216,8 +216,6 @@ how to scope it. Need one that is missing?
   [Team Cloud Edition waitlist](https://github.com/dodo-labs-ai/apive/discussions/13).
 - Model extraction and semantic judgments can miss useful knowledge or make
   mistakes. Check the cited Evidence before relying on a consequential claim.
-- A generation model is required; without one, syncs store content but create
-  no memories.
 
 ## Documentation
 

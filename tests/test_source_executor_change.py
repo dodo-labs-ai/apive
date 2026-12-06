@@ -29,7 +29,6 @@ from apive.source_item_failures import SourceItemFailure
 from apive.source_types import source_type_descriptor
 from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report
-from tests.generation_model_fixture import assume_generation_model
 
 PRINCIPAL_HEADER = "X-Test-Principal"
 CREATOR = "owner-a"
@@ -43,13 +42,6 @@ CONFLUENCE = {
 }
 CURSOR = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
 DESKTOP = "dev-desktop"
-
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 
 def _principal(request: Request) -> str:
     return request.headers.get(PRINCIPAL_HEADER, CREATOR)

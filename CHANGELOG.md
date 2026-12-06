@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A sync needs no generation model: it records Source Projections and Source
+  Passages, and the embedding model indexes the passages when one is set up.
+  Syncs, scheduled runs and local-agent jobs no longer wait for a generation
+  model.
+
 - Apive no longer derives, reviews or serves Memories. Sources, Source
   Passages, search over passages, Settings and the agent plugins stay. Gone
   are the Memory, Memory review, entity, Relation discovery and offline

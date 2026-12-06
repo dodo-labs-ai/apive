@@ -172,9 +172,10 @@ class SourceRuns:
         (:class:`~apive.source_item_failures.FailedItemRetry`). ``trigger``
         names why the server runs it. ``dry_run`` asks a collection job to
         report what its attempt would change, and ``retry_job_id`` names the
-        queued job a person retries now. A job is refused while no
-        generation model can be called, unless it is a dry run, since its run
-        would keep nothing it collects.
+        queued job a person retries now. Where the runtime provider's
+        derivation needs a generation model, a job is refused while none can be
+        called, unless it is a dry run, since its run would keep nothing it
+        collects.
         """
 
         source = await self.sync_service.ensure_source_can_sync(str(source["id"]))
@@ -264,9 +265,9 @@ class SourceRuns:
         for failure in await self.db.list_source_item_failures():
             if failure.recorded_by_another_release(release) and failure.stage != REMOVAL_STAGE:
                 failed_by_source.setdefault(failure.source_id, []).append(failure.document_id)
-        if failed_by_source and not await self.sync_service.generation_model_available():
+        if failed_by_source and not await self.sync_service.sync_model_available():
             logger.info(
-                "Release %s queued no retry for the failed Documents of %d Source(s): no generation model can be called",
+                "Release %s queued no retry for the failed Documents of %d Source(s): no generation model their derivation needs can be called",
                 release,
                 len(failed_by_source),
             )
@@ -328,7 +329,7 @@ class SourceRuns:
         retry_job_id: str | None = None,
     ) -> CollectionJobQueued:
         if not payload.get("dry_run"):
-            await self.sync_service.require_generation_model()
+            await self.sync_service.require_sync_model()
         job_id, created = await self.jobs.enqueue_local_agent_job(
             job_id=f"laj-{uuid.uuid4().hex}",
             workspace_id=self.workspace_id,

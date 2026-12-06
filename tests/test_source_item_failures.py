@@ -2,7 +2,6 @@
 from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-import pytest
 from apive.config import AppConfig, SyncConfig
 from apive.models import ScopeListing, ScopeListingKind
 from apive.release import current_release
@@ -20,15 +19,6 @@ from tests.test_stored_input_currency import (
 from tests.test_sync_bookkeeping import (
     ProjectionFragmentRecordingExtractor,
 )
-from tests.generation_model_fixture import (
-    assume_generation_model,
-)
-@pytest.fixture(autouse=True)
-def _generation_model(monkeypatch):
-    """The syncs of these tests start as they would with a generation model set up."""
-    assume_generation_model(monkeypatch)
-
-
 SCHEDULED = FailedItemRetry.RETRYABLE
 class BreakableProvider(JiraProvider):
     """A Jira provider whose issues can fail in a chosen step, and whose incremental discovery returns changed issues.
