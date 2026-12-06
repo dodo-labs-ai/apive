@@ -17,7 +17,7 @@ import pytest
 from apive.llm.structured import ChangeImpactWireResponse
 from apive.memory.candidate_admission import admit_candidates
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.models import ContentItem, NormalizedContent, RawContent, RawMemory
 from apive.pipeline.extraction_requests import plan_extraction_requests
 from apive.pipeline.memory_extractor import MemoryExtractor

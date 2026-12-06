@@ -7,7 +7,7 @@ import json
 import aiosqlite
 
 from apive.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
-from apive.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
+from apive.storage.memory_records.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
 from apive.storage.database import MIGRATIONS, SCHEMA, Database
 
 CONFIGS = {

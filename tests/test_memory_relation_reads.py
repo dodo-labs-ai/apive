@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from apive.retrieval.hits import memories_in_item_order
 from apive.config import AppConfig
-from apive.memory.memory_relation import (
+from apive.storage.memory_records.memory_relation import (
     MAX_RELATIONS_PER_MEMORY,
     MemoryRelationDecider,
     MemoryRelationLabel,
@@ -34,7 +34,14 @@ from apive.memory.memory_relation_reader import (
     relation_notice,
     relation_role,
 )
-from apive.models import DocumentRecord, Memory, MemoryRelationContext, MemorySourceRef, RelatedMemory, content_hash
+from apive.models import (
+    DocumentRecord,
+    Memory,
+    MemoryRelationContext,
+    MemorySourceRef,
+    RelatedMemory,
+    content_hash,
+)
 from apive.storage.filters import MemoryTimeRange
 from apive.retrieval.search import SearchEngine
 from apive.search_assembly import assemble_search_engine

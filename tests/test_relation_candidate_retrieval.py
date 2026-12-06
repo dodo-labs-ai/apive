@@ -4,11 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apive.memory.evidence import (
-    CandidateBucket,
-    CandidateMemory,
-    build_candidate_universe,
-)
+from apive.storage.memory_records.evidence import CandidateBucket, CandidateMemory, build_candidate_universe
 from apive.memory.relation_candidate_retrieval import (
     Nomination,
     RelationCandidateSelection,

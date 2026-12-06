@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.memory.audit import AuditContext, MemoryAuditLogger
-from apive.memory.evidence import (
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
+from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
     EvidenceUnit,
     MemoryUnitSupportAssertion,
@@ -22,7 +22,7 @@ from apive.memory.lifecycle_service import (
     MemoryLifecycleConflict,
     MemoryLifecycleService,
 )
-from apive.memory.review_decision import memory_review_decision_fingerprint
+from apive.storage.memory_records.review_decision import memory_review_decision_fingerprint
 from apive.memory.review_service import ReviewService, ReviewStaleConflict
 from apive.memory.store import MemoryStore
 from apive.models import (

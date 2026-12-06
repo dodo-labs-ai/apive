@@ -44,7 +44,7 @@ from apive.local_agent.source_contract import (
 from apive.source_projection_config import (
     excluded_scope_config,
 )
-from apive.memory.audit import AuditContext, MemoryAuditLogger
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import MemoryEngine
 from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever

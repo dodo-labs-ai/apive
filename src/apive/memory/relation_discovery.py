@@ -13,17 +13,18 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
-from apive.llm.structured import terminal_failure_retryable
-from apive.llm.transport import provider_status_code
 from apive.memory.memory_relation import (
+    load_relation_subjects,
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MemoryRelationClassification,
     MemoryRelationClassifier,
-    MemoryRelationOutcome,
     MemoryRelationPair,
-    load_relation_subjects,
+    relation_outcome_from_judgments,
 )
-from apive.memory.evidence import (
+from apive.llm.structured import terminal_failure_retryable
+from apive.llm.transport import provider_status_code
+from apive.storage.memory_records.memory_relation import MemoryRelationOutcome
+from apive.storage.memory_records.evidence import (
     LifecycleAction,
     RelationOutcomeBundle,
     RelationRunRecord,
@@ -34,7 +35,7 @@ from apive.memory.relation_candidate_retrieval import (
     RelationCandidateSelection,
 )
 from apive.memory.relation_classifier import MemoryPairClassificationError
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWork,
     RelationDiscoveryWorkSelection,
     RelationDiscoveryWorkState,
@@ -309,7 +310,7 @@ class RelationDiscovery:
                 classification=classification,
                 candidate_support_set_hashes=candidate_support_set_hashes,
             )
-            memory_relations = MemoryRelationOutcome.from_judgments(
+            memory_relations = relation_outcome_from_judgments(
                 subjects[challenger.id],
                 classification.judgments,
                 relation_run_id=relation_run.relation_run.id,

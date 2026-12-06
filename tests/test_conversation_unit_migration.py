@@ -7,7 +7,7 @@ import json
 import aiosqlite
 
 from apive.conversations.units import UnitKind
-from apive.memory.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
+from apive.storage.memory_records.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
 from apive.storage.database import MIGRATIONS, SCHEMA, Database
 
 THREAD_KEY = (

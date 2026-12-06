@@ -23,7 +23,7 @@ from apive.evals.offline_evaluation import (
 )
 from apive.evals.source_unit_support_cases import SupportCaseRequest, seed_source_unit_support_cases
 from apive.derivation_work import DerivationWork
-from apive.memory.evidence import EvidencePartKind, EvidenceReference
+from apive.storage.memory_records.evidence import EvidencePartKind, EvidenceReference
 from apive.models import DocumentRecord
 from apive.pipeline.revision_work import RevisionWorkExecutor, SupportRecheck
 from apive.pipeline.support_work import plan_support_work

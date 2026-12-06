@@ -14,7 +14,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.models import Memory
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive.pipeline.support_reading import SupportWorkItem

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from apive.memory.audit import AuditContext
-from apive.memory.lifecycle_plan import LifecycleVectorDeliveryResult, LifecycleVectorDeliveryState
+from apive.storage.memory_records.audit import AuditContext
+from apive.storage.memory_records.lifecycle_plan import (
+    LifecycleVectorDeliveryResult,
+    LifecycleVectorDeliveryState,
+)
 from apive.source_activity import SourceActivityLease
 from apive.storage.database import Database
 

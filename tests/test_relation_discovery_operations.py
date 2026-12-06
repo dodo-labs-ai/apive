@@ -12,19 +12,21 @@ from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
 from apive.evals.memory_relation_cases import RELATION_CASE_POLICY_VERSION
-from apive.memory.memory_relation import MemoryRelationLabel, pair_key
-from apive.memory.cross_source_conflict_reviews import CROSS_SOURCE_CONFLICT_REVIEW_KIND
-from apive.memory.cross_source_review_conversion import (
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel, pair_key
+from apive.storage.memory_records.cross_source_review import (
     CONVERSION_APPLIED_EVENT,
+    CROSS_SOURCE_CONFLICT_REVIEW_KIND,
     CrossSourceReviewConversionConflict,
     CrossSourceReviewConversionReceipt,
+)
+from apive.memory.cross_source_review_conversion import (
     apply_conversion,
     build_conversion_plan,
     delete_converted_reviews,
 )
-from apive.memory.evidence import EvidenceContentProvenance, EvidenceUnit
+from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
 from apive.memory.relation_discovery import DEFAULT_RELATION_DISCOVERY_BUDGET
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RELATION_DISCOVERY_RERUN_EVENT,
     RelationDiscoveryRequest,
     RelationDiscoveryWorkSelection,
@@ -34,7 +36,10 @@ from apive.models import DocumentRecord, Memory, MemoryReview, ReviewStatus, con
 from apive.release import current_release
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 from apive.storage.database import Database
-from tests.relation_evidence_fixture import primary_evidence_unit_fixture, primary_observation_revision_fixture
+from tests.relation_evidence_fixture import (
+    primary_evidence_unit_fixture,
+    primary_observation_revision_fixture,
+)
 from tests.stored_review_fixture import attach_stored_related_challenger, insert_stored_memory_review
 
 MAX_ATTEMPTS = DEFAULT_RELATION_DISCOVERY_BUDGET.max_attempts

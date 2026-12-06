@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from apive.memory.audit import AuditContext, MemoryAuditEvent, MemoryAuditLogger
-from apive.memory.evidence import (
+from apive.storage.memory_records.audit import AuditContext, MemoryAuditEvent, MemoryAuditLogger
+from apive.storage.memory_records.evidence import (
     AuthorityCase,
     CandidateBucket,
     EvidenceContentProvenance,
@@ -21,7 +21,7 @@ from apive.memory.evidence import (
     RelationRunRecord,
     RelationType,
 )
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     LifecycleVectorOperation,
     LifecycleVectorTask,
     LifecycleVectorTaskStatus,

@@ -18,7 +18,11 @@ from apive.llm.failure_trace import failure_trace_context
 from apive.derivation_work import DerivationWorkStore
 from apive.models import ContentItem, DocumentRecord, MemoryExtractionResult, RawMemory, SourceUnitInput
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
+from apive.storage.memory_records.evidence import (
+    EvidencePartKind,
+    ResolvedEvidencePart,
+    ResolvedEvidenceSelection,
+)
 from apive.evals.agent_evaluation import (
     AgentAssessment,
     AgentAssessmentSink,

@@ -36,13 +36,13 @@ from apive.llm.structured_images import StructuredLlmImage
 from apive.memory.memory_relation import (
     MEMORY_RELATION_CLASSIFIER_VERSION,
     MEMORY_RELATION_INPUT_VERSIONS,
-    MemoryRelationLabel,
     MemoryRelationPair,
     RelationSubject,
     StructuredMemoryRelationClassifier,
 )
+from apive.storage.memory_records.memory_relation import MemoryRelationLabel
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.text_view import TextEvidenceView
 from apive.memory.destructive_validation import validate_destructive_operations
 from apive.models import (

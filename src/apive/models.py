@@ -15,7 +15,7 @@ from enum import Enum
 from typing import Any, Literal
 
 from apive.evals.agent_evaluation import AgentRuntimeBundle
-from apive.memory.evidence import ResolvedEvidenceSelection
+from apive.storage.memory_records.evidence import ResolvedEvidenceSelection
 from apive.source_activity import SourceActivityLease
 from apive.source_artifacts import RawSourceArtifact
 

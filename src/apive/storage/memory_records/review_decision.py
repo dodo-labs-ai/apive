@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal, Mapping, Sequence
 
-from apive.memory.lifecycle_plan import LifecycleReview
+from apive.storage.memory_records.lifecycle_plan import LifecycleReview
 from apive.models import Memory, MemoryReview
 
 

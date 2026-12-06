@@ -3,11 +3,7 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 
-from apive.memory.evidence import (
-    AuthorityCase,
-    EvidenceRelationRecord,
-    RelationType,
-)
+from apive.storage.memory_records.evidence import AuthorityCase, EvidenceRelationRecord, RelationType
 from apive.storage.database import Database
 
 

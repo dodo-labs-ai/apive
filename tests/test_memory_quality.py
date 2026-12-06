@@ -530,7 +530,11 @@ async def test_pinned_evidence_does_not_link_to_another_revisions_latest_input(
     db: Database, tmp_path: Path, monkeypatch, same_revision: bool,
 ) -> None:
     from apive.evidence_role import EvidenceRole
-    from apive.memory.evidence import EvidencePartKind, MemoryEvidenceItemProjection, MemoryEvidenceUnitProjection
+    from apive.storage.memory_records.evidence import (
+        EvidencePartKind,
+        MemoryEvidenceItemProjection,
+        MemoryEvidenceUnitProjection,
+    )
     from apive.server.admin_api import create_admin_app
     from apive.source_projection import AnchorKind, SourceAnchor
 
@@ -654,7 +658,11 @@ async def test_memory_detail_and_source_artifact_route_preserve_exact_image_evid
     from apive.server.admin_api import create_admin_app
     from apive.storage.document_store import LocalDocumentStore
     from apive.evidence_role import EvidenceRole
-    from apive.memory.evidence import EvidenceReference, EvidencePartKind, evidence_part_set_digest
+    from apive.storage.memory_records.evidence import (
+        EvidenceReference,
+        EvidencePartKind,
+        evidence_part_set_digest,
+    )
     from apive.source_projection import SourceAnchor, AnchorKind
 
     class StreamingOnlyLocalDocumentStore(LocalDocumentStore):

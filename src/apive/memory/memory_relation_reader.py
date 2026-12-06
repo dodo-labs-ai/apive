@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Protocol
 
-from apive.memory.memory_relation import (
+from apive.storage.memory_records.memory_relation import (
     RELATION_READ_ORDER,
     MemoryRelationDismissal,
     MemoryRelationLabel,

@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from apive.memory.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
+from apive.storage.memory_records.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
 from apive.models import Memory, MemoryReview, MemoryStatus, ReviewKind, ReviewStatus
 from apive.source_access import source_is_discoverable
 from apive.storage.adapters.context import AccessScope, MemoryScope

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.lifecycle_plan import (
     CoverageProof,
     IncumbentDecision,
     IncumbentDisposition,
@@ -21,7 +21,7 @@ from apive.memory.lifecycle_plan import (
     ReconciliationScope,
     StaleGuard,
 )
-from apive.memory.relation_discovery_contract import (
+from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryRequest,
     relation_discovery_request_id,
 )

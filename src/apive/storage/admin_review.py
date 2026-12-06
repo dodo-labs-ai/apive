@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Protocol
 
-from apive.memory.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
+from apive.storage.memory_records.lifecycle_plan import LifecycleReviewQueueEntry, LifecycleReviewStatus
 from apive.models import Memory, MemoryReview, MemoryReviewRelatedChallenger
 from apive.storage.adapters.context import MemoryScope
 

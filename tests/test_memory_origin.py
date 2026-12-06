@@ -1,6 +1,10 @@
 import pytest
 
-from apive.memory.origin import MemoryOriginKind, classify_memory_origin, references_source_row
+from apive.storage.memory_records.origin import (
+    MemoryOriginKind,
+    classify_memory_origin,
+    references_source_row,
+)
 
 
 def test_memory_origin_kind_is_derived_from_the_provenance_source_type() -> None:

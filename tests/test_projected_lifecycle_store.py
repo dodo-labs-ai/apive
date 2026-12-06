@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.storage.memory_records.lifecycle_plan import (
     CoverageProof,
     IncumbentDecision,
     IncumbentDisposition,

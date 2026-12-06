@@ -23,7 +23,7 @@ from apive.llm.structured import (
     failure_retryable,
     structured_llm_line_scope,
 )
-from apive.memory.evidence import RelationDirection
+from apive.storage.memory_records.evidence import RelationDirection
 from apive.memory.relation_classifier import (
     MemoryPair,
     MemoryPairClassification,

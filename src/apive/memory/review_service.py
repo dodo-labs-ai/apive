@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Protocol, Sequence
 
 from apive.memory.store import MemoryStore
-from apive.memory.review_decision import memory_review_decision_fingerprint
+from apive.storage.memory_records.review_decision import memory_review_decision_fingerprint
 from apive.models import (
     Memory,
     MemoryReview,

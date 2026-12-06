@@ -45,7 +45,11 @@ from apive.evals.source_unit_derivation_cases import (
     find_case_document,
 )
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidencePartKind, ResolvedEvidencePart, ResolvedEvidenceSelection
+from apive.storage.memory_records.evidence import (
+    EvidencePartKind,
+    ResolvedEvidencePart,
+    ResolvedEvidenceSelection,
+)
 from apive.models import MemoryExtractionResult, MemoryType, RawMemory
 from apive.source_structure.evidence_fragments import COMPILER_CONTRACT_VERSION
 from apive.source_derivation import memory_extraction_output_payload

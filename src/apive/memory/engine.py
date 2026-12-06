@@ -40,11 +40,8 @@ from apive.memory.candidate_admission import (
 )
 from apive.llm.decision_model import decision_task_model
 from apive.memory.entity_resolver import EntityResolver
-from apive.memory.evidence import (
-    EvidenceReference,
-    EvidenceUnit,
-)
-from apive.memory.lifecycle_plan import (
+from apive.storage.memory_records.evidence import EvidenceReference, EvidenceUnit
+from apive.storage.memory_records.lifecycle_plan import (
     LifecyclePlan,
     ProjectedLifecycleDeferredError,
     AuthorityPlanStaleError,

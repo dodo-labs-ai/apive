@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import EvidenceReference
+from apive.storage.memory_records.evidence import EvidenceReference
 from apive.models import RawMemory
 from apive.source_structure.evidence_fragments import observation_presentation
 from apive.pipeline.projection_context import preceding_observation_id, replied_to_observation_id

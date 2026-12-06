@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive.pipeline.projection_fragments import SupportRevalidationLimitation
 from apive.pipeline.support_reading import (

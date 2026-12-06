@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from hashlib import sha256
-from typing import Any, Generic, Mapping, Protocol, TypeVar
+from typing import Any, Generic, Mapping, TypeVar
 
 from apive.evidence_role import EvidenceRole
 from apive.source_projection import AnchorKind, SourceAnchor
@@ -800,104 +800,6 @@ class CandidatePage(Generic[CandidateT]):
     @property
     def returned_count(self) -> int:
         return len(self.candidates)
-
-
-class MandatoryCandidateStore(Protocol):
-    """Store boundary for candidate buckets that must be complete.
-
-    These methods deliberately return ``CandidateMemory`` instead of full
-    ``Memory`` rows so SQLite, HANA, and future stores expose the same
-    provenance shape to the relation classifier.
-    """
-
-    async def get_candidate_memories_by_source_anchor(
-        self,
-        *,
-        source_id: str,
-        source_anchor: str,
-    ) -> list[CandidateMemory]: ...
-
-    async def get_candidate_memories_by_source_doc(
-        self,
-        *,
-        doc_id: str,
-        support_kind: str | None = None,
-    ) -> list[CandidateMemory]: ...
-
-    async def get_candidate_memories_by_existing_relation_graph(
-        self,
-        *,
-        evidence_unit_id: str,
-    ) -> list[CandidateMemory]: ...
-
-
-async def build_mandatory_candidate_bucket_results(
-    *,
-    store: MandatoryCandidateStore,
-    unit: EvidenceUnit,
-    access_context: AccessContext,
-) -> tuple[CandidateBucketResult, ...]:
-    """Load complete mandatory candidate buckets for one Evidence Unit.
-
-    The order is part of the contract: exact source anchor, same document
-    lineage, then the existing relation graph. Later recall-aid buckets can be
-    appended by callers, but these mandatory buckets must not be capped or
-    skipped when their anchor inputs are present.
-    """
-    buckets: list[CandidateBucketResult] = []
-
-    def allowed(candidates: list[CandidateMemory]) -> tuple[CandidateMemory, ...]:
-        return tuple(
-            candidate
-            for candidate in candidates
-            if _source_is_visible(candidate, access_context)
-            and _private_scope_is_allowed(unit, candidate, access_context)
-        )
-
-    if unit.source_anchor:
-        buckets.append(
-            CandidateBucketResult(
-                bucket=CandidateBucket.EXACT_SOURCE_ANCHOR,
-                bucket_rank=0,
-                complete=True,
-                candidates=allowed(
-                    await store.get_candidate_memories_by_source_anchor(
-                        source_id=unit.source_id,
-                        source_anchor=unit.source_anchor,
-                    )
-                ),
-                reason="exact source anchor",
-            )
-        )
-    if unit.doc_id:
-        buckets.append(
-            CandidateBucketResult(
-                bucket=CandidateBucket.SAME_DOC_LINEAGE,
-                bucket_rank=1,
-                complete=True,
-                candidates=allowed(
-                    await store.get_candidate_memories_by_source_doc(
-                        doc_id=unit.doc_id,
-                        support_kind=None,
-                    )
-                ),
-                reason="same source document",
-            )
-        )
-    buckets.append(
-        CandidateBucketResult(
-            bucket=CandidateBucket.EXISTING_RELATION_GRAPH,
-            bucket_rank=2,
-            complete=True,
-            candidates=allowed(
-                await store.get_candidate_memories_by_existing_relation_graph(
-                    evidence_unit_id=unit.id,
-                )
-            ),
-            reason="existing current evidence relations",
-        )
-    )
-    return tuple(buckets)
 
 
 def build_candidate_universe(

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal
 
-from apive.memory.audit import MemoryAuditEvent
+from apive.storage.memory_records.audit import MemoryAuditEvent
 from apive.memory.correction_authority import CorrectionAuthority
 from apive.memory.store import MemoryStore
 from apive.models import (

@@ -6,9 +6,12 @@ import pytest
 from pydantic import ValidationError
 
 from apive.llm.structured import ProjectionFragmentMemoryCandidate
-from apive.memory.evidence import EvidenceReference, evidence_part_set_digest
+from apive.storage.memory_records.evidence import (
+    ActiveSupportEvidence,
+    evidence_part_set_digest,
+    EvidenceReference,
+)
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
 from apive.models import Memory, content_hash
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
 from apive.pipeline.support_reading import SupportWorkItem, plan_support_revision
@@ -16,7 +19,10 @@ from apive.pipeline.memory_extractor import _SelectionResolution
 from apive.pipeline.revision_work import RevisionWorkExecutor
 from apive.plugin_mcp_proxy import _compact_memory_response
 from apive.server.admin_api import _memory_evidence_unit_detail
-from apive.source_derivation import memory_extraction_output_payload, memory_extraction_result_from_output_payload
+from apive.source_derivation import (
+    memory_extraction_output_payload,
+    memory_extraction_result_from_output_payload,
+)
 from apive.models import MemoryExtractionResult
 from apive.storage.database import Database
 from tests.test_evidence_unit_support import _seed_complete_unit_support

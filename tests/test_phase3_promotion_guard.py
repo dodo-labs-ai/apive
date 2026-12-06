@@ -1,5 +1,5 @@
 import pytest
-from apive.memory.audit import MemoryAuditLogger
+from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.models import Memory, Visibility, content_hash, SHARED_PROJECT_KEY
 from apive.storage.database import Database
 from apive.storage.adapters.sqlite import build_sqlite_adapters

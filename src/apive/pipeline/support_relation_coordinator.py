@@ -58,7 +58,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
 
-from apive.memory.evidence import RelationDirection
+from apive.storage.memory_records.evidence import RelationDirection
 from apive.memory.relation_classifier import SameUnitRelationType
 from apive.models import (
     Memory,

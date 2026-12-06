@@ -1,8 +1,8 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from apive.memory.lifecycle_plan import LifecycleReview, LifecycleReviewStatus
-from apive.memory.review_decision import (
+from apive.storage.memory_records.lifecycle_plan import LifecycleReview, LifecycleReviewStatus
+from apive.storage.memory_records.review_decision import (
     lifecycle_review_decision_fingerprint,
     memory_review_decision_fingerprint,
 )

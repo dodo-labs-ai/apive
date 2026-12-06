@@ -8,8 +8,11 @@ from dataclasses import replace
 import pytest
 
 from apive.evidence_role import EvidenceRole
-from apive.memory.evidence import ActiveSupportEvidence
-from apive.source_structure.evidence_fragments import build_revision_fragment_index, canonical_record_is_tombstoned
+from apive.storage.memory_records.evidence import ActiveSupportEvidence
+from apive.source_structure.evidence_fragments import (
+    build_revision_fragment_index,
+    canonical_record_is_tombstoned,
+)
 from apive.pipeline.projection_context import (
     CommittedSourceUnitSnapshot,
     ExtractionAuthority,

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from apive.memory.evidence import RelationDirection
+from apive.storage.memory_records.evidence import RelationDirection
 from apive.memory.relation_classifier import SameUnitRelationType
 from apive.models import Memory, RawMemory, ReconcileAction, content_hash
 from apive.pipeline.revision_assessment import SupportAssessment
