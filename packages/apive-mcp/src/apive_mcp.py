@@ -102,7 +102,7 @@ AGENT_CLIENT_VALUES = ["claude-code", "codex", "mcp"]
 RANKED_RETRIEVAL_INTENTS = ["general_hybrid", "known_item", "relationship"]
 ROOTS_LIST_REQUEST_ID = "apive-roots-list-1"
 CURRENT_REPO_ONLY_DISABLED_ERROR = (
-    "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible memories."
+    "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
 )
 SEARCH_ALLOWED_KEYS = frozenset(
     {
@@ -897,6 +897,9 @@ MEMORY_TOOL_NAMES = frozenset(
         "apply_memory_review_decisions",
     }
 )
+# How long listing the tools waits to learn the server's edition: a client starting the
+# proxy waits for the list, so a slow server gets the whole list instead of a stalled start.
+TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS = 2.0
 MEMORY_UNAVAILABLE_ERROR = (
     "This Apive server is the open-source edition, which has no Memory. Use search and get_resource "
     "to read source passages."
@@ -968,10 +971,14 @@ def _listed_tools() -> list[dict[str, Any]]:
     right now gets the whole list: each tool call reports its own failure.
     """
     try:
-        target = configured_target()
+        target = configured_target(discovery_timeout_seconds=TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS)
     except Exception:
         return TOOLS
     return OPEN_SOURCE_TOOLS if _is_open_source(target) else TOOLS
+
+
+def _memory_time_range(time_range: Any) -> bool:
+    return isinstance(time_range, dict) and time_range.get("date_type") == "memory_updated_at"
 
 
 def _is_open_source(target: Any) -> bool:
@@ -1132,6 +1139,16 @@ def _call_tool(name: str, args: dict[str, Any], *, request_meta: Any = None) -> 
     workspace_id = workspace_id or call_context.workspace_id
     args = {key: value for key, value in args.items() if key not in {"repository_context", "workspace_id"}}
     if name == "search":
+        if _is_open_source(call_context.target):
+            memory_only = sorted(
+                {"entities"} & set(args)
+                | ({"time_range.date_type"} if _memory_time_range(args.get("time_range")) else set())
+            )
+            if memory_only:
+                return {
+                    "error": "Unsupported search parameter(s) on an open-source server, which has no Memory: "
+                    + ", ".join(memory_only)
+                }
         try:
             body = _search_args_with_context(args, repo_identifier=call_context.repo_identifier)
         except ValueError as exc:

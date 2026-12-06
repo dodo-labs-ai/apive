@@ -1961,7 +1961,7 @@ def get_memory(ctx, memory_id: str, workspace_id: str | None):
 @_workspace_id_option
 @click.pass_context
 def get_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by get-memory."""
+    """Fetch a source artifact URL returned by search or get-memory."""
     payload = _project_tool_client(ctx, workspace_id).get_resource(
         url=url,
         mode=mode,
@@ -1973,7 +1973,7 @@ def get_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, works
 
 @cli.group("memory")
 def memory():
-    """Search memories and fetch provenance-backed artifacts."""
+    """Export Memories, search, and fetch source artifacts; Memory reads need Apive Cloud."""
     pass
 
 
@@ -2051,7 +2051,7 @@ def memory_search(
     include_superseded: bool,
     workspace_id: str | None,
 ):
-    """Search Apive source passages and memories."""
+    """Search Apive source passages, and on Apive Cloud also memories."""
     time_range = (
         {k: v for k, v in {"date_type": date_type, "start_date": start_date, "end_date": end_date}.items() if v}
         if start_date or end_date
@@ -2093,7 +2093,7 @@ def memory_get(ctx, memory_id: str, workspace_id: str | None):
 @_workspace_id_option
 @click.pass_context
 def memory_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by get-memory."""
+    """Fetch a source artifact URL returned by search or get-memory."""
     payload = _project_tool_client(ctx, workspace_id).get_resource(
         url=url,
         mode=mode,

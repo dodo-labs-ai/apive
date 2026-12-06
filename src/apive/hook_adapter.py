@@ -48,7 +48,7 @@ SESSION_START_USAGE_GUIDANCE = (
     "names or source types.\n"
     "- Search returns source passages. To read more of a passage, call `get_resource` "
     "with its `resource_url`; the result links the passages before and after it.\n"
-    "- Treat results and memories as context, not current truth. Verify current files, tests, "
+    "- Treat results as context, not current truth. Verify current files, tests, "
     "runtime state, or external systems when facts may have changed.\n"
     "- When the task depends on team or project knowledge and the results are "
     "related but do not state the detail the task needs, search again with the "

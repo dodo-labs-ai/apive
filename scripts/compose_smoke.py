@@ -325,9 +325,8 @@ def _open_mcp(session: McpSession) -> str:
     """Initialize the proxy, check its tools and reach the API through it."""
     server = session.start().get("serverInfo", {})
     tools = {tool["name"] for tool in session.call("tools/list").get("tools", [])}
-    missing = sorted(EXPECTED_MCP_TOOLS - tools)
-    if missing:
-        raise CheckFailed("tools/list lacks " + ", ".join(missing))
+    if tools != EXPECTED_MCP_TOOLS:
+        raise CheckFailed(f"tools/list names {sorted(tools)}, not the open-source tools {sorted(EXPECTED_MCP_TOOLS)}")
     workspaces = session.tool("list_workspaces")
     workspace_ids = [str(item.get("workspace_id")) for item in workspaces.get("workspaces", [])]
     if not workspace_ids:
