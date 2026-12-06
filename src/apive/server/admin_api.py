@@ -435,6 +435,25 @@ def resolve_request_workspace_role(request: Request) -> str:
     return normalize_workspace_role(resolver(request))
 
 
+async def _report_dormant_memories(db: Database) -> None:
+    """Say once at start that the database holds Memories this edition no longer reads (OSS ADR 0062)."""
+
+    from apive.memory_export import EXPORT_COMMAND
+
+    try:
+        count = await db.count_memories()
+    except Exception:
+        logger.exception("Could not count the Memories the database holds")
+        return
+    if count:
+        logger.warning(
+            "The database holds %d Memories from an earlier release. This edition does not derive, search or "
+            "serve Memories, and leaves them on disk unchanged. Export them with `%s`.",
+            count,
+            EXPORT_COMMAND,
+        )
+
+
 async def _run_embedded_sync_worker(
     sync_worker: SourceSyncWorker,
     *,
@@ -3554,6 +3573,7 @@ def create_admin_app(
                 raise
             app.state.db = owned_db
             app.state.key_erasure_task = asyncio.create_task(_erase_plaintext_model_keys(owned_db))
+            await _report_dormant_memories(owned_db)
         else:
             app.state.db = db
             app.state.key_erasure_task = None
