@@ -35,6 +35,7 @@ from apive.pipeline.support_reading import (
     SupportWorkItem,
     plan_support_revision,
 )
+from apive.memory.derivation_inspector import MemoryDerivationInspector
 from apive.pipeline.stored_document import reprocess_preview
 from apive.pipeline.unit_title import UNIT_TITLE_DEFINITION, unit_title_block
 from apive.source_projection import render_unit_title
@@ -411,6 +412,7 @@ async def test_a_unit_whose_current_revision_stores_its_title_is_read_without_it
         preview = await reprocess_preview(
             db, None, None, source_id="src-jira", document_ids=("jira-PAYR-180000",), rediscovers=True,
             projection_adapter=None, projection_scope={}, access_context={},
+            inspector=MemoryDerivationInspector(),
         )
     finally:
         await db.close()

@@ -368,6 +368,24 @@ async def test_the_preview_refuses_each_unit_the_reprocess_refuses_for_the_same_
 
 
 @pytest.mark.asyncio
+async def test_a_preview_without_a_derivation_estimator_reports_availability_and_no_model_work(db):
+    harness = await synced(db)
+    source = await db.get_source(SOURCE_ID)
+
+    preview = await reprocess_preview(
+        db, harness.store, harness.gene, source_id=SOURCE_ID, document_ids=(doc_id("PAY-1"),),
+        rediscovers=False, projection_adapter=DEFAULT_SOURCE_PROJECTION_ADAPTER,
+        projection_scope=canonical_projection_scope("jira", source["config"]),
+        access_context=source_access_context(source),
+    )
+
+    [unit] = preview.units
+    assert (unit.available, unit.estimated_model_calls) == (True, 0)
+    assert (unit.extraction_item_count, unit.active_memory_count) == (None, None)
+    assert (preview.available_unit_count, preview.estimated_model_calls) == (1, 0)
+
+
+@pytest.mark.asyncio
 async def test_stored_input_whose_raw_object_is_not_its_own_has_no_stored_raw_content(db):
     harness = await synced(db)
     first = await _unit_input(db, SOURCE_ID, doc_id("PAY-1"))

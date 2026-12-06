@@ -71,11 +71,11 @@ from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
     committed_source_item,
-    document_content_item,
     stored_source_item,
     stored_unit_input,
 )
-from apive.pipeline.sync import STAGED_DERIVATION_STATUSES, select_failed_items
+from apive.pipeline.derivation import DerivationInspector
+from apive.pipeline.sync import select_failed_items
 from apive.release import current_release
 from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
 from apive.source_item_failures import FailedItemRetry
@@ -263,6 +263,7 @@ async def acquisition_requests(
     manifest: AcquisitionManifest,
     *,
     reprocess_document_ids: Collection[str] = (),
+    inspector: DerivationInspector | None = None,
 ) -> AcquisitionRequests:
     """What the server run of this manifest will ask beyond discovery, by the server run's own rules.
 
@@ -275,8 +276,8 @@ async def acquisition_requests(
       records or, for one that never became a Unit, by the item its failure
       recorded. Those are the failure-ledger rows a sync a person requested
       retries, and the Documents of the staged derivations its recovery may
-      end, less the Documents this manifest discovered and the rows its
-      listing settles or keeps untried. A run of an open transition retries
+      end, as ``inspector`` reports them, less the Documents this manifest
+      discovered and the rows its listing settles or keeps untried. A run of an open transition retries
       none.
     - ``fetch``, for any other Source: the item each such Document's failure
       recorded, as discovery returned it. One without such an item is
@@ -304,12 +305,7 @@ async def acquisition_requests(
         listing = manifest.listing.scope_listing()
         retried_doc_ids: set[str] = set()
         if await db.get_open_projection_scope_transition(source_id) is None:
-            staged = {
-                attempt.context.document.doc_id: document_content_item(attempt.context.document)
-                for attempt in await db.list_source_derivation_attempts(
-                    source_id=source_id, statuses=STAGED_DERIVATION_STATUSES
-                )
-            }
+            staged = dict(await inspector.staged_documents(db, source_id)) if inspector is not None else {}
             retried_doc_ids, _left_alone = select_failed_items(
                 ledger, retry=FailedItemRetry.ALL, release=current_release(), recovered_doc_ids=set(), ended=staged
             )

@@ -68,14 +68,8 @@ if TYPE_CHECKING:
     from apive.genes.base import Gene
     from apive.genes.document_gene import DocumentGene
     from apive.storage.adapters.protocols import RelationalStore
+    from apive.pipeline.derivation import DerivationInspector
     from apive.storage.document_store import DocumentStore
-
-# Model requests a reprocessed Unit needs besides extraction and Support
-# reading, when nothing has to be split: one Candidate admission request, and
-# one Relation request when the Unit has active Supports.
-_ADMISSION_REQUESTS_PER_UNIT = 1
-_RELATION_REQUESTS_PER_SUPPORTED_UNIT = 1
-
 
 class StoredDocumentUnavailableReason(str, Enum):
     # The Source has no current Source Unit for the Document.
@@ -424,6 +418,7 @@ async def reprocess_preview(
     projection_adapter: SourceProjectionAdapter,
     projection_scope: dict[str, object],
     access_context: dict[str, object],
+    inspector: DerivationInspector | None = None,
 ) -> ReprocessPreview:
     """Report what reprocessing these Documents would read, without writing anything.
 
@@ -432,22 +427,10 @@ async def reprocess_preview(
     provider. Any other Source's stored input goes through the reprocess's own
     check (:func:`project_stored_input`), so a Unit the run would refuse is
     reported unavailable for the same reason. Nothing calls a provider or a
-    model. Counts come from each Unit's committed revision. ``estimated_model_calls``
-    is an estimate for approval, not a bound: one extraction item per
-    ReadingGroup that holds authorized Primary content (the runner packs items
-    into fewer requests), one Candidate admission request, one Relation request
-    when the Unit has Supports, and one whole-Unit reading per Support
-    (Supports can share a request). It leaves out requests split for capacity,
-    Support readings that take several steps, extraction corrections, entity
-    resolution and memory relation classification.
+    model. Counts come from each Unit's committed revision. The ``inspector``
+    of the deployment's derivation consumer, when it has one, estimates the
+    model work a reprocess would ask; without one, a reprocess asks for none.
     """
-
-    from apive.pipeline.memory_extractor import ExtractionReading
-    from apive.pipeline.projection_context import (
-        ProjectionEvidencePlanningFailure,
-        whole_revision_extraction_authority,
-    )
-    from apive.pipeline.revision_assessment import RevisionAssessmentContext
 
     units: list[ReprocessUnitPreview] = []
     for document_id in sorted(set(document_ids)):
@@ -472,9 +455,9 @@ async def reprocess_preview(
                 committed = stored.committed
                 artifact_count = len(stored.artifacts)
             committed = current_representation_of(committed)
-            authority = whole_revision_extraction_authority(committed)
-            if isinstance(authority, ProjectionEvidencePlanningFailure):
-                raise StoredDocumentUnavailable(StoredDocumentUnavailableReason.EXTRACTION_UNPLANNABLE, document_id)
+            estimate = (
+                await inspector.estimate(db, committed, document_id=document_id) if inspector is not None else None
+            )
         except StoredDocumentUnavailable as exc:
             units.append(
                 ReprocessUnitPreview(
@@ -483,14 +466,6 @@ async def reprocess_preview(
             )
             continue
         unit_revision = committed.source_unit_revisions[0]
-        context = RevisionAssessmentContext(projection=committed, base=None, access_context_hash=source_id)
-        extraction = ExtractionReading.of_authority(
-            context, authority, source_type=committed.source_type, doc_type=committed.source_type,
-        )
-        support_units = await db.get_source_unit_support_unit_ids(unit_revision.source_unit_id)
-        active_ids = {memory.id for memory in await db.list_active_memories(tuple(sorted(support_units)))}
-        support_readings = sum(len(support_units[memory_id]) for memory_id in active_ids)
-        relation_requests = _RELATION_REQUESTS_PER_SUPPORTED_UNIT if support_readings else 0
         units.append(
             ReprocessUnitPreview(
                 document_id=document_id,
@@ -498,14 +473,12 @@ async def reprocess_preview(
                 source_unit_id=unit_revision.source_unit_id,
                 unit_revision_id=unit_revision.id,
                 artifact_count=artifact_count,
-                active_memory_count=len(active_ids),
-                support_reading_count=support_readings,
-                reading_group_count=len(context.reading_groups(context.full_fragments)),
-                extraction_item_count=len(extraction.items),
-                reading_chars=sum(len(fragment.presentation_text) for fragment in context.full_fragments),
-                estimated_model_calls=(
-                    len(extraction.items) + _ADMISSION_REQUESTS_PER_UNIT + relation_requests + support_readings
-                ),
+                active_memory_count=estimate.kept_count if estimate is not None else None,
+                support_reading_count=estimate.reading_count if estimate is not None else None,
+                reading_group_count=estimate.reading_group_count if estimate is not None else None,
+                extraction_item_count=estimate.extraction_item_count if estimate is not None else None,
+                reading_chars=estimate.reading_chars if estimate is not None else None,
+                estimated_model_calls=estimate.estimated_model_calls if estimate is not None else 0,
             )
         )
     available = [unit for unit in units if unit.available]

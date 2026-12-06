@@ -2042,8 +2042,7 @@ def test_a_run_stopped_while_it_fails_on_its_acquisition_does_not_acquire_again(
     assert _queued_job(device) is None
 
 
-def test_the_manifest_response_asks_for_the_documents_of_staged_derivations(deployments, wiki):
-    _server, device, client, lease = deployments
+def _stage_a_derivation_of_s(device, wiki) -> None:
     _configure(device, {**CONFIG, "rediscovers": False})
     wiki.write("s", "body of s", FIRST_RUN)
     staged_item = wiki.item("s")
@@ -2085,6 +2084,11 @@ def test_the_manifest_response_asks_for_the_documents_of_staged_derivations(depl
         user_id=None,
     )
     asyncio.run(device.db.stage_source_derivation(source_derivation_manifest(projection, (), context=context)))
+
+
+def test_the_manifest_response_asks_for_the_documents_of_staged_derivations(deployments, wiki):
+    _server, device, client, lease = deployments
+    _stage_a_derivation_of_s(device, wiki)
     _lease_job(device, lease)
     listing = AcquiredListing(kind=ScopeListingKind.QUERY, doc_ids=frozenset({"wiki-s"}))
 
@@ -2094,6 +2098,23 @@ def test_the_manifest_response_asks_for_the_documents_of_staged_derivations(depl
     # Recovery may end the staged derivation, and a requested run then fetches its Document again.
     requests = AcquisitionRequests.from_payload(response.json()["requests"])
     assert [item.item_id for item in requests.fetch] == ["wiki-s"]
+
+
+def test_without_a_derivation_inspector_the_manifest_response_asks_for_no_staged_document(
+    deployments, wiki, monkeypatch
+):
+    _server, device, client, lease = deployments
+    _stage_a_derivation_of_s(device, wiki)
+    # A deployment without derivation modules has no staged derivations of its own to recover.
+    monkeypatch.setattr("apive.server.admin_api.derivation_inspector", lambda _provider: None)
+    _lease_job(device, lease)
+    listing = AcquiredListing(kind=ScopeListingKind.QUERY, doc_ids=frozenset({"wiki-s"}))
+
+    response = _manifest_route(client, AcquisitionManifest(listing=listing))
+
+    assert response.status_code == 200, response.text
+    requests = AcquisitionRequests.from_payload(response.json()["requests"])
+    assert not requests.fetch
 
 
 @pytest.fixture
