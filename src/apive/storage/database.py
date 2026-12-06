@@ -330,6 +330,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The refusal code of a switch whose corpus changed after the rebuild verified it.
+_CORPUS_CHANGED = {MEMORY_CORPUS: "memories_changed", PASSAGE_CORPUS: "passages_changed"}
+
 # How long a statement waits for a lock another connection holds.
 _BUSY_TIMEOUT_MS = 5000
 
@@ -23338,8 +23341,9 @@ class Database:
 
         Returns ``None`` when the switch was made, and otherwise the code of
         why nothing changed: the rebuild lost its lease, the candidate was
-        saved again, or the count of searchable Memories or of Source Passages
-        is no longer the one ``vector_counts`` verified for its corpus.
+        saved again, or the item count of a corpus of ``vector_counts`` (the
+        searchable Memories, the Source Passages) is no longer the one the
+        rebuild verified for it.
         """
         now_epoch = int(time.time())
         now = _now_iso()
@@ -23362,6 +23366,14 @@ class Database:
                 raise
         return refusal
 
+    async def _vector_corpus_item_count_unlocked(self, corpus: str) -> int:
+        """How many vectors the ``corpus`` collection of a complete index holds."""
+        if corpus == MEMORY_CORPUS:
+            return await self.count_searchable_memories()
+        if corpus == PASSAGE_CORPUS:
+            return await passage_rows.count_passages(self.db)
+        raise ValueError(f"No vector corpus is named {corpus!r}")
+
     async def _activate_vector_index_unlocked(
         self,
         index_id: str,
@@ -23377,10 +23389,9 @@ class Database:
         ) as cursor:
             if await cursor.fetchone() is None:
                 return "reindex_lease_lost"
-        if await self.count_searchable_memories() != vector_counts[MEMORY_CORPUS]:
-            return "memories_changed"
-        if await passage_rows.count_passages(self.db) != vector_counts[PASSAGE_CORPUS]:
-            return "passages_changed"
+        for corpus, vector_count in vector_counts.items():
+            if await self._vector_corpus_item_count_unlocked(corpus) != vector_count:
+                return _CORPUS_CHANGED[corpus]
         if promote_candidate is not None and not await self._promote_model_candidate_unlocked(
             "embedding",
             updated_at=promote_candidate["updated_at"],

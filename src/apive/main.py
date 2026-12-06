@@ -55,7 +55,7 @@ from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
 )
 from apive.tool_client import API_UNAVAILABLE_ERROR, ToolClient
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, VECTOR_CORPORA
+from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from apive.workspace_bindings import (
     WORKSPACE_SELECTION_REQUIRED_CODE,
     WorkspaceBindingError,
@@ -4117,7 +4117,7 @@ def maintenance_repair_indexes(ctx):
             # when its embedding model is known to answer.
             await ModelSettings(config, provider).vector_index(db)
             indexes = vector_indexes(provider, db, config)
-            index = None if indexes is None else await indexes.in_use()
+            index = None if indexes is None else await indexes.in_use(MEMORY_CORPUS)
             memory_collection = None if index is None else index.collection
             try:
                 result = await MemoryIndexRepairer(
@@ -4250,7 +4250,8 @@ def maintenance_reindex(ctx, mode: str):
                 model = (in_use["profile"] or {}).get("model_id", "unknown")
                 table.add_row(
                     "Index in use",
-                    f"{in_use['collections'][MEMORY_CORPUS]['collection_name']} "
+                    ", ".join(collection["collection_name"] for collection in in_use["collections"].values())
+                    + " "
                     f"({model}, {in_use['dimension']} dimensions"
                     + (", adopted" if in_use["adopted"] else "")
                     + ")",
@@ -4310,7 +4311,7 @@ def maintenance_reindex(ctx, mode: str):
                 + " and ".join(
                     f"{collections[corpus]['vector_count']} {_CORPUS_ITEMS[corpus]} "
                     f"in {collections[corpus]['collection_name']}"
-                    for corpus in VECTOR_CORPORA
+                    for corpus in collections
                 )
                 + ".[/]"
             )

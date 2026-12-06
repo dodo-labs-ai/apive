@@ -32,6 +32,7 @@ from apive.llm.embedding import (
 from apive.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
 from apive.llm.providers import ModelConfigError
 from apive.memory.repair import MemoryIndexRepairer
+from apive.memory.vector_corpus import MemoryVectorCorpus
 from apive.model_settings import ModelSettings
 from apive.models import DocumentRecord, Memory, content_hash
 from apive.retrieval.vector_index import (
@@ -40,11 +41,11 @@ from apive.retrieval.vector_index import (
     delete_index_collection,
     index_collections,
     open_vector_index,
-    settle_memory_vector_index,
 )
+from apive.retrieval.vector_indexes import PassageVectorCorpus, VectorIndexes
 from apive.runtime import DefaultRuntimeProvider
 from apive.storage.adapters.sqlite import SqliteVectorStore
-from apive.vector_corpora import MEMORY_CORPUS, collection_name_for
+from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
 from apive.storage.database import Database
 from apive.vector_index_errors import NoVectorIndex
 from tests.embedding_fixture import embedding_invocation, texts_transport
@@ -66,6 +67,11 @@ async def db(tmp_path):
 @pytest.fixture
 def models(monkeypatch) -> EmbeddingModels:
     return EmbeddingModels(monkeypatch, **{"embed-a": 3, "embed-b": 4, "embed-c": 3})
+
+
+def _indexes(db: Database, chroma_path: str) -> VectorIndexes:
+    """The vector indexes of ``db`` with the corpora of the edition that has Memories."""
+    return VectorIndexes(db, chroma_path, [MemoryVectorCorpus(db), PassageVectorCorpus(db)])
 
 
 def _config(tmp_path: Path, model: str = "embed-a") -> AppConfig:
@@ -259,7 +265,7 @@ def _record(profile: EmbeddingProfile, *, index_id: str, adopted: bool = False) 
         "adopted": adopted,
         "dimension": profile.dimension,
         "profile": profile.fields(),
-        "collections": index_collections(profile.fingerprint, adopted=adopted),
+        "collections": index_collections(profile.fingerprint, (MEMORY_CORPUS, PASSAGE_CORPUS), adopted=adopted),
     }
 
 
@@ -358,7 +364,7 @@ async def test_opening_returns_the_index_in_use_with_its_fingerprint(db, tmp_pat
 
     assert await open_vector_index(db, chroma_path, MEMORY_CORPUS) is None
     assert not Path(chroma_path).exists()
-    await settle_memory_vector_index(db, chroma_path, profile)
+    await _indexes(db, chroma_path).settle(profile)
 
     index = await open_vector_index(db, chroma_path, MEMORY_CORPUS)
     assert index.fingerprint == profile.fingerprint
@@ -556,7 +562,7 @@ async def test_memories_whose_vectors_are_pending_get_a_new_first_index_directly
     await _with_pending_vector_work(db, "mem-pending")
 
     kept = await db.count_memories_kept_without_vectors()
-    in_use = await settle_memory_vector_index(db, config.storage.chroma_path, IDENTITY_A.profile(3))
+    in_use = await _indexes(db, config.storage.chroma_path).settle(IDENTITY_A.profile(3))
 
     # The pending vector work fills the new index, so no rebuild is needed.
     assert kept == 0

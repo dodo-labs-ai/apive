@@ -104,7 +104,7 @@ from apive.sync_progress import SourceSyncProgressAccumulator, source_sync_progr
 if TYPE_CHECKING:
     from apive.evals.agent_evaluation import RuntimeEventTraceSink
     from apive.local_agent.job_store import LocalAgentJobStore
-    from apive.memory.reindex import VectorIndexes
+    from apive.retrieval.vector_indexes import VectorIndexes
     from apive.storage.database import Database
 
 logger = logging.getLogger(__name__)
@@ -412,7 +412,7 @@ def first_index_settler(provider: object, db: "Database", config: AppConfig) -> 
         return None
 
     async def settle(profile: EmbeddingProfile) -> None:
-        if await indexes.in_use() is None:
+        if await db.get_active_vector_index() is None:
             await indexes.settle(profile)
 
     return settle
@@ -866,13 +866,17 @@ def _index_opener(
 
 
 def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes | None":
-    """The Chroma indexes recorded in a SQLite database; any other store has none here."""
-    from apive.memory.reindex import VectorIndexes
+    """The Chroma indexes recorded in a SQLite database, with its Memory and passage corpora.
+
+    Any other store has none here.
+    """
+    from apive.memory.vector_corpus import MemoryVectorCorpus
+    from apive.retrieval.vector_indexes import PassageVectorCorpus, VectorIndexes
     from apive.storage.database import Database
 
     if not isinstance(db, Database):
         return None
-    return VectorIndexes(db, config.storage.chroma_path)
+    return VectorIndexes(db, config.storage.chroma_path, [MemoryVectorCorpus(db), PassageVectorCorpus(db)])
 
 
 async def build_search_engine(

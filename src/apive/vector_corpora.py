@@ -1,13 +1,12 @@
-"""The corpora a vector index holds one collection for (OSS ADR 0061).
+"""The corpora a vector index can hold one collection for (OSS ADR 0061, 0062).
 
-One index, built with one Embedding Profile, holds a collection of Memory
-vectors and a collection of Source Passage vectors, since one query embedding
-serves both.
+One index, built with one Embedding Profile, holds a collection of Source
+Passage vectors and, where the edition registers a Memory corpus, a collection
+of Memory vectors, since one query embedding serves both.
 """
 
 MEMORY_CORPUS = "memory"
 PASSAGE_CORPUS = "passage"
-VECTOR_CORPORA = (MEMORY_CORPUS, PASSAGE_CORPUS)
 
 _COLLECTION_PREFIXES = {MEMORY_CORPUS: "memories-", PASSAGE_CORPUS: "passages-"}
 # Collection names are limited in length; this much of a fingerprint is unique.

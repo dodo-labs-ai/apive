@@ -2,16 +2,18 @@
 
 The database records each physical index once, with the fingerprint of the
 Embedding Profile it was built with, and marks one of them as in use. An index
-holds one collection per corpus (``apive.vector_corpora``): the Memory
-vectors and the Source Passage vectors, which one query embedding serves.
+holds one collection per corpus its edition registers
+(``apive.vector_corpora``): the Source Passage vectors, and the Memory vectors
+where the edition has Memories, which one query embedding serves.
 ``open_vector_index`` is the one way to a collection: it returns the
 collection of the index in use together with its fingerprint, so whoever
 embeds for it can tell whether its vectors belong there.
 
 An installation starts without a recorded index. Its first one is settled the
-first time the Embedding Profile in use is known: the collection of an
+first time the Embedding Profile in use is known: the Memory collection of an
 installation that already has vectors is adopted when those vectors have the
-profile's length, and an installation with no vectors gets a new, empty index.
+profile's length and the edition has a Memory corpus, and any other
+installation gets a new, empty index.
 Vectors of another length cannot be adopted; that installation has no index
 in use until one is rebuilt, and they are deleted once it has one.
 """
@@ -24,6 +26,7 @@ import shutil
 import sqlite3
 import threading
 import uuid
+from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,7 +37,7 @@ import numpy as np
 from chromadb.errors import NotFoundError
 
 from apive.llm.embedding_profile import EmbeddingProfile
-from apive.vector_corpora import MEMORY_CORPUS, VECTOR_CORPORA, adopted_collection_name, collection_name_for
+from apive.vector_corpora import MEMORY_CORPUS, adopted_collection_name, collection_name_for
 
 if TYPE_CHECKING:
     from apive.storage.database import Database
@@ -51,7 +54,7 @@ __all__ = [
     "forget_index_collections",
     "index_collections",
     "open_vector_index",
-    "settle_memory_vector_index",
+    "settle_vector_index",
     "stored_vector_dimension",
 ]
 
@@ -87,14 +90,15 @@ class VectorCollection:
 
 
 async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> VectorCollection | None:
-    """Open the collection of ``corpus`` in the index in use, or return ``None`` when there is no index.
+    """Open the collection of ``corpus`` in the index in use.
 
-    Every reader and writer of vectors comes through here, each time it needs
-    the index, so all of them move to a rebuilt index the moment it is put
-    into use.
+    Returns ``None`` when there is no index in use, or when it holds no
+    collection for ``corpus``. Every reader and writer of vectors comes
+    through here, each time it needs the index, so all of them move to a
+    rebuilt index the moment it is put into use.
     """
     record = await db.get_active_vector_index()
-    if record is None:
+    if record is None or corpus not in record["collections"]:
         return None
     name = str(record["collections"][corpus]["collection_name"])
     key = (chroma_path, str(record["id"]), corpus)
@@ -112,10 +116,13 @@ async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> Ve
     )
 
 
-async def settle_memory_vector_index(
+async def settle_vector_index(
     db: "Database",
     chroma_path: str,
     profile: EmbeddingProfile,
+    *,
+    corpora: Sequence[str],
+    awaits_rebuild: bool,
 ) -> dict[str, Any] | None:
     """Give an installation with no index in use its first one, for ``profile``.
 
@@ -126,8 +133,9 @@ async def settle_memory_vector_index(
     in_use = await db.get_active_vector_index()
     if in_use is not None:
         return in_use
-    holds_memories = await db.count_memories_kept_without_vectors() > 0
-    record = await asyncio.to_thread(first_index_record, chroma_path, profile, holds_memories=holds_memories)
+    record = await asyncio.to_thread(
+        first_index_record, chroma_path, profile, corpora=corpora, awaits_rebuild=awaits_rebuild,
+    )
     if record is None:
         return None
     await db.record_active_vector_index(record)
@@ -135,7 +143,7 @@ async def settle_memory_vector_index(
     if in_use is not None and in_use["id"] == record["id"]:
         logger.info(
             "The vector index in use is %s (%s)",
-            record["collections"][MEMORY_CORPUS]["collection_name"],
+            ", ".join(str(collection["collection_name"]) for collection in record["collections"].values()),
             "adopted" if record["adopted"] else "new",
         )
     return in_use
@@ -145,34 +153,39 @@ def first_index_record(
     chroma_path: str,
     profile: EmbeddingProfile,
     *,
-    holds_memories: bool,
+    corpora: Sequence[str],
+    awaits_rebuild: bool,
 ) -> dict[str, Any] | None:
-    """Describe the first index of an installation, for ``profile``.
+    """Describe the first index of an installation, for ``profile``, with a collection per corpus of ``corpora``.
 
-    Stored vectors of the profile's length are adopted where they are, and the
-    model they came from is taken to be the profile's. With no stored vectors
-    the index is a new, empty collection named from the fingerprint, which
-    pending vector work fills. The passage collection starts empty either way:
-    the passage vector work every stored passage has queued fills it.
+    Where ``corpora`` has a Memory corpus, stored vectors of the profile's
+    length are adopted where they are as its collection, and the model they
+    came from is taken to be the profile's. Otherwise the index is new, with
+    empty collections named from the fingerprint, which pending vector work
+    fills. The passage collection starts empty either way: the passage vector
+    work every stored passage has queued fills it.
 
-    ``None`` means the first index has to be built by a rebuild: the stored
-    vectors have another length, or ``holds_memories`` says Memories were kept
-    without vectors while there was no embedding model, which no pending
-    vector work embeds.
+    ``None`` means the first index has to be built by a rebuild: stored
+    vectors to adopt have another length, or ``awaits_rebuild`` says a corpus
+    holds items that no pending vector work embeds, such as Memories kept
+    without vectors while there was no embedding model.
     """
-    stored_dimension = stored_vector_dimension(chroma_path)
+    stored_dimension = stored_vector_dimension(chroma_path) if MEMORY_CORPUS in corpora else None
     if stored_dimension is None:
-        if holds_memories:
+        if awaits_rebuild:
             return None
-        delete_index_collection(chroma_path, STORED_VECTORS_COLLECTION)
-        record = _index_record(profile, adopted=False, memory_vector_count=0)
-        _get_or_create(chroma_path, record["collections"][MEMORY_CORPUS]["collection_name"])
+        if MEMORY_CORPUS in corpora:
+            delete_index_collection(chroma_path, STORED_VECTORS_COLLECTION)
+        record = _index_record(profile, corpora, adopted=False, memory_vector_count=0)
+        if MEMORY_CORPUS in corpora:
+            _get_or_create(chroma_path, record["collections"][MEMORY_CORPUS]["collection_name"])
         return record
     if stored_dimension != profile.dimension:
         return None
     stored = _existing(chroma_path, STORED_VECTORS_COLLECTION)
     return _index_record(
         profile,
+        corpora,
         adopted=True,
         memory_vector_count=0 if stored is None else int(stored.count()),
     )
@@ -191,16 +204,22 @@ def stored_vector_dimension(chroma_path: str) -> int | None:
 
 def index_collections(
     fingerprint: str,
+    corpora: Sequence[str],
     *,
     adopted: bool = False,
     memory_vector_count: int = 0,
 ) -> dict[str, dict[str, Any]]:
-    """The collections of an index built with ``fingerprint``, one per corpus."""
+    """The collections of an index built with ``fingerprint``, one per corpus of ``corpora``.
+
+    ``memory_vector_count`` is how many vectors an adopted Memory collection
+    already holds.
+    """
     collections = {
         corpus: {"collection_name": collection_name_for(corpus, fingerprint, adopted=adopted), "vector_count": 0}
-        for corpus in VECTOR_CORPORA
+        for corpus in corpora
     }
-    collections[MEMORY_CORPUS]["vector_count"] = memory_vector_count
+    if MEMORY_CORPUS in collections:
+        collections[MEMORY_CORPUS]["vector_count"] = memory_vector_count
     return collections
 
 
@@ -283,6 +302,7 @@ def _segment_directories(chroma_path: str, collection_id: str) -> list[Path]:
 
 def _index_record(
     profile: EmbeddingProfile,
+    corpora: Sequence[str],
     *,
     adopted: bool,
     memory_vector_count: int,
@@ -294,7 +314,7 @@ def _index_record(
         "dimension": profile.dimension,
         "profile": profile.fields(),
         "collections": index_collections(
-            profile.fingerprint, adopted=adopted, memory_vector_count=memory_vector_count,
+            profile.fingerprint, corpora, adopted=adopted, memory_vector_count=memory_vector_count,
         ),
     }
 

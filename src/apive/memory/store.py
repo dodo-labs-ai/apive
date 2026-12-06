@@ -51,7 +51,7 @@ from apive.vector_index_errors import NoVectorIndex
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MemoryStore"]
+__all__ = ["MemoryStore", "canonical_memory_embedding_text", "memory_vector_projection"]
 
 DEDUP_CANDIDATE_LIMIT = 10
 LIFECYCLE_VECTOR_DELIVERY_BATCH_SIZE = 100
@@ -181,6 +181,38 @@ def _normalize_snapshot_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     out.setdefault("project_key", "")
     out.setdefault("repo_identifier", "")
     return out
+
+
+async def canonical_memory_embedding_text(db: Any, memory: Memory) -> str:
+    """The text a Memory's vector is made from: its content and the names of its entities in ``db``."""
+    entity_names = await db.get_memory_entity_names(memory.id)
+    return memory_embedding_text(memory, entity_names if entity_names else None)
+
+
+async def memory_vector_projection(
+    relational: RelationalStore,
+    memory_id: str,
+    embedding_text: Callable[[Memory], Awaitable[str]],
+) -> tuple[str, str | None, dict[str, Any] | None]:
+    """Describe the vector a Memory has by current relational truth: its operation, text and metadata.
+
+    An active Memory is upserted with the text ``embedding_text`` makes for
+    it; any other Memory, or one no longer stored, has its vector deleted.
+    """
+    memory = await relational.get_memory(memory_id)
+    if memory is None or memory.status != MemoryStatus.ACTIVE.value:
+        return (LifecycleVectorOperation.DELETE.value, None, None)
+    indexed_text = await embedding_text(memory)
+    sources = await relational.get_memory_sources(memory.id)
+    return (
+        LifecycleVectorOperation.UPSERT.value,
+        indexed_text,
+        _memory_metadata(
+            memory,
+            embedding_text_hash=embedding_text_hash(indexed_text),
+            extra={"source_doc_id": sources[0].doc_id if sources else ""},
+        ),
+    )
 
 
 class MemoryStore:
@@ -474,20 +506,7 @@ class MemoryStore:
     ) -> tuple[str, str | None, dict[str, Any] | None]:
         """Describe the vector projection required by current relational truth."""
 
-        memory = await self.relational.get_memory(memory_id)
-        if memory is None or memory.status != MemoryStatus.ACTIVE.value:
-            return (LifecycleVectorOperation.DELETE.value, None, None)
-        indexed_text = await self._canonical_memory_embedding_text(memory)
-        sources = await self.relational.get_memory_sources(memory.id)
-        return (
-            LifecycleVectorOperation.UPSERT.value,
-            indexed_text,
-            _memory_metadata(
-                memory,
-                embedding_text_hash=embedding_text_hash(indexed_text),
-                extra={"source_doc_id": sources[0].doc_id if sources else ""},
-            ),
-        )
+        return await memory_vector_projection(self.relational, memory_id, self._canonical_memory_embedding_text)
 
     async def _reconcile_lifecycle_vector_target(self, memory_id: str) -> None:
         """Materialize one Memory from current truth and close transition races."""
@@ -1964,8 +1983,7 @@ class MemoryStore:
         return self._operation_context(**fields)
 
     async def _canonical_memory_embedding_text(self, memory: Memory) -> str:
-        entity_names = await self.db.get_memory_entity_names(memory.id)
-        return memory_embedding_text(memory, entity_names if entity_names else None)
+        return await canonical_memory_embedding_text(self.db, memory)
 
     # -------------------------------------------------------------------
     # Embedding helper
