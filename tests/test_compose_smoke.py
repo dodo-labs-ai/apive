@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import subprocess
 import sys
@@ -93,27 +92,6 @@ def test_a_revision_sync_waits_past_the_run_that_finished_before(tmp_path: Path,
     assert state.get("sync_run_id") == "run-2"
     with pytest.raises(smoke.CheckFailed, match="no earlier sync run"):
         smoke.wait_for_sync("http://api", smoke.State(tmp_path / "fresh.json"), timeout=5, new_run=True)
-
-
-def test_model_usage_totals_the_tokens_of_each_logged_call_per_model() -> None:
-    def call(operation: str, model: str, prompt: int | None, completion: int | None) -> str:
-        payload = {"event": "structured_llm_call", "operation": operation, "model": model}
-        if prompt is not None:
-            payload |= {"prompt_tokens": prompt, "completion_tokens": completion}
-        return f"api-1  | 2026-10-30 INFO apive.llm.structured structured_llm_call {json.dumps(payload)}"
-
-    haiku, luna = "openrouter/anthropic/claude-haiku-5.5", "openai/gpt-6-luna"
-    lines = [
-        call("derive", haiku, 1200, 300), "api-1  | unrelated", call("derive", haiku, 800, 200),
-        call("support", haiku, None, None), call("expectation_judgment", luna, 500, 50),
-    ]
-
-    assert smoke.model_usage(lines) == (
-        f"3 calls to {haiku}, 2000 input and 500 output tokens, 1 without reported usage (derive 2, support 1); "
-        f"1 call to {luna}, 500 input and 50 output tokens (expectation_judgment 1)"
-    )
-    with pytest.raises(smoke.CheckFailed, match="no model call"):
-        smoke.model_usage(["api-1  | unrelated"])
 
 
 # -- Model plan --------------------------------------------------------------------------------

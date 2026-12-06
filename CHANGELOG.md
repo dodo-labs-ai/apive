@@ -12,6 +12,12 @@
   `.env.example` names only the embedding model, and `compose_smoke.sh`
   configures the embedding model alone and syncs and searches without one.
 
+- A search without an embedding model answers from keywords alone and no
+  longer logs an error for each query. The package, MCP Registry and plugin
+  descriptions describe source search, with Memory on Apive Cloud, and
+  `compose_smoke.sh` drops its model usage line, which counted generation
+  calls only.
+
 - The command line follows the edition in two more places: `apive sources
   list` and `apive sources searchable` count Memories only against Apive
   Cloud, and `apive maintenance reindex`, which works on the open-source

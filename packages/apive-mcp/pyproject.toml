@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "apive-mcp"
 version = "0.3.0b1"
-description = "Apive's memory tools for any MCP client, over stdio"
+description = "Apive's search tools for any MCP client, over stdio"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

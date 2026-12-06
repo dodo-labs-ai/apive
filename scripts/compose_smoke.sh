@@ -82,7 +82,6 @@ DOCS_IN_CONTAINER=/smoke-docs
 SKIPPED=3
 
 no_models=0
-model_usage=
 model_args=()
 sync_timeout=900
 report_file=
@@ -339,16 +338,6 @@ retrieve_passages() {
   say "API: $searched; MCP: $(tail -n 1 "$detail_file")"
 }
 
-# The model calls of the run so far, per model, and their tokens, for the
-# report: read from the API's log before the restart replaces its container,
-# whether or not an earlier step failed.
-read_model_usage() {
-  [ -z "$models_label" ] && return
-  model_usage=$(compose logs --no-color api 2>/dev/null |
-    "$PYTHON" "$HELPER" model-usage) ||
-    model_usage="not read: $model_usage"
-}
-
 restart_stack() {
   suspect_service=api
   if ! compose down --remove-orphans >&2 || ! compose up -d --no-build --wait --wait-timeout 300 >&2; then
@@ -427,7 +416,6 @@ print_report() {
   echo "- Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- Docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null), Compose $(docker compose version --short 2>/dev/null)"
   echo "- Models: $models"
-  [ -n "$model_usage" ] && echo "- Model usage: $model_usage"
   echo "- Wall time: $(format_seconds $(( $(date +%s) - run_started )))"
   echo
   echo "| Step | Result | Time | Detail |"
@@ -481,6 +469,5 @@ run_step "Model configuration" configure_models
 run_step "Add local source" add_source
 run_step "Local source sync" sync_source
 run_step "Passage retrieval" retrieve_passages
-read_model_usage
 run_step "Restart on the same volume" restart_stack
 run_step "State survives restart" check_persisted

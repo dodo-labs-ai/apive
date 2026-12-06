@@ -34,8 +34,11 @@ the 0.4 release.
 ## Your data
 
 The upgrade runs no destructive migration. Memory tables keep their rows, and
-the Memory vectors stay in the vector index; search no longer reads either.
-When the database holds Memories, the server says so once when it starts,
+search no longer reads them. The Memory vectors stay in the vector index until
+0.4 rebuilds it, after you change the embedding model or start a rebuild in
+Settings: the new index holds source passages only, and the old one is deleted
+with its Memory vectors. The rows are what count; vectors can be computed again
+from them. When the database holds Memories, the server says so once when it starts,
 with the number it holds and the export command.
 
 Most Memories came from your sources, whose text is still searchable as
@@ -80,8 +83,11 @@ and its tag `apive-v0.3.0b1` stays in this repository. It gets no further
 fixes. To stay on it, check out that tag instead of the latest release, or
 install it with `pipx install apive==0.3.0b1`.
 
-0.4.0b1 applies no schema migration, so 0.3.0b1 opens the data it leaves. A
-release refuses to start on data that a newer release has upgraded, so after
+0.4.0b1 applies no schema migration, so 0.3.0b1 opens the data it leaves as
+long as 0.4 has not rebuilt the vector index. After a rebuild, 0.3.0b1 cannot
+open the index, which no longer holds Memory vectors. If you may go back, stop
+Apive and copy its data directory before you upgrade (with Docker Compose, the
+`apive-data` volume), and restore that copy to go back. A release refuses to start on data that a newer release has upgraded, so after
 a later release that migrates the data, going back means restoring the
 recovery point taken before that upgrade, as
 [Restoring a recovery point](quickstart.md#restoring-a-recovery-point)

@@ -11,7 +11,7 @@ request goes straight to the smoke stack on loopback, never through a proxy
 set for the containers. API keys are read from the environment only and are
 sent in request bodies, never printed.
 
-What one run learns, such as the ids of the memory and the source it created,
+What one run learns, such as the id of the source it created,
 is kept in a JSON state file so the checks after the restart can look for them.
 """
 
@@ -622,7 +622,7 @@ def _source(api: str, source_id: str) -> dict[str, Any]:
 
 
 def wait_for_sync(api: str, state: State, *, timeout: float, new_run: bool = False) -> str:
-    """Wait until the source's sync has finished; its documents have to have given memories.
+    """Wait until the source's sync has finished; it has to hold a document.
 
     With ``new_run``, the sync that finished before must not count: a later run
     has to finish.
@@ -669,62 +669,6 @@ def search_source(api: str, state: State) -> str:
     if first["kind"] != "passage":
         raise CheckFailed(f"searching the source returned a {first['kind']} item, not a passage")
     return f"{len(results)} results for {SOURCE_QUERY!r}; first passage: {_excerpt(first['passage']['text'].encode(), 90)}"
-
-
-# -- Model usage --------------------------------------------------------------------------------
-
-# Every structured model call logs one line with its operation, model and token usage.
-_MODEL_CALL = re.compile(r"structured_llm_call (\{.*\})\s*$")
-
-
-@dataclass
-class _ModelUsage:
-    calls: int = 0
-    unreported: int = 0
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-    operations: dict[str, int] = field(default_factory=dict)
-
-    def describe(self, model: str) -> str:
-        unreported = f", {self.unreported} without reported usage" if self.unreported else ""
-        operations = ", ".join(f"{name} {count}" for name, count in sorted(self.operations.items()))
-        noun = "call" if self.calls == 1 else "calls"
-        return (
-            f"{self.calls} {noun} to {model}, {self.prompt_tokens} input and {self.completion_tokens} output tokens"
-            f"{unreported} ({operations})"
-        )
-
-
-def model_usage(log_lines: Iterable[str]) -> str:
-    """The structured model calls the API logged, per model, and their input and output token totals.
-
-    Each model the calls name gets its own entry, by the route the API logs,
-    such as ``openai/gpt-6-luna``, most calls first. Embedding requests are not structured calls and are
-    not counted. A call whose provider reported no usage is counted apart.
-    """
-    usage: dict[str, _ModelUsage] = {}
-    for line in log_lines:
-        match = _MODEL_CALL.search(line)
-        if match is None:
-            continue
-        try:
-            call = json.loads(match.group(1))
-        except ValueError:
-            continue
-        entry = usage.setdefault(str(call.get("model") or "an unnamed model"), _ModelUsage())
-        entry.calls += 1
-        operation = str(call.get("operation") or "unnamed")
-        entry.operations[operation] = entry.operations.get(operation, 0) + 1
-        if call.get("prompt_tokens") is None or call.get("completion_tokens") is None:
-            entry.unreported += 1
-            continue
-        entry.prompt_tokens += int(call["prompt_tokens"])
-        entry.completion_tokens += int(call["completion_tokens"])
-    if not usage:
-        raise CheckFailed("the API logged no model call")
-    return "; ".join(
-        entry.describe(model) for model, entry in sorted(usage.items(), key=lambda item: -item[1].calls)
-    )
 
 
 # -- After the restart -------------------------------------------------------------------------
@@ -776,8 +720,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
     bindings = commands.add_parser("bindings", help="check `docker inspect` output read from stdin")
     bindings.add_argument("--expect", action="append", default=[], metavar="SERVICE=PORT")
-
-    commands.add_parser("model-usage", help="total the model calls per model in API logs read from stdin")
 
     def model_options(command: argparse.ArgumentParser) -> None:
         command.add_argument("--ollama", action="store_true", help="a kind without a provider uses Ollama")
@@ -831,8 +773,6 @@ def run(args: argparse.Namespace) -> str:
             service, _, port = item.partition("=")
             expected[service] = int(port)
         return check_bindings(json.load(sys.stdin), expected)
-    if args.command == "model-usage":
-        return model_usage(sys.stdin)
     if args.command == "model-plan":
         return shell_plan(plan_models(args, dict(os.environ)))
     state = State(args.state)
