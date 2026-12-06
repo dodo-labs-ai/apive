@@ -45,6 +45,21 @@ def _join(document: dict, part: dict) -> None:
         if shared:
             raise ValueError(f"the Memory part redefines core {section}: {', '.join(shared)}")
         target.update(entries)
+    schemas = document["components"]["schemas"]
+    dangling = sorted(
+        {ref for ref in _refs(part) if ref.removeprefix("#/components/schemas/") not in schemas}
+    )
+    if dangling:
+        raise ValueError(f"the Memory part refers to schemas the document lacks: {', '.join(dangling)}")
+
+
+def _refs(node: object) -> list[str]:
+    if isinstance(node, dict):
+        found = [node["$ref"]] if isinstance(node.get("$ref"), str) else []
+        return found + [ref for value in node.values() for ref in _refs(value)]
+    if isinstance(node, list):
+        return [ref for value in node for ref in _refs(value)]
+    return []
 
 
 def main(argv: Sequence[str] | None = None) -> int:

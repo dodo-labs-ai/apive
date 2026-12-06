@@ -4,7 +4,7 @@ Storage keeps the evaluation cases, accepted ground truth, cohorts, runs,
 their execution leases, results and external annotation tasks, and reads and
 writes them through these records and payload codecs. Every case evaluates
 Memory derivation, so the records leave with the Memory storage in stage 2 of
-OSS ADR 0062; running a case is ``apive.evals.offline_evaluation``.
+OSS ADR 0062; the Memory module runs the cases.
 """
 
 from __future__ import annotations

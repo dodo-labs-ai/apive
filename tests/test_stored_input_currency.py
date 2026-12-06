@@ -1,6 +1,7 @@
 """Stored input is current, reprocess reads the provider, revisions are content-addressed,
 and recovery isolates Source Units."""
 from __future__ import annotations
+import hashlib
 import json
 from datetime import datetime, timezone
 import httpx
@@ -13,7 +14,15 @@ from apive.models import (
     RawContent,
     ScopeListing,
     ScopeListingKind,
+    SourceUnitInput,
 )
+from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
+from apive.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
+from apive.source_item_failures import FailedItemRetry
+from apive.storage.database import Database
+from apive.storage.document_store import StoredDocumentArtifact
+from tests.recording_consumer_fixture import RecordingConsumer
+from tests.test_sync_bookkeeping import StubDocumentStore, _skip_retry_delay
 from tests.connector_http_fixture import (
     FakeConnectorHttp,
 )
@@ -117,6 +126,217 @@ class JiraProvider(FakeGene):
 
     async def normalize(self, raw):
         return NormalizedContent(item=raw.item, markdown_body=f"# {raw.item.title}\n\nBody")
+
+
+class RawKeepingDocumentStore(StubDocumentStore):
+    """Keeps every stored body, as the real store does."""
+
+    def store_raw(self, *, source_id, doc_id, title, content, content_type, extension=None):
+        uri = super().store_raw(
+            source_id=source_id, doc_id=doc_id, title=title, content=content,
+            content_type=content_type, extension=extension,
+        )
+        self.source_artifacts[uri] = content
+        return uri
+
+    def get_artifact(self, uri, media_type):
+        if uri not in self.source_artifacts:
+            return None
+        return StoredDocumentArtifact(uri=uri, filename=uri.rsplit("/", 1)[-1], media_type=media_type)
+
+
+class Harness:
+    """A Jira Source whose runs commit through a recording derivation consumer."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+        self.store = RawKeepingDocumentStore()
+        self.provider = JiraProvider()
+        self.consumer = RecordingConsumer(db)
+
+    def orchestrator(self) -> GeneSyncOrchestrator:
+        return GeneSyncOrchestrator(
+            db=self.db,
+            doc_store=self.store,
+            derivation=self.consumer,
+            max_concurrent=1,
+            retry_sleep=_skip_retry_delay,
+        )
+
+    async def sync(self, *, retry: FailedItemRetry = FailedItemRetry.ALL):
+        """Sync as a person requests it; ``retry=RETRYABLE`` syncs as a schedule does."""
+        return await self.orchestrator().sync_gene(
+            gene=self.provider, source_name="Jira", source_id=SOURCE_ID, failed_item_retry=retry,
+        )
+
+    async def reprocess(self, *issue_keys: str):
+        return await self.orchestrator().sync_gene(
+            gene=self.provider, source_name="Jira", source_id=SOURCE_ID,
+            execution_mode=SourceSyncMode.REPROCESS,
+            reprocess_doc_ids=frozenset(doc_id(key) for key in issue_keys),
+        )
+
+    async def unit_id(self, issue_key: str) -> str:
+        return (await self.db.find_source_unit_by_document_id(SOURCE_ID, doc_id(issue_key), current_only=True)).id
+
+    async def current_changelog(self, issue_key: str) -> dict[str, str]:
+        """Current changelog revisions of one issue, by provider key."""
+        projection = await self.db.get_current_source_unit_projection(await self.unit_id(issue_key))
+        observations = {observation.id: observation for observation in projection.observations}
+        return {
+            observations[revision.observation_id].provider_key: revision.id
+            for revision in projection.observation_revisions
+            if observations[revision.observation_id].observation_type == "changelog"
+        }
+
+    def stored_raw(self, uri: str) -> dict:
+        return json.loads(self.store.source_artifacts[uri])
+
+
+@pytest.fixture
+async def db(tmp_path):
+    database = Database(str(tmp_path / "currency.db"))
+    await database.connect()
+    try:
+        yield database
+    finally:
+        await database.close()
+
+
+async def synced(db: Database) -> Harness:
+    await db.upsert_source(
+        id=SOURCE_ID, type="jira", name="Jira", config_json="{}", access_policy="workspace", owner_user_id="dev",
+    )
+    harness = Harness(db)
+    assert (await harness.sync()).last_sync_status == "success"
+    return harness
+
+async def _unit_input(db: Database, source_id: str, doc_id: str) -> SourceUnitInput | None:
+    """The stored input of the Source's current Unit for the Document."""
+
+    unit = await db.find_source_unit_by_document_id(source_id, doc_id, current_only=True)
+    return await db.get_source_unit_input(unit.id) if unit is not None else None
+
+
+@pytest.mark.asyncio
+async def test_a_new_revision_stores_its_raw_input_although_the_markdown_is_unchanged(db):
+    harness = await synced(db)
+    before = await _unit_input(db, SOURCE_ID, doc_id("PAY-1"))
+    harness.provider.histories["PAY-1"].append(authored(SPRINT_HISTORY, "Ann"))
+
+    assert (await harness.sync()).last_sync_status == "success"
+
+    after = await _unit_input(db, SOURCE_ID, doc_id("PAY-1"))
+    assert after.normalized_content_hash == before.normalized_content_hash
+    assert after.unit_revision_id != before.unit_revision_id
+    assert after.raw_content_sha256 == hashlib.sha256(harness.provider.payload("PAY-1")).hexdigest()
+    assert set(await harness.current_changelog("PAY-1")) == {"9001", "9002"}
+    assert [history["id"] for history in harness.stored_raw(after.raw_content_uri)["changelog"]["histories"]] == [
+        "9001", "9002",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reprocess_reads_the_provider_and_keeps_entries_missing_only_from_stale_storage(db):
+    harness = await synced(db)
+    stale_body = harness.provider.payload("PAY-1")
+    harness.provider.histories["PAY-1"].append(authored(SPRINT_HISTORY, "Ann"))
+    assert (await harness.sync()).last_sync_status == "success"
+    committed = await harness.current_changelog("PAY-1")
+    # Stored input written before a sync kept it current lacks the newer entry.
+    harness.store.source_artifacts[(await _unit_input(db, SOURCE_ID, doc_id("PAY-1"))).raw_content_uri] = stale_body
+
+    state = await harness.reprocess("PAY-1")
+
+    assert (state.last_sync_status, state.docs_failed) == ("success", 0)
+    assert harness.provider.rediscovered == ["PAY-1"]
+    assert await harness.current_changelog("PAY-1") == committed
+    assert harness.consumer.projections[doc_id("PAY-1")].deltas[0].removed_observation_ids == ()
+
+
+@pytest.mark.asyncio
+async def test_a_document_the_provider_no_longer_returns_is_reported_and_keeps_its_unit(db):
+    harness = await synced(db)
+    unit_id = await harness.unit_id("PAY-1")
+    committed = await db.get_current_source_unit_revision(unit_id)
+    harness.provider.removed.add("PAY-1")
+    harness.consumer.committed.clear()
+
+    state = await harness.reprocess("PAY-1", "PAY-2")
+
+    assert (state.docs_processed, state.docs_failed) == (1, 1)
+    [failed] = state.failed_docs
+    assert (failed.doc_id, failed.error.split(":")[0]) == (doc_id("PAY-1"), "provider_document_missing")
+    assert await db.get_current_source_unit_revision(unit_id) == committed
+    assert harness.consumer.committed == [doc_id("PAY-2")]
+
+
+@pytest.mark.asyncio
+async def test_a_value_that_returns_to_a_stored_revision_reuses_that_row_as_stored(db):
+    harness = await synced(db)
+    [first_id] = (await harness.current_changelog("PAY-1")).values()
+    # The first revision was recorded before its changelog class was derived.
+    await db.db.execute(
+        "UPDATE source_observation_revisions SET metadata_json = ? WHERE id = ?",
+        (json.dumps({"provider_key": "9001"}), first_id),
+    )
+    await db.db.commit()
+    harness.provider.histories["PAY-1"] = [authored(DOMAIN_HISTORY, "Ann Lee")]
+    assert (await harness.sync()).last_sync_status == "success"
+    assert (await harness.current_changelog("PAY-1"))["9001"] != first_id
+
+    harness.provider.histories["PAY-1"] = [authored(DOMAIN_HISTORY, "Ann")]
+    state = await harness.sync()
+
+    assert (state.last_sync_status, state.docs_failed) == ("success", 0)
+    assert (await harness.current_changelog("PAY-1"))["9001"] == first_id
+    stored = await db.get_source_observation_revisions((first_id,))
+    assert dict(stored[first_id].metadata) == {"provider_key": "9001"}
+    projection = harness.consumer.projections[doc_id("PAY-1")]
+    [projected] = [revision for revision in projection.observation_revisions if revision.id == first_id]
+    assert dict(projected.metadata) == {"provider_key": "9001"}
+
+
+@pytest.mark.asyncio
+async def test_the_migration_classifies_stored_changelog_revisions_without_a_class(tmp_path):
+    path = tmp_path / "legacy.db"
+    legacy = Database(str(path))
+    await legacy.connect()
+    try:
+        await legacy.upsert_source(
+            id=SOURCE_ID, type="jira", name="Jira", config_json="{}", access_policy="workspace",
+            owner_user_id="dev",
+        )
+        harness = Harness(legacy)
+        harness.provider.histories["PAY-1"].append(authored(SPRINT_HISTORY, "Ann"))
+        assert (await harness.sync()).last_sync_status == "success"
+        revisions = await harness.current_changelog("PAY-1")
+        classified = {
+            revision_id: {**dict(revision.metadata)}
+            for revision_id, revision in (await legacy.get_source_observation_revisions(revisions.values())).items()
+        }
+        await legacy.db.execute(
+            "UPDATE source_observation_revisions SET metadata_json = json_remove(metadata_json, '$.semantic_class')"
+        )
+        await legacy.db.execute("DELETE FROM schema_migrations WHERE version = 102")
+        await legacy.db.commit()
+    finally:
+        await legacy.close()
+
+    migrated = Database(str(path))
+    await migrated.connect()
+    try:
+        stored = await migrated.get_source_observation_revisions(revisions.values())
+        assert {revision_id: dict(revision.metadata) for revision_id, revision in stored.items()} == classified
+        assert {
+            revision.metadata["provider_key"]: revision.metadata["semantic_class"] for revision in stored.values()
+        } == {
+            "9001": jira_changelog_semantic_class(DOMAIN_HISTORY),
+            "9002": jira_changelog_semantic_class(SPRINT_HISTORY),
+        }
+        assert jira_changelog_semantic_class(SPRINT_HISTORY) == "operational_transition"
+    finally:
+        await migrated.close()
 
 
 def _jira_gene(handler):

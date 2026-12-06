@@ -3,7 +3,7 @@
 The extraction contract version is recorded on every Source derivation and
 hashed into its batch identities; storage refuses to commit a completed
 derivation of another version. A new extraction prompt takes a new version
-(``apive.pipeline.extraction_contract``).
+in the Memory module's extraction contract.
 """
 
 from __future__ import annotations

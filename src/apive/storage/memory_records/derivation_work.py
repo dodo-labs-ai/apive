@@ -1,8 +1,7 @@
 """The recoverable inference stages a Source derivation stores.
 
 Storage stages and records each ``DerivationWork`` under its derivation and
-checks its identity and result hash; running the work is
-``apive.derivation_work``.
+checks its identity and result hash; the Memory module runs the work.
 """
 
 from __future__ import annotations
