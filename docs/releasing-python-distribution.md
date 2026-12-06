@@ -85,7 +85,7 @@ organization's settings:
    request tested before this merge would pass `image-tag` and leave `main`
    naming the release's version without that pull request's code in its images.
 4. Create a GitHub release whose tag is exactly `apive-v<version>`, for
-   example `memforge-ai-v0.1.55`.
+   example `apive-v0.3.0b1`.
 5. Two workflows run, independently of each other. Each first verifies the tag
    and `compose.yaml`, and a release they refuse publishes nothing. A rerun checks
    out the same commit and is refused again, so correct the commit and release a
@@ -147,5 +147,5 @@ organization's settings:
    unset DOCKER_DEFAULT_PLATFORM COMPOSE_PROJECT_NAME
    ```
 
-Plugin tags such as `memforge-memory-v0.1.55` do not match the Python release
+Plugin tags such as `apive-memory-v0.3.0-beta.1` do not match the Python release
 tag contract and are rejected by the artifact verifier and the image tag check.

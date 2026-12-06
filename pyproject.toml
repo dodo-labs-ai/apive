@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "apive"
-version = "0.2.0b7"
+version = "0.3.0b1"
 description = "Evidence-based agent memory layer for Codex, Claude Code, and development teams"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -71,7 +71,7 @@ dev = [
 apive = "apive.main:cli"
 
 [project.urls]
-Homepage = "https://github.com/dodo-labs-ai/apive"
+Homepage = "https://apive.dev"
 Repository = "https://github.com/dodo-labs-ai/apive"
 Issues = "https://github.com/dodo-labs-ai/apive/issues"
 

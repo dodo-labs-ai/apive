@@ -2,6 +2,9 @@
 
 **Give every agent your team's brain on day one.**
 
+> MemForge is now Apive. If you ran MemForge, move your data once with
+> [Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md).
+
 The memory layer for AI agents. Everything your team knows. Cited, and always
 up to date. Built from your docs, tickets and chat.
 
@@ -228,3 +231,5 @@ how to scope it. Need one that is missing?
 ## License
 
 Apache License 2.0. See [LICENSE](https://github.com/dodo-labs-ai/apive/blob/main/LICENSE).
+
+<!-- mcp-name: io.github.dodo-labs-ai/apive -->

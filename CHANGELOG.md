@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.0b1 - 2026-12-06
+
+- MemForge is now Apive. The Python package is `apive`, the command is
+  `apive`, environment variables start with `APIVE_`, data lives in
+  `~/.apive`, the images are `ghcr.io/dodo-labs-ai/apive-api` and
+  `ghcr.io/dodo-labs-ai/apive-admin-ui`, and the agent plugin installs as
+  `memory@apive`. The repository moves to `github.com/dodo-labs-ai/apive`.
+  Old and new versions cannot talk to each other: upgrade the server first,
+  then every daemon and agent plugin. Your data carries over once you move it
+  by hand, as [Moving from MemForge to Apive](docs/migrating-from-memforge.md)
+  describes. Tokens and sign-ins kept in the operating system's keychain stay
+  where they are.
 
 - Search now finds the passages of synced sources beside Memories. Each
   result is one item: a source passage with the Memories it holds evidence
@@ -25,7 +36,7 @@
 
 - Background embedding, such as the passage vector backlog, an index rebuild
   or entity resolution, sends its requests in parallel, as many at once as the
-  embedding endpoint's rate limit allows. MemForge finds that rate as it goes:
+  embedding endpoint's rate limit allows. Apive finds that rate as it goes:
   it starts at one request in flight, adds about one each round the endpoint
   keeps up, halves on a 429 or 503 answer, and never sends more than 8 at
   once; one call never has more than 8 in flight either. A `Retry-After` holds
@@ -43,7 +54,7 @@
 
 - A Jira issue whose description or comment has crossing wiki formatting
   markers, such as `_a -b_ c-`, now syncs. Jira renders them as overlapping
-  HTML elements, which MemForge now reads as browsers do instead of failing the
+  HTML elements, which Apive now reads as browsers do instead of failing the
   issue. Issues that already synced read exactly as before.
 
 ## 0.2.0b7 - 2026-12-04
