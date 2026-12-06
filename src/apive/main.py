@@ -2137,7 +2137,8 @@ def sources():
 @click.pass_context
 def sources_list(ctx, workspace_id: str | None):
     """List all configured sources for the active API target."""
-    payload = _tool_client(ctx, workspace_id).list_sources()
+    client = _tool_client(ctx, workspace_id)
+    payload = client.list_sources()
     if ctx.obj.get("json") or payload.get("error"):
         _emit_tool_payload(ctx, payload)
         return
@@ -2147,13 +2148,20 @@ def sources_list(ctx, workspace_id: str | None):
         console.print("[dim]No sources configured.[/]")
         return
 
-    table = Table(title="Configured Sources")
-    table.add_column("ID", style="dim", max_width=18)
+    console.print(_sources_table("Configured Sources", "ID", src_list, client))
+
+
+def _sources_table(title: str, id_header: str, src_list: list[dict], client: ToolClient) -> Table:
+    """A table of Sources; it counts Memories only for a server that has them."""
+    with_memories = client.target.edition is not Edition.OSS
+    table = Table(title=title)
+    table.add_column(id_header, style="dim", max_width=18)
     table.add_column("Name")
     table.add_column("Type")
     table.add_column("Status")
     table.add_column("Docs", justify="right")
-    table.add_column("Memories", justify="right")
+    if with_memories:
+        table.add_column("Memories", justify="right")
     table.add_column("Last Sync")
 
     for src in src_list:
@@ -2163,18 +2171,19 @@ def sources_list(ctx, workspace_id: str | None):
             src.get("type", ""),
             src.get("status", ""),
             str(src.get("doc_count", 0)),
-            str(src.get("memory_count", 0)),
+            *([str(src.get("memory_count", 0))] if with_memories else []),
             src.get("last_synced_at") or "never",
         )
-    console.print(table)
+    return table
 
 
 @sources.command("searchable")
 @_workspace_id_option
 @click.pass_context
 def sources_searchable(ctx, workspace_id: str | None):
-    """List source IDs available for memory search filtering."""
-    payload = _tool_client(ctx, workspace_id).list_searchable_sources()
+    """List source IDs available for search filtering."""
+    client = _tool_client(ctx, workspace_id)
+    payload = client.list_searchable_sources()
     if ctx.obj.get("json") or payload.get("error"):
         _emit_tool_payload(ctx, payload)
         return
@@ -2184,26 +2193,7 @@ def sources_searchable(ctx, workspace_id: str | None):
         console.print("[dim]No searchable sources configured.[/]")
         return
 
-    table = Table(title="Searchable Sources")
-    table.add_column("Source ID", style="dim", max_width=18)
-    table.add_column("Name")
-    table.add_column("Type")
-    table.add_column("Status")
-    table.add_column("Docs", justify="right")
-    table.add_column("Memories", justify="right")
-    table.add_column("Last Sync")
-
-    for src in src_list:
-        table.add_row(
-            src.get("source_id", ""),
-            src.get("name", ""),
-            src.get("type", ""),
-            src.get("status", ""),
-            str(src.get("doc_count", 0)),
-            str(src.get("memory_count", 0)),
-            src.get("last_synced_at") or "never",
-        )
-    console.print(table)
+    console.print(_sources_table("Searchable Sources", "Source ID", src_list, client))
 
 
 @sources.command("schedule")
@@ -3914,7 +3904,6 @@ def maintenance_reindex(ctx, mode: str):
         db = await _get_db(config)
         try:
             view = await settings.vector_index(db)
-            searchable = await db.count_searchable_memories()
             passages = await SqlitePassageStore(db).count()
             in_use = view.in_use
             table = Table(title="Vector index", show_header=False)
@@ -3933,7 +3922,6 @@ def maintenance_reindex(ctx, mode: str):
                     + (", adopted" if in_use["adopted"] else "")
                     + ")",
                 )
-            table.add_row("Searchable memories", str(searchable))
             table.add_row("Source passages", str(passages))
             table.add_row(
                 "A rebuild would be for",
