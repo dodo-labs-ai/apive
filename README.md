@@ -231,5 +231,3 @@ how to scope it. Need one that is missing?
 ## License
 
 Apache License 2.0. See [LICENSE](https://github.com/dodo-labs-ai/apive/blob/main/LICENSE).
-
-<!-- mcp-name: io.github.dodo-labs-ai/apive -->

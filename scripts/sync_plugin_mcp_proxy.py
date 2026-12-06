@@ -11,10 +11,13 @@ from typing import Callable, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# The apive-mcp distribution: the MCP proxy alone, for MCP clients other than the plugins.
+MCP_PACKAGE_MODULES = ROOT / "packages" / "apive-mcp" / "src"
 CANONICAL = ROOT / "src" / "apive" / "plugin_mcp_proxy.py"
 GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_mcp.py",
+    MCP_PACKAGE_MODULES / "apive_mcp.py",
 )
 HOOK_CANONICAL = ROOT / "src" / "apive" / "hook_adapter.py"
 HOOK_GENERATED_COPIES = (
@@ -25,31 +28,37 @@ REPO_IDENTITY_CANONICAL = ROOT / "src" / "apive" / "repo_identity.py"
 REPO_IDENTITY_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repo_identity.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repo_identity.py",
+    MCP_PACKAGE_MODULES / "apive_repo_identity.py",
 )
 REPOSITORY_CONTEXT_CANONICAL = ROOT / "src" / "apive" / "repository_context.py"
 REPOSITORY_CONTEXT_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repository_context.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_repository_context.py",
+    MCP_PACKAGE_MODULES / "apive_repository_context.py",
 )
 API_TARGET_CANONICAL = ROOT / "src" / "apive" / "api_target.py"
 API_TARGET_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_api_target.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_api_target.py",
+    MCP_PACKAGE_MODULES / "apive_api_target.py",
 )
 CAPABILITY_DISCOVERY_CANONICAL = ROOT / "src" / "apive" / "capability_discovery.py"
 CAPABILITY_DISCOVERY_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_capability_discovery.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_capability_discovery.py",
+    MCP_PACKAGE_MODULES / "apive_capability_discovery.py",
 )
 PLUGIN_CONFIG_CANONICAL = ROOT / "src" / "apive" / "plugin_config.py"
 PLUGIN_CONFIG_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_plugin_config.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_plugin_config.py",
+    MCP_PACKAGE_MODULES / "apive_plugin_config.py",
 )
 WORKSPACE_BINDINGS_CANONICAL = ROOT / "src" / "apive" / "workspace_bindings.py"
 WORKSPACE_BINDINGS_GENERATED_COPIES = (
     ROOT / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_workspace_bindings.py",
     ROOT / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_workspace_bindings.py",
+    MCP_PACKAGE_MODULES / "apive_workspace_bindings.py",
 )
 SETUP_SKILL_CANONICAL = (
     ROOT / "integrations" / "codex" / "apive-memory" / "skills" / "apive-setup" / "SKILL.md"

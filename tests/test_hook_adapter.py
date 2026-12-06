@@ -2633,8 +2633,16 @@ def test_mcp_proxy_forwards_create_memory_with_plugin_client_context(monkeypatch
     }
 
 
+def test_mcp_proxy_names_itself_mcp_when_no_plugin_sets_the_client(monkeypatch):
+    proxy = _load_plugin_mcp_proxy()
+    monkeypatch.delenv("APIVE_MCP_CLIENT", raising=False)
+
+    assert proxy._mcp_client() == "mcp"
+
+
 def test_mcp_proxy_create_memory_uses_explicit_repository_context(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
+    monkeypatch.setenv("APIVE_MCP_CLIENT", "codex")
     captured = {}
     repo_root = tmp_path / "apive"
     repo_root.mkdir()
@@ -2817,6 +2825,7 @@ def test_packaged_mcp_proxy_resolves_explicit_repository_context_locally(monkeyp
 
 def test_mcp_proxy_forwards_create_memory_when_client_roots_request_fails(monkeypatch):
     proxy = _load_plugin_mcp_proxy()
+    monkeypatch.setenv("APIVE_MCP_CLIENT", "codex")
     captured = {}
     initialize = proxy._handle_rpc_message(
         {

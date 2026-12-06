@@ -8,6 +8,14 @@
   token from `config.toml`, which belongs to another server. If you keep the
   URL in one place and the token in the other, move them together.
 
+- `apive-mcp`, a new package with no dependencies beyond Python, serves the
+  memory tools to any MCP client over stdio: `uvx apive-mcp`. It is the MCP
+  server the Codex and Claude Code plugins bundle, released with each `apive`
+  version, and the official MCP Registry lists it as
+  `io.github.dodo-labs-ai/apive`. A memory it saves is recorded as written by
+  the client `mcp`, which `POST /api/v1/memories/create` now accepts beside
+  `codex` and `claude-code`.
+
 ## 0.3.0b1 - 2026-12-06
 
 - MemForge is now Apive. The Python package is `apive`, the command is

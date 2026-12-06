@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dodo-labs-ai/apive",
+  "title": "Apive",
+  "description": "Team memory for coding agents: search facts from your docs, tickets and chat, with sources.",
+  "websiteUrl": "https://apive.dev",
+  "repository": {
+    "url": "https://github.com/dodo-labs-ai/apive",
+    "source": "github"
+  },
+  "version": "0.3.0b1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "apive-mcp",
+      "version": "0.3.0b1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "APIVE_API_URL",
+          "description": "Origin of the Apive service, without an API path.",
+          "isRequired": false,
+          "default": "http://127.0.0.1:8765"
+        },
+        {
+          "name": "APIVE_API_TOKEN",
+          "description": "Bearer token, when the service requires one.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "APIVE_EDITION",
+          "description": "oss or cloud; unset asks the service.",
+          "isRequired": false,
+          "choices": [
+            "oss",
+            "cloud"
+          ]
+        }
+      ]
+    }
+  ]
+}

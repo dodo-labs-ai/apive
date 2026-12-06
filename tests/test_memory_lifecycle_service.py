@@ -894,10 +894,12 @@ async def test_workspace_admin_without_explicit_operator_grant_cannot_close_memo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("client_name", ["codex", "claude-code", "mcp"])
 async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_search(
     db: Database,
     tmp_path,
     monkeypatch,
+    client_name: str,
 ):
     from apive.server.admin_api import create_admin_app
 
@@ -943,7 +945,7 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
                 "content": "Use canonical payroll trigger status fields.",
                 "provenance": "User confirmed this after validating the payroll smoke flow.",
                 "memory_type": "fact",
-                "client": "codex",
+                "client": client_name,
             },
         )
         payload = response.json()
@@ -1012,7 +1014,7 @@ async def test_create_search_get_memory_round_trip_keeps_provenance_out_of_searc
     assert audit_rows[0].actor_id == "riley@example.com"
     document = await db.get_document(f"user-memory-{payload['memory_id']}")
     assert document is not None
-    assert document.client == "codex"
+    assert document.client == client_name
 
 
 @pytest.mark.asyncio

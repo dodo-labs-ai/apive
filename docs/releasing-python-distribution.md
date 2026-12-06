@@ -9,17 +9,19 @@ Python import package and installed command named `apive`:
 | PyPI distribution | `apive` |
 | Python import | `apive` |
 | Console command | `apive` |
+| MCP server distribution and command | `apive-mcp` |
 | API image | `ghcr.io/dodo-labs-ai/apive-api:<version>` |
 | Admin UI image | `ghcr.io/dodo-labs-ai/apive-admin-ui:<version>` |
 
 ## Trusted Publisher
 
 PyPI publishing uses GitHub Actions OpenID Connect and stores no PyPI API token
-in the repository. Configure one PyPI pending publisher with these exact values:
+in the repository. Configure a PyPI publisher with these exact values for each
+of the two projects a release publishes, `apive` and `apive-mcp`:
 
 | Field | Value |
 | --- | --- |
-| PyPI project | `apive` |
+| PyPI project | `apive` or `apive-mcp` |
 | GitHub owner | `dodo-labs-ai` |
 | GitHub repository | `apive` |
 | Workflow | `publish-pypi.yml` |
@@ -64,8 +66,10 @@ organization's settings:
 
 ## Release sequence
 
-1. Update `project.version` in `pyproject.toml`, refresh `uv.lock`, and set the
-   tag of both images in `compose.yaml` to the same version.
+1. Update `project.version` in `pyproject.toml` and in
+   `packages/apive-mcp/pyproject.toml`, refresh `uv.lock`, set the tag of both
+   images in `compose.yaml` to the same version, and set both `version` fields
+   in `server.json` to it too.
 2. On the release commit, run the checks CI cannot run, with every provider
    key you hold, and keep their output for the release notes:
 
@@ -92,7 +96,11 @@ organization's settings:
    out the same commit and is refused again, so correct the commit and release a
    new version. `publish-pypi.yml` then builds one wheel and one source
    distribution, verifies their metadata and `apive` console entry point, and
-   publishes them through the `pypi` environment. `publish-images.yml` builds and
+   publishes them through the `pypi` environment. It then publishes `apive-mcp`
+   the same way and lists `server.json` in the official MCP Registry as
+   `io.github.dodo-labs-ai/apive`. The registry accepts it only once that
+   `apive-mcp` version is on PyPI, whose README carries the matching `mcp-name`
+   line; if only that job fails, rerun it alone. `publish-images.yml` builds and
    pushes both images. If one of them fails after its check, rerun it; the other
    stays published.
 6. For the first release with images only, set both GHCR packages to public in
