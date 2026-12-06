@@ -109,7 +109,7 @@ export function ProcessAgainDialog({ source, ways, onOpenChange }: ProcessAgainD
       open={source !== null}
       onOpenChange={openChange}
       title={`Process ${source?.name ?? "this source"} again`}
-      description="Memories stay available while it runs."
+      description="Search keeps answering from what the source already holds while it runs."
       confirmLabel={way === "full" ? "Read source again" : "Process documents"}
       ready={way === "full" || unestimated || readable.length > 0}
       onConfirm={confirm}

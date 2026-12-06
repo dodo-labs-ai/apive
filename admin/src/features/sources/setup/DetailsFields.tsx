@@ -106,7 +106,7 @@ export function ProjectField({
   const projectList = useProjectListQuery();
   const [createOpen, setCreateOpen] = useState(false);
   if (routedByField) {
-    return <p className="text-sm text-muted-foreground">This source sends each memory to the project its repository maps to.</p>;
+    return <p className="text-sm text-muted-foreground">This source puts each item in the project its repository maps to.</p>;
   }
   const projects = (projectList.data?.data ?? []).filter((project) => !isReservedProjectKey(project.key));
   const names = new Map(projects.map((project) => [project.key, project.name]));
@@ -114,7 +114,7 @@ export function ProjectField({
 
   return (
     <div className="space-y-3">
-      <FormField label="Save memories to" htmlFor="source-project" hint="Memories from this source go to this project." hintId="source-project-hint">
+      <FormField label="Project" htmlFor="source-project" hint="What this source syncs belongs to this project." hintId="source-project-hint">
         <Select
           value={projectKey ?? NO_PROJECT}
           onValueChange={(next) => {

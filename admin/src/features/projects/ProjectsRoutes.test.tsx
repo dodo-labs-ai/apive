@@ -248,6 +248,17 @@ test("on an open-source server the detail page lists the project's sources witho
   expect(screen.queryByText("Active memories you can see")).not.toBeInTheDocument();
 });
 
+test("on an open-source server the list offers no way to memories, and deleting speaks only of sources", async () => {
+  renderAt("/projects", OSS_EDITION_ROUTE);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Actions for Payroll" }));
+  expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "View memories" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("menuitem", { name: /Delete/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Payroll?" });
+  expect(await within(dialog).findByText("3 sources will stop writing to this project. This cannot be undone.")).toBeInTheDocument();
+});
+
 test("a built-in project cannot be edited or deleted", async () => {
   renderAt("/projects/SHARED");
 

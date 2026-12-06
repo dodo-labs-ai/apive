@@ -135,9 +135,11 @@ const healthBySource = (overview: { sources: readonly SourceEvaluationHealth[] }
  * day, by source id. A source without an entry, or one the evaluation cannot
  * be read for, shows nothing.
  */
-export function useSourceEvaluationHealth(): ReadonlyMap<string, SourceEvaluationHealth> {
+/** Reads nothing when `enabled` is false: only a server with the Memory module has the Evaluation page the health links to. */
+export function useSourceEvaluationHealth(enabled = true): ReadonlyMap<string, SourceEvaluationHealth> {
   const api = useApi();
   const query = useQuery({
+    enabled,
     // Kept apart from the source keys, which every source write refreshes.
     queryKey: ["source-evaluation-health", EVALUATION_HEALTH_DAYS] as const,
     queryFn: () =>

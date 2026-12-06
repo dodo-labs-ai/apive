@@ -164,7 +164,7 @@ function profileOf(model: Pick<Binding, "provider" | "route" | "endpoint" | "mod
   };
 }
 
-/** The search index as `profile` built it, holding one vector for every memory. */
+/** The search index as `profile` built it, holding one vector for every item. */
 function indexOf(profile: Profile): NonNullable<VectorIndex["index"]> {
   return {
     fingerprint: profile.fingerprint,
@@ -666,11 +666,11 @@ test("changing the embedding model rebuilds the search index, and the new model 
   await embedding.getByRole("button", { name: "Rebuild search index" }).click();
 
   await expect(index).toContainText("Rebuilding the search index.");
-  await expect(index).toContainText("Every memory is embedded again with Ollama mxbai-embed-large.");
+  await expect(index).toContainText("Every item is embedded again with Ollama mxbai-embed-large.");
   await expect(index).toContainText("Search keeps working on the current index until the new one is ready.");
   await expect(embedding.getByRole("button", { name: "Rebuilding…" })).toBeDisabled();
   await expect(embedding.getByLabel("Model", { exact: true })).toBeDisabled();
-  await expect(index).toContainText("602 of 1,204 memories embedded");
+  await expect(index).toContainText("602 of 1,204 items embedded");
   await expect(index.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
 
   await expect(embedding.getByText("Search index rebuilt")).toBeVisible();
@@ -739,7 +739,7 @@ test("an installation whose search index does not fit its embedding model is tol
   await index.getByRole("button", { name: "Rebuild search index" }).click();
 
   // The index being replaced was not serving search, and the rebuild does not change that until it ends.
-  await expect(index).toContainText(/602 of 1,204 memories embedded.*Search ranks by matching words until the index is ready\./);
+  await expect(index).toContainText(/602 of 1,204 items embedded.*Search ranks by matching words until the index is ready\./);
   await expect(index).toContainText("Vector search is on. The index was rebuilt just now.");
   await expect(index).toContainText("Ollama nomic-embed-text");
   await expect(index.getByRole("button")).toHaveCount(0);

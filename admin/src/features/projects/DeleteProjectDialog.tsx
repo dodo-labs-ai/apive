@@ -9,14 +9,15 @@ interface DeleteProjectDialogProps {
   /** The project to delete; the dialog is open while this is set. */
   project: Project | null;
   onOpenChange: (open: boolean) => void;
-  /** Receives the notice that states how many memories moved and how many sources stopped writing to the project. */
+  /** Receives the notice that states how many sources stopped writing to the project and, with the Memory module, how many memories moved. */
   onDeleted: (notice: string) => void;
 }
 
 /**
  * The one delete confirmation for projects, used by the list and the detail
- * page. It states which memories move and which sources stop writing to the
- * project, then asks for the project code before deleting.
+ * page. It states which sources stop writing to the project and, where the
+ * server has the Memory module, which memories move, then asks for the project
+ * code before deleting.
  */
 export function DeleteProjectDialog({ project, onOpenChange, onDeleted }: DeleteProjectDialogProps) {
   const deleteProject = useDeleteProject();

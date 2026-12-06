@@ -50,10 +50,10 @@ interface BuildInput {
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {
   [SHARED_PROJECT_KEY]: "Team-wide knowledge, ranked the same in every project.",
-  [UNSORTED_PROJECT_KEY]: "Memories that matched none of the source's project rules.",
+  [UNSORTED_PROJECT_KEY]: "Content that matched none of the source's project rules.",
 };
 const UNMAPPED_TITLE = "No project";
-const UNMAPPED_DESCRIPTION = "Sources without a project. Their new memories are not assigned to one.";
+const UNMAPPED_DESCRIPTION = "Sources without a project. What they sync is not assigned to one.";
 
 function latestJobBySource(jobs: readonly LocalAgentJob[]): Map<string, LocalAgentJob> {
   const latest = new Map<string, LocalAgentJob>();

@@ -29,7 +29,7 @@ function evaluationChipLabel(health: SourceEvaluationHealth | undefined): string
  */
 export function SourceEvaluationChip({ source }: { source: Source }) {
   const hasMemory = useHasMemory() === true;
-  const label = evaluationChipLabel(useSourceEvaluationHealth().get(source.id));
+  const label = evaluationChipLabel(useSourceEvaluationHealth(hasMemory).get(source.id));
   if (label === null || !hasMemory) return null;
   return (
     <Badge

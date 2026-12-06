@@ -94,6 +94,16 @@ test("an open-source server, which has no Memory module, counts no memories", as
   expect(screen.queryByText(/memor/i)).not.toBeInTheDocument();
 });
 
+test("an open-source server offers no pipeline checks and reads no evaluation health", async () => {
+  const { calls } = renderPage([makeSource()], OSS_EDITION_ROUTE);
+
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "More actions for Payroll wiki" }));
+  expect(await screen.findByRole("menuitem", { name: "Delete source" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Pipeline checks" })).not.toBeInTheDocument();
+  expect(calls.some((call) => call.url.includes("/agent-evaluations/"))).toBe(false);
+});
+
 test("a shared workspace shows who can use each source", async () => {
   renderPage([makeSource({ access_policy: "private" })], {}, { ...STANDALONE_TARGET, shared: true });
 

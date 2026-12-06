@@ -28,7 +28,7 @@ export function SourceAccessLabel({ source }: { source: Source }) {
 }
 
 /**
- * The access change a source is applying: how many of its memories are
+ * The access change a source is applying: how much of what it holds is
  * updated, or, when it failed, why, with Retry and Revert. Only the owner of
  * a source can see it while its access changes, so whoever sees a failed
  * change can settle it.
@@ -44,8 +44,8 @@ export function SourceAccessTransitionSection({ source }: { source: Source }) {
     return (
       <DrawerSection title="Access change">
         <Notice tone="live" icon={RefreshCw} title={`Changing access to ${target}`}>
-          Syncing is paused while the existing memories are updated. Until then, only you can find the source or query
-          its memories.
+          Syncing is paused while what the source already holds is updated. Until then, only you can find the source or
+          search it.
         </Notice>
         <div className="space-y-1.5">
           <div
@@ -87,7 +87,7 @@ export function SourceAccessTransitionSection({ source }: { source: Source }) {
   return (
     <DrawerSection title="Access change">
       <Notice tone="danger" icon={CircleAlert} title={`The change to ${target} failed`}>
-        <p>{transition.error_message || "Some existing memories were not updated."}</p>
+        <p>{transition.error_message || "Some of what the source holds was not updated."}</p>
         <p>
           Until it is retried or reverted, syncing stays paused and only you can use the source.
         </p>

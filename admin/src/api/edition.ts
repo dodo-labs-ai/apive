@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useApi } from "./ApiProvider";
 import { unwrap } from "./client";
 
@@ -9,6 +9,16 @@ import { unwrap } from "./client";
 export const editionQueryKeys = {
   capability: ["capability"] as const,
 };
+
+/**
+ * Forgets what was cached for one workspace, keeping the capability document:
+ * it describes the origin, not a workspace, so switching workspaces does not
+ * hide and show the Memory pages again.
+ */
+export function clearWorkspaceData(queryClient: QueryClient): void {
+  queryClient.getMutationCache().clear();
+  queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== editionQueryKeys.capability[0] });
+}
 
 /** The edition a capability document names, or null when it names none. */
 export function editionOf(document: unknown): string | null {

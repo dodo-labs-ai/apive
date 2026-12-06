@@ -5,10 +5,11 @@ import { knownFailureReason, providerLabel } from "./modelStatus";
 import type { EmbeddingProfile, ModelBinding, ModelKindSettings, ModelProvider, Reindex, StatusSummary, VectorIndex } from "./types";
 
 /**
- * The search index holds one vector for every memory, and all of them come
- * from one embedding model: vectors of two models cannot be compared. So the
- * index either fits the model in use or has to be rebuilt, which embeds every
- * memory again. This module says, in the words of the Settings page, which of
+ * The search index holds one vector for every item it searches (Source
+ * Passages, and Memories where the server has the Memory module), and all of
+ * them come from one embedding model: vectors of two models cannot be
+ * compared. So the index either fits the model in use or has to be rebuilt,
+ * which embeds every item again. This module says, in the words of the Settings page, which of
  * the two it is and what a rebuild is doing.
  */
 
@@ -53,10 +54,10 @@ export function rebuildLabel(vectorIndex: VectorIndex): string {
   return failedRebuild(vectorIndex) === null ? "Rebuild search index" : "Run the rebuild again";
 }
 
-/** An index that is ready holds one vector for every memory, so an empty one means there are no memories yet. */
-const NOTHING_TO_SEARCH_YET = "No memories yet: add a source and sync it, and they become searchable as they are written.";
+/** An index that is ready holds one vector for every item, so an empty one means nothing has been synced yet. */
+const NOTHING_TO_SEARCH_YET = "Nothing to search yet: add a source and sync it, and its content becomes searchable as it is indexed.";
 
-const WITHOUT_VECTORS = "Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.";
+const WITHOUT_VECTORS = "Search ranks by matching words, and nothing new is indexed, until the index is rebuilt.";
 
 /** "vectors of 768 numbers", or the size a model answers with when none is asked for. */
 function vectorSize(dimensions: number | null | undefined): string {
@@ -133,7 +134,7 @@ export function searchIndexSummary(
     return {
       tone: "live",
       headline: "Rebuilding the search index.",
-      detail: target === null ? "Every memory is embedded again." : `Every memory is embedded again with ${modelName(target, providers)}.`,
+      detail: target === null ? "Every item is embedded again." : `Every item is embedded again with ${modelName(target, providers)}.`,
     };
   }
   if (status === "reindex_required") {
@@ -185,15 +186,15 @@ export function searchIndexMarks(vectorIndex: VectorIndex): SearchIndexMark[] {
 }
 
 export interface RebuildProgress {
-  /** How far the rebuild is, from 0 to 100; `null` until the memories are counted. */
+  /** How far the rebuild is, from 0 to 100; `null` until the items are counted. */
   percent: number | null;
-  /** "120 of 1,204 memories embedded". */
+  /** "120 of 1,204 items embedded". */
   text: string;
   /** What keeps working and what waits while the rebuild runs. */
   meanwhile: string;
 }
 
-const WAITING_MEANWHILE = "Source syncs and changes to memories wait until the rebuild has finished.";
+const WAITING_MEANWHILE = "Source syncs and changes to what is indexed wait until the rebuild has finished.";
 
 /** The progress of the running rebuild, or `null` when none is running. */
 export function rebuildProgress(vectorIndex: VectorIndex): RebuildProgress | null {
@@ -207,7 +208,7 @@ export function rebuildProgress(vectorIndex: VectorIndex): RebuildProgress | nul
     : "Search ranks by matching words until the index is ready.";
   return {
     percent: total === null ? null : total === 0 ? 100 : Math.min(100, Math.floor((indexed / total) * 100)),
-    text: total === null ? "Counting the memories to embed…" : `${formatCount(indexed)} of ${pluralize(total, "memory", "memories")} embedded`,
+    text: total === null ? "Counting the items to embed…" : `${formatCount(indexed)} of ${pluralize(total, "item")} embedded`,
     meanwhile: `${searching} ${WAITING_MEANWHILE}`,
   };
 }
@@ -215,9 +216,10 @@ export function rebuildProgress(vectorIndex: VectorIndex): RebuildProgress | nul
 /** Why a rebuild failed, by the code the server records for causes of its own. */
 const REBUILD_FAILURES: Record<string, string> = {
   embedding_dimension_mismatch: "The model returned vectors of another size than when it was validated. Validate the model again.",
-  vector_count_mismatch: "The new index did not hold one vector for every memory.",
+  vector_count_mismatch: "The new index did not hold one vector for every item.",
   vector_invalid: "The model returned a vector Apive cannot use.",
   memories_changed: "Memories changed while the index was being rebuilt.",
+  passages_changed: "Source passages changed while the index was being rebuilt.",
   candidate_changed: "The embedding model settings were saved again while the index was being rebuilt.",
   reindex_lease_lost: "The rebuild stopped reporting and was given up.",
   interrupted: "The server stopped before the rebuild had finished.",

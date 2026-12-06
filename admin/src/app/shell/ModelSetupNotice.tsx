@@ -39,9 +39,9 @@ function ModelNotices() {
 /**
  * Tells the user, above every product page but Settings, what about the
  * models keeps Apive from working fully: no generation model is ready where
- * the Memory module writes memories with it, or vector search is off until the search index has been rebuilt. It stays silent
- * while the settings load and when they cannot be read: the page below
- * reports its own failures.
+ * the Memory module writes memories with it, or vector search is off until
+ * the search index has been rebuilt. It stays silent while the settings load
+ * and when they cannot be read: the page below reports its own failures.
  */
 export function ModelSetupNotice() {
   const { pathname } = useLocation();

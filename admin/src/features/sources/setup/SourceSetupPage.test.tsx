@@ -137,7 +137,7 @@ test("creates a Confluence source in three steps: its site, its pages, then its 
   await fillConfluence();
   expect(screen.getByRole("heading", { name: "Details" })).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText("Source name"), "Payroll wiki");
-  await choose(await screen.findByRole("combobox", { name: "Save memories to" }), "Payroll");
+  await choose(await screen.findByRole("combobox", { name: "Project" }), "Payroll");
   await userEvent.click(await screen.findByRole("switch", { name: "Sync automatically" }));
   await choose(screen.getByRole("combobox", { name: "Frequency" }), "Hourly");
   expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
@@ -302,7 +302,7 @@ test("inline project creation selects the new project", async () => {
   await userEvent.type(within(dialog).getByLabelText(/Name/), "Payments");
   await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
 
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Save memories to" })).toHaveTextContent("Payments"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Project" })).toHaveTextContent("Payments"));
   expect(screen.queryByRole("dialog", { name: "New project" })).not.toBeInTheDocument();
 });
 
