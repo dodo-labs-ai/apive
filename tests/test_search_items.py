@@ -43,7 +43,7 @@ from apive.source_structure.source_passages import compile_source_passages, pass
 from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from tests.search_item_fixture import MemoryCollection, PassageVectors
 from tests.source_passage_fixture import NoVectors, page_projection
 from tests.embedding_fixture import unconfigured_embedding
@@ -360,15 +360,15 @@ async def test_a_facet_passages_do_not_carry_leaves_only_memory_items(db, memori
     await _memory(db, memories, "m-1")
     await _support(db, "m-1", (EvidenceRole.PRIMARY, _guide(COMPILED_APPROVERS)))
     engine = _engine(db, memories, PassageVectors([MONTHLY, APPROVERS]))
-    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
-    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    memory_time = SearchTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    by_repository = SourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
 
     # The Memory's Source changed now, after its passage's document time.
-    since_august = MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
+    since_august = SearchTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
 
     by_memory_time = await engine.search("approvers", scope=ALICE, time_range=memory_time)
     by_source_time = await engine.search("approvers", scope=ALICE, time_range=since_august)
-    by_source = await engine.search("approvers", scope=ALICE, source_filter=MemorySourceFilter(source_ids=("src-1",)))
+    by_source = await engine.search("approvers", scope=ALICE, source_filter=SourceFilter(source_ids=("src-1",)))
 
     assert _shape(by_memory_time["results"]) == [("memory", "m-1")]
     assert _shape(by_source_time["results"]) == [("memory", "m-1")]

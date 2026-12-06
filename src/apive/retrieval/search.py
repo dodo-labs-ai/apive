@@ -29,7 +29,7 @@ from apive.retrieval.query_embedding import QueryEmbedder
 from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.storage.adapters.context import AccessScope, local_owner_scope
 from apive.storage.adapters.protocols import PassageRecord
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 
 __all__ = ["SearchEngine"]
 
@@ -75,8 +75,8 @@ class SearchEngine:
         *,
         scope: AccessScope | None = None,
         memory: MemoryQuery = MemoryQuery(),
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         top_k: int = DEFAULT_SEARCH_TOP_K,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -142,8 +142,8 @@ class SearchEngine:
         self,
         scope: AccessScope,
         memory: MemoryQuery,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         top_k: int,
         offset: int,
     ) -> dict[str, Any]:

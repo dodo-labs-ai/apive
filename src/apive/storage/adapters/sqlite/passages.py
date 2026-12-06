@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.storage.access_predicate import visible_passage_sql
 from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.protocols import PassageRecord, PassageVectorItem, PassageVectorTask, RangeRef
@@ -49,8 +49,8 @@ class SqlitePassageStore:
         query: str,
         scope: AccessScope,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         limit: int,
     ) -> list[tuple[str, float]]:
         words = query_words(query)
@@ -76,8 +76,8 @@ class SqlitePassageStore:
         passage_ids: Sequence[str],
         scope: AccessScope,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> dict[str, PassageRecord]:
         facets = _facet_sql(source_filter, time_range)
         if not passage_ids or facets is None:
@@ -180,8 +180,8 @@ class SqlitePassageStore:
 
 
 def _facet_sql(
-    source_filter: MemorySourceFilter | None,
-    time_range: MemoryTimeRange | None,
+    source_filter: SourceFilter | None,
+    time_range: SearchTimeRange | None,
 ) -> tuple[str, list[Any]] | None:
     """The SQL of the Source and time facets on alias ``p``, or ``None`` when a facet admits no passage."""
     sql = ""
@@ -205,8 +205,8 @@ def _facet_sql(
 
 
 def passage_facet_chroma_where(
-    source_filter: MemorySourceFilter | None,
-    time_range: MemoryTimeRange | None,
+    source_filter: SourceFilter | None,
+    time_range: SearchTimeRange | None,
 ) -> list[dict[str, Any]] | None:
     """The Source and time facets as Chroma where clauses, by the rules of ``_facet_sql``.
 

@@ -7,12 +7,14 @@ from datetime import datetime
 from typing import Literal
 
 
-MemoryTimeRangeType = Literal["source_updated_at", "memory_updated_at"]
+SearchTimeRangeType = Literal["source_updated_at", "memory_updated_at"]
 
 
 @dataclass(frozen=True)
-class MemorySourceFilter:
-    """Exact source facets for memory search.
+class SourceFilter:
+    """Exact Source facets for search: the Sources and repositories a result comes from.
+
+    A passage has no repository, so a repository facet admits no passage.
 
     Empty tuples mean "no narrowing" for that facet. Values are validated at
     the request boundary; storage implementations only apply exact matches.
@@ -26,20 +28,20 @@ class MemorySourceFilter:
 
 
 @dataclass(frozen=True)
-class MemoryTimeRange:
-    """Exact date-window filter for memory search.
+class SearchTimeRange:
+    """Exact date-window filter for search.
 
     ``after`` and ``before`` are internal UTC instants converted from the
     public date-only request shape. ``source_updated_at`` means the source item
-    linked to the memory was observed/updated in the requested window; unbacked
-    memories without a provenance row do not match that mode.
-    ``memory_updated_at`` means the Apive memory row itself changed in the
-    requested window.
+    a result comes from was observed/updated in the requested window; a Memory
+    without a provenance row does not match that mode. ``memory_updated_at``
+    means the Memory row itself changed in the requested window; no passage
+    matches that mode.
     """
 
     after: datetime | None = None
     before: datetime | None = None
-    date_type: MemoryTimeRangeType = "source_updated_at"
+    date_type: SearchTimeRangeType = "source_updated_at"
 
     def is_empty(self) -> bool:
         return self.after is None and self.before is None

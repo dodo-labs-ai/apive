@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from apive.storage.filters import MemorySourceFilter
+from apive.storage.filters import SourceFilter
 from apive.storage.adapters.protocols import KeywordSearch
 
 from tests.contracts._support import (
@@ -149,7 +149,7 @@ class KeywordSearchContract:
             make_scope(),
             None,
             limit=10,
-            source_filter=MemorySourceFilter(source_ids=("src-wiki",)),
+            source_filter=SourceFilter(source_ids=("src-wiki",)),
         )
 
         assert hits == []

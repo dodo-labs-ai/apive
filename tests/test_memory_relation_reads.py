@@ -42,7 +42,7 @@ from apive.models import (
     RelatedMemory,
     content_hash,
 )
-from apive.storage.filters import MemoryTimeRange
+from apive.storage.filters import SearchTimeRange
 from apive.retrieval.search import SearchEngine
 from apive.search_assembly import assemble_search_engine
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID, MemoryScope
@@ -736,7 +736,7 @@ async def test_recent_listing_reports_the_updated_memory_as_outdated(db, tmp_pat
 
     listing = await engine.memories.list_recent_memories(
         source_filter=None,
-        time_range=MemoryTimeRange(
+        time_range=SearchTimeRange(
             after=now - timedelta(days=1),
             before=now + timedelta(days=1),
             date_type="memory_updated_at",

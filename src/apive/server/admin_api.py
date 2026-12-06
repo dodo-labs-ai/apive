@@ -148,7 +148,7 @@ from apive.provenance import (
 from apive.release import installed_version
 from apive.retrieval.contracts import MemoryQuery
 from apive.retrieval.hits import PassageHit, SearchHit
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.intents import RankedRetrievalIntent
 from apive.runtime import (
     DefaultRuntimeProvider,
@@ -793,8 +793,8 @@ class SourceFacetFilterRequest(BaseModel):
             raise ValueError("source_ids must be a non-empty list of source IDs")
         return value
 
-    def to_source_filter(self) -> MemorySourceFilter:
-        return MemorySourceFilter(
+    def to_source_filter(self) -> SourceFilter:
+        return SourceFilter(
             source_ids=tuple(self.source_ids or ()),
             repo_identifiers=tuple(self.repo_identifiers or ()),
         )
@@ -829,7 +829,7 @@ class MemoryTimeRangeRequest(BaseModel):
             raise ValueError("start_date must be on or before end_date")
         return self
 
-    def to_time_range(self) -> MemoryTimeRange:
+    def to_time_range(self) -> SearchTimeRange:
         after = (
             datetime(self.start_date.year, self.start_date.month, self.start_date.day, tzinfo=timezone.utc)
             if self.start_date is not None
@@ -841,7 +841,7 @@ class MemoryTimeRangeRequest(BaseModel):
             if self.end_date is not None
             else None
         )
-        return MemoryTimeRange(after=after, before=before, date_type=self.date_type)
+        return SearchTimeRange(after=after, before=before, date_type=self.date_type)
 
 
 class MemorySearchRequest(BaseModel):
