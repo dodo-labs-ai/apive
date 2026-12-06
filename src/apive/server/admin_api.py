@@ -6895,7 +6895,7 @@ def create_admin_app(
                 projection_adapter=DEFAULT_SOURCE_PROJECTION_ADAPTER,
                 projection_scope=_sync_scope_config(source["type"], source_config),
                 access_context=source_access_context(source),
-                inspector=derivation_inspector(request.app.state.runtime_provider),
+                inspector=derivation_inspector(get_runtime_provider(request)),
             ))
         try:
             receipt = await source_runs.reprocess(
@@ -7278,7 +7278,7 @@ def create_admin_app(
             source,
             manifest,
             reprocess_document_ids=reprocess,
-            inspector=derivation_inspector(request.app.state.runtime_provider),
+            inspector=derivation_inspector(get_runtime_provider(request)),
         )
         try:
             stored = await db.record_source_acquisition(

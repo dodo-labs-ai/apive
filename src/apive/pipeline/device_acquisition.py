@@ -67,6 +67,7 @@ from apive.local_agent.source_contract import (
 )
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
 from apive.pipeline.collection_family import DocumentFamily, ExcludedScopeGeneFactory, listing_partition
+from apive.pipeline.derivation import DerivationInspector
 from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
@@ -74,7 +75,6 @@ from apive.pipeline.stored_document import (
     stored_source_item,
     stored_unit_input,
 )
-from apive.pipeline.derivation import DerivationInspector
 from apive.pipeline.sync import select_failed_items
 from apive.release import current_release
 from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload

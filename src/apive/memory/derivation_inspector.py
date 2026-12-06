@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from apive.models import ContentItem
 from apive.pipeline.derivation import UnitEstimate
 from apive.pipeline.memory_extractor import ExtractionReading
 from apive.pipeline.projection_context import (
@@ -12,7 +13,6 @@ from apive.pipeline.projection_context import (
     whole_revision_extraction_authority,
 )
 from apive.pipeline.revision_assessment import RevisionAssessmentContext
-from apive.models import ContentItem
 from apive.pipeline.stored_document import (
     StoredDocumentUnavailable,
     StoredDocumentUnavailableReason,
@@ -33,9 +33,9 @@ _RELATION_REQUESTS_PER_SUPPORTED_UNIT = 1
 class MemoryDerivationInspector:
     """Reads Memory derivation state for the reprocess preview and device acquisition.
 
-    A reprocess estimate counts one extraction item per ReadingGroup that holds
-    authorized Primary content; the runner packs items into fewer requests. To them come one Candidate
-    admission request, one Relation request when the Unit has Supports, and
+    A reprocess estimate counts one extraction item per ReadingGroup that
+    holds authorized Primary content; the runner packs items into fewer
+    requests. To them come one Candidate admission request, one Relation request when the Unit has Supports, and
     one whole-Unit reading per Support (Supports can share a request). It
     leaves out requests split for capacity, Support readings that take several
     steps, extraction corrections, entity resolution and memory relation

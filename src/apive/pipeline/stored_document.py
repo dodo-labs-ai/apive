@@ -67,8 +67,8 @@ from apive.source_representation import current_representation_of
 if TYPE_CHECKING:
     from apive.genes.base import Gene
     from apive.genes.document_gene import DocumentGene
-    from apive.storage.adapters.protocols import RelationalStore
     from apive.pipeline.derivation import DerivationInspector
+    from apive.storage.adapters.protocols import RelationalStore
     from apive.storage.document_store import DocumentStore
 
 class StoredDocumentUnavailableReason(str, Enum):
@@ -390,6 +390,8 @@ class ReprocessUnitPreview:
     source_unit_id: str | None = None
     unit_revision_id: str | None = None
     artifact_count: int | None = None
+    # The derivation estimate. Without a derivation inspector these stay None,
+    # except estimated_model_calls, which is 0: reprocessing asks no model.
     active_memory_count: int | None = None
     support_reading_count: int | None = None
     reading_group_count: int | None = None
