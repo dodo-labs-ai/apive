@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from apive.api_target import ApiveTarget
+from apive.api_target import ApiveTarget, Edition
 from apive.config import DEFAULT_SEARCH_TOP_K
 from apive.retrieval.intents import RankedRetrievalIntent
 from apive.sync_progress import normalize_sync_progress_snapshot
@@ -28,6 +28,12 @@ ERROR_TEXT_MAX_CHARS = 1000
 # The error of a request the Apive server never answered: it could not be
 # reached, the connection broke or timed out, or its answer was not JSON.
 API_UNAVAILABLE_ERROR = "Apive API unavailable"
+# The error code of a Memory request to an open-source server, which has no Memory.
+MEMORY_UNAVAILABLE_CODE = "memory_unavailable"
+MEMORY_UNAVAILABLE_ERROR = (
+    "This Apive server is the open-source edition, which has no Memory. "
+    "`apive memory export` reads the Memories an upgraded installation still holds."
+)
 
 
 class NoRedirectHandler(HTTPRedirectHandler):
@@ -126,80 +132,22 @@ class ToolClient:
             body["active_repo_identifier"] = active_repo_identifier
         if status:
             body["status"] = status
+        memory_only = bool(
+            memory_types
+            or entities
+            or status
+            or include_superseded
+            or (time_range or {}).get("date_type") == "memory_updated_at"
+        )
+        if memory_only and self._open_source():
+            return _memory_unavailable()
         return self._resource_json("POST", "/memories/search", body)
 
     def get_memory(self, memory_id: str) -> dict[str, Any]:
         memory_id = memory_id.strip()
         if not memory_id:
             return {"error": "memory_id is required"}
-        return self._resource_json("GET", f"/memories/{quote(memory_id, safe='')}?include_private=true", None)
-
-    def create_memory(
-        self,
-        *,
-        content: str,
-        provenance: str,
-        memory_type: str = "fact",
-        client: str = "codex",
-        repo_identifier: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any]:
-        body: dict[str, Any] = {
-            "content": content,
-            "memory_type": memory_type,
-            "client": client,
-            "provenance": provenance,
-        }
-        if repo_identifier:
-            body["repo_identifier"] = repo_identifier
-        if idempotency_key:
-            body["idempotency_key"] = idempotency_key
-        return self._resource_json("POST", "/memories/create", body)
-
-    def retire_memory(
-        self,
-        memory_id: str,
-        *,
-        reason: str,
-        expected_content_hash: str,
-    ) -> dict[str, Any]:
-        memory_id = memory_id.strip()
-        if not memory_id:
-            return {"error": "memory_id is required"}
-        return self._resource_json(
-            "POST",
-            f"/memories/{quote(memory_id, safe='')}/retire",
-            {
-                "reason": reason,
-                "expected_content_hash": expected_content_hash,
-            },
-        )
-
-    def propose_memory_correction(
-        self,
-        memory_id: str,
-        *,
-        replacement_content: str,
-        provenance: str,
-        reason: str,
-        expected_content_hash: str,
-        replacement_kind: str = "supersession",
-    ) -> dict[str, Any]:
-        memory_id = memory_id.strip()
-        if not memory_id:
-            return {"error": "memory_id is required"}
-        body = {
-            "replacement_content": replacement_content,
-            "provenance": provenance,
-            "reason": reason,
-            "expected_content_hash": expected_content_hash,
-            "replacement_kind": replacement_kind,
-        }
-        return self._resource_json(
-            "POST",
-            f"/memories/{quote(memory_id, safe='')}/corrections/propose",
-            body,
-        )
+        return self._memory_json("GET", f"/memories/{quote(memory_id, safe='')}?include_private=true", None)
 
     def push_source_artifact(
         self,
@@ -436,22 +384,22 @@ class ToolClient:
     def admit_agent_evaluation_run(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Submit one pinned offline evaluation spec to the service."""
 
-        return self._resource_json("POST", "/agent-evaluations/runs", spec)
+        return self._memory_json("POST", "/agent-evaluations/runs", spec)
 
     def seed_derivation_evaluation_cases(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Pin synced Documents as derivation cases with their rubrics and freeze their cohort."""
 
-        return self._resource_json("POST", "/agent-evaluations/derivation-cases/seed", spec)
+        return self._memory_json("POST", "/agent-evaluations/derivation-cases/seed", spec)
 
     def seed_support_evaluation_cases(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Pin applied updates of synced Documents as Support cases with their rubrics and freeze their cohort."""
 
-        return self._resource_json("POST", "/agent-evaluations/support-cases/seed", spec)
+        return self._memory_json("POST", "/agent-evaluations/support-cases/seed", spec)
 
     def seed_reconciliation_evaluation_cases(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Import hand-written reconciliation situations against synced Documents and freeze their cohort."""
 
-        return self._resource_json("POST", "/agent-evaluations/reconciliation-cases/seed", spec)
+        return self._memory_json("POST", "/agent-evaluations/reconciliation-cases/seed", spec)
 
     def get_agent_evaluation_run(self, run_id: str) -> dict[str, Any]:
         """Read one authorized content-free evaluation report."""
@@ -459,7 +407,7 @@ class ToolClient:
         run_id = run_id.strip()
         if not run_id:
             return {"error": "run_id is required"}
-        return self._resource_json(
+        return self._memory_json(
             "GET",
             f"/agent-evaluations/runs/{quote(run_id, safe='')}",
             None,
@@ -471,7 +419,7 @@ class ToolClient:
     ) -> dict[str, Any]:
         """Approve one Source-to-queue annotation content policy."""
 
-        return self._resource_json(
+        return self._memory_json(
             "POST",
             "/agent-evaluations/annotation-policies/langfuse",
             spec,
@@ -480,7 +428,7 @@ class ToolClient:
     def export_langfuse_annotation(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Create or resume one reviewer-specific Langfuse task."""
 
-        return self._resource_json(
+        return self._memory_json(
             "POST",
             "/agent-evaluations/annotations/langfuse/export",
             spec,
@@ -492,7 +440,7 @@ class ToolClient:
         task_id = task_id.strip()
         if not task_id:
             return {"error": "task_id is required"}
-        return self._resource_json(
+        return self._memory_json(
             "GET",
             f"/agent-evaluations/annotations/langfuse/{quote(task_id, safe='')}",
             None,
@@ -504,80 +452,10 @@ class ToolClient:
         task_id = task_id.strip()
         if not task_id:
             return {"error": "task_id is required"}
-        return self._resource_json(
+        return self._memory_json(
             "POST",
             f"/agent-evaluations/annotations/langfuse/{quote(task_id, safe='')}/import",
             {},
-        )
-
-    def list_memory_reviews(
-        self,
-        *,
-        status: str = "open",
-        origin: str | None = None,
-        kind: str | None = None,
-        source_id: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> dict[str, Any]:
-        query = urlencode(
-            {
-                key: value
-                for key, value in {
-                    "status": status,
-                    "origin": origin,
-                    "kind": kind,
-                    "source_id": source_id,
-                    "limit": limit,
-                    "offset": offset,
-                }.items()
-                if value is not None
-            }
-        )
-        return self._resource_json("GET", f"/memory-reviews?{query}", None)
-
-    def get_memory_review(self, review_id: str) -> dict[str, Any]:
-        review_id = review_id.strip()
-        if not review_id:
-            return {"error": "review_id is required"}
-        return self._resource_json("GET", f"/memory-reviews/{quote(review_id, safe='')}", None)
-
-    def resolve_memory_review(
-        self,
-        review_id: str,
-        *,
-        decision: str,
-        expected_fingerprint: str,
-        note: str | None = None,
-    ) -> dict[str, Any]:
-        review_id = review_id.strip()
-        if not review_id:
-            return {"error": "review_id is required"}
-        body: dict[str, Any] = {"expected_fingerprint": expected_fingerprint}
-        if note is not None:
-            body["note"] = note
-        return self._resource_json("POST", f"/memory-reviews/{quote(review_id, safe='')}/{decision}", body)
-
-    def validate_memory_review_decisions(
-        self,
-        decisions: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        return self._resource_json(
-            "POST",
-            "/memory-reviews/decisions/validate",
-            {"decisions": decisions},
-        )
-
-    def apply_memory_review_decisions(
-        self,
-        decisions: list[dict[str, Any]],
-        *,
-        validation_receipt: str,
-    ) -> dict[str, Any]:
-        return self._resource_json(
-            "POST",
-            "/memory-reviews/decisions/apply",
-            {"decisions": decisions, "validation_receipt": validation_receipt},
         )
 
     def get_source_schedule(self, source_id: str) -> dict[str, Any]:
@@ -824,6 +702,15 @@ class ToolClient:
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
         return headers
+
+    def _open_source(self) -> bool:
+        return self.target.edition is Edition.OSS
+
+    def _memory_json(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        """Call a route of the Memory module, which an open-source server does not have."""
+        if self._open_source():
+            return _memory_unavailable()
+        return self._resource_json(method, path, body)
 
     def _resource_json(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
         return self._http_json(method, self._resource_url(path), body)
@@ -1149,3 +1036,7 @@ def _cache_artifact_path(resource_id: str, kind: str, filename: str, digest: str
     safe_kind = _safe_cache_component(kind) or "artifact"
     suffix = Path(filename).suffix or ".bin"
     return _artifact_cache_root() / f"{safe_resource}-{safe_kind}-{digest}{suffix}"
+
+
+def _memory_unavailable() -> dict[str, Any]:
+    return {"error": MEMORY_UNAVAILABLE_ERROR, "code": MEMORY_UNAVAILABLE_CODE}

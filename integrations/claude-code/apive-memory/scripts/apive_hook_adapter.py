@@ -2,7 +2,9 @@
 
 The plugins register one command hook, ``SessionStart`` with the ``context``
 mode. It adds static Apive usage guidance to a new, resumed or compacted
-session so the agent knows how to use the Apive MCP tools. The hook reads
+session so the agent knows how to use the Apive MCP tools. The Memory part of
+the guidance applies only where the Memory tools are listed, which the
+proxy does for a server with the Memory module. The hook reads
 the provider's hook JSON only to name the event; it makes no network call,
 reads no Apive configuration and writes no local state. Agents write memory
 only through the confirmed MCP ``create_memory`` tool.
@@ -32,11 +34,11 @@ SESSION_START_EVENT = "SessionStart"
 PLUGIN_VERSION = "0.3.0-beta.1"
 SESSION_START_USAGE_GUIDANCE = (
     "## Apive Usage Guidance\n\n"
-    "Apive is long-term memory for prior decisions, conventions, debugging "
-    "history, source context, and user preferences. Use it agentically:\n\n"
+    "Apive searches your team's sources (documents, issues, chats, code notes) for prior "
+    "decisions, conventions, debugging history, and project context. Use it agentically:\n\n"
     "- Before non-trivial repo or workspace work, use the Apive MCP search "
     "tool with a natural language query. Omit filters when unsure so you do not "
-    "accidentally hide relevant memories.\n"
+    "accidentally hide relevant results.\n"
     "- Use source filters only when the user or task gives a clear facet. Do "
     "not send `current_repo_only`; exact repo filtering is not exposed by the "
     "MCP tool. Pass `repository_context` only when the exact current working "
@@ -44,16 +46,25 @@ SESSION_START_USAGE_GUIDANCE = (
     "names a configured knowledge source, call `list_sources` first and pass "
     "exact `source_ids` from that result; do not guess source ids from source "
     "names or source types.\n"
-    "- If a memory affects an answer, review, or code change, call `get_memory` "
-    "for full content and provenance before relying on it.\n"
-    "- Search returns source passages with the Memories they support, and "
-    "Memories alone. To read more of a passage, call `get_resource` with its "
-    "`resource_url`; the result links the passages before and after it. Use "
-    "`search -> get_memory -> get_resource` when the user needs a Memory's "
-    "source evidence, quotes, or exact document context, or when a close "
-    "Memory lacks a detail the task needs.\n"
-    "- Treat memory as context, not current truth. Verify current files, tests, "
+    "- Search returns source passages. To read more of a passage, call `get_resource` "
+    "with its `resource_url`; the result links the passages before and after it.\n"
+    "- Treat results as context, not current truth. Verify current files, tests, "
     "runtime state, or external systems when facts may have changed.\n"
+    "- When the task depends on team or project knowledge and the results are "
+    "related but do not state the detail the task needs, search again with the "
+    "task's own identifiers (names, keys, file paths, error text) or with "
+    "different terms before falling back to general knowledge.\n"
+    "- If nothing relevant is found, continue normally and say so only when it "
+    "matters to the user.\n\n"
+    "### Memories\n\n"
+    "Only when the Apive Memory tools (`get_memory`, `create_memory`) are present; "
+    "a server without Memory does not list them:\n\n"
+    "- Search results then also carry the Memories each passage supports, and "
+    "Memories alone. If a memory affects an answer, review, or code change, call "
+    "`get_memory` for full content and provenance before relying on it. Use "
+    "`search -> get_memory -> get_resource` when the user needs a Memory's "
+    "source evidence, quotes, or exact document context, or when a close Memory "
+    "lacks a detail the task needs.\n"
     "- Proactively detect memory creation, corrections, or retirements (`remember this`, "
     "`not X, actually Y`, `don't use this anymore`). For create, search first "
     "to avoid duplicates. For correction/retirement, locate the memory with "
@@ -67,12 +78,6 @@ SESSION_START_USAGE_GUIDANCE = (
     "`resolve_memory_review`, confirm via "
     "`request_user_input` if available; "
     "otherwise ask a concise text question. Do not show raw tool arguments unless needed.\n"
-    "- When the task depends on team or project knowledge and the results are "
-    "related but do not state the detail the task needs, search again with the "
-    "task's own identifiers (names, keys, file paths, error text) or with "
-    "different terms before falling back to general knowledge.\n"
-    "- If no relevant memory is found, continue normally and say so only when it "
-    "matters to the user.\n"
 )
 
 

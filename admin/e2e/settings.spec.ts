@@ -43,8 +43,8 @@ interface Reindex {
   target: "active" | "candidate";
   fingerprint: string;
   profile: Profile;
-  memories_total: number | null;
-  memories_indexed: number;
+  items_total: number | null;
+  items_indexed: number;
   started_at: string;
   finished_at: string | null;
   error_code: string | null;
@@ -293,11 +293,11 @@ function validationOf(kind: Kind, candidate: Binding, script: Script): Validatio
  */
 function advanceRebuild(state: Settings, before: VectorIndex, errorCode: string | null) {
   const reindex = state.vector_index.reindex!;
-  if (reindex.memories_total === null) {
-    state.vector_index = { ...state.vector_index, reindex: { ...reindex, memories_total: MEMORY_COUNT, memories_indexed: MEMORY_COUNT / 2 } };
+  if (reindex.items_total === null) {
+    state.vector_index = { ...state.vector_index, reindex: { ...reindex, items_total: MEMORY_COUNT, items_indexed: MEMORY_COUNT / 2 } };
     return;
   }
-  const finished = { ...reindex, memories_total: MEMORY_COUNT, finished_at: new Date().toISOString() };
+  const finished = { ...reindex, items_total: MEMORY_COUNT, finished_at: new Date().toISOString() };
   if (errorCode !== null) {
     state.vector_index = { ...before, reindex: { ...finished, state: "failed", error_code: errorCode } };
     return;
@@ -311,7 +311,7 @@ function advanceRebuild(state: Settings, before: VectorIndex, errorCode: string 
     serves_search: true,
     reindex_target: null,
     index: indexOf(reindex.profile),
-    reindex: { ...finished, state: "succeeded", memories_indexed: MEMORY_COUNT },
+    reindex: { ...finished, state: "succeeded", items_indexed: MEMORY_COUNT },
   };
 }
 
@@ -359,8 +359,8 @@ async function stubApi(page: Page, state: Settings, script: Script = {}) {
           target,
           fingerprint: profile.fingerprint,
           profile,
-          memories_total: null,
-          memories_indexed: 0,
+          items_total: null,
+          items_indexed: 0,
           started_at: new Date().toISOString(),
           finished_at: null,
           error_code: null,

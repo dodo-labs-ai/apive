@@ -102,7 +102,7 @@ AGENT_CLIENT_VALUES = ["claude-code", "codex", "mcp"]
 RANKED_RETRIEVAL_INTENTS = ["general_hybrid", "known_item", "relationship"]
 ROOTS_LIST_REQUEST_ID = "apive-roots-list-1"
 CURRENT_REPO_ONLY_DISABLED_ERROR = (
-    "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible memories."
+    "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
 )
 SEARCH_ALLOWED_KEYS = frozenset(
     {
@@ -471,7 +471,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "list_sources",
         "description": (
-            "List search-eligible memory sources visible to the current principal. Use before "
+            "List search-eligible sources visible to the current principal. Use before "
             "source-specific search to resolve exact source_ids; skip for broad or cross-source "
             "requests. Returns source_id, name, type, status, counts, and last_synced_at."
         ),
@@ -880,6 +880,110 @@ for _tool in TOOLS:
     _tool["inputSchema"]["properties"]["repository_context"] = REPOSITORY_CONTEXT_SCHEMA
     _tool["inputSchema"]["properties"]["workspace_id"] = WORKSPACE_ID_SCHEMA
 
+# The tools only a server with the Memory module answers: an open-source server has none.
+MEMORY_TOOL_NAMES = frozenset(
+    {
+        "list_recent_memories",
+        "get_memory",
+        "create_memory",
+        "retire_memory",
+        "dismiss_memory_relation",
+        "restore_memory_relation",
+        "propose_memory_correction",
+        "list_memory_reviews",
+        "get_memory_review",
+        "resolve_memory_review",
+        "validate_memory_review_decisions",
+        "apply_memory_review_decisions",
+    }
+)
+# How long listing the tools waits to learn the server's edition: a client starting the
+# proxy waits for the list, so a slow server gets the whole list instead of a stalled start.
+TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS = 2.0
+MEMORY_UNAVAILABLE_ERROR = (
+    "This Apive server is the open-source edition, which has no Memory. Use search and get_resource "
+    "to read source passages."
+)
+
+
+def _open_source_tool(tool: dict[str, Any]) -> dict[str, Any]:
+    """The tool as a client of an open-source server sees it: about source passages, without Memory."""
+    tool = json.loads(json.dumps(tool))
+    properties = tool["inputSchema"]["properties"]
+    if tool["name"] == "search":
+        tool["description"] = (
+            "Results are source passages, best first. For named sources, call list_sources first and pass "
+            "exact source_ids; otherwise omit source_filter. Use time_range only when explicitly requested. "
+            "Send a self-contained query in the user's language; preserve identifiers and domain terms, "
+            "without translation or keyword stuffing. Use total_candidates and offset only in the ranked "
+            "window; ranked queries are not exhaustive. Call get_resource with a result's resource_url to "
+            "read more of a passage."
+        )
+        properties.pop("entities")
+        properties["intent"]["description"] = (
+            "Optional goal hint from conversation context: general_hybrid for open-ended recall, known_item "
+            "for a specifically named item, or relationship for connected material. For known_item, keep the "
+            "query self-contained and quote the exact title, name, or path when available. Omit when unsure; "
+            "this never sets source or time facets."
+        )
+        properties["source_filter"]["description"] = (
+            "Optional provenance facets. Omit this object when unsure; Apive searches all visible sources "
+            "when no facet is provided. Do not invent source ids, repo ids, or fuzzy source names."
+        )
+        time_range = properties["time_range"]
+        time_range["description"] = (
+            "Optional explicit date-only filter on the source's update date. Omit time_range when the user "
+            "did not ask for a date window. start_date and end_date are individually optional; provide at "
+            "least one if this object is sent. Convert phrases like 'last week' into YYYY-MM-DD dates before "
+            "calling."
+        )
+        time_range["properties"]["date_type"] = {
+            "type": "string",
+            "enum": ["source_updated_at"],
+            "description": "source_updated_at filters by source/provenance update date.",
+        }
+        properties["top_k"]["description"] = (
+            "Page size within the bounded ranked window. Default is 20; increasing it up to 50 does not make "
+            "ranked retrieval exhaustive."
+        )
+    elif tool["name"] == "get_resource":
+        tool["description"] = (
+            "Read a source passage, with links to the passages before and after it, from search "
+            "results[].resource_url. In file mode this local proxy writes the artifact to the agent host "
+            "cache and returns a real local_path."
+        )
+        properties["url"]["description"] = (
+            "An Apive URL from search results[].resource_url, such as /api/v1/passages/{passage_id}/resource."
+        )
+    return tool
+
+
+OPEN_SOURCE_TOOLS: list[dict[str, Any]] = [
+    _open_source_tool(tool) for tool in TOOLS if tool["name"] not in MEMORY_TOOL_NAMES
+]
+
+
+def _listed_tools() -> list[dict[str, Any]]:
+    """The tools the configured server answers.
+
+    An open-source server has no Memory, so its clients see the four tools
+    about sources and passages. A server whose edition cannot be learned
+    right now gets the whole list: each tool call reports its own failure.
+    """
+    try:
+        target = configured_target(discovery_timeout_seconds=TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS)
+    except Exception:
+        return TOOLS
+    return OPEN_SOURCE_TOOLS if _is_open_source(target) else TOOLS
+
+
+def _memory_time_range(time_range: Any) -> bool:
+    return isinstance(time_range, dict) and time_range.get("date_type") == "memory_updated_at"
+
+
+def _is_open_source(target: Any) -> bool:
+    return getattr(target.edition, "value", target.edition) == "oss"
+
 
 class NoRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
@@ -960,7 +1064,7 @@ def _handle_rpc_message(message: dict[str, Any]) -> dict[str, Any] | list[dict[s
         if method == "ping":
             return _rpc_result(request_id, {})
         if method == "tools/list":
-            return _rpc_result(request_id, {"tools": TOOLS})
+            return _rpc_result(request_id, {"tools": _listed_tools()})
         if method == "tools/call":
             params = message.get("params") if isinstance(message.get("params"), dict) else {}
             name = str(params.get("name") or "")
@@ -1030,9 +1134,21 @@ def _call_tool(name: str, args: dict[str, Any], *, request_meta: Any = None) -> 
         workspace_id = _optional_string_arg(args, "workspace_id")
     except ValueError as exc:
         return {"error": str(exc)}
+    if name in MEMORY_TOOL_NAMES and _is_open_source(call_context.target):
+        return {"error": MEMORY_UNAVAILABLE_ERROR}
     workspace_id = workspace_id or call_context.workspace_id
     args = {key: value for key, value in args.items() if key not in {"repository_context", "workspace_id"}}
     if name == "search":
+        if _is_open_source(call_context.target):
+            memory_only = sorted(
+                {"entities"} & set(args)
+                | ({"time_range.date_type"} if _memory_time_range(args.get("time_range")) else set())
+            )
+            if memory_only:
+                return {
+                    "error": "Unsupported search parameter(s) on an open-source server, which has no Memory: "
+                    + ", ".join(memory_only)
+                }
         try:
             body = _search_args_with_context(args, repo_identifier=call_context.repo_identifier)
         except ValueError as exc:

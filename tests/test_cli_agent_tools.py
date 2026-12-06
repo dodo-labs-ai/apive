@@ -1525,3 +1525,21 @@ def test_adapter_jira_watch_command_is_registered():
     assert "--interval-seconds" in result.output
 
 
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["get-memory", "mem-1"],
+        ["memory", "get", "mem-1"],
+        ["search", "queue", "--type", "decision"],
+        ["eval", "offline-report", "--run-id", "aer-1"],
+    ],
+)
+def test_memory_commands_exit_with_one_line_against_an_open_source_server(argv):
+    result = CliRunner().invoke(cli, argv)
+
+    assert result.exit_code == 1
+    lines = result.output.strip().splitlines()
+    assert len(lines) == 1
+    assert "open-source edition, which has no Memory" in lines[0]

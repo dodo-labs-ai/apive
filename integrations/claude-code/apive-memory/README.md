@@ -94,8 +94,13 @@ guidance to a new, resumed or compacted session, and it makes no network call
 and writes no local state. Per-prompt memory retrieval is left to the MCP
 `search` tool, which fetches query-aware context on demand.
 
-The bundled MCP proxy exposes tools such as `search`, `list_recent_memories`,
-`get_memory`, and `get_resource`.
+The bundled MCP proxy lists the tools the server answers. Against an
+open-source server, which has no Memory, it lists `search`, `get_resource`,
+`list_sources` and `list_workspaces`, and search returns source passages.
+Against Apive Cloud it also lists the Memory tools, such as
+`list_recent_memories`, `get_memory` and `create_memory`. The examples above
+that name a Memory tool need Apive Cloud. A plugin from an earlier release lists
+the Memory tools against any server; update it.
 `get_resource` fetches `content_url` / `pdf_url` artifacts through
 `APIVE_API_URL`; in `file` mode it writes the artifact to
 `~/.apive-agent/artifacts`.

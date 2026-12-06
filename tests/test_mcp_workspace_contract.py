@@ -26,7 +26,7 @@ def test_mcp_exposes_workspace_directory_and_optional_workspace_selector() -> No
 def test_mcp_passes_explicit_workspace_to_the_http_request(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    target = type("Target", (), {"origin": "https://cloud.example"})()
+    target = type("Target", (), {"origin": "https://cloud.example", "edition": "cloud"})()
     monkeypatch.setattr(proxy, "configured_target", lambda *args: target)
 
     def fake_http_json(method, path, body, *, target=None, workspace_id=None):

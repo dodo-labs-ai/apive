@@ -7701,15 +7701,15 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /**
-             * Memories Indexed
+             * Items Indexed
              * @description The items embedded into the new index so far.
              */
-            memories_indexed: number;
+            items_indexed: number;
             /**
-             * Memories Total
+             * Items Total
              * @description The items, Memories and Source Passages, the rebuild covers; null until it has counted them.
              */
-            memories_total: number | null;
+            items_total: number | null;
             profile: components["schemas"]["EmbeddingProfileResponse"] | null;
             /** Started At */
             started_at: string | null;

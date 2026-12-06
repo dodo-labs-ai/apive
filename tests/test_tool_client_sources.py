@@ -17,7 +17,7 @@ import pytest
 
 import apive.tool_client as tool_client
 from apive.api_target import build_host_target, build_target
-from apive.tool_client import ToolClient
+from apive.tool_client import MEMORY_UNAVAILABLE_CODE, ToolClient
 from tests.device_report_fixture import device_report
 
 
@@ -72,7 +72,7 @@ def test_agent_evaluation_run_methods_use_service_execution_routes():
         "evaluator_suite": "contracts",
         "evaluator_version": "1",
     }
-    client = _RecordingClient({"run": {"run_id": "aer-1"}})
+    client = _RecordingClient({"run": {"run_id": "aer-1"}}, origin="https://cloud.example.com")
 
     client.admit_agent_evaluation_run(spec)
     client.get_agent_evaluation_run("aer-1")
@@ -84,7 +84,7 @@ def test_agent_evaluation_run_methods_use_service_execution_routes():
 
 
 def test_langfuse_annotation_methods_use_control_plane_routes():
-    client = _RecordingClient({"task_id": "aet-1"})
+    client = _RecordingClient({"task_id": "aet-1"}, origin="https://cloud.example.com")
     policy = {
         "source_id": "src-1",
         "policy_version": "review-v1",
@@ -425,7 +425,7 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
 
 
 def test_tool_client_forwards_structured_memory_search_facets():
-    client = _RecordingClient({"results": []})
+    client = _RecordingClient({"results": []}, origin="https://cloud.example.com")
 
     client.search(
         query="scheduler fixes last week",
@@ -480,7 +480,7 @@ def test_tool_client_search_can_leave_out_the_callers_private_memories():
 
 
 def test_tool_client_get_memory_uses_personalized_detail_route():
-    client = _RecordingClient({"id": "mem-private"})
+    client = _RecordingClient({"id": "mem-private"}, origin="https://cloud.example.com")
 
     result = client.get_memory("mem-private")
 
@@ -490,116 +490,41 @@ def test_tool_client_get_memory_uses_personalized_detail_route():
     ]
 
 
-def test_tool_client_create_memory_posts_user_memory_payload():
-    client = _RecordingClient({"memory_id": "mem-new", "status": "inserted"})
-
-    result = client.create_memory(
-        content="Use readable confirmation previews before memory mutations.",
-        provenance="User asked to remember this after reviewing the Apive MCP UX.",
-        memory_type="convention",
-        client="codex",
-        repo_identifier="github.com/dodo-labs-ai/apive",
-    )
-
-    assert result["memory_id"] == "mem-new"
-    assert client.calls == [
-        (
-            "POST",
-            "/api/v1/memories/create",
-            {
-                "content": "Use readable confirmation previews before memory mutations.",
-                "provenance": "User asked to remember this after reviewing the Apive MCP UX.",
-                "memory_type": "convention",
-                "client": "codex",
-                "repo_identifier": "github.com/dodo-labs-ai/apive",
-            },
-        )
-    ]
-
-
-def test_tool_client_retire_memory_posts_lifecycle_guard():
-    client = _RecordingClient({"memory_id": "mem-1", "status": "retired"})
-
-    result = client.retire_memory(
-        "mem-1",
-        reason="User says this is stale",
-        expected_content_hash="hash-1",
-    )
-
-    assert result["status"] == "retired"
-    assert client.calls == [
-        (
-            "POST",
-            "/api/v1/memories/mem-1/retire",
-            {"reason": "User says this is stale", "expected_content_hash": "hash-1"},
-        )
-    ]
-
-
-def test_tool_client_propose_memory_correction_posts_lifecycle_guard():
-    client = _RecordingClient({"memory_id": "mem-1", "replacement_memory_id": "mem-2"})
-
-    result = client.propose_memory_correction(
-        "mem-1",
-        replacement_content="Corrected memory",
-        provenance="User supplied the corrected value in chat.",
-        reason="User corrected it",
-        expected_content_hash="hash-1",
-        replacement_kind="revision",
-    )
-
-    assert result["replacement_memory_id"] == "mem-2"
-    assert client.calls == [
-        (
-            "POST",
-            "/api/v1/memories/mem-1/corrections/propose",
-            {
-                "replacement_content": "Corrected memory",
-                "provenance": "User supplied the corrected value in chat.",
-                "reason": "User corrected it",
-                "expected_content_hash": "hash-1",
-                "replacement_kind": "revision",
-            },
-        )
-    ]
-
-
-def test_tool_client_memory_review_methods_use_review_endpoints():
+def test_tool_client_answers_memory_requests_to_an_open_source_server_itself():
     client = _RecordingClient({"ok": True})
 
-    client.list_memory_reviews(status="open", limit=5, offset=2)
-    client.get_memory_review("rev-1")
-    client.resolve_memory_review(
-        "rev-1",
-        decision="reject",
-        expected_fingerprint="review-decision-v1:abc",
-        note="Not durable",
-    )
-    decisions = [
-        {
-            "review_id": "rev-1",
-            "decision": "reject",
-            "expected_fingerprint": "review-decision-v1:abc",
-            "note": "Not durable",
-        }
+    answers = [
+        client.get_memory("mem-1"),
+        client.admit_agent_evaluation_run({"cohort": "c"}),
+        client.seed_derivation_evaluation_cases({}),
+        client.get_agent_evaluation_run("run-1"),
+        client.import_langfuse_annotation("task-1"),
+        client.search(query="queue", memory_types=["decision"]),
+        client.search(query="queue", time_range={"date_type": "memory_updated_at", "start_date": "2026-01-01"}),
     ]
-    client.validate_memory_review_decisions(decisions)
-    client.apply_memory_review_decisions(decisions, validation_receipt="review-manifest-v1:receipt")
+
+    assert client.calls == []
+    assert {answer["code"] for answer in answers} == {MEMORY_UNAVAILABLE_CODE}
+    assert "open-source edition" in answers[0]["error"]
+
+
+def test_tool_client_searches_the_passages_of_an_open_source_server():
+    client = _RecordingClient({"results": []})
+
+    client.search(query="queue", source_filter={"source_ids": ["src-1"]})
 
     assert client.calls == [
-        ("GET", "/api/v1/memory-reviews?status=open&limit=5&offset=2", None),
-        ("GET", "/api/v1/memory-reviews/rev-1", None),
         (
             "POST",
-            "/api/v1/memory-reviews/rev-1/reject",
-            {"expected_fingerprint": "review-decision-v1:abc", "note": "Not durable"},
-        ),
-        ("POST", "/api/v1/memory-reviews/decisions/validate", {"decisions": decisions}),
-        (
-            "POST",
-            "/api/v1/memory-reviews/decisions/apply",
-            {"decisions": decisions, "validation_receipt": "review-manifest-v1:receipt"},
-        ),
+            "/api/v1/memories/search",
+            {
+                "top_k": 20,
+                "include_private": True,
+                "include_superseded": False,
+                "query": "queue",
+                "source_filter": {"source_ids": ["src-1"]},
+            },
+        )
     ]
 
 

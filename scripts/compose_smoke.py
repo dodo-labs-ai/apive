@@ -35,20 +35,8 @@ from pathlib import Path
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-# The memory tools an agent needs from the packaged MCP proxy.
-EXPECTED_MCP_TOOLS = frozenset(
-    {
-        "list_workspaces",
-        "search",
-        "list_recent_memories",
-        "list_sources",
-        "get_memory",
-        "get_resource",
-        "create_memory",
-        "propose_memory_correction",
-        "retire_memory",
-    }
-)
+# The tools an agent has from the packaged MCP proxy against an open-source server.
+EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "list_sources", "get_resource"})
 # Environment variables that would send the MCP proxy's loopback requests to a proxy.
 PROXY_VARIABLES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy")
 LOOPBACK = "127.0.0.1"
@@ -337,9 +325,8 @@ def _open_mcp(session: McpSession) -> str:
     """Initialize the proxy, check its tools and reach the API through it."""
     server = session.start().get("serverInfo", {})
     tools = {tool["name"] for tool in session.call("tools/list").get("tools", [])}
-    missing = sorted(EXPECTED_MCP_TOOLS - tools)
-    if missing:
-        raise CheckFailed("tools/list lacks " + ", ".join(missing))
+    if tools != EXPECTED_MCP_TOOLS:
+        raise CheckFailed(f"tools/list names {sorted(tools)}, not the open-source tools {sorted(EXPECTED_MCP_TOOLS)}")
     workspaces = session.tool("list_workspaces")
     workspace_ids = [str(item.get("workspace_id")) for item in workspaces.get("workspaces", [])]
     if not workspace_ids:
@@ -582,7 +569,7 @@ def _reindex(api: str, timeout: float) -> str:
         if rebuild.get("state") == "failed":
             raise CheckFailed(f"the vector index rebuild failed: {rebuild.get('error_code')}")
         if rebuild.get("state") == "succeeded" and index.get("serves_search"):
-            return f"index rebuilt ({rebuild.get('memories_indexed')} memories)"
+            return f"index rebuilt ({rebuild.get('items_indexed')} items)"
         return None
 
     return wait_until(finished, timeout=timeout, interval=2, what="the vector index rebuild")

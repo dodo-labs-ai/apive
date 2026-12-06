@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The agent plugins and the CLI follow the server's edition. Against an
+  open-source server, which has no Memory, the MCP proxy lists `search`,
+  `get_resource`, `list_sources` and `list_workspaces`, describes search as
+  returning source passages, and answers a Memory tool without calling the
+  server; against Apive Cloud it lists every tool as before. A plugin from an
+  earlier release lists the Memory tools against any server and gets 404 from
+  them, so update the plugin. The session-start guidance keeps its Memory
+  advice for when the Memory tools are listed. `apive get-memory`,
+  `apive memory get`, the `apive eval offline-*`, `seed-*` and `langfuse-*`
+  commands, and `apive search` with a Memory filter (`--type`, `--entity`,
+  `--include-superseded`, `--date-type memory_updated_at`) exit with one line
+  against an open-source server. `apive memories list` and `apive memories
+  stats` are gone; `apive memory export` reads the Memories an upgraded
+  installation holds. The search index rebuild status names its counts
+  `items_total` and `items_indexed`, which were `memories_total` and
+  `memories_indexed`.
+
 - A sync needs no generation model: it records Source Projections and Source
   Passages, and the embedding model indexes the passages when one is set up.
   Syncs, scheduled runs and local-agent jobs no longer wait for a generation

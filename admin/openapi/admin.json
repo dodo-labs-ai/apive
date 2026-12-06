@@ -12561,12 +12561,12 @@
             ],
             "title": "Finished At"
           },
-          "memories_indexed": {
+          "items_indexed": {
             "description": "The items embedded into the new index so far.",
-            "title": "Memories Indexed",
+            "title": "Items Indexed",
             "type": "integer"
           },
-          "memories_total": {
+          "items_total": {
             "anyOf": [
               {
                 "type": "integer"
@@ -12576,7 +12576,7 @@
               }
             ],
             "description": "The items, Memories and Source Passages, the rebuild covers; null until it has counted them.",
-            "title": "Memories Total"
+            "title": "Items Total"
           },
           "profile": {
             "anyOf": [
@@ -12630,8 +12630,8 @@
           "target",
           "fingerprint",
           "profile",
-          "memories_total",
-          "memories_indexed",
+          "items_total",
+          "items_indexed",
           "started_at",
           "finished_at"
         ],

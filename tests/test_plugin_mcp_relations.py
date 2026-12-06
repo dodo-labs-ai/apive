@@ -275,7 +275,10 @@ def test_dismiss_and_restore_forward_to_the_relation_dismissal_route(monkeypatch
     ]
 
 
-def test_dismiss_requires_both_content_hashes() -> None:
+def test_dismiss_requires_both_content_hashes(monkeypatch) -> None:
+    # The Memory tools answer only for a server with the Memory module.
+    monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
+    monkeypatch.setenv("APIVE_EDITION", "cloud")
     result = proxy._call_tool(
         "dismiss_memory_relation",
         {"memory_id": "mem-older", "counterpart_memory_id": "mem-newer", "label": "updates"},

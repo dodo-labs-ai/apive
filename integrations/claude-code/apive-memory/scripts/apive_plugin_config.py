@@ -28,19 +28,26 @@ _BASIC_TOML_STRING = re.compile(
 )
 
 
-def configured_target() -> ApiveTarget:
+# How long discovery waits for the capability document of a URL whose edition is not configured.
+DISCOVERY_TIMEOUT_SECONDS = 10.0
+
+
+def configured_target(*, discovery_timeout_seconds: float = DISCOVERY_TIMEOUT_SECONDS) -> ApiveTarget:
     configuration = _configuration_source()
     return _target_for_configuration(
         configuration.get("APIVE_API_URL", "").strip(),
         configuration.get("APIVE_EDITION", "").strip(),
+        discovery_timeout_seconds,
     )
 
 
 @lru_cache(maxsize=8)
-def _target_for_configuration(origin: str, edition: str) -> ApiveTarget:
+def _target_for_configuration(origin: str, edition: str, discovery_timeout_seconds: float) -> ApiveTarget:
     if not origin:
         return build_target(origin=None)
-    return build_target(origin=origin, edition=edition) if edition else discover_target(origin)
+    if edition:
+        return build_target(origin=origin, edition=edition)
+    return discover_target(origin, timeout_seconds=discovery_timeout_seconds)
 
 
 def configured_api_token() -> str:

@@ -235,7 +235,7 @@ def test_configured_target_discovers_custom_domain_without_dns_inference(
     monkeypatch.setattr(
         plugin_config,
         "discover_target",
-        lambda origin: build_target(origin=origin, edition=Edition.CLOUD),
+        lambda origin, **_options: build_target(origin=origin, edition=Edition.CLOUD),
     )
 
     target = configured_target()
@@ -267,7 +267,7 @@ APIVE_EDITION = "cloud"
     monkeypatch.setattr(
         plugin_config,
         "discover_target",
-        lambda origin: (
+        lambda origin, **_options: (
             discovered.append(origin)
             or build_target(origin=origin, edition=Edition.OSS)
         ),
@@ -293,7 +293,7 @@ def test_configured_target_caches_discovery_for_the_exact_configuration(
     monkeypatch.setattr(
         plugin_config,
         "discover_target",
-        lambda origin: (
+        lambda origin, **_options: (
             calls.append(origin)
             or build_target(origin=origin, edition=Edition.CLOUD)
         ),
