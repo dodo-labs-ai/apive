@@ -50,9 +50,10 @@ from apive.storage.memory_records.evidence import (
     ResolvedEvidencePart,
     ResolvedEvidenceSelection,
 )
-from apive.models import MemoryExtractionResult, MemoryType, RawMemory
+from apive.models import MemoryType
+from apive.storage.memory_records.extraction import MemoryExtractionResult, RawMemory
 from apive.source_structure.evidence_fragments import COMPILER_CONTRACT_VERSION
-from apive.source_derivation import memory_extraction_output_payload
+from apive.storage.memory_records.source_derivation import memory_extraction_output_payload
 from apive.source_projection import AnchorKind, SourceAnchor
 
 RECONCILIATION_CASE_POLICY_VERSION = "source-unit-reconciliation-cases-v1"

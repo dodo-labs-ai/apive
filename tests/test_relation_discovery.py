@@ -42,9 +42,9 @@ from apive.models import (
     MemoryStatus,
     NormalizedContent,
     RawContent,
-    RawMemory,
     content_hash,
 )
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.release import current_release
 from apive.source_projection import SourceProjection

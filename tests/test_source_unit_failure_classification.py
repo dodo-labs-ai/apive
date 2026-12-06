@@ -14,7 +14,7 @@ from apive.llm.structured import StructuredLlmError, failure_retryable
 from apive.memory.candidate_admission import CandidateAdmissionError
 from apive.memory.engine import SourceUnitLifecycleExecutionError
 from apive.memory.relation_classifier import MemoryPairClassificationError
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.projection_images import ProjectionImageLoadError
 from apive.pipeline.sync import MAX_RETRIES
 from apive.source_activity import SourceActivityConflict

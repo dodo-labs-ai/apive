@@ -32,14 +32,11 @@ from apive.llm.structured import (
     SupportAssessmentWireResponse as AssessmentResponse,
 )
 from apive.evidence_role import EvidenceRole
-from apive.models import Memory, RawMemory
+from apive.models import Memory
+from apive.storage.memory_records.extraction import FragmentSelectionErrorCode, RawMemory
 from apive.pipeline.complete_support import COMPLETE_SUPPORT_DEFINITION, DIRECTIONAL_SUPPORT_RULE
 from apive.pipeline.extraction_contract import EVIDENCE_DISPLAY_RULES
-from apive.pipeline.projection_fragments import (
-    FragmentSelectionError,
-    FragmentSelectionErrorCode,
-    ProjectionFragmentCatalog,
-)
+from apive.pipeline.projection_fragments import FragmentSelectionError, ProjectionFragmentCatalog
 from apive.pipeline.revision_assessment import (
     REVISION_SUPPORT_CONTRACT,
     SupportAssessment,

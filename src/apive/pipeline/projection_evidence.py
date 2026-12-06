@@ -16,7 +16,8 @@ from apive.storage.memory_records.evidence import (
     evidence_reference_id_for,
     evidence_unit_id_v2,
 )
-from apive.models import RawMemory, content_hash
+from apive.models import content_hash
+from apive.storage.memory_records.extraction import RawMemory
 from apive.source_structure.evidence_fragments import observation_presentation
 from apive.pipeline.projection_context import (
     replied_to_observation_id,

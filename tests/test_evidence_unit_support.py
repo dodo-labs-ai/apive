@@ -25,23 +25,17 @@ from apive.storage.memory_records.evidence import (
 )
 from apive.storage.memory_records.lifecycle_plan import ReconciliationScope
 from apive.memory.lifecycle_planner import NewMemoryDefaults, build_lifecycle_plan
-from apive.models import (
-    ContentItem,
-    DocumentRecord,
-    Memory,
+from apive.models import ContentItem, DocumentRecord, Memory, NormalizedContent, RawContent, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import (
     MemoryExtractionResult,
-    NormalizedContent,
-    RawContent,
+    PROJECTION_EXTRACTION_CONTRACT_VERSION,
     RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-    content_hash,
 )
 from apive.llm.structured import (
     ProjectionFragmentMemoryCandidate,
     ProjectionFragmentMemoryExtractionResponse,
 )
-from apive.pipeline.extraction_contract import PROJECTION_EXTRACTION_CONTRACT_VERSION
 from apive.pipeline.extraction_requests import plan_extraction_requests
 from apive.pipeline.memory_extractor import MemoryExtractor
 from apive.pipeline.projection_context import ExtractionAuthority, ExtractionRequest
@@ -54,11 +48,8 @@ from apive.storage.database import Database
 from tests.llm_fixture import NoopMemoryExtractor, fixture_request_planner
 from tests.test_revision_assessment import revisions
 from tests.unit_support_fixture import active_support_evidence, record_unit_context, record_unit_support
-from apive.source_derivation import (
-    SourceUnitDerivationContext,
-    SourceUnitDerivationRequest,
-    SourceUnitDeriver,
-)
+from apive.source_derivation import SourceUnitDerivationRequest, SourceUnitDeriver
+from apive.storage.memory_records.source_derivation import SourceUnitDerivationContext
 
 
 def _file_content_extraction(projection, access_hash):

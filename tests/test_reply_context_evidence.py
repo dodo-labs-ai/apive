@@ -10,7 +10,7 @@ import pytest
 
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import EvidenceReference
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.source_structure.evidence_fragments import observation_presentation
 from apive.pipeline.projection_context import preceding_observation_id, replied_to_observation_id
 from apive.pipeline.projection_evidence import build_projected_claim_evidence

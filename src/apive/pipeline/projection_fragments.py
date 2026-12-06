@@ -39,6 +39,7 @@ from apive.pipeline.projection_images import (
     projection_inference_capability_hash,
 )
 from apive.source_time import parse_source_time
+from apive.storage.memory_records.extraction import FragmentSelectionErrorCode
 from apive.source_projection import (
     AnchorKind,
     EvidenceCoordinateSpace,
@@ -46,14 +47,6 @@ from apive.source_projection import (
     SourceObservationRevision,
     SourceProjection,
 )
-
-
-class FragmentSelectionErrorCode(str, Enum):
-    CATALOG_UNUSABLE = "catalog_unusable"
-    UNKNOWN_REF = "unknown_ref"
-    DUPLICATE_REF = "duplicate_ref"
-    INELIGIBLE_ROLE = "ineligible_role"
-    INVALID_SELECTION = "invalid_selection"
 
 
 class FragmentSelectionError(ValueError):

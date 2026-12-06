@@ -16,7 +16,8 @@ from apive.models import SearchResult
 from apive.retrieval.hits import MemoryHit
 from apive.config import AppConfig
 from apive.memory.store import MemoryStore
-from apive.models import ContentItem, DocumentRecord, Memory, RawMemory, SourceUnitInput, content_hash
+from apive.models import ContentItem, DocumentRecord, Memory, SourceUnitInput, content_hash
+from apive.storage.memory_records.extraction import RawMemory
 from apive.retrieval.contracts import MemoryQuery
 from apive.storage.database import Database
 from tests.test_sync_bookkeeping import _hold_document

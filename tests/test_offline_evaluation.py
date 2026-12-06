@@ -27,16 +27,10 @@ from apive.evals.offline_evaluation import (
     SourceUnitDerivationReplayExecutor,
     StructuredOfflineSemanticJudge,
 )
-from apive.models import (
-    ContentItem,
-    DocumentRecord,
-    MemoryExtractionResult,
-    NormalizedContent,
-    RawContent,
-    RawMemory,
-)
+from apive.models import ContentItem, DocumentRecord, NormalizedContent, RawContent
+from apive.storage.memory_records.extraction import MemoryExtractionResult, RawMemory
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.source_derivation import (
+from apive.storage.memory_records.source_derivation import (
     SourceUnitDerivationContext,
     source_unit_derivation_context_to_payload,
 )

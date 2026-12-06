@@ -27,16 +27,8 @@ from apive.memory.lifecycle_planner import (
     build_lifecycle_plan,
 )
 from apive.memory.lifecycle_review import build_lifecycle_review_approval_plan
-from apive.models import (
-    DocumentRecord,
-    Memory,
-    MemoryReview,
-    ReconcileAction,
-    ReconcileOperation,
-    ReviewKind,
-    ReviewStatus,
-    content_hash,
-)
+from apive.models import DocumentRecord, Memory, MemoryReview, ReviewKind, ReviewStatus, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
 from apive.source_activity import SourceActivityConflict, SourceActivityKind
 from apive.source_projection import AnchorKind, SourceAnchor
 from apive.server.admin_api import create_admin_app

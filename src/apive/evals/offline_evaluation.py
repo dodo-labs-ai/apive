@@ -45,14 +45,9 @@ from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.text_view import TextEvidenceView
 from apive.memory.destructive_validation import validate_destructive_operations
-from apive.models import (
-    Memory,
-    MemoryExtractionResult,
-    RawMemory,
-    ReconcileAction,
-    ReconcileOperation,
-    content_hash,
-)
+from apive.models import Memory, content_hash
+from apive.pipeline.reconcile_operation import ReconcileAction, ReconcileOperation
+from apive.storage.memory_records.extraction import MemoryExtractionResult, RawMemory
 from apive.pipeline.reconciler import assess_relations, join_support_and_relation
 from apive.pipeline.revision_assessment import SupportAssessment
 from apive.pipeline.revision_work import RevisionWorkExecutor
@@ -73,13 +68,12 @@ from apive.pipeline.projection_context import (
 )
 from apive.pipeline.projection_images import ProjectionImageLoadError, load_projection_images
 from apive.pipeline.revision_assessment import RevisionAssessmentContext, client_reads_images
-from apive.source_derivation import (
+from apive.source_derivation import SourceUnitDerivationRequest, replay_source_unit_derivation
+from apive.storage.memory_records.source_derivation import (
     EVIDENCE_AUTHORITY_PLANNING_FAILED,
     SourceUnitDerivationContext,
-    SourceUnitDerivationRequest,
     memory_extraction_output_payload,
     memory_extraction_result_from_output_payload,
-    replay_source_unit_derivation,
     source_unit_derivation_context_from_payload,
 )
 from apive.source_projection import (

@@ -53,7 +53,7 @@ from apive.models import Memory, content_hash
 from apive.pipeline.revision_work import CHANGE_IMPACT_CONTRACT, SUPPORT_ASSESSMENT_CONTRACT
 from apive.pipeline.support_reading import SupportRoute, plan_support_revision
 from apive.pipeline.support_relation_coordinator import ReconciliationContractError
-from apive.source_derivation import SOURCE_DERIVATION_APPLIED, SourceDerivationAttempt
+from apive.storage.memory_records.source_derivation import SOURCE_DERIVATION_APPLIED, SourceDerivationAttempt
 from apive.source_projection import SourceObservationRevision
 
 SUPPORT_CASE_POLICY_VERSION = "source-unit-support-cases-v1"

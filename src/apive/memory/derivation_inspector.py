@@ -18,7 +18,7 @@ from apive.pipeline.stored_document import (
     StoredDocumentUnavailableReason,
     document_content_item,
 )
-from apive.source_derivation import STAGED_DERIVATION_STATUSES
+from apive.storage.memory_records.source_derivation import STAGED_DERIVATION_STATUSES
 from apive.source_projection import SourceProjection
 
 __all__ = ["MemoryDerivationInspector"]

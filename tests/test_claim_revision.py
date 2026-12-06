@@ -7,7 +7,8 @@ from apive.llm.structured import (
     RevisionAssessment,
     StructuredLlmError,
 )
-from apive.models import RawMemory, ReconcileAction
+from apive.pipeline.reconcile_operation import ReconcileAction
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.reconciler import reconcile_memories
 from tests.revision_client_fixture import pinned
 from apive.pipeline.revision_assessment import RevisionAssessmentContext

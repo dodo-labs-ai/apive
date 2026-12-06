@@ -7,7 +7,8 @@ from apive.llm.structured import (
     SupportAssessmentWireResponse,
     SupportWitnessDelta,
 )
-from apive.pipeline.projection_fragments import FragmentSelectionError, FragmentSelectionErrorCode
+from apive.pipeline.projection_fragments import FragmentSelectionError
+from apive.storage.memory_records.extraction import FragmentSelectionErrorCode
 
 
 class SupportWireAliases:

@@ -24,7 +24,8 @@ from apive.storage.memory_records.lifecycle_plan import (
     lifecycle_plan_to_payload,
     lifecycle_stable_id,
 )
-from apive.models import RawMemory, ReconcileAction
+from apive.pipeline.reconcile_operation import ReconcileAction
+from apive.storage.memory_records.extraction import RawMemory
 from apive.storage.database import Database
 
 

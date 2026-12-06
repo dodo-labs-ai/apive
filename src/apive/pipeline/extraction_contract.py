@@ -8,14 +8,10 @@ __all__ = [
     "CONTRACT_SUPERSEDED",
     "DURABLE_MEMORY_QUALITY_RULES",
     "MEMORY_CLAIM_EVIDENCE_RULES",
-    "PROJECTION_EXTRACTION_CONTRACT_VERSION",
     "PROJECTION_FRAGMENT_MODEL_PRESENTATION_POLICY_VERSION",
 ]
 
 
-# Recorded on every Source derivation and hashed into its batch identities.
-# Stored derivations with any other value are superseded, never resumed.
-PROJECTION_EXTRACTION_CONTRACT_VERSION = "projection-extraction-v24"
 PROJECTION_FRAGMENT_MODEL_PRESENTATION_POLICY_VERSION = 11
 CONTRACT_SUPERSEDED = "CONTRACT_SUPERSEDED"
 

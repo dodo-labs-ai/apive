@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from apive.models import RawMemory
+from apive.storage.memory_records.extraction import RawMemory
 
 __all__ = [
     "MemoryCandidateQuality",

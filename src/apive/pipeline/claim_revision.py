@@ -11,7 +11,8 @@ from apive.llm.failure_trace import failure_trace_context
 from apive.llm.structured import ClaimRevisionDecision, ClaimRevisionWireResponse
 from apive.llm.relation_catalog import RelationCoverage, RequestCatalog
 from apive.memory.relation_classifier import SAME_UNIT_RELATION_RULES
-from apive.models import Memory, RawMemory
+from apive.models import Memory
+from apive.storage.memory_records.extraction import RawMemory
 from apive.pipeline.candidate_evidence import (
     EvidenceArtifactUnavailable,
     candidate_evidence_catalog,

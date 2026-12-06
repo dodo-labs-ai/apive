@@ -67,7 +67,8 @@ from apive.pipeline.sync import GeneSyncOrchestrator
 from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker
 from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER
 from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.source_derivation import SourceUnitDerivationContext, source_derivation_manifest
+from apive.source_derivation import source_derivation_manifest
+from apive.storage.memory_records.source_derivation import SourceUnitDerivationContext
 from apive.source_item_failures import FailedItemRetry, SourceItemFailure
 from apive.source_projection import ProjectionScopeTransition
 from apive.source_projection_config import canonical_projection_scope, projection_scope_fingerprint

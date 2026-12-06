@@ -27,7 +27,10 @@ from apive.storage.memory_records.evidence import EvidencePartKind, EvidenceRefe
 from apive.models import DocumentRecord
 from apive.pipeline.revision_work import RevisionWorkExecutor, SupportRecheck
 from apive.pipeline.support_work import plan_support_work
-from apive.source_derivation import SourceDerivationAttempt, SourceUnitDerivationContext
+from apive.storage.memory_records.source_derivation import (
+    SourceDerivationAttempt,
+    SourceUnitDerivationContext,
+)
 from apive.storage.database import Database
 from tests.test_revision_assessment import memory, old_support, revisions
 from tests.test_revision_work import CHANGED, RULE, Client, Store

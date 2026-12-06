@@ -29,16 +29,13 @@ from apive.pipeline.projection_context import (
     ExtractionRequest,
     plan_projection_evidence_work,
 )
-from apive.pipeline.projection_fragments import (
-    FragmentSelectionError,
-    FragmentSelectionErrorCode,
-    compile_projection_fragment_catalog,
-)
-from apive.source_derivation import (
+from apive.pipeline.projection_fragments import FragmentSelectionError, compile_projection_fragment_catalog
+from apive.storage.memory_records.extraction import FragmentSelectionErrorCode
+from apive.source_derivation import source_derivation_manifest
+from apive.storage.memory_records.source_derivation import (
     SourceUnitDerivationContext,
     memory_extraction_output_payload,
     memory_extraction_result_from_output_payload,
-    source_derivation_manifest,
 )
 from apive.storage.database import Database
 from apive.source_projection import (
