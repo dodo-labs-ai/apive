@@ -274,3 +274,24 @@ async def test_a_memory_created_through_the_api_is_embedded_at_the_configured_en
     assert provider.texts == [embedded_text]
     _assert_sent_to_the_configured_endpoint(provider.requests[0])
     assert collection.embeddings[response.json()["memory_id"]] == _vector(embedded_text)
+
+
+async def test_the_sync_runtime_builds_each_runs_consumer_from_its_derivation_factory(
+    db, tmp_path, collection
+) -> None:
+    from dataclasses import replace
+
+    from apive.memory.derivation_consumer import MemoryDerivationConsumer
+
+    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
+    built: list[object] = []
+
+    def factory(owner):
+        built.append(owner)
+        return "consumer"
+
+    assert isinstance(sync_runtime.orchestrator().derivation, MemoryDerivationConsumer)
+    assert replace(sync_runtime, derivation=factory).orchestrator().derivation == "consumer"
+    assert [type(owner) for owner in built] == [runtime.SyncRuntime]
+    # Without a factory a run records Source Projections only.
+    assert replace(sync_runtime, derivation=None).orchestrator().derivation is None

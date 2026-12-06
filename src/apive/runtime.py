@@ -46,10 +46,10 @@ from apive.source_projection_config import (
 )
 from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
 from apive.memory.engine import MemoryEngine
-from apive.memory.derivation_consumer import MemoryDerivationConsumer
+from apive.memory.derivation_consumer import memory_derivation_consumer
 from apive.memory.derivation_inspector import MemoryDerivationInspector
 from apive.memory.workers import memory_workers
-from apive.pipeline.derivation import DerivationInspector
+from apive.pipeline.derivation import DerivationConsumer, DerivationInspector
 from apive.module_work import ModuleWorker, module_workers
 from apive.memory.health import MemoryIndexHealthChecker, MemoryIndexHealthReport
 from apive.memory.relation_candidate_retrieval import RelationCandidateRetriever
@@ -252,6 +252,9 @@ class SyncRuntime:
     document_lifecycle_admission: DocumentLifecycleAdmission | None = None
     memory_observer: SyncMemoryObserver | None = None
     runtime_event_trace_sink: "RuntimeEventTraceSink | None" = None
+    # Builds the derivation consumer of each sync run from this runtime; with
+    # none, a run records Source Projections only (OSS ADR 0062).
+    derivation: Callable[["SyncRuntime"], DerivationConsumer] | None = None
 
     def __post_init__(self) -> None:
         if self.extraction_pool is None:
@@ -270,27 +273,13 @@ class SyncRuntime:
         return GeneSyncOrchestrator(
             db=self.db,
             doc_store=self.doc_store,
-            derivation=self.derivation_consumer(),
+            derivation=self.derivation(self) if self.derivation is not None else None,
             max_concurrent=self.config.llm.enrichment_max_concurrent,
             document_lifecycle_admission=self.document_lifecycle_admission,
             memory_observer=self.memory_observer,
             runtime_event_trace_sink=self.runtime_event_trace_sink,
         )
 
-    def derivation_consumer(self) -> MemoryDerivationConsumer:
-        """The Memory derivation consumer of this runtime's sync runs."""
-
-        return MemoryDerivationConsumer(
-            self.db,
-            self.doc_store,
-            self.memory_extractor,
-            self.memory_engine,
-            self.memory_store,
-            max_concurrent=self.config.llm.enrichment_max_concurrent,
-            extraction_pool=self.extraction_pool,
-            structured_llm_client=self.structured_llm_client,
-            runtime_event_trace_sink=self.runtime_event_trace_sink,
-        )
 
 
 def _publish_terminal_runtime_bundles(
@@ -1056,6 +1045,7 @@ def _build_default_sync_runtime(
         document_lifecycle_admission=document_lifecycle_admission,
         memory_observer=SyncMemoryObserver(),
         runtime_event_trace_sink=runtime_event_trace_sink,
+        derivation=memory_derivation_consumer,
     )
 
 
