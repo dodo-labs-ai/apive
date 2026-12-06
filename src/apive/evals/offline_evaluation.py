@@ -3,7 +3,7 @@
 The module is intentionally a deep boundary: callers curate immutable inputs,
 accept a reference, freeze a cohort, execute a run, and read a report. Storage,
 identity, replay dispatch, caching, and deterministic scoring stay internal.
-The records storage keeps, and their payloads, are
+The records storage keeps and their payload codecs live in
 ``apive.storage.memory_records.evaluation``.
 """
 
