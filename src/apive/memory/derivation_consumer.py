@@ -73,12 +73,18 @@ if TYPE_CHECKING:
     from apive.memory.engine import MemoryEngine
     from apive.memory.store import MemoryStore
     from apive.pipeline.memory_extractor import MemoryExtractor
+    from apive.runtime import SyncRuntime
     from apive.storage.database import Database
     from apive.storage.document_store import DocumentStore
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MemoryDerivationConsumer", "MemoryExtractionFailure", "memory_extraction_error"]
+__all__ = [
+    "MemoryDerivationConsumer",
+    "MemoryExtractionFailure",
+    "memory_derivation_consumer",
+    "memory_extraction_error",
+]
 
 
 class MemoryExtractionFailure(DerivationFailed):
@@ -1139,3 +1145,18 @@ class MemoryDerivationConsumer:
         ) as admission:
             yield admission
 
+
+def memory_derivation_consumer(runtime: SyncRuntime) -> MemoryDerivationConsumer:
+    """The Memory derivation consumer of one sync run, built from its runtime."""
+
+    return MemoryDerivationConsumer(
+        runtime.db,
+        runtime.doc_store,
+        runtime.memory_extractor,
+        runtime.memory_engine,
+        runtime.memory_store,
+        max_concurrent=runtime.config.llm.enrichment_max_concurrent,
+        extraction_pool=runtime.extraction_pool,
+        structured_llm_client=runtime.structured_llm_client,
+        runtime_event_trace_sink=runtime.runtime_event_trace_sink,
+    )
