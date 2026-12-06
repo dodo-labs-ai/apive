@@ -28,7 +28,7 @@ export function AddSourcePage() {
   return (
     <div className="space-y-6">
       <BackLink label="Sources" render={<Link to={SOURCES_PATH} />} />
-      <PageHeader title="Add source" description="Choose where Apive reads from. Each sync turns new and changed content into memories." />
+      <PageHeader title="Add source" description="Choose where Apive reads from. Each sync reads new and changed content for your agents to search." />
       {types.isError ? (
         <ErrorNotice title="Could not load source types" message={errorMessage(types.error)} onRetry={() => void types.refetch()} />
       ) : null}

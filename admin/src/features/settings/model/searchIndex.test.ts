@@ -50,7 +50,7 @@ describe("searchIndexSummary", () => {
     expect(searchIndexSummary(empty, EMBEDDING, PROVIDERS, NOW)).toEqual({
       tone: "ok",
       headline: "Vector search is on.",
-      detail: "No memories yet: add a source and sync it, and they become searchable as they are written.",
+      detail: "Nothing to search yet: add a source and sync it, and its content becomes searchable as it is indexed.",
     });
   });
 
@@ -81,7 +81,7 @@ describe("searchIndexSummary", () => {
       tone: "danger",
       headline: "Vector search is off.",
       detail:
-        "This index was built with OpenAI text-embedding-3-small, and Apive now uses Ollama nomic-embed-text. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+        "This index was built with OpenAI text-embedding-3-small, and Apive now uses Ollama nomic-embed-text. Search ranks by matching words, and nothing new is indexed, until the index is rebuilt.",
     });
   });
 
@@ -95,7 +95,7 @@ describe("searchIndexSummary", () => {
       const shorter = makeProfile({ dimension: 512, fingerprint: "c3".repeat(32) });
 
       expect(detailFor({ profile: shorter })).toBe(
-        "This index holds vectors of 768 numbers from Ollama nomic-embed-text, and that model now returns vectors of 512 numbers. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+        "This index holds vectors of 768 numbers from Ollama nomic-embed-text, and that model now returns vectors of 512 numbers. Search ranks by matching words, and nothing new is indexed, until the index is rebuilt.",
       );
     });
 
@@ -120,7 +120,7 @@ describe("searchIndexSummary", () => {
 
     test("nothing it can name, when the settings it sees are the ones the index was built with", () => {
       expect(detailFor({ profile: null, endpoint: `${BUILT.endpoint}/` })).toBe(
-        "This index was built with other settings of Ollama nomic-embed-text than the ones Apive now uses. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+        "This index was built with other settings of Ollama nomic-embed-text than the ones Apive now uses. Search ranks by matching words, and nothing new is indexed, until the index is rebuilt.",
       );
     });
   });
@@ -129,7 +129,7 @@ describe("searchIndexSummary", () => {
     const none = makeVectorIndex({ status: "reindex_required", reindex_target: "active", index: null });
 
     expect(searchIndexSummary(none, EMBEDDING, PROVIDERS, NOW)?.detail).toBe(
-      "The vectors stored so far do not fit Ollama nomic-embed-text. Search ranks by matching words, and new memories cannot be created, until the index is rebuilt.",
+      "The vectors stored so far do not fit Ollama nomic-embed-text. Search ranks by matching words, and nothing new is indexed, until the index is rebuilt.",
     );
   });
 
@@ -139,7 +139,7 @@ describe("searchIndexSummary", () => {
     expect(searchIndexSummary(running, EMBEDDING, PROVIDERS, NOW)).toEqual({
       tone: "live",
       headline: "Rebuilding the search index.",
-      detail: "Every memory is embedded again with OpenAI text-embedding-3-small.",
+      detail: "Every item is embedded again with OpenAI text-embedding-3-small.",
     });
   });
 
@@ -229,22 +229,22 @@ describe("rebuildProgress", () => {
 
     expect(rebuildProgress(running)).toEqual({
       percent: 9,
-      text: "120 of 1,204 memories embedded",
+      text: "120 of 1,204 items embedded",
       meanwhile:
-        "Search keeps working on the current index until the new one is ready. Source syncs and changes to memories wait until the rebuild has finished.",
+        "Search keeps working on the current index until the new one is ready. Source syncs and changes to what is indexed wait until the rebuild has finished.",
     });
   });
 
   test("has no share to show until the memories are counted", () => {
     const starting = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ items_total: null, items_indexed: 0 }) });
 
-    expect(rebuildProgress(starting)).toMatchObject({ percent: null, text: "Counting the memories to embed…" });
+    expect(rebuildProgress(starting)).toMatchObject({ percent: null, text: "Counting the items to embed…" });
   });
 
   test("an installation without memories is done at once", () => {
     const empty = makeVectorIndex({ status: "reindexing", reindex: makeReindex({ items_total: 0, items_indexed: 0 }) });
 
-    expect(rebuildProgress(empty)).toMatchObject({ percent: 100, text: "0 of 0 memories embedded" });
+    expect(rebuildProgress(empty)).toMatchObject({ percent: 100, text: "0 of 0 items embedded" });
   });
 
   test("without an index in use, search waits for the first one", () => {
@@ -257,7 +257,7 @@ describe("rebuildProgress", () => {
     const off = makeVectorIndex({ status: "reindexing", serves_search: false, reindex: makeReindex({ target: "active" }) });
 
     expect(rebuildProgress(off)?.meanwhile).toBe(
-      "Search ranks by matching words until the index is ready. Source syncs and changes to memories wait until the rebuild has finished.",
+      "Search ranks by matching words until the index is ready. Source syncs and changes to what is indexed wait until the rebuild has finished.",
     );
   });
 

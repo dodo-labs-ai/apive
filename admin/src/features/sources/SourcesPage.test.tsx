@@ -4,7 +4,7 @@ import { useLocation } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "sonner";
 import { STANDALONE_TARGET, type WorkspaceTarget } from "@/api";
-import { errorResponse, type Route } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { makeOverview, makeSourceHealth } from "@/test/evaluationFixtures";
 import { renderRoutes } from "@/test/renderRoutes";
 import { makeDevice, makeFailedItem, makeLocalAgentJob, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
@@ -73,6 +73,35 @@ test("a workspace of one leaves out who can use each source", async () => {
   await userEvent.click(await within(table).findByText("Payroll wiki"));
   const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
   expect(within(drawer).queryByText("Access")).not.toBeInTheDocument();
+});
+
+test("a server with the Memory module counts each source's memories", async () => {
+  renderPage([makeSource({ memory_count: 42 })]);
+
+  const table = await screen.findByRole("table", { name: "Sources" });
+  expect(await within(table).findByRole("columnheader", { name: "Memories" })).toBeInTheDocument();
+});
+
+test("an open-source server, which has no Memory module, counts no memories", async () => {
+  renderPage([makeSource({ memory_count: 42 })], OSS_EDITION_ROUTE);
+
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByText("Payroll wiki"));
+  const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
+  expect(within(table).queryByRole("columnheader", { name: "Memories" })).not.toBeInTheDocument();
+  expect(within(drawer).getByText("Items synced")).toBeInTheDocument();
+  expect(within(drawer).queryByText("Memories")).not.toBeInTheDocument();
+  expect(screen.queryByText(/memor/i)).not.toBeInTheDocument();
+});
+
+test("an open-source server offers no pipeline checks and reads no evaluation health", async () => {
+  const { calls } = renderPage([makeSource()], OSS_EDITION_ROUTE);
+
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "More actions for Payroll wiki" }));
+  expect(await screen.findByRole("menuitem", { name: "Delete source" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Pipeline checks" })).not.toBeInTheDocument();
+  expect(calls.some((call) => call.url.includes("/agent-evaluations/"))).toBe(false);
 });
 
 test("a shared workspace shows who can use each source", async () => {

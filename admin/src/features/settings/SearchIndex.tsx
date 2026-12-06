@@ -25,7 +25,7 @@ function indexProperties(vectorIndex: VectorIndex, providers: readonly ModelProv
   if (index === null) return [];
   return [
     { label: "Built with", value: builtWith(vectorIndex, providers) ?? "A model that was not recorded" },
-    { label: "Memories", value: formatCount(index.vector_count) },
+    { label: "Items", value: formatCount(index.vector_count) },
     { label: "Vector size", value: index.dimension },
   ];
 }

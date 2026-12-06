@@ -1,5 +1,6 @@
 export { ApiProvider, useApi, useSharedWorkspace, useWorkspaceTarget } from "./ApiProvider";
 export { createApiClient, unwrap, workspaceResourceUrl, type ApiClient } from "./client";
+export { clearWorkspaceData, editionOf, editionQueryKeys, useHasMemory } from "./edition";
 export { ApiError, HTTP_STATUS, NoWorkspaceError, isApiErrorStatus, isReindexInProgress, isSearchIndexRefusal } from "./errors";
 export {
   MODEL_KINDS,

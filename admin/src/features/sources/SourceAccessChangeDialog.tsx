@@ -54,7 +54,7 @@ function AccessChangeContent({ source, onClose }: { source: Source; onClose: () 
       <DialogHeader>
         <DialogTitle>Change who can use {source.name}</DialogTitle>
         <DialogDescription>
-          {current} The change covers the source and every memory it already made, as one operation.
+          {current} The change covers the source and everything it already holds, as one operation.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-1.5">
@@ -71,8 +71,8 @@ function AccessChangeContent({ source, onClose }: { source: Source; onClose: () 
         />
       </div>
       <Notice tone="warn" icon={PauseCircle}>
-        Syncing pauses while the existing memories are updated. Until the change is finished, only the source owner can
-        find the source or query its memories.
+        Syncing pauses while what the source already holds is updated. Until the change is finished, only the source
+        owner can find the source or search it.
       </Notice>
       {changeAccess.isError ? (
         <p role="alert" className="text-sm text-tone-danger-foreground">

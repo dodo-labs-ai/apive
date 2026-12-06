@@ -23,6 +23,14 @@ test("reports how many memories the server moved and sources it released", () =>
   );
 });
 
+test("a server without the Memory module states only what happens to the sources", () => {
+  expect(deleteProjectDescription(null, 2)).toBe("2 sources will stop writing to this project. This cannot be undone.");
+  expect(deleteProjectDescription(null, 0)).toBe("This cannot be undone.");
+  expect(deletedProjectNotice("Payroll archive", null, 1)).toBe(
+    "Project “Payroll archive” deleted. 1 source stopped writing to this project.",
+  );
+});
+
 test("reads the notice a delete on the detail page hands to the list", () => {
   expect(deletedNoticeFrom({ deletedNotice: "Project “Pay” deleted." })).toBe("Project “Pay” deleted.");
   expect(deletedNoticeFrom(null)).toBeNull();

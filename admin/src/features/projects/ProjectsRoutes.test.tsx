@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Route as FakeRoute } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, type Route as FakeRoute } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
 import { makeSource } from "@/test/sourceFixtures";
 import { CreateProjectDialog } from "./ProjectFormDialogs";
@@ -223,7 +223,7 @@ test("the detail page links to the project's memories and lists the sources send
   renderAt("/projects/PAY");
 
   expect(await screen.findByRole("heading", { name: "Payroll" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "View memories" })).toHaveAttribute("href", "/memories?project=PAY");
+  expect(await screen.findByRole("link", { name: "View memories" })).toHaveAttribute("href", "/memories?project=PAY");
   expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
 
   const sources = screen.getByRole("region", { name: "Sources sending memories here" });
@@ -236,11 +236,34 @@ test("the detail page links to the project's memories and lists the sources send
   expect(within(items[0]!).getByText("611 memories")).toBeInTheDocument();
 });
 
+test("on an open-source server the detail page lists the project's sources without memories", async () => {
+  renderAt("/projects/PAY", OSS_EDITION_ROUTE);
+
+  expect(await screen.findByRole("heading", { name: "Payroll" })).toBeInTheDocument();
+  const sources = await screen.findByRole("region", { name: "Sources in this project" });
+  const items = await within(sources).findAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Payroll Jira");
+  expect(items[0]).not.toHaveTextContent(/memor/i);
+  expect(screen.queryByRole("link", { name: "View memories" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Active memories you can see")).not.toBeInTheDocument();
+});
+
+test("on an open-source server the list offers no way to memories, and deleting speaks only of sources", async () => {
+  renderAt("/projects", OSS_EDITION_ROUTE);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Actions for Payroll" }));
+  expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "View memories" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("menuitem", { name: /Delete/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Payroll?" });
+  expect(await within(dialog).findByText("3 sources will stop writing to this project. This cannot be undone.")).toBeInTheDocument();
+});
+
 test("a built-in project cannot be edited or deleted", async () => {
   renderAt("/projects/SHARED");
 
   expect(await screen.findByRole("heading", { name: /Shared/ })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "View memories" })).toHaveAttribute("href", "/memories?project=SHARED");
+  expect(await screen.findByRole("link", { name: "View memories" })).toHaveAttribute("href", "/memories?project=SHARED");
   expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
 });
@@ -286,7 +309,7 @@ test("the detail page hides edit and delete from a caller who cannot change proj
   renderAt("/projects/PAY", { "GET /api/v1/projects": () => ({ data: PROJECTS, can_manage: false }) });
 
   expect(await screen.findByRole("heading", { name: "Payroll" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "View memories" })).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "View memories" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
 });

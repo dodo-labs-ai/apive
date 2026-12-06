@@ -110,7 +110,7 @@ function CreateProjectForm({ onClose, onCreated }: { onClose: () => void; onCrea
       <DialogHeader>
         <DialogTitle>New project</DialogTitle>
         <DialogDescription>
-          Name it after what the memories are about, for example a product, codebase, or initiative.
+          Name it after what its sources are about, for example a product, codebase, or initiative.
         </DialogDescription>
       </DialogHeader>
       <Field id={nameId} label="Name" required error={errors.name?.message}>

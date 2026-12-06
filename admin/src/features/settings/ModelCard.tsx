@@ -1,6 +1,7 @@
 import { useId } from "react";
+import { useHasMemory } from "@/api";
 import { StatusBadge } from "@/patterns";
-import { KIND_DESCRIPTIONS, KIND_TITLES, WITHOUT_A_MODEL } from "./model/kinds";
+import { KIND_TITLES, kindDescription, withoutAModel } from "./model/kinds";
 import { stateBadge } from "./model/modelStatus";
 import type { ModelKind, ModelKindSettings, ModelProvider, VectorIndex } from "./model/types";
 import { ModelForm } from "./ModelForm";
@@ -27,6 +28,8 @@ export function ModelCard({ kind, settings, providers, vectorIndex, writable, on
   const titleId = useId();
   const badge = stateBadge(settings.active);
   const title = KIND_TITLES[kind];
+  const hasMemory = useHasMemory() !== false;
+  const missing = settings.active === null ? withoutAModel(kind, hasMemory) : null;
 
   return (
     <section aria-labelledby={titleId} className="space-y-4 rounded-xl border bg-card p-5">
@@ -35,8 +38,8 @@ export function ModelCard({ kind, settings, providers, vectorIndex, writable, on
           <h2 id={titleId} className="text-base font-semibold text-foreground">
             {title}
           </h2>
-          <p className="text-sm text-muted-foreground">{KIND_DESCRIPTIONS[kind]}</p>
-          {settings.active === null ? <p className="text-sm text-subtle-foreground">{WITHOUT_A_MODEL[kind]}</p> : null}
+          <p className="text-sm text-muted-foreground">{kindDescription(kind, hasMemory)}</p>
+          {missing ? <p className="text-sm text-subtle-foreground">{missing}</p> : null}
         </div>
         <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
       </div>

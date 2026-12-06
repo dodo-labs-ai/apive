@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import { ApiProvider } from "@/api/ApiProvider";
 import { createApiClient } from "@/api/client";
+import { clearWorkspaceData } from "@/api/edition";
 import { createWorkspaceController } from "@/api/workspace";
 import { Toaster } from "@/ui/sonner";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -22,7 +23,7 @@ function createServices(extension: AdminExtension | undefined) {
     defaultOptions: { queries: { staleTime: QUERY_STALE_MS, retry: 1 } },
   });
   // Data cached for one workspace must never show under another.
-  const workspace = createWorkspaceController(() => queryClient.clear());
+  const workspace = createWorkspaceController(() => clearWorkspaceData(queryClient));
   const api = createApiClient(workspace);
   const router = createBrowserRouter(buildRoutes(extension), { basename: APP_BASE_PATH.replace(/\/$/, "") });
   return { queryClient, workspace, api, router };

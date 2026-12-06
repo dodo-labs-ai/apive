@@ -6,16 +6,17 @@ export const KIND_TITLES: Record<ModelKind, string> = {
   embedding: "Embedding model",
 };
 
-export const KIND_DESCRIPTIONS: Record<ModelKind, string> = {
-  generation: "Reads source content and writes memories.",
-  embedding: "Turns memories into vectors for search.",
-};
+/** What each kind of model does, by whether the server has the Memory module, which alone writes memories. */
+export function kindDescription(kind: ModelKind, hasMemory: boolean): string {
+  if (kind === "embedding") return "Turns source content into vectors for search.";
+  return hasMemory ? "Reads source content and writes memories." : "Not used by the open-source edition, which writes no memories.";
+}
 
-/** What Apive does without a model of each kind, said on the card while none is set up. */
-export const WITHOUT_A_MODEL: Record<ModelKind, string> = {
-  generation: "Until one is set up, a source sync stores content but writes no memories.",
-  embedding: "Until one is set up, search ranks by matching words.",
-};
+/** What Apive does without a model of each kind, said on the card while none is set up; `null` when nothing is missing. */
+export function withoutAModel(kind: ModelKind, hasMemory: boolean): string | null {
+  if (kind === "embedding") return "Until one is set up, search ranks by matching words.";
+  return hasMemory ? "Until one is set up, a source sync stores content but writes no memories." : null;
+}
 
 /** The environment variable the server reads the API key of each kind of model from. */
 export const KEY_VARIABLES: Record<ModelKind, string> = {

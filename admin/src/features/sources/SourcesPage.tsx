@@ -1,7 +1,7 @@
 import { Files, Laptop, Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useProjects, useSharedWorkspace } from "@/api";
+import { useHasMemory, useProjects, useSharedWorkspace } from "@/api";
 import { localSyncState, useLocalSyncStatus } from "@/features/local-sync";
 import { pluralize } from "@/lib/format";
 import {
@@ -68,6 +68,8 @@ export function SourcesPage() {
   const typeLabels = useSourceTypeLabels();
   const resolvedBySource = useResolvedProjects(sourcesQuery.sources);
   const sharedWorkspace = useSharedWorkspace();
+  // Memory counts and wording show once the server says it has the Memory module.
+  const hasMemory = useHasMemory() === true;
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<SourceFilter>("all");
@@ -132,7 +134,11 @@ export function SourcesPage() {
       <GroupHeader
         title={group.title}
         description={group.description}
-        meta={`${pluralize(group.rows.length, "source")}, ${pluralize(group.memoryCount, "memory", "memories")}`}
+        meta={
+          hasMemory
+            ? `${pluralize(group.rows.length, "source")}, ${pluralize(group.memoryCount, "memory", "memories")}`
+            : pluralize(group.rows.length, "source")
+        }
       />
     ),
     rows: group.rows,
@@ -144,7 +150,11 @@ export function SourcesPage() {
     <div className="space-y-6">
       <PageHeader
         title="Sources"
-        description="Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search."
+        description={
+          hasMemory
+            ? "Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync turns new and changed content into memories your agents can search."
+            : "Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync indexes new and changed content for your agents to search."
+        }
         actions={
           <Button nativeButton={false} render={<Link to={newSourcePath()} />}>
             <Plus />
@@ -213,7 +223,11 @@ export function SourcesPage() {
         <EmptyState
           icon={Files}
           title="No sources yet"
-          description="Add a wiki, issue tracker, repository or folder, and Apive will turn its content into memories."
+          description={
+            hasMemory
+              ? "Add a wiki, issue tracker, repository or folder, and Apive will turn its content into memories."
+              : "Add a wiki, issue tracker, repository or folder, and Apive will index its content for search."
+          }
           action={<Button nativeButton={false} render={<Link to={newSourcePath()} />}>Add source</Button>}
         />
       ) : (
@@ -261,7 +275,7 @@ export function SourcesPage() {
           >
             <DataTable
               aria-label="Sources"
-              columns={sourceColumns(sharedWorkspace)}
+              columns={sourceColumns(sharedWorkspace, hasMemory)}
               data={tableGroups}
               getRowId={(row) => row.key}
               onRowClick={(row) => setOpenRowKey(row.key)}
@@ -295,7 +309,7 @@ export function SourcesPage() {
         description={
           pendingDelete
             ? `This removes the source and the ${pluralize(pendingDelete.doc_count, "item")} it synced.${
-                pendingDelete.memory_count > 0
+                hasMemory && pendingDelete.memory_count > 0
                   ? ` Of its ${pluralize(pendingDelete.memory_count, "memory", "memories")}, those no other source supports are retired and stop appearing in searches.`
                   : ""
               }`

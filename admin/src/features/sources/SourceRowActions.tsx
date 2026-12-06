@@ -1,6 +1,6 @@
 import { MoreHorizontal } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { useSharedWorkspace } from "@/api";
+import { useHasMemory, useSharedWorkspace } from "@/api";
 import { sourceEvaluationPath, sourceSettingsPath } from "@/lib/paths";
 import { Button } from "@/ui/button";
 import {
@@ -53,6 +53,8 @@ export function SourceRowActions({
 }: SourceRowActionsProps) {
   const navigate = useNavigate();
   const sharedWorkspace = useSharedWorkspace();
+  // Pipeline checks open the Evaluation page, which only a server with the Memory module has.
+  const hasMemory = useHasMemory() === true;
   const { source, attention, activity } = row;
   const capabilities = source.capabilities;
   const sync = actions.syncControl(source, activity);
@@ -138,7 +140,9 @@ export function SourceRowActions({
             {canChangeSourceAccess(source, sharedWorkspace) ? (
               <DropdownMenuItem onClick={() => onChangeAccess(source)}>Change who can use this source</DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem onClick={() => navigate(sourceEvaluationPath(source.id))}>Pipeline checks</DropdownMenuItem>
+            {hasMemory ? (
+              <DropdownMenuItem onClick={() => navigate(sourceEvaluationPath(source.id))}>Pipeline checks</DropdownMenuItem>
+            ) : null}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" disabled={!capabilities?.can_delete} onClick={() => onDelete(source)}>

@@ -11,19 +11,25 @@ function releasedSourcesSentence(count: number, phase: "before" | "after"): stri
   return ` ${pluralize(count, "source")} ${phase === "before" ? "will stop" : "stopped"} writing to this project.`;
 }
 
-/** What deleting a project does, stated before the user confirms. */
-export function deleteProjectDescription(memoryCount: number, sourceCount: number): string {
+/**
+ * What deleting a project does, stated before the user confirms. A server
+ * without the Memory module passes no memory count, and its users hear
+ * nothing about memories.
+ */
+export function deleteProjectDescription(memoryCount: number | null, sourceCount: number): string {
   const memories =
-    memoryCount === 0
-      ? "The project has no memories."
-      : `${pluralize(memoryCount, "memory", "memories")} ${memoryCount === 1 ? "moves" : "move"} to the Unsorted project.`;
-  return `${memories}${releasedSourcesSentence(sourceCount, "before")} This cannot be undone.`;
+    memoryCount === null
+      ? ""
+      : memoryCount === 0
+        ? "The project has no memories."
+        : `${pluralize(memoryCount, "memory", "memories")} ${memoryCount === 1 ? "moves" : "move"} to the Unsorted project.`;
+  return `${memories}${releasedSourcesSentence(sourceCount, "before")} This cannot be undone.`.trimStart();
 }
 
-/** The notice after a delete, with what the server moved and released. */
-export function deletedProjectNotice(name: string, movedCount: number, releasedCount: number): string {
-  const moved = `${pluralize(movedCount, "memory", "memories")} moved to the Unsorted project.`;
-  return `Project “${name}” deleted. ${moved}${releasedSourcesSentence(releasedCount, "after")}`;
+/** The notice after a delete, with what the server released and, where it has the Memory module, moved. */
+export function deletedProjectNotice(name: string, movedCount: number | null, releasedCount: number): string {
+  const moved = movedCount === null ? "" : ` ${pluralize(movedCount, "memory", "memories")} moved to the Unsorted project.`;
+  return `Project “${name}” deleted.${moved}${releasedSourcesSentence(releasedCount, "after")}`;
 }
 
 /** Navigation state that carries the notice to the list after a delete on the detail page. */

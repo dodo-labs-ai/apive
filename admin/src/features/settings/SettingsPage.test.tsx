@@ -1326,10 +1326,10 @@ describe("the search index", () => {
       );
       await userEvent.click(within(index).getByRole("button", { name: "Rebuild search index" }));
 
-      expect(await within(index).findByText("Counting the memories to embed…")).toBeInTheDocument();
+      expect(await within(index).findByText("Counting the items to embed…")).toBeInTheDocument();
       expect(within(index).getByText(/Search ranks by matching words until the index is ready\./)).toBeInTheDocument();
       expect(within(index).queryByRole("button")).not.toBeInTheDocument();
-      expect(await within(index).findByText("602 of 1,204 memories embedded", undefined, NEXT_READ)).toBeInTheDocument();
+      expect(await within(index).findByText("602 of 1,204 items embedded", undefined, NEXT_READ)).toBeInTheDocument();
       expect(within(index).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
 
       expect(await within(index).findByText("Vector search is on.", undefined, NEXT_READ)).toBeInTheDocument();
@@ -1363,9 +1363,9 @@ describe("the search index", () => {
     renderPage(makeModelSettings({ vector_index: makeVectorIndex({ status: "reindexing", reindex: makeReindex() }) }));
 
     const index = await searchIndex();
-    expect(within(index).getByText("120 of 1,204 memories embedded")).toBeInTheDocument();
+    expect(within(index).getByText("120 of 1,204 items embedded")).toBeInTheDocument();
     expect(within(index).getByText(/Search keeps working on the current index until the new one is ready\./)).toBeInTheDocument();
-    expect(within(index).getByText(/Source syncs and changes to memories wait/)).toBeInTheDocument();
+    expect(within(index).getByText(/Source syncs and changes to what is indexed wait/)).toBeInTheDocument();
 
     const embedding = await card("Embedding model");
     expect(within(embedding).getByLabelText("Model")).toBeDisabled();
@@ -1477,10 +1477,10 @@ describe("an embedding model whose vectors cannot be compared with the stored on
 
       const index = await searchIndex();
       expect(await within(index).findByText("Rebuilding the search index.")).toBeInTheDocument();
-      expect(within(index).getByRole("status")).toHaveTextContent("Every memory is embedded again with Ollama mxbai-embed-large.");
+      expect(within(index).getByRole("status")).toHaveTextContent("Every item is embedded again with Ollama mxbai-embed-large.");
       expect(within(embedding).getByRole("button", { name: "Rebuilding…" })).toBeDisabled();
       expect(within(embedding).getByLabelText("Model")).toBeDisabled();
-      expect(await within(index).findByText("301 of 1,204 memories embedded", undefined, NEXT_READ)).toBeInTheDocument();
+      expect(await within(index).findByText("301 of 1,204 items embedded", undefined, NEXT_READ)).toBeInTheDocument();
       expect(within(index).getByText(/Search keeps working on the current index/)).toBeInTheDocument();
 
       expect(await within(embedding).findByText("Search index rebuilt", undefined, NEXT_READ)).toBeInTheDocument();
@@ -1550,7 +1550,7 @@ describe("an embedding model whose vectors cannot be compared with the stored on
     const notice = within(embedding)
       .getByText("These settings passed validation and wait for the search index")
       .closest('[role="status"]') as HTMLElement;
-    expect(notice).toHaveTextContent("meanwhile search ranks by matching words, as it does now, and source syncs and changes to memories wait.");
+    expect(notice).toHaveTextContent("meanwhile search ranks by matching words, as it does now, and source syncs and changes to what is indexed wait.");
     expect(notice).not.toHaveTextContent("search keeps working");
   });
 
@@ -1566,7 +1566,7 @@ describe("an embedding model whose vectors cannot be compared with the stored on
 
     await userEvent.click(within(embedding).getByRole("button", { name: "Rebuild search index" }));
 
-    expect(await within(await searchIndex()).findByText("120 of 1,204 memories embedded")).toBeInTheDocument();
+    expect(await within(await searchIndex()).findByText("120 of 1,204 items embedded")).toBeInTheDocument();
     expect(within(embedding).queryByRole("alert")).not.toBeInTheDocument();
   });
 

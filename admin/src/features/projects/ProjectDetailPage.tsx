@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, ChevronRight, Files, Pencil, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { isReservedProjectKey } from "@/api";
+import { isReservedProjectKey, useHasMemory } from "@/api";
 import { SourceIcon, useProjectSources, useSourceTypeLabels } from "@/features/sources";
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
@@ -25,7 +25,7 @@ function BackToProjects() {
   return <BackLink label="Projects" render={<Link to={PROJECTS_PATH} />} />;
 }
 
-function SourceRowLink({ row, typeLabel }: { row: ProjectSourceRow; typeLabel: string }) {
+function SourceRowLink({ row, typeLabel, hasMemory }: { row: ProjectSourceRow; typeLabel: string; hasMemory: boolean }) {
   return (
     <li>
       <Link to={SOURCES_PATH} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50">
@@ -39,9 +39,11 @@ function SourceRowLink({ row, typeLabel }: { row: ProjectSourceRow; typeLabel: s
           </span>
           <span className="truncate text-xs text-muted-foreground">{typeLabel}</span>
         </span>
-        <span className="shrink-0 font-mono text-sm text-subtle-foreground tabular-nums">
-          {pluralize(row.memoryCount, "memory", "memories")}
-        </span>
+        {hasMemory ? (
+          <span className="shrink-0 font-mono text-sm text-subtle-foreground tabular-nums">
+            {pluralize(row.memoryCount, "memory", "memories")}
+          </span>
+        ) : null}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>
     </li>
@@ -55,6 +57,7 @@ function ProjectSources({ rows, loading, error, onRetry }: {
   onRetry: () => void;
 }) {
   const typeLabels = useSourceTypeLabels();
+  const hasMemory = useHasMemory() === true;
   const goToSources = (
     <Link to={SOURCES_PATH} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
       <ArrowRight />
@@ -66,10 +69,12 @@ function ProjectSources({ rows, loading, error, onRetry }: {
       <div className="flex items-center gap-3 border-b px-4 py-3">
         <div className="flex-1 space-y-0.5">
           <h2 id="project-sources-title" className="text-sm font-semibold text-foreground">
-            Sources sending memories here
+            {hasMemory ? "Sources sending memories here" : "Sources in this project"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Change where a source sends its memories in that source’s Configure dialog.
+            {hasMemory
+              ? "Change where a source sends its memories in that source’s Configure dialog."
+              : "Change a source’s project in that source’s Configure dialog."}
           </p>
         </div>
         {rows.length > 0 ? goToSources : null}
@@ -85,14 +90,19 @@ function ProjectSources({ rows, loading, error, onRetry }: {
       ) : rows.length === 0 ? (
         <EmptyState
           icon={Files}
-          title="No sources send memories here"
+          title={hasMemory ? "No sources send memories here" : "No sources in this project"}
           description="Open a source’s Configure dialog and pick this project."
           action={goToSources}
         />
       ) : (
         <ul className="divide-y">
           {rows.map((row) => (
-            <SourceRowLink key={row.key} row={row} typeLabel={typeLabels[row.source.type] ?? row.source.type} />
+            <SourceRowLink
+              key={row.key}
+              row={row}
+              typeLabel={typeLabels[row.source.type] ?? row.source.type}
+              hasMemory={hasMemory}
+            />
           ))}
         </ul>
       )}
@@ -109,6 +119,7 @@ function ProjectDetail({ project, canManage }: { project: Project; canManage: bo
   const builtIn = isReservedProjectKey(project.key);
   const changeable = canManage && !builtIn;
   const role = builtInRole(project.key);
+  const hasMemory = useHasMemory() === true;
 
   return (
     <div className="space-y-6">
@@ -124,10 +135,12 @@ function ProjectDetail({ project, canManage }: { project: Project; canManage: bo
             <span className="font-mono text-subtle-foreground">{project.key}</span>
           </p>
         </div>
-        <Link to={projectMemoriesPath(project.key)} className={cn(buttonVariants({ variant: "outline" }))}>
-          <ArrowRight />
-          View memories
-        </Link>
+        {hasMemory ? (
+          <Link to={projectMemoriesPath(project.key)} className={cn(buttonVariants({ variant: "outline" }))}>
+            <ArrowRight />
+            View memories
+          </Link>
+        ) : null}
         {changeable ? (
           <>
             <Button variant="outline" onClick={() => setEditing(true)}>
@@ -146,7 +159,9 @@ function ProjectDetail({ project, canManage }: { project: Project; canManage: bo
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <StatCard label="Memories" value={formatCount(project.memory_count)} detail="Active memories you can see" />
+        {hasMemory ? (
+          <StatCard label="Memories" value={formatCount(project.memory_count)} detail="Active memories you can see" />
+        ) : null}
         <StatCard
           label="Sources"
           value={sourcesQuery.isError ? NO_VALUE : sourcesQuery.isPending ? undefined : formatCount(rows.length)}

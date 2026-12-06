@@ -102,7 +102,7 @@ test("a private source is shared with the workspace and the page follows the cha
   await row.getByText("Payroll wiki").click();
   const drawer = page.getByRole("dialog", { name: "Payroll wiki" });
   await expect(drawer.getByText("Changing access to Everyone in this workspace")).toBeVisible();
-  await expect(drawer.getByText("1 of 4 memories updated")).toBeVisible();
+  await expect(drawer.getByText("1 of 4 items updated")).toBeVisible();
 
   // The open drawer hides the table from assistive technology, so the drawer's own Access line is read.
   await expect(drawer.getByText("Workspace", { exact: true })).toBeVisible({ timeout: 10_000 });

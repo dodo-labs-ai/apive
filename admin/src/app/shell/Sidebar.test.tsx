@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiProvider, createApiClient, createWorkspaceController, reviewQueryKeys } from "@/api";
-import { fakeFetch } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, fakeFetch, type Route } from "@/test/fakeApi";
 import type { AdminExtension } from "../extension/contract";
 import { ExtensionProvider } from "../extension/ExtensionProvider";
 import { Sidebar } from "./Sidebar";
@@ -14,8 +14,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderSidebar(extension?: AdminExtension, openReviews = 0) {
+function renderSidebar(extension?: AdminExtension, openReviews = 0, routes: Record<string, Route> = {}) {
   const { calls } = fakeFetch({
+    ...routes,
     "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
     "GET /api/v1/local-agent/jobs/current": () => ({ data: [] }),
     "GET /api/v1/memory-reviews": () => ({ data: [], total: openReviews, limit: 1, offset: 0 }),
@@ -57,7 +58,7 @@ test("a redirected product item is hidden from users who cannot open its target"
 test("shows the open review count and caps at 99+", async () => {
   const { calls } = renderSidebar(undefined, 120);
 
-  const review = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /Review/ });
+  const review = await within(screen.getByRole("navigation", { name: "Main" })).findByRole("link", { name: /Review/ });
   expect(await within(review).findByText("99+")).toBeInTheDocument();
   const request = new URL(calls.find((call) => call.url.includes("/memory-reviews"))!.url);
   expect(request.searchParams.get("status")).toBe("open");
@@ -67,7 +68,7 @@ test("shows the open review count and caps at 99+", async () => {
 test("shows a count up to 99 as it is", async () => {
   renderSidebar(undefined, 7);
 
-  const review = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /Review/ });
+  const review = await within(screen.getByRole("navigation", { name: "Main" })).findByRole("link", { name: /Review/ });
   expect(await within(review).findByText("7")).toBeInTheDocument();
 });
 
@@ -77,4 +78,17 @@ test("hides at zero", async () => {
   await waitFor(() => expect(queryClient.getQueryState(reviewQueryKeys.openCount)?.status).toBe("success"));
   const review = within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /Review/ });
   expect(review).toHaveTextContent(/^Review$/);
+});
+
+test("an open-source server, which has no Memory module, shows no Memory pages and asks for no reviews", async () => {
+  const { calls, queryClient } = renderSidebar(undefined, 3, OSS_EDITION_ROUTE);
+
+  await waitFor(() => expect(queryClient.getQueryState(["capability"])?.status).toBe("success"));
+  const nav = screen.getByRole("navigation", { name: "Main" });
+  for (const label of ["Memories", "Entities", "Review", "Evaluation"]) {
+    expect(within(nav).queryByRole("link", { name: new RegExp(label) })).not.toBeInTheDocument();
+  }
+  expect(within(nav).getByRole("link", { name: "Sources" })).toBeInTheDocument();
+  expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
+  expect(calls.some((call) => call.url.includes("/memory-reviews"))).toBe(false);
 });

@@ -76,9 +76,15 @@ export function searchIndexMessage(settings: ModelSettings): ModelSetupMessage |
   return null;
 }
 
-/** Everything the notice has to say about the models, the generation model first. */
-export function modelSetupMessages(settings: ModelSettings): ModelSetupMessage[] {
-  return [modelSetupMessage(settings), searchIndexMessage(settings)].filter((message) => message !== null);
+/**
+ * Everything the notice has to say about the models, the generation model
+ * first. Only the Memory module writes memories with the generation model, so
+ * a server without it says nothing about that model.
+ */
+export function modelSetupMessages(settings: ModelSettings, hasMemory: boolean): ModelSetupMessage[] {
+  return [hasMemory ? modelSetupMessage(settings) : null, searchIndexMessage(settings)].filter(
+    (message) => message !== null,
+  );
 }
 
 /**

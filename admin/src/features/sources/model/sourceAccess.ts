@@ -7,11 +7,11 @@ export type SourceAccessTransition = NonNullable<Source["access_transition"]>;
 
 /** Who can use a Source in a shared workspace, as setup and an access change offer it. */
 export const ACCESS_CHOICES: readonly { value: AccessPolicy; label: string; description: string }[] = [
-  { value: "private", label: "Only me", description: "Only you can find this source or query memories from it." },
+  { value: "private", label: "Only me", description: "Only you can find this source or search it." },
   {
     value: "workspace",
     label: "Everyone in this workspace",
-    description: "Workspace members can find the source and query its memories.",
+    description: "Workspace members can find the source and search it.",
   },
 ];
 
@@ -58,13 +58,13 @@ export function presentSourceAccess(source: Source): SourceAccessView {
   return { kind: "policy", label: accessPolicyLabel(source.access_policy), personal: source.access_policy === "private" };
 }
 
-/** How far an access change has re-shared the source's memories, as text and a percentage when it is known. */
+/** How far an access change has re-shared what the source holds, as text and a percentage when it is known. */
 export function accessTransitionProgress(transition: SourceAccessTransition): { text: string; percent: number | null } {
   const total = transition.total_memories;
-  if (total <= 0) return { text: "Preparing existing memories", percent: null };
+  if (total <= 0) return { text: "Preparing what the source holds", percent: null };
   const processed = Math.min(transition.processed_memories, total);
   return {
-    text: `${formatCount(processed)} of ${formatCount(total)} memories updated`,
+    text: `${formatCount(processed)} of ${formatCount(total)} items updated`,
     percent: Math.round((processed / total) * 100),
   };
 }

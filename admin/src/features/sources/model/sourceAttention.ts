@@ -258,7 +258,7 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
     return {
       reason: "unmapped",
       title: "No project",
-      detail: "New memories from this source are not assigned to a project.",
+      detail: "What this source syncs is not assigned to a project.",
       action: "assign_project",
       actionLabel: "Choose a project",
     };

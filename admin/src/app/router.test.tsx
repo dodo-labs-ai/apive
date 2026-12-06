@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { ApiProvider, createApiClient, createWorkspaceController } from "@/api";
-import { fakeFetch } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, fakeFetch, type Route } from "@/test/fakeApi";
 import { PROVIDERS, makeModelSettings } from "@/test/modelSettingsFixtures";
 import { APP_BASE_PATH } from "./basePath";
 import type { AdminExtension } from "./extension/contract";
@@ -23,8 +23,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function openApp(path: string, extension?: AdminExtension) {
+function openApp(path: string, extension?: AdminExtension, routes: Record<string, Route> = {}) {
   fakeFetch({
+    ...routes,
     "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
     "GET /api/v1/local-agent/jobs/current": () => ({ data: [] }),
     "GET /api/v1/model-settings": () => makeModelSettings(),
@@ -60,4 +61,18 @@ test("an extension that redirects Settings opens its own page instead", async ()
 
   expect(await screen.findByRole("heading", { name: "Cloud settings" })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe(`${BASENAME}/cloud/settings`);
+});
+
+test("an open-source server, which has no Memory module, sends a Memory page home", async () => {
+  const router = openApp("/review", undefined, {
+    ...OSS_EDITION_ROUTE,
+    "GET /api/v1/sources": () => ({ data: [] }),
+    "GET /api/v1/projects": () => ({ data: [], can_manage: true }),
+    "GET /api/v1/genes": () => [],
+    "GET /api/v1/source-list/preferences": () => ({ sort_mode: "name" }),
+    "GET /api/v1/agent-evaluations/online-overview": () => ({ sources: [] }),
+  });
+
+  expect(await screen.findByRole("heading", { name: "Sources" })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe(`${BASENAME}/sources`);
 });

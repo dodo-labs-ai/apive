@@ -1,5 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useHasMemory } from "@/api";
 import { pluralize } from "@/lib/format";
 import { sourceEvaluationPath } from "@/lib/paths";
 import { Badge } from "@/ui/badge";
@@ -23,11 +24,13 @@ function evaluationChipLabel(health: SourceEvaluationHealth | undefined): string
 /**
  * Links a source whose pipeline checks found issues, left evaluations
  * pending or want a review to the Evaluation page scoped to it. A healthy
- * source, or one with no evaluations, shows nothing.
+ * source, or one with no evaluations, shows nothing, and so does every
+ * source of a server without the Memory module, which has no Evaluation page.
  */
 export function SourceEvaluationChip({ source }: { source: Source }) {
-  const label = evaluationChipLabel(useSourceEvaluationHealth().get(source.id));
-  if (label === null) return null;
+  const hasMemory = useHasMemory() === true;
+  const label = evaluationChipLabel(useSourceEvaluationHealth(hasMemory).get(source.id));
+  if (label === null || !hasMemory) return null;
   return (
     <Badge
       variant="outline"

@@ -11,7 +11,7 @@ import {
 /** Module-level so the table keeps row identity across renders; cells read the page through ProjectTableContext. */
 const column = dataColumns<Project>();
 
-export const PROJECT_COLUMNS = [
+const PROJECT_COLUMNS = [
   column.display({ id: "project", header: "Project", cell: ({ row }) => <ProjectNameCell project={row.original} /> }),
   column.display({
     id: "sources",
@@ -38,3 +38,10 @@ export const PROJECT_COLUMNS = [
     meta: { className: "w-[1%] whitespace-nowrap" },
   }),
 ];
+
+/** A server without the Memory module has no memories to count. */
+const PASSAGE_PROJECT_COLUMNS = PROJECT_COLUMNS.filter((projectColumn) => projectColumn.id !== "memories");
+
+export function projectColumns(hasMemory: boolean) {
+  return hasMemory ? PROJECT_COLUMNS : PASSAGE_PROJECT_COLUMNS;
+}

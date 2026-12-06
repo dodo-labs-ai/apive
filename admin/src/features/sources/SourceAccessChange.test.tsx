@@ -146,7 +146,7 @@ test(
     expect(await within(table).findByText("Changing access")).toBeInTheDocument();
     const drawer = await openDrawer();
     expect(within(drawer).getByText("Changing access to Everyone in this workspace")).toBeInTheDocument();
-    expect(await within(drawer).findByText("1 of 3 memories updated", undefined, NEXT_READ)).toBeInTheDocument();
+    expect(await within(drawer).findByText("1 of 3 items updated", undefined, NEXT_READ)).toBeInTheDocument();
 
     expect(await within(table).findByText("Workspace", undefined, NEXT_READ)).toBeInTheDocument();
     expect(within(drawer).queryByText("Access change")).not.toBeInTheDocument();
