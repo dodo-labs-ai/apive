@@ -22,7 +22,7 @@ from apive.models import (
     Visibility,
     content_hash,
 )
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.storage.database import Database
 from apive.storage.adapters.context import AccessScope, MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import RelationalStore
@@ -703,8 +703,8 @@ async def test_graph_search_honors_source_filter_and_time_range(db):
         _scope(),
         None,
         limit=10,
-        source_filter=MemorySourceFilter(source_ids=("src-target",)),
-        time_range=MemoryTimeRange(
+        source_filter=SourceFilter(source_ids=("src-target",)),
+        time_range=SearchTimeRange(
             after=datetime(2026, 6, 20, tzinfo=timezone.utc),
             before=datetime(2026, 6, 27, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -834,7 +834,7 @@ async def test_link_query_entities_alias_fts_honors_source_filter(db):
     result = await store.link_query_entities(
         "control center validation",
         scope=_scope(),
-        source_filter=MemorySourceFilter(source_ids=("wiki",)),
+        source_filter=SourceFilter(source_ids=("wiki",)),
         limit=5,
     )
 
@@ -1163,7 +1163,7 @@ async def test_link_query_entities_honors_source_filter(db):
     result = await store.link_query_entities(
         "wiki blocker and jira blocker",
         scope=_scope(),
-        source_filter=MemorySourceFilter(source_ids=("wiki",)),
+        source_filter=SourceFilter(source_ids=("wiki",)),
         limit=5,
     )
 
@@ -1222,8 +1222,8 @@ async def test_link_query_entities_fanout_honors_time_range(db):
     result = await store.link_query_entities(
         "cutoff blocker",
         scope=_scope(),
-        source_filter=MemorySourceFilter(source_ids=("src-payroll",)),
-        time_range=MemoryTimeRange(
+        source_filter=SourceFilter(source_ids=("src-payroll",)),
+        time_range=SearchTimeRange(
             after=datetime(2026, 6, 19, tzinfo=timezone.utc),
             before=datetime(2026, 6, 21, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1250,14 +1250,14 @@ async def test_filter_ids_by_source_and_time_uses_the_source_join(db):
     # supported by a document from that source.
     kept = await store.filter_ids_by_source_and_time(
         ["m1", "m2"],
-        MemorySourceFilter(source_ids=("src-confluence",)),
+        SourceFilter(source_ids=("src-confluence",)),
         None,
     )
     assert kept == {"m1"}
     assert (
         await store.filter_ids_by_source_and_time(
             ["m1"],
-            MemorySourceFilter(source_ids=("other-source",)),
+            SourceFilter(source_ids=("other-source",)),
             None,
         )
         == set()
@@ -1294,7 +1294,7 @@ async def test_list_ids_by_source_and_time_excludes_user_disabled_sources(db):
 
     page, total = await store.list_ids_by_source_and_time(
         None,
-        MemoryTimeRange(
+        SearchTimeRange(
             after=datetime(2026, 6, 20, tzinfo=timezone.utc),
             before=datetime(2026, 6, 27, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1358,8 +1358,8 @@ async def test_recent_memory_listing_excludes_paused_sources_before_pagination(d
     )
 
     page = await store.list_recent_memory_ids(
-        MemorySourceFilter(),
-        MemoryTimeRange(
+        SourceFilter(),
+        SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1372,7 +1372,7 @@ async def test_recent_memory_listing_excludes_paused_sources_before_pagination(d
     )
     compatibility_ids, compatibility_total = await store.list_ids_by_source_and_time(
         None,
-        MemoryTimeRange(
+        SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1418,8 +1418,8 @@ async def test_recent_memory_listing_source_and_time_match_the_same_provenance_r
     )
 
     page = await store.list_recent_memory_ids(
-        MemorySourceFilter(source_ids=("src-old",)),
-        MemoryTimeRange(
+        SourceFilter(source_ids=("src-old",)),
+        SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1457,14 +1457,14 @@ async def test_recent_memory_listing_uses_memory_id_as_stable_tie_breaker(db):
             None,
             source_updated_at=timestamp,
         )
-    window = MemoryTimeRange(
+    window = SearchTimeRange(
         after=datetime(2026, 7, 20, tzinfo=timezone.utc),
         before=datetime(2026, 7, 28, tzinfo=timezone.utc),
         date_type="source_updated_at",
     )
 
     first = await store.list_recent_memory_ids(
-        MemorySourceFilter(source_ids=("src-tie",)),
+        SourceFilter(source_ids=("src-tie",)),
         window,
         _scope(),
         memory_types=(),
@@ -1473,7 +1473,7 @@ async def test_recent_memory_listing_uses_memory_id_as_stable_tie_breaker(db):
         limit=1,
     )
     second = await store.list_recent_memory_ids(
-        MemorySourceFilter(source_ids=("src-tie",)),
+        SourceFilter(source_ids=("src-tie",)),
         window,
         _scope(),
         memory_types=(),
@@ -1496,8 +1496,8 @@ async def test_recent_memory_updated_listing_includes_current_manual_memories(db
     await store.insert_memory(manual)
 
     page = await store.list_recent_memory_ids(
-        MemorySourceFilter(),
-        MemoryTimeRange(
+        SourceFilter(),
+        SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="memory_updated_at",
@@ -1550,8 +1550,8 @@ async def test_recent_memory_updated_listing_excludes_paused_source_only_memorie
     )
 
     page = await store.list_recent_memory_ids(
-        MemorySourceFilter(),
-        MemoryTimeRange(
+        SourceFilter(),
+        SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="memory_updated_at",

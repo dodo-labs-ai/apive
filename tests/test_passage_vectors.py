@@ -21,7 +21,7 @@ from apive.source_structure.source_passages import passage_id
 from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
 from apive.storage.database import Database
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from tests.source_passage_fixture import NoVectors, outbox_statuses, page_projection, table_rows
 from tests.embedding_fixture import embedding_invocation, embedding_response
@@ -294,15 +294,15 @@ async def test_a_vector_query_applies_project_mode_and_the_facets_before_its_lim
         return [identifier for identifier, _ in hits]
 
     assert (await nearest())[0] in guide
-    assert await nearest(source_filter=MemorySourceFilter(source_ids=("src-2",))) == runbook
-    assert await nearest(time_range=MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))) == runbook
-    assert await nearest(time_range=MemoryTimeRange(before=datetime(2026, 7, 1, tzinfo=timezone.utc))) == []
+    assert await nearest(source_filter=SourceFilter(source_ids=("src-2",))) == runbook
+    assert await nearest(time_range=SearchTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))) == runbook
+    assert await nearest(time_range=SearchTimeRange(before=datetime(2026, 7, 1, tzinfo=timezone.utc))) == []
     assert set(await nearest(replace(ALICE, scope_mode="project", active_project="PAYR"), limit=10)) == guide
     assert await nearest(replace(ALICE, scope_mode="project", active_project="OPS"), limit=10) == runbook
     # A facet passages do not carry admits none.
-    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    by_repository = SourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
     assert await nearest(source_filter=by_repository, limit=10) == []
-    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    memory_time = SearchTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
     assert await nearest(time_range=memory_time, limit=10) == []
 
 

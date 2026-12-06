@@ -17,7 +17,7 @@ from apive.evals.retrieval.schema import (
 )
 from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from apive.llm.providers import ResolvedInvocation
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.contracts import MemoryQuery
 from apive.retrieval.hits import memories_in_item_order
 from apive.search_assembly import assemble_search_engine
@@ -252,19 +252,19 @@ def _has_channel(evidence: dict[str, Any], required: str) -> bool:
     return required == channel or required in matched_fields
 
 
-def _source_filter_from_case(case: RetrievalCase) -> MemorySourceFilter | None:
+def _source_filter_from_case(case: RetrievalCase) -> SourceFilter | None:
     if case.source_filter is None:
         return None
-    return MemorySourceFilter(
+    return SourceFilter(
         source_ids=tuple(case.source_filter.get("source_ids") or ()),
         repo_identifiers=tuple(case.source_filter.get("repo_identifiers") or ()),
     )
 
 
-def _time_range_from_case(case: RetrievalCase) -> MemoryTimeRange | None:
+def _time_range_from_case(case: RetrievalCase) -> SearchTimeRange | None:
     if case.time_range is None:
         return None
-    return MemoryTimeRange(
+    return SearchTimeRange(
         after=_parse_datetime(case.time_range.get("after")),
         before=_parse_datetime(case.time_range.get("before")),
         date_type=case.time_range.get("date_type") or "source_updated_at",
@@ -417,8 +417,8 @@ class _RankedContentKeywordSearch:
         memory_types: list[str] | None,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         include_subchannel_hits: bool = False,
     ) -> list[KeywordCandidate]:
         return await self._delegate.search_metadata(

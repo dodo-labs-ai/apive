@@ -1607,7 +1607,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
     db: Database,
     tmp_path: Path,
 ):
-    from apive.storage.filters import MemoryTimeRange
+    from apive.storage.filters import SearchTimeRange
     from apive.server.admin_api import create_admin_app
     from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 
@@ -1655,7 +1655,7 @@ async def test_admin_recent_memory_endpoint_uses_dedicated_listing_interface(
     assert calls == [
         {
             "source_filter": None,
-            "time_range": MemoryTimeRange(
+            "time_range": SearchTimeRange(
                 after=datetime(2026, 7, 20, 16, tzinfo=timezone.utc),
                 before=datetime(2026, 7, 27, 16, tzinfo=timezone.utc),
                 date_type="source_updated_at",

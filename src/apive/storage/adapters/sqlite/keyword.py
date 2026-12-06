@@ -13,7 +13,7 @@ import math
 from typing import Any
 
 from apive.storage.access_predicate import visible_sql
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.metadata_text import compact_query_variants, quoted_query_terms
 from apive.retrieval.query_plan import MetadataLexicalQueryPlan
 from apive.storage.database import Database
@@ -131,8 +131,8 @@ def _metadata_match_text(
 
 def _append_metadata_source_time_predicates(
     *,
-    source_filter: MemorySourceFilter,
-    time_range: MemoryTimeRange | None,
+    source_filter: SourceFilter,
+    time_range: SearchTimeRange | None,
     conditions: list[str],
     params: list[Any],
 ) -> None:
@@ -239,8 +239,8 @@ class SqliteKeywordSearch:
         memory_types: list[str] | None,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         include_subchannel_hits: bool = False,
     ) -> list[KeywordCandidate]:
         if limit <= 0:
@@ -252,7 +252,7 @@ class SqliteKeywordSearch:
 
         try:
             if source_filter is None:
-                source_filter = MemorySourceFilter()
+                source_filter = SourceFilter()
             hits: list[KeywordCandidate] = []
             if plan.ordinary_terms:
                 hits.extend(
@@ -331,8 +331,8 @@ class SqliteKeywordSearch:
         channel: str,
         matched_field: str,
         score_scale: float,
-        source_filter: MemorySourceFilter,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter,
+        time_range: SearchTimeRange | None,
     ) -> list[KeywordCandidate]:
         predicate_sql, predicate_params = visible_sql(scope, "m")
         base_conditions = [predicate_sql]
@@ -519,8 +519,8 @@ class SqliteKeywordSearch:
         scope: MemoryScope,
         memory_types: list[str] | None,
         limit: int,
-        source_filter: MemorySourceFilter,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter,
+        time_range: SearchTimeRange | None,
     ) -> list[KeywordCandidate]:
         terms = list(query_plan.ordinary_terms)
         variant_groups = [compact_query_variants(term) for term in terms]

@@ -21,7 +21,7 @@ from typing import Any, Sequence
 
 from apive.storage.access_predicate import visible_chroma_where, visible_passage_chroma_where
 from apive.storage.adapters.sqlite.passages import passage_facet_chroma_where
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.vector_index import VectorCollection
 from apive.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from apive.storage.adapters.context import AccessScope, MemoryScope
@@ -210,8 +210,8 @@ class SqlitePassageVectorStore:
         scope: AccessScope,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
     ) -> list[tuple[str, float]]:
         facets = passage_facet_chroma_where(source_filter, time_range)
         if facets is None or limit < 1:

@@ -105,7 +105,7 @@ from apive.provenance import (
     source_unit_content_url,
     source_unit_pdf_url,
 )
-from apive.storage.filters import MemorySourceFilter
+from apive.storage.filters import SourceFilter
 from apive.runtime import (
     RuntimeProvider,
 )
@@ -123,7 +123,7 @@ from apive.server.source_admin_service import (
 )
 from apive.server.principal import resolve_request_principal
 from apive.storage.admin_memory import MemoryAdminListFilters
-from apive.storage.filters import MemoryTimeRange
+from apive.storage.filters import SearchTimeRange
 from apive.storage.database import Database
 
 from apive.server.admin_api import (
@@ -413,8 +413,8 @@ class RecentMemoryTimeRangeRequest(BaseModel):
             raise ValueError("time_range.start_at must be before end_at")
         return self
 
-    def to_time_range(self) -> MemoryTimeRange:
-        return MemoryTimeRange(
+    def to_time_range(self) -> SearchTimeRange:
+        return SearchTimeRange(
             after=self.start_at.astimezone(timezone.utc),
             before=self.end_at.astimezone(timezone.utc),
             date_type=self.date_type,
@@ -1717,7 +1717,7 @@ def build_memory_routers(deps: AdminRouterDeps) -> list[APIRouter]:
                 if any(source_id not in available for source_id in req.source_ids):
                     raise HTTPException(status_code=400, detail="unknown_or_unavailable_source_id")
             result = await engine.memories.list_recent_memories(
-                source_filter=(MemorySourceFilter(source_ids=tuple(req.source_ids)) if req.source_ids else None),
+                source_filter=(SourceFilter(source_ids=tuple(req.source_ids)) if req.source_ids else None),
                 time_range=req.time_range.to_time_range(),
                 memory_types=req.memory_types,
                 page_size=req.page_size,

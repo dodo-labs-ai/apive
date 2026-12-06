@@ -11,7 +11,7 @@ from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.protocols import PassageStore, PassageVectorOutbox, RangeRef
 from apive.storage.adapters.sqlite import SqlitePassageStore
 from apive.storage.database import Database
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from tests.source_passage_fixture import GUIDE, page_projection
 
 PRIVATE_NOTES = "# Payroll\n\nBob keeps the payroll approvers list here.\n"
@@ -99,33 +99,33 @@ async def test_project_mode_reads_only_the_active_project(store) -> None:
 
 
 async def test_the_source_and_time_facets_apply_before_the_limit(store) -> None:
-    only_bobs = MemorySourceFilter(source_ids=("src-2",))
+    only_bobs = SourceFilter(source_ids=("src-2",))
     assert await _search(store, "approvers payroll", BOB, source_filter=only_bobs, limit=1) == [BOBS]
 
-    since_august = MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
+    since_august = SearchTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
     assert await _search(store, "approvers payroll", BOB, time_range=since_august) == [BOBS]
     # A stored "Z" time and an "+00:00" bound of the same instant compare equal.
-    from_july = MemoryTimeRange(after=datetime(2026, 7, 1, tzinfo=timezone.utc))
+    from_july = SearchTimeRange(after=datetime(2026, 7, 1, tzinfo=timezone.utc))
     assert set(await _search(store, "approvers", BOB, time_range=from_july)) == {APPROVERS, BOBS}
-    before_july = MemoryTimeRange(before=datetime(2026, 7, 1, tzinfo=timezone.utc))
+    before_july = SearchTimeRange(before=datetime(2026, 7, 1, tzinfo=timezone.utc))
     assert await _search(store, "approvers", BOB, time_range=before_july) == []
 
 
 async def test_get_many_reads_only_the_passages_the_facets_admit(store) -> None:
     both = [APPROVERS, BOBS]
-    assert set(await store.get_many(both, BOB, source_filter=MemorySourceFilter(source_ids=("src-2",)))) == {BOBS}
-    since_august = MemoryTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
+    assert set(await store.get_many(both, BOB, source_filter=SourceFilter(source_ids=("src-2",)))) == {BOBS}
+    since_august = SearchTimeRange(after=datetime(2026, 8, 1, tzinfo=timezone.utc))
     assert set(await store.get_many(both, BOB, time_range=since_august)) == {BOBS}
-    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    by_repository = SourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
     assert await store.get_many(both, BOB, source_filter=by_repository) == {}
-    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    memory_time = SearchTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
     assert await store.get_many(both, BOB, time_range=memory_time) == {}
 
 
 async def test_a_facet_passages_do_not_carry_admits_no_passage(store) -> None:
-    by_repository = MemorySourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
+    by_repository = SourceFilter(repo_identifiers=("github.example.com/acme/payroll",))
     assert await _search(store, "approvers", BOB, source_filter=by_repository) == []
-    memory_time = MemoryTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
+    memory_time = SearchTimeRange(after=datetime(2020, 1, 1, tzinfo=timezone.utc), date_type="memory_updated_at")
     assert await _search(store, "approvers", BOB, time_range=memory_time) == []
 
 

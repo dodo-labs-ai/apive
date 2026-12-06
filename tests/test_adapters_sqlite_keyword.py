@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.models import DocumentRecord, Memory, content_hash
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.query_plan import build_lexical_query_plan
 from apive.retrieval.query_plan import sanitize_fts_query
 from apive.storage.database import Database
@@ -503,7 +503,7 @@ async def test_metadata_search_applies_source_filter_to_matching_support_row(db)
             _scope(),
             None,
             limit=10,
-            source_filter=MemorySourceFilter(source_ids=("src-wiki",)),
+            source_filter=SourceFilter(source_ids=("src-wiki",)),
         )
         == []
     )
@@ -533,7 +533,7 @@ async def test_metadata_search_applies_source_time_range_to_matching_support_row
             _scope(),
             None,
             limit=10,
-            time_range=MemoryTimeRange(
+            time_range=SearchTimeRange(
                 after=datetime(2026, 6, 19, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 21, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -576,7 +576,7 @@ async def test_metadata_search_applies_repo_identifier_filter(db):
         _scope(),
         None,
         limit=10,
-        source_filter=MemorySourceFilter(
+        source_filter=SourceFilter(
             repo_identifiers=("github.example.com/acme/apive-cloud",),
         ),
     )
@@ -588,7 +588,7 @@ async def test_metadata_search_applies_repo_identifier_filter(db):
             _scope(),
             None,
             limit=10,
-            source_filter=MemorySourceFilter(repo_identifiers=("github.example.com/acme/other",)),
+            source_filter=SourceFilter(repo_identifiers=("github.example.com/acme/other",)),
         )
         == []
     )
@@ -623,7 +623,7 @@ async def test_metadata_search_applies_memory_updated_time_range(db):
         _scope(),
         None,
         limit=10,
-        time_range=MemoryTimeRange(
+        time_range=SearchTimeRange(
             after=datetime(2026, 6, 19, tzinfo=timezone.utc),
             before=datetime(2026, 6, 21, tzinfo=timezone.utc),
             date_type="memory_updated_at",
@@ -637,7 +637,7 @@ async def test_metadata_search_applies_memory_updated_time_range(db):
             _scope(),
             None,
             limit=10,
-            time_range=MemoryTimeRange(
+            time_range=SearchTimeRange(
                 after=datetime(2026, 6, 21, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 22, tzinfo=timezone.utc),
                 date_type="memory_updated_at",

@@ -55,7 +55,7 @@ from apive.models import (
     canonicalize_entity_name,
 )
 from apive.storage.access_predicate import visible_sql
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.source_activity import SourceActivityLease
 from apive.source_artifacts import SourceArtifactRevision
 from apive.source_projection import (
@@ -296,8 +296,8 @@ def _append_current_support_row_predicate(*, joins: list[str], clauses: list[str
 
 def _append_source_time_predicates(
     *,
-    source_filter: MemorySourceFilter,
-    time_range: MemoryTimeRange | None,
+    source_filter: SourceFilter,
+    time_range: SearchTimeRange | None,
     joins: list[str],
     clauses: list[str],
     params: list[Any],
@@ -1183,13 +1183,13 @@ class SqliteRelationalStore:
     async def filter_ids_by_source_and_time(
         self,
         ids: Sequence[str],
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> set[str]:
         memory_ids = list(ids)
         if not memory_ids:
             return set()
-        source_filter = source_filter or MemorySourceFilter()
+        source_filter = source_filter or SourceFilter()
         has_source_filter = not source_filter.is_empty()
         has_time_filter = time_range is not None and not time_range.is_empty()
         if not has_source_filter and not has_time_filter:
@@ -1226,15 +1226,15 @@ class SqliteRelationalStore:
 
     async def list_ids_by_source_and_time(
         self,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         scope: MemoryScope,
         *,
         limit: int,
         offset: int,
         memory_types: Sequence[str] = (),
     ) -> tuple[list[str], int]:
-        source_filter = source_filter or MemorySourceFilter()
+        source_filter = source_filter or SourceFilter()
         has_source_filter = not source_filter.is_empty()
         has_time_filter = time_range is not None and not time_range.is_empty()
         if not has_source_filter and not has_time_filter:
@@ -1287,8 +1287,8 @@ class SqliteRelationalStore:
 
     async def list_recent_memory_ids(
         self,
-        source_filter: MemorySourceFilter,
-        time_range: MemoryTimeRange,
+        source_filter: SourceFilter,
+        time_range: SearchTimeRange,
         scope: MemoryScope,
         *,
         memory_types: Sequence[str],
@@ -1379,8 +1379,8 @@ class SqliteRelationalStore:
         memory_types: list[str] | None,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> list[tuple[str, float]]:
         ids = list(entity_ids)
         if not ids:
@@ -1392,7 +1392,7 @@ class SqliteRelationalStore:
         clauses = [predicate_sql]
         params: list[Any] = [*predicate_params]
 
-        source_filter = source_filter or MemorySourceFilter()
+        source_filter = source_filter or SourceFilter()
         _, has_source_row_join = _append_source_time_predicates(
             source_filter=source_filter,
             time_range=time_range,
@@ -1485,8 +1485,8 @@ class SqliteRelationalStore:
         *,
         scope: MemoryScope,
         explicit_entities: Sequence[str] = (),
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         memory_types: Sequence[str] | None = None,
         limit: int = DEFAULT_ENTITY_LINK_LIMIT,
     ) -> EntityLinkResult:
@@ -1656,8 +1656,8 @@ class SqliteRelationalStore:
         *,
         channel: str,
         scope: MemoryScope,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         memory_types: Sequence[str] | None,
         limit: int,
     ) -> list[Any]:
@@ -1682,7 +1682,7 @@ class SqliteRelationalStore:
         clauses = [predicate_sql]
         filter_params: list[Any] = [*predicate_params]
 
-        source_filter = source_filter or MemorySourceFilter()
+        source_filter = source_filter or SourceFilter()
         _, has_source_row_join = _append_source_time_predicates(
             source_filter=source_filter,
             time_range=time_range,
@@ -1757,8 +1757,8 @@ class SqliteRelationalStore:
         query_tokens: set[str],
         matched_text: str,
         scope: MemoryScope,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         memory_types: Sequence[str] | None,
         limit: int,
     ) -> list[dict[str, Any]]:
@@ -1769,7 +1769,7 @@ class SqliteRelationalStore:
         clauses = [predicate_sql]
         filter_params: list[Any] = [*predicate_params]
 
-        source_filter = source_filter or MemorySourceFilter()
+        source_filter = source_filter or SourceFilter()
         _, has_source_row_join = _append_source_time_predicates(
             source_filter=source_filter,
             time_range=time_range,

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from apive.retrieval.hits import memories_in_item_order
-from apive.storage.filters import MemoryTimeRange
+from apive.storage.filters import SearchTimeRange
 from apive.storage.adapters.context import AccessScope
 from apive.storage.database import Database
 
@@ -233,7 +233,7 @@ async def _recent_memory_changes(
     now = datetime.now(timezone.utc)
     page = await engine.memories.list_recent_memories(
         source_filter=None,
-        time_range=MemoryTimeRange(after=now - timedelta(days=7), before=now, date_type="memory_updated_at"),
+        time_range=SearchTimeRange(after=now - timedelta(days=7), before=now, date_type="memory_updated_at"),
         page_size=limit,
         scope=scope,
     )

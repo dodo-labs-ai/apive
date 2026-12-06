@@ -15,7 +15,7 @@ from apive.retrieval.contracts import MemoryQuery
 from apive.config import DEFAULT_RANK_WINDOW_SIZE, DEFAULT_RRF_K, RetrievalConfig
 from apive.llm.structured import RerankResponse, StructuredLlmError
 from apive.models import DocumentRecord, Memory, content_hash
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.query_plan import build_lexical_query_plan
 from apive.memory.search import MemorySearch, _quoted_identity_query
 from apive.retrieval.search import SearchEngine
@@ -620,7 +620,7 @@ async def test_source_filter_prevents_non_matching_metadata_evidence(db, monkeyp
 
     result = await engine.search(
         "create blocker hint",
-        source_filter=MemorySourceFilter(source_ids=("src-wiki",)),
+        source_filter=SourceFilter(source_ids=("src-wiki",)),
         top_k=10,
     )
 
@@ -763,7 +763,7 @@ async def test_source_filter_applies_to_vector_hits(db, monkeypatch):
     )
     engine._embedder.embed = AsyncMock(return_value=[0.1])
 
-    result = await engine.search("PostgreSQL", source_filter=MemorySourceFilter(source_ids=("wiki",)), top_k=10)
+    result = await engine.search("PostgreSQL", source_filter=SourceFilter(source_ids=("wiki",)), top_k=10)
     assert [r.memory_id for r in memories_in_item_order(result["results"])] == ["m-backed"]
 
 
@@ -797,7 +797,7 @@ async def test_structured_source_filter_accepts_multiple_source_ids(db, monkeypa
 
     result = await engine.search(
         "PostgreSQL",
-        source_filter=MemorySourceFilter(source_ids=("wiki", "jira")),
+        source_filter=SourceFilter(source_ids=("wiki", "jira")),
         top_k=10,
     )
 
@@ -848,7 +848,7 @@ async def test_structured_source_filter_applies_to_vector_hits(db, monkeypatch):
 
     result = await engine.search(
         "Scheduler claim",
-        source_filter=MemorySourceFilter(
+        source_filter=SourceFilter(
             repo_identifiers=("github.example.com/acme/apive-cloud",),
         ),
         top_k=10,
@@ -895,8 +895,8 @@ async def test_explicit_time_range_filters_vector_hits_before_ranking(db, monkey
 
     result = await engine.search(
         "Payroll incident",
-        source_filter=MemorySourceFilter(source_ids=("wiki",)),
-        time_range=MemoryTimeRange(
+        source_filter=SourceFilter(source_ids=("wiki",)),
+        time_range=SearchTimeRange(
             after=datetime(2026, 6, 19, tzinfo=timezone.utc),
             before=datetime(2026, 6, 21, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1413,7 +1413,7 @@ async def test_search_engine_returns_only_memory_results_even_when_top_k_has_roo
 
     result = await engine.search(
         "Team Alpha payroll defect",
-        source_filter=MemorySourceFilter(source_ids=("src-target",)),
+        source_filter=SourceFilter(source_ids=("src-target",)),
         top_k=2,
     )
 
@@ -1471,8 +1471,8 @@ async def test_queryless_source_id_time_range_uses_relational_listing_only(db, m
 
     result = await engine.search(
         "",
-        source_filter=MemorySourceFilter(source_ids=("src-alpha",)),
-        time_range=MemoryTimeRange(
+        source_filter=SourceFilter(source_ids=("src-alpha",)),
+        time_range=SearchTimeRange(
             after=datetime(2026, 6, 20, tzinfo=timezone.utc),
             before=datetime(2026, 6, 27, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1508,7 +1508,7 @@ async def test_queryless_search_compatibility_applies_memory_types_before_pagina
         config=RetrievalConfig(),
     )
 
-    result = await engine.search("", memory=MemoryQuery(memory_types=tuple(["decision"] or ())), source_filter=MemorySourceFilter(source_ids=("src-jira",)), time_range=MemoryTimeRange(
+    result = await engine.search("", memory=MemoryQuery(memory_types=tuple(["decision"] or ())), source_filter=SourceFilter(source_ids=("src-jira",)), time_range=SearchTimeRange(
             after=datetime(2026, 7, 20, tzinfo=timezone.utc),
             before=datetime(2026, 7, 28, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -1556,8 +1556,8 @@ async def test_recent_memory_listing_pages_with_a_request_bound_keyset_cursor(db
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    source_filter = MemorySourceFilter(source_ids=("src-jira",))
-    window = MemoryTimeRange(
+    source_filter = SourceFilter(source_ids=("src-jira",))
+    window = SearchTimeRange(
         after=datetime(2026, 7, 20, tzinfo=timezone.utc),
         before=datetime(2026, 7, 28, tzinfo=timezone.utc),
         date_type="source_updated_at",
@@ -1622,8 +1622,8 @@ async def test_recent_memory_cursor_is_opaque_and_bound_to_the_original_filters(
         embedding=unconfigured_embedding(),
         config=RetrievalConfig(),
     )
-    source_filter = MemorySourceFilter(source_ids=("src-jira",))
-    window = MemoryTimeRange(
+    source_filter = SourceFilter(source_ids=("src-jira",))
+    window = SearchTimeRange(
         after=datetime(2026, 7, 20, tzinfo=timezone.utc),
         before=datetime(2026, 7, 28, tzinfo=timezone.utc),
         date_type="source_updated_at",

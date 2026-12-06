@@ -58,7 +58,7 @@ from apive.source_projection import (
     SourceUnitRevision,
 )
 from apive.source_artifacts import SourceArtifactRevision
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.query_plan import MetadataLexicalQueryPlan
 from apive.source_activity import SourceActivityLease
 from apive.storage.adapters.context import AccessScope, MemoryScope
@@ -806,13 +806,13 @@ class RelationalStore(Protocol):
     async def filter_ids_by_source_and_time(
         self,
         ids: Sequence[str],
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> set[str]: ...
     async def list_ids_by_source_and_time(
         self,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         scope: MemoryScope,
         *,
         limit: int,
@@ -821,8 +821,8 @@ class RelationalStore(Protocol):
     ) -> tuple[list[str], int]: ...
     async def list_recent_memory_ids(
         self,
-        source_filter: MemorySourceFilter,
-        time_range: MemoryTimeRange,
+        source_filter: SourceFilter,
+        time_range: SearchTimeRange,
         scope: MemoryScope,
         *,
         memory_types: Sequence[str],
@@ -838,8 +838,8 @@ class RelationalStore(Protocol):
         memory_types: list[str] | None,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> list[tuple[str, float]]: ...
     async def link_query_entities(
         self,
@@ -847,8 +847,8 @@ class RelationalStore(Protocol):
         *,
         scope: MemoryScope,
         explicit_entities: Sequence[str] = (),
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         memory_types: Sequence[str] | None = None,
         limit: int = DEFAULT_ENTITY_LINK_LIMIT,
     ) -> EntityLinkResult: ...
@@ -983,8 +983,8 @@ class PassageStore(Protocol):
         query: str,
         scope: AccessScope,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         limit: int,
     ) -> list[tuple[str, float]]:
         """The ``limit`` passages the caller may read that rank best by BM25 over title, heading path and body.
@@ -1009,8 +1009,8 @@ class PassageStore(Protocol):
         passage_ids: Sequence[str],
         scope: AccessScope,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
     ) -> dict[str, PassageRecord]:
         """The passages of ``passage_ids`` the caller may read and the facets admit, by id."""
         ...
@@ -1084,8 +1084,8 @@ class PassageVectorStore(Protocol):
         scope: AccessScope,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
     ) -> list[tuple[str, float]]:
         """The passages nearest ``embedding`` that the caller's visibility, project mode and facets admit, best first.
 
@@ -1126,8 +1126,8 @@ class KeywordSearch(Protocol):
         memory_types: list[str] | None,
         limit: int,
         *,
-        source_filter: MemorySourceFilter | None = None,
-        time_range: MemoryTimeRange | None = None,
+        source_filter: SourceFilter | None = None,
+        time_range: SearchTimeRange | None = None,
         include_subchannel_hits: bool = False,
     ) -> list[KeywordCandidate]: ...
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from apive.models import SearchResult
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.intents import RankedRetrievalIntent
 from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope
 from apive.storage.adapters.protocols import RangeRef
@@ -29,8 +29,8 @@ class RetrievalQuery:
     """
 
     text: str
-    source_filter: MemorySourceFilter | None
-    time_range: MemoryTimeRange | None
+    source_filter: SourceFilter | None
+    time_range: SearchTimeRange | None
     window: int
     embedding: Callable[[], Awaitable[list[float] | None]]
 
@@ -95,8 +95,8 @@ class MemoryRanking(Protocol):
     async def list_by_source_and_time(
         self,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange | None,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange | None,
         scope: AccessScope,
         options: MemoryQuery,
         limit: int,
@@ -106,8 +106,8 @@ class MemoryRanking(Protocol):
     async def list_recent_memories(
         self,
         *,
-        source_filter: MemorySourceFilter | None,
-        time_range: MemoryTimeRange,
+        source_filter: SourceFilter | None,
+        time_range: SearchTimeRange,
         memory_types: list[str] | None = None,
         page_size: int = 50,
         cursor: str | None = None,

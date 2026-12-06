@@ -42,7 +42,7 @@ from apive.models import (
     UNSORTED_PROJECT_KEY,
     Visibility,
 )
-from apive.storage.filters import MemorySourceFilter, MemoryTimeRange
+from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.source_item_failures import SourceItemFailure
 from apive.storage.adapters.protocols import (
     EntityResolutionScope,
@@ -551,7 +551,7 @@ class RelationalStoreContract:
 
         matched = await store.filter_ids_by_source_and_time(
             ["m-notes-target", "m-notes-other-repo", "m-jira"],
-            MemorySourceFilter(
+            SourceFilter(
                 source_ids=("src-notes",),
                 repo_identifiers=("github.example.com/acme/apive-cloud",),
             ),
@@ -595,7 +595,7 @@ class RelationalStoreContract:
         source_matches = await store.filter_ids_by_source_and_time(
             ["m-source-fresh", "m-source-stale", "m-memory-fresh"],
             None,
-            MemoryTimeRange(
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -604,7 +604,7 @@ class RelationalStoreContract:
         memory_matches = await store.filter_ids_by_source_and_time(
             ["m-source-fresh", "m-source-stale", "m-memory-fresh"],
             None,
-            MemoryTimeRange(
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="memory_updated_at",
@@ -639,8 +639,8 @@ class RelationalStoreContract:
 
         matched = await store.filter_ids_by_source_and_time(
             ["m-mixed"],
-            MemorySourceFilter(source_ids=("JIRA",)),
-            MemoryTimeRange(
+            SourceFilter(source_ids=("JIRA",)),
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -675,8 +675,8 @@ class RelationalStoreContract:
 
         matched = await store.filter_ids_by_source_and_time(
             ["m-target", "m-other"],
-            MemorySourceFilter(source_ids=("src-alpha",)),
-            MemoryTimeRange(
+            SourceFilter(source_ids=("src-alpha",)),
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -719,8 +719,8 @@ class RelationalStoreContract:
         )
 
         page, total = await store.list_ids_by_source_and_time(
-            MemorySourceFilter(source_ids=("src-alpha",)),
-            MemoryTimeRange(
+            SourceFilter(source_ids=("src-alpha",)),
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -746,7 +746,7 @@ class RelationalStoreContract:
         matched = await store.filter_ids_by_source_and_time(
             ["m-created-only"],
             None,
-            MemoryTimeRange(
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="memory_updated_at",
@@ -770,7 +770,7 @@ class RelationalStoreContract:
         matched = await store.filter_ids_by_source_and_time(
             ["m-unbacked-fresh"],
             None,
-            MemoryTimeRange(
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="memory_updated_at",
@@ -794,7 +794,7 @@ class RelationalStoreContract:
         matched = await store.filter_ids_by_source_and_time(
             ["m-unbacked-fresh"],
             None,
-            MemoryTimeRange(
+            SearchTimeRange(
                 after=datetime(2026, 6, 20, tzinfo=timezone.utc),
                 before=datetime(2026, 6, 27, tzinfo=timezone.utc),
                 date_type="source_updated_at",
@@ -820,7 +820,7 @@ class RelationalStoreContract:
                 None,
                 source_updated_at=datetime(2026, 6, 24, 9, 0, tzinfo=timezone.utc),
             )
-        window = MemoryTimeRange(
+        window = SearchTimeRange(
             after=datetime(2026, 6, 20, tzinfo=timezone.utc),
             before=datetime(2026, 6, 27, tzinfo=timezone.utc),
             date_type="source_updated_at",
@@ -828,7 +828,7 @@ class RelationalStoreContract:
 
         listed, total = await store.list_ids_by_source_and_time(None, window, make_scope(), limit=10, offset=0)
         recent = await store.list_recent_memory_ids(
-            MemorySourceFilter(),
+            SourceFilter(),
             window,
             make_scope(),
             memory_types=(),
