@@ -12,6 +12,10 @@ from apive.server.memory_api import build_memory_routers
 MEMORY_PREFIXES = ("/api/v1/memory-reviews", "/api/v1/entities", "/api/v1/relation-discovery")
 
 
+async def _no_search_engine(request, db, config):
+    raise AssertionError("no request is served")
+
+
 def _paths(app) -> set[str]:
     return {route.path for route in app.routes}
 
@@ -28,7 +32,7 @@ def test_an_app_without_extensions_serves_search_and_no_memory_routes() -> None:
 def test_the_default_app_includes_the_memory_routers() -> None:
     default = _paths(create_admin_app(config=AppConfig()))
     explicit = _paths(create_admin_app(config=AppConfig(), extensions=(build_memory_routers,)))
-    memory = {route.path for router in build_memory_routers(AdminRouterDeps(get_search_engine=None)) for route in router.routes}
+    memory = {route.path for router in build_memory_routers(AdminRouterDeps(get_search_engine=_no_search_engine)) for route in router.routes}
 
     assert default == explicit
     assert memory <= default

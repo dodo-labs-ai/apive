@@ -18,7 +18,7 @@ from apive.pipeline.support_reading import SupportWorkItem, plan_support_revisio
 from apive.pipeline.memory_extractor import _SelectionResolution
 from apive.pipeline.revision_work import RevisionWorkExecutor
 from apive.plugin_mcp_proxy import _compact_memory_response
-from apive.server.admin_api import _memory_evidence_unit_detail
+from apive.server.memory_api import _memory_evidence_unit_detail
 from apive.source_derivation import (
     memory_extraction_output_payload,
     memory_extraction_result_from_output_payload,

@@ -11,9 +11,10 @@ import hashlib
 import hmac
 import json
 import logging
+from urllib.parse import quote
 from dataclasses import asdict, dataclass
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -88,7 +89,10 @@ from apive.storage.memory_records.review_decision import (
 from apive.models import (
     Entity,
     Memory,
+    MemoryRelationContext,
     MemoryReview,
+    MemorySourceRef,
+    MemoryType,
     ReviewKind,
     SourceUnitInput,
     VIRTUAL_DOCUMENT_SOURCE_IDS,
@@ -110,6 +114,7 @@ from apive.server.review_admin_service import (
 )
 from apive.server.memory_admin_service import (
     list_memory_admin_page,
+    pick_origin_source_type,
 )
 from apive.server.source_admin_service import (
     can_manage_source,
@@ -117,29 +122,22 @@ from apive.server.source_admin_service import (
 )
 from apive.server.principal import resolve_request_principal
 from apive.storage.admin_memory import MemoryAdminListFilters
+from apive.storage.filters import MemoryTimeRange
 from apive.storage.database import Database
 
 from apive.server.admin_api import (
     ACTIVE_MEMORY_STATUSES,
     CrossSourceReviewLabelsRequest,
     INCLUDE_PRIVATE_DESCRIPTION,
-    MemoryEvidenceDocumentDetail,
-    MemoryEvidenceGroupDetail,
-    MemoryEvidenceItemDetail,
     MemoryRelationDetail,
-    MemoryResponse,
     MemorySourceRefDetail,
     MemoryStatEntry,
-    RecentMemoryListRequest,
     RelatedMemoryDetail,
     RelationLabelLiteral,
     _build_memory_store,
     _dt_iso,
     _inline_content_disposition,
     _json_ready,
-    _memory_evidence_unit_detail,
-    _memory_to_response,
-    _pick_origin_source_type,
     _require_maintenance_operator,
     _require_source_discoverability,
     _source_management_forbidden,
@@ -155,6 +153,271 @@ from apive.server.admin_api import (
 from apive.server.extensions import AdminRouterDeps
 
 logger = logging.getLogger(__name__)
+
+class RecentMemoryListRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_ids: list[str] | None = None
+    time_range: RecentMemoryTimeRangeRequest
+    memory_types: list[str] | None = None
+    page_size: int = Field(default=50, ge=1, le=50)
+    cursor: str | None = None
+    include_private: bool = Field(default=True, description=INCLUDE_PRIVATE_DESCRIPTION)
+
+    @field_validator("source_ids")
+    @classmethod
+    def _validate_source_ids(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return value
+        if not value or any(not item.strip() for item in value):
+            raise ValueError("source_ids must be a non-empty list")
+        return list(dict.fromkeys(item.strip() for item in value))
+
+    @field_validator("memory_types")
+    @classmethod
+    def _validate_memory_types(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return value
+        allowed = {item.value for item in MemoryType}
+        if not value or any(item not in allowed for item in value):
+            raise ValueError("memory_types must exactly match supported memory types")
+        return list(dict.fromkeys(value))
+
+    @field_validator("cursor")
+    @classmethod
+    def _validate_cursor(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("cursor must not be empty")
+        return normalized
+
+def _memory_evidence_unit_detail(
+    group,
+    *,
+    document: MemoryEvidenceDocumentDetail | None,
+    memory_id: str,
+) -> MemoryEvidenceGroupDetail:
+    resource_url = (
+        "/api/v1/memories/" + quote(memory_id, safe="")
+        + "/evidence/" + quote(group.evidence_unit_id, safe="") + "/resource"
+    )
+    items: list[MemoryEvidenceItemDetail] = []
+    for item in group.items:
+        artifact = None
+        if item.kind.value == "artifact":
+            metadata = dict(item.artifact_metadata)
+            artifact = MemoryEvidenceArtifactDetail(
+                artifact_id=str(metadata.get("artifact_id") or item.anchor.observation_id),
+                parent_observation_id=str(metadata.get("parent_observation_id") or ""),
+                filename=str(metadata.get("filename") or "artifact"),
+                content_type=str(metadata.get("media_type") or "application/octet-stream"),
+                size_bytes=int(metadata.get("size_bytes") or 0),
+                url=(
+                    "/api/v1/source-artifacts/"
+                    + quote(item.anchor.observation_revision_id, safe="")
+                ),
+            )
+        items.append(
+            MemoryEvidenceItemDetail(
+                authority="revision_pinned",
+                evidence_reference_id=item.reference_id,
+                role=item.role.value,
+                kind=item.kind.value,
+                support_contribution=item.grants_support,
+                observation_id=item.anchor.observation_id,
+                observation_revision_id=item.anchor.observation_revision_id,
+                anchor_kind=item.anchor.kind.value,
+                fragment_id=item.anchor.fragment_id,
+                range_start=item.anchor.range_start,
+                range_end=item.anchor.range_end,
+                excerpt=item.excerpt,
+                text=item.display_text if item.display_text is not None else item.excerpt,
+                raw_content_sha256=item.raw_content_sha256,
+                presentation_sha256=item.presentation_sha256,
+                text_view=item.text_view.payload() if item.text_view else None,
+                interpretation_available=item.interpretation_available,
+                current=item.current,
+                artifact=artifact,
+                resource_url=(resource_url.removesuffix("/resource") + "/references/"
+                              + quote(item.reference_id, safe="") + "/resource"),
+            )
+        )
+    return MemoryEvidenceGroupDetail(
+        kind="evidence_unit",
+        evidence_unit_id=group.evidence_unit_id,
+        support_ids=list(group.support_ids),
+        source_id=group.source_id,
+        source_type=group.source_type,
+        source_unit_id=group.source_unit_id,
+        source_unit_revision_id=group.source_unit_revision_id,
+        doc_id=group.doc_id,
+        document=document,
+        current=group.current,
+        items=items,
+        resource_url=resource_url,
+    )
+
+def _pick_origin_source_type(pairs: list[tuple[str, str | None, str | None]]) -> tuple[str | None, str | None]:
+    """Pick a memory's display source and client from its (source_type, support_kind, client) triples,
+    ordered oldest-first: the extraction origin if any, else the first source.
+    Returns (source_type, client). Both are None when there are no sources."""
+    return pick_origin_source_type(pairs)
+
+def _memory_to_response(
+    mem: Memory,
+    origin_source_type: str | None = None,
+    origin_client: str | None = None,
+    *,
+    sources: Sequence[MemorySourceRef] = (),
+    relations: Sequence[MemoryRelationContext] = (),
+    open_review_id: str | None = None,
+) -> MemoryResponse:
+    """Convert a Memory dataclass to a Pydantic response model."""
+    return MemoryResponse(
+        id=mem.id,
+        memory_type=mem.memory_type,
+        content=mem.content,
+        content_hash=mem.content_hash,
+        visibility=mem.visibility,
+        owner_user_id=mem.owner_user_id,
+        project_key=mem.project_key,
+        corroboration_count=mem.corroboration_count,
+        valid_from=_dt_iso(mem.valid_from),
+        valid_until=_dt_iso(mem.valid_until),
+        superseded_by=mem.superseded_by,
+        status=mem.status,
+        retirement_reason=mem.retirement_reason,
+        retired_at=_dt_iso(mem.retired_at),
+        superseded_at=_dt_iso(mem.superseded_at),
+        replacement_reason=mem.replacement_reason,
+        replacement_kind=mem.replacement_kind,
+        created_at=_dt_iso(mem.created_at),
+        updated_at=_dt_iso(mem.updated_at),
+        origin_source_type=origin_source_type,
+        origin_client=origin_client,
+        sources=[MemorySourceRefDetail(**asdict(source)) for source in sources],
+        relations=[MemoryRelationDetail(**asdict(relation)) for relation in relations],
+        open_review_id=open_review_id,
+    )
+
+
+class MemoryEvidenceDocumentDetail(BaseModel):
+    doc_id: str
+    title: str | None = None
+    source_url: str | None = None
+    content_url: str | None = None
+    pdf_url: str | None = None
+    source_updated_at: str | None = None
+
+class MemoryEvidenceArtifactDetail(BaseModel):
+    """The Artifact an Evidence item cites; its item holds the Observation, role and digest."""
+
+    artifact_id: str
+    parent_observation_id: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    url: str
+
+class MemoryEvidenceItemDetail(BaseModel):
+    authority: Literal["revision_pinned", "application_document"]
+    evidence_reference_id: str | None = None
+    role: Literal["primary", "required", "context"]
+    kind: Literal["text", "artifact"]
+    support_contribution: bool
+    observation_id: str | None = None
+    observation_revision_id: str | None = None
+    anchor_kind: str
+    fragment_id: str | None = None
+    range_start: int | None = None
+    range_end: int | None = None
+    excerpt: str | None = None
+    raw_content_sha256: str | None = None
+    text: str | None = None
+    presentation_sha256: str | None = None
+    text_view: dict[str, Any] | None = None
+    interpretation_available: bool = True
+    current: bool
+    artifact: MemoryEvidenceArtifactDetail | None = None
+    resource_url: str | None = None
+
+class MemoryEvidenceGroupDetail(BaseModel):
+    kind: Literal["evidence_unit", "document"]
+    evidence_unit_id: str | None = None
+    support_ids: list[str]
+    source_id: str
+    source_type: str
+    source_unit_id: str | None = None
+    source_unit_revision_id: str | None = None
+    doc_id: str | None = None
+    document: MemoryEvidenceDocumentDetail | None = None
+    current: bool
+    items: list[MemoryEvidenceItemDetail]
+    resource_url: str | None = None
+
+class MemoryResponse(BaseModel):
+    id: str
+    memory_type: str
+    content: str
+    content_hash: str
+    visibility: str
+    owner_user_id: str | None = None
+    project_key: str | None = None
+    corroboration_count: int
+    valid_from: str | None = None
+    valid_until: str | None = None
+    superseded_by: str | None = None
+    status: str
+    retirement_reason: str | None = None
+    retired_at: str | None = None
+    superseded_at: str | None = None
+    replacement_reason: str | None = None
+    replacement_kind: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+    # Source type for the leading glyph: the memory's extraction origin, else its
+    # first attached source. None only when a memory has no remaining provenance.
+    origin_source_type: str | None = None
+    # The originating agent client when provenance is submitted by a client
+    # plugin (e.g. 'codex' or 'claude-code').
+    origin_client: str | None = None
+    # The Sources this Memory comes from that the caller may read.
+    sources: list[MemorySourceRefDetail] = []
+    # The Memory Relations current for the caller.
+    relations: list[MemoryRelationDetail] = []
+    # The pending Review a Memory in ``pending_review`` waits for, so the
+    # Memory opens straight into its decision.
+    open_review_id: str | None = None
+
+class RecentMemoryTimeRangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date_type: Literal["source_updated_at", "memory_updated_at"] = "source_updated_at"
+    start_at: datetime
+    end_at: datetime
+
+    @field_validator("start_at", "end_at")
+    @classmethod
+    def _require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("recent-memory time bounds require an explicit UTC offset")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_half_open_window(self) -> "RecentMemoryTimeRangeRequest":
+        if self.start_at >= self.end_at:
+            raise ValueError("time_range.start_at must be before end_at")
+        return self
+
+    def to_time_range(self) -> MemoryTimeRange:
+        return MemoryTimeRange(
+            after=self.start_at.astimezone(timezone.utc),
+            before=self.end_at.astimezone(timezone.utc),
+            date_type=self.date_type,
+        )
+
 
 MAX_REVIEW_PAGE_SIZE = 500
 
