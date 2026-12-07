@@ -493,10 +493,19 @@ def _replace_directory(target: Path, source: Path | None) -> None:
     shutil.rmtree(replaced, ignore_errors=True)
 
 
+def core_schema_version(connection: sqlite3.Connection) -> int | None:
+    """The newest core migration ``connection``'s database records, leaving out the ledgers of modules."""
+
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schema_migrations)")}
+    sql = "SELECT MAX(version) FROM schema_migrations" + (" WHERE module = 'core'" if "module" in columns else "")
+    (version,) = connection.execute(sql).fetchone()
+    return None if version is None else int(version)
+
+
 def _schema_version(database: Path) -> int:
     with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as connection:
         try:
-            (version,) = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
+            version = core_schema_version(connection)
         except sqlite3.OperationalError:
             return 0
     return int(version or 0)

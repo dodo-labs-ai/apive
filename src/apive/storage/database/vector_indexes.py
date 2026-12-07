@@ -8,7 +8,7 @@ import time
 from typing import Any, Mapping, Sequence
 
 from apive.storage import passages as passage_rows
-from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.storage.vector_corpora import PASSAGE_CORPUS
 from apive.storage.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
@@ -341,10 +341,12 @@ class VectorIndexesMixin:
 
     async def _vector_corpus_item_count_unlocked(self, corpus: str) -> int:
         """How many vectors the ``corpus`` collection of a complete index holds."""
-        if corpus == MEMORY_CORPUS:
-            return await self.count_searchable_memories()
         if corpus == PASSAGE_CORPUS:
             return await passage_rows.count_passages(self.db)
+        for participant in self._participants:
+            size = await participant.vector_corpus_size(corpus)
+            if size is not None:
+                return size
         raise ValueError(f"No vector corpus is named {corpus!r}")
 
     async def _activate_vector_index_unlocked(

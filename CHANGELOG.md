@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Added: `apive.storage.participants.StorageParticipant`, a module's part in
+  the core storage transactions that change rows it derives from. `Database`
+  takes `participants=` and calls them on its connection before it commits;
+  while the Memory tables are in the core it has the Memory participant by
+  default.
+- Changed: migration 138 records the module of each migration in
+  `schema_migrations` (primary key `(module, version)`), and the core reads
+  only its own entries. It also lets `vector_index_collections.corpus` hold
+  any corpus name.
+
 - Moved: `apive.storage.database` is now a package. `Database` is assembled
   in `apive.storage.database.core` from one module per storage domain (for
   example `documents`, `projection`, `sources`, `sync_runs`), and its Memory

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import uuid
 
 from apive.models import (
     SourceArtifactCleanupTask,
@@ -14,19 +13,14 @@ from apive.sources.activity import (
     SourceActivityLease,
 )
 from apive.storage import passages as passage_rows
-from apive.storage.adapters.context import (
-    allowed_search_statuses,
-)
 
 
 from apive.storage.database.migrations import (
     _SOURCE_PASSAGES_MIGRATION,
 )
 from apive.storage.database.rows import (
-    _UNAPPLIED_DERIVATION_STATUSES_SQL,
     _now_iso,
     _parse_dt,
-    _today_iso,
 )
 
 logger = logging.getLogger(__name__)
@@ -69,9 +63,10 @@ class SourceRemovalMixin:
         """Retire one Source inside the transaction the caller holds.
 
         This is the relational part of ``delete_source_cascade``: it neither
-        takes the write lock nor commits. Each Memory it retires gets a
-        ``source_deletion_vector_outbox`` row, from which the lifecycle vector
-        worker removes it from the vector index. A missing or already retired
+        takes the write lock nor commits. Each storage participant releases
+        what it derived from the Source in the same transaction, after the
+        Documents the Source wrote last are handed to a surviving Source; the
+        Memory participant retires the Memories left without Support. A missing or already retired
         Source retires nothing. A Source with open work (a sync run pending or
         running, a local agent job queued or leased, or an access transition
         queued, running or failed) is refused with a ``ValueError`` naming that
@@ -126,26 +121,6 @@ class SourceRemovalMixin:
             if active is not None:
                 raise ValueError(f"{message}: {active['id']}")
 
-        affected_rows = await self.db.execute_fetchall(
-            """SELECT DISTINCT memory_id FROM memory_sources WHERE source_id = ?
-               UNION
-               SELECT DISTINCT memory_id FROM memory_unit_support_assertions
-                WHERE source_id = ? AND active = 1""",
-            (source_id, source_id),
-        )
-        affected_memory_ids = tuple(
-            sorted(str(row["memory_id"]) for row in affected_rows)
-        )
-        # Each Memory and Document the Source's search metadata names, read
-        # before its support rows go, so each entry is rebuilt from the
-        # support that remains.
-        projected_rows = await self.db.execute_fetchall(
-            "SELECT DISTINCT memory_id, doc_id FROM memory_sources WHERE source_id = ?",
-            (source_id,),
-        )
-        projected_entries = tuple(
-            sorted((str(row["memory_id"]), str(row["doc_id"])) for row in projected_rows)
-        )
         source_document_rows = await self.db.execute_fetchall(
             "SELECT doc_id FROM documents WHERE source = ?",
             (source_id,),
@@ -160,59 +135,14 @@ class SourceRemovalMixin:
             if surviving_source is not None:
                 surviving_document_sources[doc_id] = surviving_source
         now = _now_iso()
-        await self.db.execute(
-            """UPDATE memory_unit_support_assertions
-                  SET active = 0, removed_at = ?
-                WHERE source_id = ? AND active = 1""",
-            (now, source_id),
-        )
-        await self.db.execute(
-            "DELETE FROM memory_sources WHERE source_id = ?",
-            (source_id,),
-        )
         for doc_id, surviving_source in surviving_document_sources.items():
             await self.db.execute(
                 "UPDATE documents SET source = ? WHERE doc_id = ? AND source = ?",
                 (surviving_source, doc_id, source_id),
             )
-        for memory_id, doc_id in projected_entries:
-            await self._refresh_memory_metadata_fts_unlocked(memory_id, doc_id)
-
         retired_ids: list[str] = []
-        for memory_id in affected_memory_ids:
-            await self.db.execute(
-                """UPDATE memories
-                      SET corroboration_count = (
-                          SELECT COUNT(*) FROM memory_sources
-                           WHERE memory_id = memories.id
-                      ), updated_at = ?
-                    WHERE id = ?""",
-                (now, memory_id),
-            )
-            async with self.db.execute(
-                """SELECT 1 FROM memory_unit_support_assertions
-                    WHERE memory_id = ? AND active = 1 LIMIT 1""",
-                (memory_id,),
-            ) as cursor:
-                has_support = await cursor.fetchone() is not None
-            if not has_support:
-                retired = await self.db.execute(
-                    """UPDATE memories
-                          SET status = 'retired', retirement_reason = 'source_deleted',
-                              retired_at = ?, valid_until = ?, updated_at = ?
-                        WHERE id = ? AND status = 'active'""",
-                    (now, _today_iso(), now, memory_id),
-                )
-                if retired.rowcount:
-                    retired_ids.append(memory_id)
-                    await self._stale_pending_reviews_unlocked(
-                        (memory_id,),
-                        now=now,
-                    )
-            await self._rebuild_memory_fts_unlocked(
-                memory_id,
-                search_visible_statuses=set(allowed_search_statuses()),
-            )
+        for participant in self._participants:
+            retired_ids.extend(await participant.source_retiring(source_id, now=now))
 
         await self.db.execute(
             """UPDATE sources
@@ -252,19 +182,6 @@ class SourceRemovalMixin:
             "DELETE FROM source_list_pins WHERE source_id = ?",
             (source_id,),
         )
-        for memory_id in retired_ids:
-            await self.db.execute(
-                """INSERT INTO source_deletion_vector_outbox (
-                       id, source_id, memory_id, status, created_at, updated_at
-                   ) VALUES (?, ?, ?, 'pending', ?, ?)""",
-                (
-                    f"source-delete-vector-{uuid.uuid4().hex}",
-                    source_id,
-                    memory_id,
-                    now,
-                    now,
-                ),
-            )
         return SourceDeletionResult(
             retired_memory_ids=tuple(retired_ids),
             retired_search_cleanup_required=bool(retired_ids),
@@ -273,29 +190,26 @@ class SourceRemovalMixin:
     async def source_artifact_uri_is_referenced(self, artifact_uri: str, *, source_id: str) -> bool:
         """Whether anything still names the object.
 
-        That is a stored input of any Source Unit, a retained sync input, or
-        the stored input carried by a derivation of the Source that is staged
-        and not yet applied or superseded (the next run resumes and commits
-        it). Objects are keyed per Source, so only that Source's derivations
-        can name one; the lookup uses the ``(source_id, status)`` index.
+        That is a stored input of any Source Unit, a retained sync input, or a
+        row of a storage participant, such as the stored input carried by a
+        Memory derivation that is staged and not yet applied. Objects are
+        keyed per Source, so a participant looks only at that Source's rows.
         """
 
         async with self.db.execute(
-            f"""SELECT 1 FROM source_unit_inputs WHERE raw_content_uri = ?
+            """SELECT 1 FROM source_unit_inputs WHERE raw_content_uri = ?
                UNION ALL SELECT 1 FROM source_unit_inputs WHERE normalized_content_uri = ?
                UNION ALL SELECT 1 FROM source_unit_inputs WHERE pdf_content_uri = ?
                UNION ALL SELECT 1 FROM source_sync_inputs WHERE raw_uri = ?
-               UNION ALL SELECT 1 FROM source_derivation_attempts
-                WHERE source_id = ? AND status IN ({_UNAPPLIED_DERIVATION_STATUSES_SQL})
-                  AND ? IN (
-                      json_extract(context_payload_json, '$.unit_input.raw_content_uri'),
-                      json_extract(context_payload_json, '$.unit_input.normalized_content_uri'),
-                      json_extract(context_payload_json, '$.unit_input.pdf_content_uri')
-                  )
                LIMIT 1""",
-            (artifact_uri, artifact_uri, artifact_uri, artifact_uri, source_id, artifact_uri),
+            (artifact_uri, artifact_uri, artifact_uri, artifact_uri),
         ) as cursor:
-            return await cursor.fetchone() is not None
+            if await cursor.fetchone() is not None:
+                return True
+        for participant in self._participants:
+            if await participant.artifact_referenced(artifact_uri, source_id=source_id):
+                return True
+        return False
 
     async def list_source_artifact_cleanup_source_ids(self) -> list[str]:
         """The Sources with pending artifact cleanup, oldest pending task first."""

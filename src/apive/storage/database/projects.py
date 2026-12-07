@@ -134,9 +134,9 @@ class ProjectsMixin:
         return released_project_bindings(stored_bindings, project_key)
 
     async def commit_project_deletion(self, project_id: str, affected_ids: Sequence[str]) -> list[str]:
-        """Rebucket the named memories to UNSORTED, release the binding of
-        every Source that names the project, and drop the project row, in
-        one transaction. Returns the ids of the released Sources; the rule
+        """Have the storage participants move the named items, such as
+        Memories, to UNSORTED, release the binding of every Source that
+        names the project, and drop the project row, in one transaction. Returns the ids of the released Sources; the rule
         is `released_project_bindings`, so a retired Source or a binding
         that is not a JSON object keeps its row as is.
 
@@ -163,11 +163,9 @@ class ProjectsMixin:
                         "UPDATE sources SET project_binding = ? WHERE id = ?",
                         (json.dumps(binding) if binding else None, source_id),
                     )
-                if affected_ids:
-                    placeholders = ",".join("?" for _ in affected_ids)
-                    await self.db.execute(
-                        f"UPDATE memories SET project_key = ? WHERE id IN ({placeholders}) AND project_key = ?",
-                        (UNSORTED_PROJECT_KEY, *affected_ids, target.key),
+                for participant in self._participants:
+                    await participant.project_deleting(
+                        target.key, moved_to=UNSORTED_PROJECT_KEY, item_ids=tuple(affected_ids)
                     )
                 await passage_rows.move_project(self.db, target.key, UNSORTED_PROJECT_KEY, _now_iso())
                 await self.db.execute("DELETE FROM projects WHERE id = ?", (project_id,))
@@ -183,30 +181,31 @@ class ProjectsMixin:
         *,
         excluding_source_id: str,
     ) -> str | None:
-        """Return a deterministic surviving Configured Source for a shared document."""
+        """Return a deterministic surviving Configured Source for a shared document.
+
+        A candidate is an active Source other than ``excluding_source_id``
+        whose current Unit holds the Document, or under which a storage
+        participant's rows name it.
+        """
 
         async with self.db.execute(
-            """SELECT MIN(candidate.source_id) AS source_id
-                 FROM (
-                     SELECT source_id FROM memory_sources
-                      WHERE doc_id = ? AND source_id <> ?
-                     UNION
-                     SELECT source_id FROM evidence_units
-                      WHERE doc_id = ? AND source_id <> ?
-                     UNION
-                     SELECT source_id FROM source_unit_document_lineage_history
-                      WHERE document_id = ? AND source_id <> ? AND is_current = 1
-                 ) candidate
-                 JOIN sources surviving ON surviving.id = candidate.source_id
-                WHERE surviving.status = 'active'""",
-            (
-                doc_id,
-                excluding_source_id,
-                doc_id,
-                excluding_source_id,
-                doc_id,
-                excluding_source_id,
-            ),
+            """SELECT DISTINCT source_id FROM source_unit_document_lineage_history
+                WHERE document_id = ? AND source_id <> ? AND is_current = 1""",
+            (doc_id, excluding_source_id),
+        ) as cursor:
+            candidates = {str(row["source_id"]) async for row in cursor}
+        for participant in self._participants:
+            hold = await participant.document_hold(doc_id, source_id=excluding_source_id)
+            candidates |= hold.source_ids
+        candidates.discard(excluding_source_id)
+        if not candidates:
+            return None
+        ordered = sorted(candidates)
+        placeholders = ",".join("?" for _ in ordered)
+        async with self.db.execute(
+            f"""SELECT MIN(id) AS source_id FROM sources
+                 WHERE id IN ({placeholders}) AND status = 'active'""",
+            ordered,
         ) as cursor:
             row = await cursor.fetchone()
         return str(row["source_id"]) if row is not None and row["source_id"] else None

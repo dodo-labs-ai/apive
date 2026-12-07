@@ -1162,10 +1162,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_vector_indexes_one_active
 CREATE UNIQUE INDEX IF NOT EXISTS idx_vector_indexes_one_building
     ON vector_indexes(state) WHERE state = 'building';
 -- The collection of each corpus an index holds (OSS ADR 0061), with how many
--- items it was to hold and how many vectors it holds.
+-- items it was to hold and how many vectors it holds. A module names its own
+-- corpus, so the core keeps the name as text (OSS ADR 0062).
 CREATE TABLE IF NOT EXISTS vector_index_collections (
     index_id        TEXT NOT NULL REFERENCES vector_indexes(id) ON DELETE CASCADE,
-    corpus          TEXT NOT NULL CHECK (corpus IN ('memory', 'passage')),
+    corpus          TEXT NOT NULL,
     collection_name TEXT NOT NULL,
     item_count      INTEGER,
     vector_count    INTEGER NOT NULL DEFAULT 0,
@@ -1190,10 +1191,14 @@ CREATE TABLE IF NOT EXISTS projects (
 -- ---------------------------------------------------------------
 -- Schema migrations tracking
 -- ---------------------------------------------------------------
+-- One migration ledger per module (OSS ADR 0062): the core records its
+-- migrations under 'core', and a module, such as Memory, under its own name.
 CREATE TABLE IF NOT EXISTS schema_migrations (
-    version     INTEGER PRIMARY KEY,
+    module      TEXT NOT NULL DEFAULT 'core',
+    version     INTEGER NOT NULL,
     description TEXT NOT NULL,
-    applied_at  TEXT NOT NULL
+    applied_at  TEXT NOT NULL,
+    PRIMARY KEY (module, version)
 );
 
 -- ---------------------------------------------------------------
