@@ -172,10 +172,3 @@ class SourceAdminReader(Protocol):
         next_run_at: datetime | None = None,
     ) -> None: ...
 
-    async def claim_due_scheduled_sources(
-        self,
-        *,
-        now: datetime | None = None,
-        limit: int = 50,
-        exclude_source_ids: set[str] | None = None,
-    ) -> list[dict[str, Any]]: ...

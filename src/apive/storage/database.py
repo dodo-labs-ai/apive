@@ -116,7 +116,6 @@ from apive.storage.memory_records.evidence import (
     EvidenceReference,
     EvidenceRelationRecord,
     EvidenceUnit,
-    LifecycleAction,
     MemoryEvidenceItemProjection,
     MemoryEvidenceUnitProjection,
     MemoryUnitSupportAssertion,
@@ -125,7 +124,6 @@ from apive.storage.memory_records.evidence import (
     RelationOutcomeBundle,
     RelationRunRecord,
     RelationType,
-    ReviewCase,
     evidence_context_association_id,
     evidence_part_set_digest,
     evidence_items_part_set_digest,
@@ -524,19 +522,6 @@ def _with_relation_snapshot_audit(bundle: RelationOutcomeBundle) -> RelationOutc
             )
         audit[key] = value
     return replace(bundle, relation_run=replace(bundle.relation_run, audit=audit))
-
-
-def _with_empty_relation_snapshot_audit(run: RelationRunRecord) -> RelationRunRecord:
-    """Return a standalone relation run with the canonical empty snapshot audit."""
-    audit = dict(run.audit)
-    for key, value in relation_bundle_snapshot_audit(candidates=(), relations=()).items():
-        existing = audit.get(key)
-        if existing is not None and existing != value:
-            raise RuntimeError(
-                f"relation_run_id collision for {run.id}: supplied audit does not match empty relation snapshot ({key})"
-            )
-        audit[key] = value
-    return replace(run, audit=audit)
 
 
 _RELATION_SNAPSHOT_AUDIT_KEYS = frozenset(
@@ -7831,21 +7816,6 @@ class Database:
         ) as cursor:
             return {str(row[0]) async for row in cursor}
 
-    async def list_current_document_provider_keys(self, source_id: str) -> dict[str, str]:
-        """The provider key of the current Source Unit of each Document the Source holds."""
-        rows = await self.db.execute_fetchall(
-            """SELECT lineage.document_id, su.provider_key
-                 FROM source_unit_document_lineage_history lineage
-                 JOIN source_units su ON su.id = lineage.source_unit_id
-                WHERE lineage.source_id = ? AND lineage.is_current = 1
-                ORDER BY lineage.document_id, lineage.last_seen_at DESC, su.id""",
-            (source_id,),
-        )
-        keys: dict[str, str] = {}
-        for row in rows:
-            keys.setdefault(str(row["document_id"]), str(row["provider_key"]))
-        return keys
-
     async def count_missing_pdf_uris(self, source_id: str) -> int:
         """Count the Source's non-empty Units whose current stored input has no PDF.
 
@@ -13684,69 +13654,6 @@ class Database:
             source_id=row["source_id"] if "source_id" in row.keys() else None,
         )
 
-    async def upsert_evidence_unit(
-        self,
-        unit: EvidenceUnit,
-        *,
-        source_activity: SourceActivityLease | None = None,
-    ) -> None:
-        """Persist one scoped evidence item before relation classification."""
-        metadata_json = json.dumps(dict(unit.source_metadata), sort_keys=True)
-        provenance = unit.evidence_provenance.value
-        async with self._write_lock:
-            try:
-                await self._assert_source_activity_fence_unlocked(
-                    unit.source_id,
-                    source_activity,
-                )
-                now = _now_iso()
-                await self.db.execute(
-                    """INSERT INTO evidence_units (
-                        id, source_id, doc_id, doc_revision_id, source_type, client,
-                        repo_identifier, source_anchor, source_lineage_id,
-                        source_metadata_json, project_key, visibility, owner_user_id,
-                        observed_at, extractor_run_id, access_context_hash, content,
-                        excerpt, evidence_provenance, part_set_digest,
-                        created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        observed_at=excluded.observed_at,
-                        access_context_hash=excluded.access_context_hash,
-                        updated_at=excluded.updated_at""",
-                    (
-                        unit.id,
-                        unit.source_id,
-                        unit.doc_id,
-                        unit.doc_revision_id,
-                        unit.source_type,
-                        unit.client,
-                        unit.repo_identifier,
-                        unit.source_anchor,
-                        unit.source_lineage_id,
-                        metadata_json,
-                        normalize_project_key(unit.project_key),
-                        unit.visibility,
-                        unit.owner_user_id,
-                        unit.observed_at,
-                        unit.extractor_run_id,
-                        unit.access_context_hash,
-                        unit.content,
-                        unit.excerpt,
-                        provenance,
-                        unit.part_set_digest,
-                        now,
-                        now,
-                    ),
-                )
-                await self._assert_source_activity_fence_unlocked(
-                    unit.source_id,
-                    source_activity,
-                )
-                await self.db.commit()
-            except Exception:
-                await self.db.rollback()
-                raise
-
     async def get_evidence_unit(self, evidence_unit_id: str) -> EvidenceUnit | None:
         async with self.db.execute(
             "SELECT * FROM evidence_units WHERE id = ?",
@@ -13825,80 +13732,6 @@ class Database:
         )
         return await self.get_evidence_unit(chosen) if chosen is not None else None
 
-    async def replace_evidence_relations(
-        self,
-        evidence_unit_id: str,
-        relations: Sequence[EvidenceRelationRecord],
-    ) -> None:
-        """Replace the complete current relation set for one Evidence Unit."""
-        async with self._write_lock:
-            try:
-                await self.db.execute(
-                    "DELETE FROM evidence_relations WHERE evidence_unit_id = ?",
-                    (evidence_unit_id,),
-                )
-                for relation in relations:
-                    validate_persisted_evidence_relation(relation)
-                    await self.db.execute(
-                        """INSERT INTO evidence_relations (
-                            evidence_unit_id, memory_id, relation_type, relation_direction, authority_case,
-                            is_authoritative_support, source_lineage_id, confidence,
-                            reason, proposed_memory_content, excerpt, classifier_version,
-                            relation_run_id, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            evidence_unit_id,
-                            relation.memory_id,
-                            relation.relation_type.value,
-                            relation.direction.value if relation.direction is not None else None,
-                            relation.authority_case.value,
-                            1 if relation.is_authoritative_support else 0,
-                            relation.source_lineage_id,
-                            relation.confidence,
-                            relation.reason,
-                            relation.proposed_memory_content,
-                            relation.excerpt,
-                            relation.classifier_version,
-                            relation.relation_run_id,
-                            relation.created_at or _now_iso(),
-                        ),
-                    )
-                await self.db.commit()
-            except Exception:
-                await self.db.rollback()
-                raise
-
-    async def get_evidence_relations(self, evidence_unit_id: str) -> list[EvidenceRelationRecord]:
-        rows: list[EvidenceRelationRecord] = []
-        async with self.db.execute(
-            "SELECT * FROM evidence_relations WHERE evidence_unit_id = ? ORDER BY memory_id",
-            (evidence_unit_id,),
-        ) as cursor:
-            async for row in cursor:
-                rows.append(
-                    EvidenceRelationRecord(
-                        evidence_unit_id=row["evidence_unit_id"],
-                        memory_id=row["memory_id"],
-                        relation_type=RelationType(row["relation_type"]),
-                        direction=(
-                            RelationDirection(row["relation_direction"])
-                            if row["relation_direction"] is not None
-                            else None
-                        ),
-                        authority_case=AuthorityCase(row["authority_case"]),
-                        is_authoritative_support=bool(row["is_authoritative_support"]),
-                        source_lineage_id=row["source_lineage_id"],
-                        confidence=row["confidence"],
-                        reason=row["reason"],
-                        proposed_memory_content=row["proposed_memory_content"],
-                        excerpt=row["excerpt"],
-                        classifier_version=row["classifier_version"],
-                        relation_run_id=row["relation_run_id"],
-                        created_at=row["created_at"],
-                    )
-                )
-        return rows
-
     async def get_evidence_relations_by_memory(self, memory_id: str) -> list[EvidenceRelationRecord]:
         """Return current evidence-relation edges attached to one Memory."""
         rows: list[EvidenceRelationRecord] = []
@@ -13930,27 +13763,6 @@ class Database:
                     )
                 )
         return rows
-
-    async def has_materialized_evidence_unit(self, evidence_unit_id: str) -> bool:
-        """Return true once an Evidence Unit has produced any durable Memory.
-
-        This is intentionally lifecycle-status agnostic. A superseded Memory is
-        still the historical materialization of the Evidence Unit, so retrying
-        the same Evidence Unit must not create a second Memory merely because
-        the first materialization is no longer active.
-        """
-        async with self.db.execute(
-            """SELECT 1
-               FROM relation_runs
-               WHERE evidence_unit_id = ?
-                 AND lifecycle_action IN (
-                     'attach_support', 'create_memory', 'create_revision',
-                     'supersede_memory', 'retire_memory'
-                 )
-               LIMIT 1""",
-            (evidence_unit_id,),
-        ) as cursor:
-            return await cursor.fetchone() is not None
 
     async def _delete_evidence_graph_for_memory_unlocked(self, memory_id: str) -> None:
         """Remove evidence graph content that materialized one Memory."""
@@ -14050,119 +13862,6 @@ class Database:
                 await self.db.rollback()
                 raise
 
-    async def record_relation_run(self, run: RelationRunRecord) -> None:
-        run = _with_empty_relation_snapshot_audit(run)
-        lifecycle_action = run.lifecycle_action.value if run.lifecycle_action is not None else None
-        review_case = run.review_case.value if run.review_case is not None else None
-        async with self._write_lock:
-            async with self.db.execute(
-                "SELECT * FROM relation_runs WHERE id = ?",
-                (run.id,),
-            ) as cursor:
-                existing_run = await cursor.fetchone()
-            if existing_run is not None:
-                _assert_relation_run_retry_matches(existing_run, run)
-                return
-            await self.db.execute(
-                """INSERT INTO relation_runs (
-                    id, evidence_unit_id, access_context_hash, candidate_count,
-                    mandatory_candidate_count, checked_candidate_count,
-                    incomplete_mandatory_buckets_json, classifier_version,
-                    lifecycle_action, review_case, status, result_memory_id,
-                    audit_json, started_at, completed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    run.id,
-                    run.evidence_unit_id,
-                    run.access_context_hash,
-                    run.candidate_count,
-                    run.mandatory_candidate_count,
-                    run.checked_candidate_count,
-                    json.dumps(list(run.incomplete_mandatory_buckets), sort_keys=True),
-                    run.classifier_version,
-                    lifecycle_action,
-                    review_case,
-                    run.status,
-                    _relation_result_memory_id(run),
-                    json.dumps(dict(run.audit), sort_keys=True),
-                    run.started_at or _now_iso(),
-                    run.completed_at,
-                ),
-            )
-            await self.db.commit()
-
-    async def get_relation_run(self, relation_run_id: str) -> RelationRunRecord | None:
-        async with self.db.execute(
-            "SELECT * FROM relation_runs WHERE id = ?",
-            (relation_run_id,),
-        ) as cursor:
-            row = await cursor.fetchone()
-        if row is None:
-            return None
-        lifecycle_action = LifecycleAction(row["lifecycle_action"]) if row["lifecycle_action"] is not None else None
-        review_case = ReviewCase(row["review_case"]) if row["review_case"] is not None else None
-        return RelationRunRecord(
-            id=row["id"],
-            evidence_unit_id=row["evidence_unit_id"],
-            access_context_hash=row["access_context_hash"],
-            candidate_count=row["candidate_count"],
-            mandatory_candidate_count=row["mandatory_candidate_count"],
-            checked_candidate_count=row["checked_candidate_count"],
-            incomplete_mandatory_buckets=tuple(json.loads(row["incomplete_mandatory_buckets_json"] or "[]")),
-            classifier_version=row["classifier_version"],
-            lifecycle_action=lifecycle_action,
-            review_case=review_case,
-            status=row["status"],
-            result_memory_id=row["result_memory_id"],
-            audit=json.loads(row["audit_json"] or "{}"),
-            started_at=row["started_at"],
-            completed_at=row["completed_at"],
-        )
-
-    async def replace_relation_candidates(
-        self,
-        relation_run_id: str,
-        candidates: Sequence[RelationCandidateRecord],
-    ) -> None:
-        """Replace the auditable candidate universe for one relation run."""
-        async with self._write_lock:
-            try:
-                await self.db.execute(
-                    "DELETE FROM relation_candidates WHERE relation_run_id = ?",
-                    (relation_run_id,),
-                )
-                for candidate in candidates:
-                    await self.db.execute(
-                        """INSERT INTO relation_candidates (
-                            relation_run_id, evidence_unit_id, memory_id, bucket,
-                            bucket_rank, candidate_rank, score, is_mandatory,
-                            bucket_complete, was_checked, reason
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            relation_run_id,
-                            candidate.evidence_unit_id,
-                            candidate.memory_id,
-                            candidate.bucket.value,
-                            candidate.bucket_rank,
-                            candidate.candidate_rank,
-                            candidate.score,
-                            1 if candidate.is_mandatory else 0,
-                            1 if candidate.bucket_complete else 0,
-                            1 if candidate.was_checked else 0,
-                            candidate.reason,
-                        ),
-                    )
-                await self.db.commit()
-            except Exception:
-                await self.db.rollback()
-                raise
-
-    async def get_relation_candidates(
-        self,
-        relation_run_id: str,
-    ) -> list[RelationCandidateRecord]:
-        return await self._get_relation_candidates_unlocked(relation_run_id)
-
     async def _get_relation_candidates_unlocked(
         self,
         relation_run_id: str,
@@ -14227,18 +13926,6 @@ class Database:
                     )
                 )
         return rows
-
-    async def record_relation_outcome_bundle(self, bundle: RelationOutcomeBundle) -> None:
-        """Persist one complete relation outcome in a single transaction."""
-        async with self._write_lock:
-            try:
-                await self._record_relation_outcome_bundle_unlocked(
-                    bundle,
-                )
-                await self.db.commit()
-            except Exception:
-                await self.db.rollback()
-                raise
 
     async def _record_relation_outcome_bundle_unlocked(self, bundle: RelationOutcomeBundle) -> None:
         """Record a Lifecycle relation run and replace its Evidence Unit's relation projection."""
@@ -14959,18 +14646,6 @@ class Database:
                 candidates.append(self._row_to_candidate_memory(row))
         return candidates
 
-    async def get_memories_by_entity(self, entity_id: int) -> list[Memory]:
-        results: list[Memory] = []
-        async with self.db.execute(
-            """SELECT m.* FROM memories m
-               JOIN memory_entities me ON m.id = me.memory_id
-               WHERE me.entity_id = ?""",
-            (entity_id,),
-        ) as cursor:
-            async for row in cursor:
-                results.append(self._row_to_memory(row))
-        return results
-
     async def update_memory_content(
         self,
         memory_id: str,
@@ -15354,28 +15029,6 @@ class Database:
             )
         return "inserted" if cursor.rowcount else "unchanged"
 
-    async def supersede_memory(
-        self,
-        old_id: str,
-        new_memory: Memory,
-        *,
-        replacement_reason: str | None = None,
-        replacement_kind: ReplacementKind,
-    ) -> None:
-        """Mark old memory as superseded and insert the new one."""
-        async with self._write_lock:
-            try:
-                await self._supersede_memory_unlocked(
-                    old_id,
-                    new_memory,
-                    replacement_reason=replacement_reason,
-                    replacement_kind=replacement_kind,
-                )
-                await self.db.commit()
-            except Exception:
-                await self.db.rollback()
-                raise
-
     async def _supersede_memory_unlocked(
         self,
         old_id: str,
@@ -15524,65 +15177,6 @@ class Database:
             except Exception:
                 await self.db.rollback()
                 raise
-
-    async def resolve_current_memory_id(self, memory_id: str) -> str | None:
-        """Return the active head of a memory supersession chain.
-
-        Memory IDs are immutable version IDs. Callers that hold an older ID can
-        use this resolver to reach the current version without guessing through
-        search results.
-        """
-        current = memory_id
-        seen: set[str] = set()
-        while current:
-            if current in seen:
-                raise RuntimeError(f"Memory supersession chain contains a cycle at {current}")
-            seen.add(current)
-            memory = await self.get_memory(current)
-            if memory is None:
-                return None
-            if memory.status != "superseded" or not memory.superseded_by:
-                return memory.id
-            current = memory.superseded_by
-        return None
-
-    async def list_memories(
-        self,
-        type: str | None = None,
-        status: str | None = None,
-        source: str | None = None,
-        project: str | None = None,
-        limit: int = 50,
-    ) -> list[Memory]:
-        query = "SELECT DISTINCT m.* FROM memories m"
-        joins: list[str] = []
-        conditions: list[str] = ["1=1"]
-        params: list = []
-
-        if source:
-            joins.append("JOIN memory_sources ms ON m.id = ms.memory_id")
-            conditions.append("ms.source_id = ?")
-            params.append(source)
-        if type:
-            conditions.append("m.memory_type = ?")
-            params.append(type)
-        if status:
-            conditions.append("m.status = ?")
-            params.append(normalize_memory_status(status))
-        if project:
-            conditions.append("m.project_key = ?")
-            params.append(project)
-
-        join_clause = " ".join(joins)
-        where_clause = " AND ".join(conditions)
-        query = f"{query} {join_clause} WHERE {where_clause} ORDER BY m.updated_at DESC LIMIT ?"
-        params.append(limit)
-
-        results: list[Memory] = []
-        async with self.db.execute(query, params) as cursor:
-            async for row in cursor:
-                results.append(self._row_to_memory(row))
-        return results
 
     async def query_memory_admin_page(
         self,
@@ -16473,29 +16067,6 @@ class Database:
                 )
         return grouped
 
-    async def get_corroborated_sources_by_doc(self, doc_id: str) -> list[MemorySource]:
-        results: list[MemorySource] = []
-        async with self.db.execute(
-            """SELECT * FROM memory_sources
-               WHERE doc_id = ? AND support_kind = 'corroborated'""",
-            (doc_id,),
-        ) as cursor:
-            async for row in cursor:
-                d = dict(row)
-                results.append(
-                    MemorySource(
-                        memory_id=d["memory_id"],
-                        doc_id=d["doc_id"],
-                        source_type=d["source_type"],
-                        source_id=d.get("source_id"),
-                        excerpt=d["excerpt"],
-                        support_kind=d.get("support_kind", "corroborated"),
-                        added_at=_parse_dt(d["added_at"]),
-                        source_updated_at=_parse_dt(d.get("source_updated_at")),
-                    )
-                )
-        return results
-
     async def refresh_memory_support_state(
         self,
         memory_id: str,
@@ -16905,34 +16476,6 @@ class Database:
                        ) VALUES (?, ?, ?, ?)""",
                     projection_rows,
                 )
-
-    async def get_entity_by_canonical(self, canonical_name: str) -> Entity | None:
-        async with self.db.execute("SELECT * FROM entities WHERE canonical_name = ?", (canonical_name,)) as cursor:
-            row = await cursor.fetchone()
-            if not row:
-                return None
-            return _entity_from_row(dict(row))
-
-    async def get_entity_by_alias(self, alias_normalized: str) -> EntityAlias | None:
-        async with self.db.execute(
-            """SELECT * FROM entity_aliases
-                WHERE alias_normalized = ? AND access_context_hash = ''
-                  AND source IN ('manual', 'admin_manual', 'deterministic')
-                LIMIT 1""",
-            (alias_normalized,),
-        ) as cursor:
-            row = await cursor.fetchone()
-            if not row:
-                return None
-            d = dict(row)
-            return EntityAlias(
-                alias=d["alias"],
-                alias_normalized=d["alias_normalized"],
-                canonical_id=d["canonical_id"],
-                source=d["source"],
-                access_context_hash=d["access_context_hash"] or None,
-                created_at=_parse_dt(d["created_at"]),
-            )
 
     async def get_all_entities(self) -> list[Entity]:
         results: list[Entity] = []
@@ -17901,64 +17444,6 @@ class Database:
                 ),
             )
             await self.db.commit()
-
-    async def claim_due_scheduled_sources(
-        self,
-        *,
-        now: datetime | None = None,
-        limit: int = 50,
-        exclude_source_ids: set[str] | None = None,
-    ) -> list[dict]:
-        claim_time = now or datetime.now(timezone.utc)
-        due_at = claim_time.isoformat()
-        exclude_ids = tuple(sorted(exclude_source_ids or ()))
-        exclude_sql = ""
-        if exclude_ids:
-            exclude_sql = " AND id NOT IN (" + ", ".join("?" for _ in exclude_ids) + ")"
-        results: list[dict] = []
-        async with self._write_lock:
-            async with self.db.execute(
-                f"""SELECT * FROM sources
-                   WHERE status = 'active'
-                     AND sync_schedule_enabled = 1
-                     AND sync_schedule_next_at IS NOT NULL
-                     AND sync_schedule_next_at <= ?
-                     {exclude_sql}
-                   ORDER BY sync_schedule_next_at, created_at
-                   LIMIT ?""",
-                (due_at, *exclude_ids, limit),
-            ) as cursor:
-                rows = [dict(row) async for row in cursor]
-            for d in rows:
-                interval_minutes = int(
-                    d.get("sync_schedule_interval_minutes") or SOURCE_SYNC_SCHEDULE_DEFAULT_INTERVAL_MINUTES
-                )
-                next_at = claim_time + timedelta(minutes=interval_minutes)
-                updated_at = _now_iso()
-                update_cursor = await self.db.execute(
-                    """UPDATE sources SET
-                       sync_schedule_next_at = ?,
-                       sync_schedule_updated_at = ?
-                       WHERE id = ?
-                         AND status = 'active'
-                         AND sync_schedule_enabled = 1
-                         AND sync_schedule_next_at = ?""",
-                    (
-                        next_at.isoformat(),
-                        updated_at,
-                        d["id"],
-                        d["sync_schedule_next_at"],
-                    ),
-                )
-                if update_cursor.rowcount:
-                    d["sync_schedule_next_at"] = next_at.isoformat()
-                    d["sync_schedule_updated_at"] = updated_at
-                    d["config"] = json.loads(d["config"])
-                    d["project_binding"] = json.loads(d["project_binding"]) if d.get("project_binding") else None
-                    d["sync_schedule"] = _source_schedule_from_row(d)
-                    results.append(d)
-            await self.db.commit()
-        return results
 
     async def enqueue_due_source_sync_runs(
         self,
@@ -20677,11 +20162,6 @@ class Database:
             (workspace_id, source_id, snapshot_id, doc_id, input_id, now),
         )
 
-    async def upsert_sync_state(self, state: SyncState) -> None:
-        async with self._write_lock:
-            await self._upsert_sync_state_unlocked(state)
-            await self.db.commit()
-
     async def record_source_sync_result(
         self,
         state: SyncState,
@@ -20724,43 +20204,6 @@ class Database:
                 docs_updated=d["docs_updated"] or 0,
                 error_message=d["error_message"],
             )
-
-    async def insert_sync_history(
-        self,
-        source: str,
-        status: str,
-        docs_processed: int,
-        docs_updated: int,
-        docs_failed: int,
-        memories_extracted: int,
-        error_message: str | None,
-        failed_docs: list | None,
-        started_at: str,
-        finished_at: str,
-        run_id: str | None = None,
-    ) -> None:
-        async with self._write_lock:
-            await self.db.execute(
-                """INSERT INTO sync_history (
-                    source, status, docs_processed, docs_updated, docs_failed,
-                    memories_extracted, error_message, failed_docs,
-                    started_at, finished_at, run_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    source,
-                    status,
-                    docs_processed,
-                    docs_updated,
-                    docs_failed,
-                    memories_extracted,
-                    error_message,
-                    json.dumps(failed_docs) if failed_docs else None,
-                    started_at,
-                    finished_at,
-                    run_id,
-                ),
-            )
-            await self.db.commit()
 
     async def get_sync_history(
         self,

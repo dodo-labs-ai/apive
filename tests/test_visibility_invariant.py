@@ -1,4 +1,5 @@
 # tests/test_visibility_invariant.py
+from tests import store_access
 import pytest
 from apive.models import Memory, Visibility, content_hash
 from apive.storage.database import Database
@@ -90,7 +91,7 @@ async def test_supersede_rejects_invalid_new_memory(db):
     # Layer 2: supersede_memory validates the incoming new memory.
     await db.insert_memory(_mem(id="old-1", visibility=WORKSPACE))
     with pytest.raises(ValueError, match="owner_user_id"):
-        await db.supersede_memory(
+        await store_access.supersede_memory(db,
             "old-1",
             _mem(id="new-1", visibility=PRIVATE, owner_user_id=None),
             replacement_reason="x",

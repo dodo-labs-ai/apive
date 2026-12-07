@@ -1,6 +1,7 @@
 """Seed Evidence Unit Support the way a committed Lifecycle Plan leaves it."""
 
 from __future__ import annotations
+from tests import store_access
 
 import hashlib
 import json
@@ -101,7 +102,7 @@ async def record_unit_support(
     """Persist ``unit`` with its parts and make it active Support for ``memory_id``."""
 
     persisted_unit, parts = await complete_unit_parts(db, unit, references)
-    await db.upsert_evidence_unit(persisted_unit)
+    await store_access.upsert_evidence_unit(db, persisted_unit)
     recorded = await db.record_evidence_references(persisted_unit.id, parts)
     access_context_hash = persisted_unit.access_context_hash or ""
     await db.upsert_memory_unit_support_assertion(

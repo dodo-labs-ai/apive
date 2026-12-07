@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 import asyncio
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -778,7 +779,7 @@ def test_a_conversation_scope_change_still_reads_everything_on_its_next_run(tmp_
             assert created.status_code == 200, created.text
             source_id = created.json()["id"]
             asyncio.run(
-                database.upsert_sync_state(
+                store_access.upsert_sync_state(database, 
                     SyncState(
                         source=source_id,
                         last_sync_at=datetime.now(timezone.utc),

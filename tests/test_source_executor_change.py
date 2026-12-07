@@ -11,6 +11,7 @@ secrets.
 """
 
 from __future__ import annotations
+from tests import store_access
 
 import asyncio
 import json
@@ -172,7 +173,7 @@ def _holdings(database: Database, source_id: str) -> tuple:
 
 def _hold_something(database: Database, source_id: str) -> None:
     async def write():
-        await database.upsert_sync_state(
+        await store_access.upsert_sync_state(database, 
             SyncState(source=source_id, last_sync_at=CURSOR, last_sync_status="success", docs_processed=1)
         )
         await database.upsert_source_item_failure(

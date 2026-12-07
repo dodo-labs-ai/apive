@@ -1,3 +1,4 @@
+from tests import store_access
 from dataclasses import replace
 import pytest
 from tests.test_evidence_unit_support import (
@@ -12,7 +13,7 @@ async def test_reused_evidence_preserves_creation_run(db):
         "UPDATE evidence_units SET extractor_run_id = 'run-v1' WHERE id = ?", (unit_id,)
     )
     await db.db.commit()
-    await db.upsert_evidence_unit(replace(unit, extractor_run_id="run-v2"))
+    await store_access.upsert_evidence_unit(db, replace(unit, extractor_run_id="run-v2"))
     stored = await db.get_evidence_unit(unit_id)
     assert stored.extractor_run_id == "run-v1"
     assert stored.doc_revision_id == "unitrev-1"

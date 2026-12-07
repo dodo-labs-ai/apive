@@ -1,5 +1,6 @@
 """Startup/runtime wiring tests."""
 from __future__ import annotations
+from tests import store_access
 import json
 import logging
 from datetime import datetime, timezone
@@ -960,7 +961,7 @@ async def test_admin_sources_exposes_failed_and_partial_sync_status(db, tmp_path
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source="src-failed-visible",
         status="failed",
         docs_processed=0,
@@ -980,7 +981,7 @@ async def test_admin_sources_exposes_failed_and_partial_sync_status(db, tmp_path
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source="src-partial-visible",
         status="partial",
         docs_processed=4,
@@ -1107,7 +1108,7 @@ async def test_pat_source_noop_update_preserves_sync_cursor(db, tmp_path, monkey
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -1116,7 +1117,7 @@ async def test_pat_source_noop_update_preserves_sync_cursor(db, tmp_path, monkey
             docs_updated=1,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=1,
@@ -1181,7 +1182,7 @@ async def test_pat_replacement_preserves_jira_sync_cursor_when_scope_is_unchange
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -1190,7 +1191,7 @@ async def test_pat_replacement_preserves_jira_sync_cursor_when_scope_is_unchange
             docs_updated=125,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=125,
@@ -1251,7 +1252,7 @@ async def test_jira_pat_replacement_resets_sync_cursor_when_secret_changes(db, t
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -1260,7 +1261,7 @@ async def test_jira_pat_replacement_resets_sync_cursor_when_secret_changes(db, t
             docs_updated=125,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=125,
@@ -1320,7 +1321,7 @@ async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatc
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -1329,7 +1330,7 @@ async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatc
             docs_updated=125,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=125,
@@ -1477,7 +1478,7 @@ async def test_non_secret_source_noop_update_preserves_sync_cursor(db, tmp_path)
         access_policy="workspace",
         owner_user_id=LOCAL_DEV_USER_ID,
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -2019,7 +2020,7 @@ async def test_a_document_scope_change_opens_a_transition_and_keeps_the_sync_cur
         owner_user_id="dev",
     )
     last_sync_at = datetime.now(timezone.utc)
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=last_sync_at,
@@ -2028,7 +2029,7 @@ async def test_a_document_scope_change_opens_a_transition_and_keeps_the_sync_cur
             docs_updated=10,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=10,
@@ -2117,7 +2118,7 @@ async def test_source_scope_update_cancels_active_sync(db, tmp_path, monkeypatch
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -2461,7 +2462,7 @@ async def test_force_resync_preserves_existing_sync_state_until_new_run_succeeds
         access_policy="workspace",
         owner_user_id="dev",
     )
-    await db.upsert_sync_state(
+    await store_access.upsert_sync_state(db,
         SyncState(
             source=source_id,
             last_sync_at=datetime.now(timezone.utc),
@@ -2470,7 +2471,7 @@ async def test_force_resync_preserves_existing_sync_state_until_new_run_succeeds
             docs_updated=2,
         ),
     )
-    await db.insert_sync_history(
+    await store_access.insert_sync_history(db,
         source=source_id,
         status="success",
         docs_processed=7,
