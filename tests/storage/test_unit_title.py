@@ -30,7 +30,7 @@ from apive.sources.representation import (
     in_current_representation,
     shown_as_reading_context,
 )
-from apive.storage import database as database_module
+from apive.storage.database import projection as database_module
 from apive.storage.database import Database
 from tests.source_types.test_evidence_catalog_source_matrix import (
     TEXTUAL_BUILTIN_SOURCE_TYPES,

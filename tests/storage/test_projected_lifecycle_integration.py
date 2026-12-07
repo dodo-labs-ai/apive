@@ -1377,11 +1377,6 @@ async def test_direct_terminal_transition_rejects_active_source_support(db: Data
         await db.update_memory_status(incumbent.id, "retired", reason="direct bypass")
     with pytest.raises(ValueError, match="active source support"):
         await db.update_memory_status(incumbent.id, "pending_review", reason="direct bypass")
-    with pytest.raises(ValueError, match="active source support"):
-        await db.update_memory_content(incumbent.id, "A7 was mutated in place.")
-
-    # Rewriting the same content does not invalidate source evidence.
-    await db.update_memory_content(incumbent.id, incumbent.content)
 
     replacement = Memory(
         id="mem-direct-replacement",

@@ -16,7 +16,8 @@ from click.testing import CliRunner
 from rich.console import Console
 
 from apive.main import cli
-from apive.storage import database as database_module
+from apive.storage.database import core as database_core
+from apive.storage.database import migrations as database_module
 from apive.storage.database import (
     Database,
     MigrationFailed,
@@ -189,12 +190,12 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
         import os
         import sys
 
-        from apive.storage import database
         from apive.storage.database import Database
+        from apive.storage.database import migrations
 
-        probe = database.latest_schema_version() + 1
-        database.MIGRATIONS = [
-            *database.MIGRATIONS,
+        probe = migrations.latest_schema_version() + 1
+        migrations.MIGRATIONS = [
+            *migrations.MIGRATIONS,
             (probe, "Rebuild the probe table", [
                 "CREATE TABLE probe_new (id TEXT PRIMARY KEY)",
                 "INSERT INTO probe_new (id) VALUES ('row-1')",
@@ -445,7 +446,7 @@ async def test_retries_by_another_release_keep_a_point_the_older_release_reads(
     [before_upgrade] = points.list()
 
     monkeypatch.setattr("apive.storage.recovery_points.installed_release", lambda: "9.9.9")
-    monkeypatch.setattr(database_module, "installed_release", lambda: "9.9.9")
+    monkeypatch.setattr(database_core, "installed_release", lambda: "9.9.9")
     for _ in range(RETAINED_RECOVERY_POINTS + 1):
         database = Database(str(db_path), recovery_points=points)
         with pytest.raises(MigrationFailed):

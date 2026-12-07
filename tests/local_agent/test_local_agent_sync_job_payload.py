@@ -167,7 +167,7 @@ def test_every_builder_enqueues_the_same_payload_for_the_same_source(tmp_path):
 
 
 async def test_a_configuration_saved_while_the_scheduler_reads_leaves_the_source_due(db, monkeypatch):
-    import apive.storage.database as database_module
+    import apive.storage.database.local_agent as database_module
 
     await _source(db)
     due = datetime.now(timezone.utc) - timedelta(minutes=1)

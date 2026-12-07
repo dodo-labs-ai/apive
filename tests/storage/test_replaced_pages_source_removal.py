@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from apive.storage.database import _REPLACED_PAGES_SOURCE_TYPE, Database, latest_schema_version
+from apive.storage.database import Database, latest_schema_version
+from apive.storage.database.migrations import _REPLACED_PAGES_SOURCE_TYPE
 from apive.storage.recovery_points import PRE_UPGRADE, RecoveryPoints
 from tests.storage.test_agent_session_capture_removal import OBSERVED, OWNER, _document, _memory, _support
 

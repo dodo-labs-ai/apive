@@ -1072,7 +1072,7 @@ async def test_translation_by_another_process_leaves_nothing_to_translate(tmp_pa
 async def test_plaintext_keys_leave_the_write_ahead_log_once_no_other_connection_reads(
     tmp_path, default_environment, caplog, monkeypatch
 ) -> None:
-    monkeypatch.setattr("apive.storage.database._BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr("apive.storage.database.core._BUSY_TIMEOUT_MS", 50)
     path = tmp_path / "earlier.db"
     await _database_with_llm_config(
         path,
@@ -1105,7 +1105,7 @@ async def test_plaintext_keys_leave_the_write_ahead_log_once_no_other_connection
 async def test_closing_the_database_erases_plaintext_keys_a_reader_held_back(
     tmp_path, default_environment, monkeypatch
 ) -> None:
-    monkeypatch.setattr("apive.storage.database._BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr("apive.storage.database.core._BUSY_TIMEOUT_MS", 50)
     path = tmp_path / "earlier.db"
     await _database_with_llm_config(
         path,
