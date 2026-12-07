@@ -445,10 +445,10 @@ def resolve_request_workspace_role(request: Request) -> str:
 async def _report_dormant_memories(db: Database) -> None:
     """Say once at start that the database holds Memories this edition no longer reads (OSS ADR 0062)."""
 
-    from apive.storage.memory_export import EXPORT_COMMAND
+    from apive.storage.memory_export import EXPORT_COMMAND, count_dormant_memories
 
     try:
-        count = await db.count_memories()
+        count = await count_dormant_memories(db)
     except Exception:
         logger.exception("Could not count the Memories the database holds")
         return
@@ -734,19 +734,6 @@ def _runtime_component_to_response(component: RuntimeHealthComponent) -> Compone
         detail=component.detail,
         payload=component.payload,
     )
-
-
-class MemoryStatEntry(BaseModel):
-    key: str
-    count: int
-
-
-class StatsResponse(BaseModel):
-    total_memories: int
-    memories_by_type: list[MemoryStatEntry]
-    memories_by_status: list[MemoryStatEntry]
-    total_entities: int
-    total_sources: int
 
 
 # -- Memories --
@@ -3967,39 +3954,6 @@ def create_admin_app(
             models=await model_health_response(request.app.state.model_settings, db),
         )
 
-    @health_router.get("/api/v1/stats", response_model=StatsResponse)
-    async def stats(db: Database = Depends(get_db)):
-        """Overall system statistics: memory counts, entity counts, source counts."""
-        # Memory counts by type
-        type_counts: list[MemoryStatEntry] = []
-        for mt in ["fact", "decision", "convention", "procedure"]:
-            count = await db.count_memories(type=mt)
-            type_counts.append(MemoryStatEntry(key=mt, count=count))
-
-        # Memory counts by status
-        status_counts: list[MemoryStatEntry] = []
-        for st in ["active", "superseded", "retired", "pending_review"]:
-            count = await db.count_memories(status=st)
-            status_counts.append(MemoryStatEntry(key=st, count=count))
-
-        total_memories = await db.count_memories()
-
-        # Entity count
-        entities = await db.get_all_entities()
-        total_entities = len(entities)
-
-        # Source count
-        sources = await db.list_sources()
-        total_sources = len(sources)
-
-        return StatsResponse(
-            total_memories=total_memories,
-            memories_by_type=type_counts,
-            memories_by_status=status_counts,
-            total_entities=total_entities,
-            total_sources=total_sources,
-        )
-
     # ===================================================================
     # 1b. Source Document Artifacts
     # ===================================================================
@@ -6680,7 +6634,7 @@ def create_admin_app(
         """List projects with the number of memories the caller can see in each."""
         adapters = await _build_project_adapters(db, config, runtime_provider)
         rows = await adapters.relational.list_projects()
-        memory_counts = await db.count_memory_admin_projects(
+        memory_counts = await db.count_project_items(
             scope=_workspace_default_scope(request, include_private=True),
         )
         return ProjectListResponse(
@@ -6750,7 +6704,7 @@ def create_admin_app(
         _require_project_management(request)
         adapters = await _build_project_adapters(db, config, runtime_provider)
         await _require_mutable_project(adapters.relational, project_id)
-        memory_ids = await adapters.relational.list_project_memory_ids(project_id)
+        memory_ids = await adapters.relational.list_project_item_ids(project_id)
         released_source_ids = await adapters.relational.list_sources_released_by_project_deletion(project_id)
         return ProjectDeletionImpactResponse(memory_count=len(memory_ids), source_count=len(released_source_ids))
 
@@ -6770,7 +6724,7 @@ def create_admin_app(
         adapters = await _build_project_adapters(db, config, runtime_provider)
         await _require_mutable_project(adapters.relational, project_id)
         try:
-            affected = await adapters.relational.list_project_memory_ids(project_id)
+            affected = await adapters.relational.list_project_item_ids(project_id)
         except LookupError:
             raise HTTPException(status_code=404, detail="project not found")
         # The modules' projections move first so a failure here aborts the

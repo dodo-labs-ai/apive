@@ -115,6 +115,20 @@ class ProjectsMixin:
             raise ValueError(f"project {target.key!r} is reserved and cannot be deleted")
         return target
 
+    async def list_project_item_ids(self, project_id: str) -> list[str]:
+        """The participants' items filed under the project, which deleting it moves to UNSORTED.
+
+        Pairs with `commit_project_deletion`: the caller reads the ids
+        first, has the modules move their projections such as vectors,
+        then commits the rebucket with the same ids. Reserved keys (SHARED,
+        UNSORTED) raise `ValueError`; an unknown id raises `LookupError`.
+        """
+        target = await self._deletable_project(project_id)
+        item_ids: list[str] = []
+        for participant in self._participants:
+            item_ids.extend(await participant.project_items(target.key))
+        return item_ids
+
     async def list_sources_released_by_project_deletion(self, project_id: str) -> list[str]:
         """Return the ids of the Sources that deleting the project releases,
         exactly the ids `commit_project_deletion` would return now.

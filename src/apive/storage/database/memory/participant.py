@@ -8,10 +8,11 @@ transaction the core holds, and never commits.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
-from apive.storage.adapters.context import allowed_search_statuses
+from apive.models import Visibility
+from apive.storage.adapters.context import ACTIVE_ONLY, AccessScope, allowed_search_statuses, memory_scope
 from apive.storage.database.rows import _UNAPPLIED_DERIVATION_STATUSES_SQL, _today_iso
 from apive.storage.participants import DocumentHold
 from apive.storage.vector_corpora import MEMORY_CORPUS
@@ -168,6 +169,27 @@ class MemoryStorageParticipant:
             row = await cursor.fetchone()
         return int(row["total"] if row else 0)
 
+    async def source_access_changing(
+        self,
+        operation_id: str,
+        *,
+        source_id: str,
+        reverting: bool,
+        visibility: str,
+        owner_user_id: str | None,
+    ) -> Sequence[str]:
+        return await self._database._reconcile_source_memory_access_unlocked(
+            operation_id,
+            source_id=source_id,
+            reverting=reverting,
+            target_visibility=visibility,
+            target_owner=owner_user_id,
+        )
+
+    async def project_items(self, project_key: str) -> Sequence[str]:
+        async with self._db.execute("SELECT id FROM memories WHERE project_key = ?", (project_key,)) as cursor:
+            return [str(row["id"]) async for row in cursor]
+
     async def project_deleting(self, project_key: str, *, moved_to: str, item_ids: Sequence[str]) -> None:
         if not item_ids:
             return
@@ -181,3 +203,75 @@ class MemoryStorageParticipant:
         if corpus != MEMORY_CORPUS:
             return None
         return await self._database.count_searchable_memories()
+
+    def _visible_sql(self, owner_user_id: str | None) -> tuple[str, list[Any]]:
+        """Search-visible Memories that are not private, or private and ``owner_user_id``'s."""
+
+        statuses = allowed_search_statuses(False)
+        placeholders = ", ".join("?" for _ in statuses)
+        if owner_user_id:
+            return (
+                f"m.status IN ({placeholders}) AND (m.visibility <> ? OR m.owner_user_id = ?)",
+                [*statuses, Visibility.PRIVATE.value, owner_user_id],
+            )
+        return f"m.status IN ({placeholders}) AND m.visibility <> ?", [*statuses, Visibility.PRIVATE.value]
+
+    async def count_by_source(self, source_id: str, *, owner_user_id: str | None) -> int:
+        if not allowed_search_statuses(False):
+            return 0
+        visible_sql, params = self._visible_sql(owner_user_id)
+        async with self._db.execute(
+            f"""SELECT COUNT(DISTINCT ms.memory_id)
+                  FROM memory_sources ms
+                  JOIN memories m ON m.id = ms.memory_id
+                 WHERE ms.source_id = ? AND {visible_sql}""",
+            (source_id, *params),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return int(row[0]) if row else 0
+
+    async def count_by_source_project(self, source_id: str, *, owner_user_id: str | None) -> Mapping[str, int]:
+        # The project of each Document the Source holds now, as the core's
+        # view of the Source's projects reads it; any status, as that view
+        # always counted.
+        visibility_sql = "m.visibility <> ?"
+        params: list[Any] = [source_id, source_id, Visibility.PRIVATE.value]
+        if owner_user_id:
+            visibility_sql = "(m.visibility <> ? OR m.owner_user_id = ?)"
+            params.append(owner_user_id)
+        async with self._db.execute(
+            f"""SELECT COALESCE(NULLIF(TRIM(d.space_or_project), ''), 'Unspecified') AS project,
+                       COUNT(DISTINCT ms.memory_id) AS memory_count
+                  FROM documents d
+                  JOIN (
+                      SELECT DISTINCT document_id FROM source_unit_document_lineage_history
+                       WHERE source_id = ? AND is_current = 1
+                  ) held ON held.document_id = d.doc_id
+                  JOIN memory_sources ms ON ms.doc_id = d.doc_id AND ms.source_id = ?
+                  JOIN memories m ON m.id = ms.memory_id
+                 WHERE {visibility_sql}
+                 GROUP BY COALESCE(NULLIF(TRIM(d.space_or_project), ''), 'Unspecified')""",
+            params,
+        ) as cursor:
+            return {str(row["project"]): int(row["memory_count"]) async for row in cursor}
+
+    async def count_by_resolved_project(
+        self, source_id: str, *, owner_user_id: str | None
+    ) -> Sequence[tuple[str, int]]:
+        visibility_sql = "m.visibility <> ?"
+        params: list[Any] = [source_id, Visibility.PRIVATE.value]
+        if owner_user_id:
+            visibility_sql = "(m.visibility <> ? OR m.owner_user_id = ?)"
+            params.append(owner_user_id)
+        async with self._db.execute(
+            f"""SELECT m.project_key AS project_key, COUNT(DISTINCT m.id) AS memory_count
+                  FROM memories m
+                  JOIN memory_sources ms ON ms.memory_id = m.id
+                 WHERE ms.source_id = ? AND {visibility_sql}
+                 GROUP BY m.project_key""",
+            params,
+        ) as cursor:
+            return [(str(row["project_key"] or ""), int(row["memory_count"])) async for row in cursor]
+
+    async def count_by_project(self, *, scope: AccessScope) -> Mapping[str, int]:
+        return await self._database.count_memory_admin_projects(scope=memory_scope(scope, ACTIVE_ONLY))

@@ -2644,26 +2644,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Stats
-         * @description Overall system statistics: memory counts, entity counts, source counts.
-         */
-        get: operations["stats_api_v1_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces": {
         parameters: {
             query?: never;
@@ -7298,19 +7278,6 @@ export interface components {
             /** Ok */
             ok: boolean;
         };
-        /** StatsResponse */
-        StatsResponse: {
-            /** Memories By Status */
-            memories_by_status: components["schemas"]["MemoryStatEntry"][];
-            /** Memories By Type */
-            memories_by_type: components["schemas"]["MemoryStatEntry"][];
-            /** Total Entities */
-            total_entities: number;
-            /** Total Memories */
-            total_memories: number;
-            /** Total Sources */
-            total_sources: number;
-        };
         /**
          * SupportCaseRequest
          * @description One synced Document whose applied update to pin as a Support case, by ``doc_id`` or by ``title``
@@ -11879,26 +11846,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stats_api_v1_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatsResponse"];
                 };
             };
         };

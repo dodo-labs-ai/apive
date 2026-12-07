@@ -11,8 +11,10 @@ rolls the whole transaction back.
 
 The core also asks its participants when it decides something from rows they
 may hold: whether a Document is still named, which Sources still hold it, and
-whether a stored object is still referenced. A database without participants
-runs every operation as a core-only transaction.
+whether a stored object is still referenced; and the core views that show how
+many of a module's items a Source or project holds read the counts from them,
+because the core reads no table of a module. A database without participants
+runs every operation as a core-only transaction and counts no items.
 
 This is the SQLite form of the seam: participants are coroutines on the
 ``Database`` connection. An adapter whose connection is synchronous declares
@@ -21,9 +23,12 @@ its own form with the same operations.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from apive.storage.adapters.context import AccessScope
 
 __all__ = ["DocumentHold", "StorageParticipant", "NO_HOLD"]
 
@@ -67,8 +72,41 @@ class StorageParticipant(Protocol):
     async def access_transition_size(self, source_id: str) -> int:
         """How many of the module's items an access change of ``source_id`` reconciles."""
 
+    async def source_access_changing(
+        self,
+        operation_id: str,
+        *,
+        source_id: str,
+        reverting: bool,
+        visibility: str,
+        owner_user_id: str | None,
+    ) -> Sequence[str]:
+        """Bring the module's rows of ``source_id`` to ``visibility``; return the items it changed.
+
+        ``reverting`` is set when the change returns the Source to the policy
+        it had before ``operation_id`` started. A retry calls it again, so it
+        converges.
+        """
+
+    async def project_items(self, project_key: str) -> Sequence[str]:
+        """The module's items filed under ``project_key``, which deleting the project moves."""
+
     async def project_deleting(self, project_key: str, *, moved_to: str, item_ids: Sequence[str]) -> None:
         """Move the module's ``item_ids`` of a project being deleted to ``moved_to``."""
 
     async def vector_corpus_size(self, corpus: str) -> int | None:
         """How many vectors the module's ``corpus`` holds, or ``None`` for a corpus it does not own."""
+
+    async def count_by_source(self, source_id: str, *, owner_user_id: str | None) -> int:
+        """How many search-visible items ``source_id`` supports, private ones only when ``owner_user_id`` owns them."""
+
+    async def count_by_source_project(self, source_id: str, *, owner_user_id: str | None) -> Mapping[str, int]:
+        """The same items, per project their Documents name (``Unspecified`` when they name none)."""
+
+    async def count_by_resolved_project(
+        self, source_id: str, *, owner_user_id: str | None
+    ) -> Sequence[tuple[str, int]]:
+        """The items of ``source_id`` per project they are filed under."""
+
+    async def count_by_project(self, *, scope: AccessScope) -> Mapping[str, int]:
+        """How many items ``scope`` sees, per project they are filed under."""

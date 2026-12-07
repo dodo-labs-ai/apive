@@ -11645,45 +11645,6 @@
         "title": "SourceUpdatedResponse",
         "type": "object"
       },
-      "StatsResponse": {
-        "properties": {
-          "memories_by_status": {
-            "items": {
-              "$ref": "#/components/schemas/MemoryStatEntry"
-            },
-            "title": "Memories By Status",
-            "type": "array"
-          },
-          "memories_by_type": {
-            "items": {
-              "$ref": "#/components/schemas/MemoryStatEntry"
-            },
-            "title": "Memories By Type",
-            "type": "array"
-          },
-          "total_entities": {
-            "title": "Total Entities",
-            "type": "integer"
-          },
-          "total_memories": {
-            "title": "Total Memories",
-            "type": "integer"
-          },
-          "total_sources": {
-            "title": "Total Sources",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total_memories",
-          "memories_by_type",
-          "memories_by_status",
-          "total_entities",
-          "total_sources"
-        ],
-        "title": "StatsResponse",
-        "type": "object"
-      },
       "SupportCaseRequest": {
         "additionalProperties": false,
         "description": "One synced Document whose applied update to pin as a Support case, by ``doc_id`` or by ``title``\nwithin ``source_id``. ``derivation_id`` names the update; without it, the Document's latest applied\nupdate whose Support the model judged is pinned. The rubric's ``expectations`` are sentences about the\nSupport verdicts, for the expectation judge.",
@@ -18799,28 +18760,6 @@
         "summary": "Stop Source Sync",
         "tags": [
           "sources"
-        ]
-      }
-    },
-    "/api/v1/stats": {
-      "get": {
-        "description": "Overall system statistics: memory counts, entity counts, source counts.",
-        "operationId": "stats_api_v1_stats_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Stats",
-        "tags": [
-          "health"
         ]
       }
     },

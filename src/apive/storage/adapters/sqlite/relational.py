@@ -1871,8 +1871,8 @@ class SqliteRelationalStore:
     ) -> Project | None:
         return await self._db.update_project(project_id, name=name)
 
-    async def list_project_memory_ids(self, project_id: str) -> list[str]:
-        return await self._db.list_project_memory_ids(project_id)
+    async def list_project_item_ids(self, project_id: str) -> list[str]:
+        return await self._db.list_project_item_ids(project_id)
 
     async def list_sources_released_by_project_deletion(self, project_id: str) -> list[str]:
         return await self._db.list_sources_released_by_project_deletion(project_id)

@@ -73,14 +73,14 @@ class SourceAdminReader(Protocol):
         user_id: str,
     ) -> set[str]: ...
 
-    async def count_source_memories(
+    async def count_source_items(
         self,
         source_id: str,
         *,
         include_private: bool = False,
         owner_user_id: str | None = None,
     ) -> int:
-        """Count search-visible active memories linked to ``source_id``.
+        """Count the search-visible items the storage participants derived from ``source_id``.
 
         This is a source total. Per-user source subscription state is returned
         separately by source-list APIs.

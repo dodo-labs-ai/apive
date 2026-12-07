@@ -196,8 +196,9 @@ class RuntimeHealthReport:
     status: str
     database: RuntimeHealthComponent
     vector_store: RuntimeHealthComponent
-    # Whether the vector index agrees with the rows it indexes, where a runtime
-    # provider's modules check it; the open-source check reports none.
+    # Whether the vector index agrees with the rows it indexes, and the failed
+    # audit events of the last day, where a runtime provider's modules check
+    # them; the open-source check reports neither.
     index_consistency: RuntimeHealthComponent | None = None
     audit_failures: RuntimeHealthComponent | None = None
     genes: dict[str, RuntimeHealthComponent] = field(default_factory=dict)
@@ -650,16 +651,6 @@ def _decision_route(provider: str, decision_model: str) -> str | None:
         return None
 
 
-AUDIT_HEALTH_FAILURE_EVENTS = (
-    "contradiction_detection_failed",
-    "reconciliation_failed",
-    "reconciliation_action_failed",
-    "index_operation_failed",
-    "review_resolution_failed",
-)
-AUDIT_HEALTH_WINDOW_HOURS = 24
-
-
 async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHealthReport:
     """Run the default SQLite/Chroma health checks for the OSS runtime."""
     overall = "healthy"
@@ -695,12 +686,6 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         vector_store = RuntimeHealthComponent(status="error", detail=str(exc))
         overall = "degraded"
 
-    audit_failures: RuntimeHealthComponent | None = None
-    try:
-        audit_failures = await recent_audit_failure_health(db)
-    except Exception as exc:
-        audit_failures = RuntimeHealthComponent(status="warning", detail=str(exc))
-
     failed_items: RuntimeHealthComponent | None = None
     try:
         failed_items = await failed_item_health(db)
@@ -728,7 +713,6 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         status=overall,
         database=database,
         vector_store=vector_store,
-        audit_failures=audit_failures,
         genes=genes,
         failed_items=failed_items,
     )
@@ -755,33 +739,6 @@ async def failed_item_health(store: Any) -> RuntimeHealthComponent:
     return RuntimeHealthComponent(
         status="warning",
         detail=f"{len(failures)} failed item(s) in {payload['sources']} source(s)",
-        payload=payload,
-    )
-
-
-async def recent_audit_failure_health(store: Any) -> RuntimeHealthComponent:
-    """Count the failed lifecycle and index audit events of the last day; any is a warning."""
-
-    since = (datetime.now(timezone.utc) - timedelta(hours=AUDIT_HEALTH_WINDOW_HOURS)).isoformat()
-    counts = await store.count_failed_memory_audit_events(AUDIT_HEALTH_FAILURE_EVENTS, since=since)
-    counts_by_event_type = {count.event_type: count.count for count in counts}
-    payload = {
-        "window_hours": AUDIT_HEALTH_WINDOW_HOURS,
-        "since": since,
-        "counts_by_event_type": counts_by_event_type,
-        "total": sum(counts_by_event_type.values()),
-        "last_seen_at": max((count.last_seen_at for count in counts if count.last_seen_at), default=None),
-    }
-    if not counts:
-        return RuntimeHealthComponent(
-            status="ok",
-            detail=f"No audit failures in the last {AUDIT_HEALTH_WINDOW_HOURS}h",
-            payload=payload,
-        )
-    summary = ", ".join(f"{count.event_type}={count.count}" for count in counts)
-    return RuntimeHealthComponent(
-        status="warning",
-        detail=f"Recent audit failures in the last {AUDIT_HEALTH_WINDOW_HOURS}h: {summary}",
         payload=payload,
     )
 

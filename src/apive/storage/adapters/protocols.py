@@ -896,13 +896,12 @@ class RelationalStore(Protocol):
         """
         ...
 
-    async def list_project_memory_ids(self, project_id: str) -> list[str]:
-        """Return the memory ids attached to a project.
+    async def list_project_item_ids(self, project_id: str) -> list[str]:
+        """Return the ids of the storage participants' items filed under a project.
 
         Pairs with `commit_project_deletion`. The handler reads the
-        affected ids first, has the owning vector service rewrite their
-        embedding metadata to UNSORTED, then commits the relational
-        rebucket. Reserved keys (SHARED, UNSORTED) raise `ValueError`;
+        affected ids first, has the modules move their projections such as
+        vectors to UNSORTED, then commits the relational rebucket. Reserved keys (SHARED, UNSORTED) raise `ValueError`;
         an unknown id raises `LookupError`.
         """
         ...
