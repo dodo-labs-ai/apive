@@ -33,7 +33,14 @@ from fastapi.routing import APIRoute
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from apive.api_target import CAPABILITY_PATH, Edition, capability_document
+from apive.api_target import (
+    CAPABILITY_PATH,
+    LEGACY_CAPABILITY_PATH,
+    UPGRADE_GUIDE_URL,
+    Edition,
+    capability_document,
+    legacy_capability_document,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import models_json_schema
 
@@ -3927,6 +3934,18 @@ def create_admin_app(
             headers={
                 "Cache-Control": "public, max-age=300",
                 "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @health_router.get(LEGACY_CAPABILITY_PATH, include_in_schema=False)
+    async def legacy_capabilities() -> JSONResponse:
+        """Stop a MemForge plugin at discovery with an error that says to upgrade it."""
+        return JSONResponse(
+            legacy_capability_document(Edition.OSS),
+            headers={
+                "Cache-Control": "public, max-age=300",
+                "X-Content-Type-Options": "nosniff",
+                "Link": f'<{UPGRADE_GUIDE_URL}>; rel="help"',
             },
         )
 
