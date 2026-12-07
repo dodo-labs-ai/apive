@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Removed: storage methods no production path called:
+  - `RelationalStore.promote_to_workspace`, which only raised `NotImplementedError`;
+  - `AdminSourceStore.claim_due_scheduled_sources`;
+  - 18 `Database` methods that only tests used.
+
 - Removed: the Memory module's structured-output schemas (extraction,
   candidate admission, claim revision, relation classification, entity
   validation, reranking, Support and change-impact assessment, offline judges)
