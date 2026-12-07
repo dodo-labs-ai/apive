@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from apive.project_binding import (
+from apive.sources.project_binding import (
     binding_names_project,
     binding_without_project,
     released_project_bindings,

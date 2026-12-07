@@ -31,7 +31,7 @@ from apive.conversations.port import (
 from apive.conversations.records import MessageIdentity, record_revision
 from apive.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
 from apive.conversations.units import Member, Span, StoredUnit, UnitKind, UnitRef
-from apive.source_projection import UnitRemovalReason
+from apive.sources.projection import UnitRemovalReason
 from tests import conversation_attempts_fixture as attempts
 
 SOURCE = "src-chat"

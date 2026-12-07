@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import Enum
 
-from apive.source_time import parse_source_time, reported_source_time
+from apive.sources.time import parse_source_time, reported_source_time
 
 
 class MemoryRelationLabel(str, Enum):

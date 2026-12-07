@@ -11,9 +11,9 @@ import pytest
 from apive.genes import GENE_REGISTRY, github_repo_gene
 from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.toolkit.github_api import GitHubRateLimitError
-from apive.github_repo_utils import build_github_repo_doc_id
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id
 from apive.models import ContentItem, require_attested_content
-from apive.source_artifacts import SourceArtifactContractError
+from apive.sources.artifacts import SourceArtifactContractError
 from tests.github_api_fixture import FakeGitHub, git_blob_sha
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 

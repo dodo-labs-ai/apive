@@ -15,7 +15,7 @@ from apive.storage.memory_records.lifecycle_plan import (
     ReconciliationScope,
     StaleGuard,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     DeltaAxis,
     EvidenceCoordinateSpace,
@@ -37,9 +37,9 @@ from apive.source_projection import (
     source_projection_to_payload,
 )
 from apive.models import DocumentRecord, Memory, MemorySource
-from apive.source_activity import SourceActivityConflict, SourceActivityKind
+from apive.sources.activity import SourceActivityConflict, SourceActivityKind
 from apive.storage.database import Database, MIGRATIONS
-from apive.source_representation import representation_profile_for_observation_contract
+from apive.sources.representation import representation_profile_for_observation_contract
 
 
 MARKDOWN_PROFILE = EvidenceRepresentationProfile(

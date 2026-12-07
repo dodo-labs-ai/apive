@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Mapping
 
-from apive.source_projection import AnchorKind, SourceAnchor
+from apive.sources.projection import AnchorKind, SourceAnchor
 
 
 @dataclass(frozen=True, slots=True)

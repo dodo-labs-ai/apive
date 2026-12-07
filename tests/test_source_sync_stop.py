@@ -10,8 +10,8 @@ import apive.runtime as runtime
 from apive.config import AppConfig
 from apive.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
 from apive.models import ContentItem, SyncState
-from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
-from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.sources.activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
+from apive.sources.projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
 from apive.storage.database import Database
 from tests.device_report_fixture import (
     connect_device,

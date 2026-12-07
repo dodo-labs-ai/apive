@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-from apive.github_repo_utils import GitHubTreeEntryResolver
+from apive.genes.toolkit.github_repo import GitHubTreeEntryResolver
 
 
 def _sha(label: str) -> str:

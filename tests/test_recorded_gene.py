@@ -18,7 +18,7 @@ from apive.genes.recorded import (
     recorded_gene_class,
 )
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
 from tests.test_document_absence import (
     JIRA_CONFIG,
     SOURCE_ID,

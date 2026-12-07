@@ -22,7 +22,7 @@ from apive.genes.family import CollectionFamilyKind, gene_family
 from apive.genes.jira_gene import JiraGene, _issue_payload_from_search
 from apive.models import ConfigFieldType
 from apive.server.admin_api import create_admin_app
-from apive.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
+from apive.sources.projection_config import canonical_projection_scope, projection_scope_fingerprint
 from apive.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 from tests.generation_model_fixture import runtime_with_model

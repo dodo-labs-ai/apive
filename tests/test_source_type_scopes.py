@@ -13,13 +13,13 @@ import pytest
 
 from apive.genes import GENE_REGISTRY, list_available_genes
 from apive.local_agent.source_contract import local_agent_sync_operation
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     canonical_projection_scope,
     canonical_provider_namespace,
     projection_scope_fingerprint,
 )
 from apive.source_types import source_type_descriptor
-from apive.sync_progress import source_progress_unit
+from apive.sources.sync_progress import source_progress_unit
 
 _CONFIGS = {
     "confluence": [

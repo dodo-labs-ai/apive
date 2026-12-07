@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.models import ContentItem, NormalizedContent, RawContent
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     DeltaAxis,
     ProjectionCoverage,

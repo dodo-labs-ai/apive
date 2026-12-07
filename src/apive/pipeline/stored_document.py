@@ -49,20 +49,20 @@ from apive.models import (
     SourceUnitInput,
     require_attested_content,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SOURCE_ARTIFACT_OBSERVATION_TYPE,
     StoredSourceArtifact,
     source_artifact_revision_from_metadata,
     stored_source_artifact_from_observation,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     ProjectionEnvelope,
     ProjectionRequest,
     ProjectionRunMode,
     SourceProjection,
     SourceProjectionAdapter,
 )
-from apive.source_representation import current_representation_of
+from apive.sources.representation import current_representation_of
 
 if TYPE_CHECKING:
     from apive.genes.base import Gene

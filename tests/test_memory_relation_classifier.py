@@ -8,8 +8,8 @@ from apive.storage.memory_records.memory_relation import (
     newest_evidence_unit_id,
 )
 from apive.models import Memory, content_hash
-from apive.source_projection import SourceObservationRevision
-from apive.source_representation import (
+from apive.sources.projection import SourceObservationRevision
+from apive.sources.representation import (
     representation_profile_for_observation_contract,
 )
 from tests.llm_fixture import (

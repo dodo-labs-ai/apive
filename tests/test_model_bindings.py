@@ -30,7 +30,7 @@ from apive.llm.bindings import (
 )
 from apive.llm.providers import ModelConfigError, ResolvedInvocation
 from apive.runtime import resolve_models
-from apive.source_secrets import decrypt_secret
+from apive.sources.secrets import decrypt_secret
 from apive.storage.database import Database
 
 SECRET_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="

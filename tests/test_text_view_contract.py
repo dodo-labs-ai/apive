@@ -2,7 +2,7 @@
 import hashlib
 from dataclasses import replace
 import pytest
-from apive.text_view import TextEvidenceView
+from apive.source_structure.text_view import TextEvidenceView
 from apive.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
 from tests.test_confluence_native_evidence import (
     projection,
@@ -60,7 +60,7 @@ def test_sqlite_delivery_preserves_view_and_history_but_rejects_corrupt_origins(
 
 README_BADGES = '<p>\n  <a href="ci.yml"><img alt="CI" src="badge.svg"></a>\n  <img alt="License" src="license.svg">\n</p>'
 def markdown_projection(body, prior=None):
-    from apive.source_representation import MARKDOWN_STRUCTURAL_PROFILE
+    from apive.sources.representation import MARKDOWN_STRUCTURAL_PROFILE
     value = projection(f'<p>{hashlib.sha256(body.encode()).hexdigest()}</p>', prior)
     revision = value.observation_revisions[0]
     return replace(value, observation_revisions=(replace(revision, content=body,

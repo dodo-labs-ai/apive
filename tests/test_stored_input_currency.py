@@ -18,7 +18,7 @@ from apive.models import (
 )
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
-from apive.source_item_failures import FailedItemRetry
+from apive.sources.item_failures import FailedItemRetry
 from apive.storage.database import Database
 from apive.storage.document_store import StoredDocumentArtifact
 from tests.recording_consumer_fixture import RecordingConsumer

@@ -16,8 +16,8 @@ from apive.local_agent.source_contract import (
     LOCAL_AGENT_TRANSITION_PAYLOAD_FIELD,
     local_agent_sync_job_payload,
 )
-from apive.source_projection import ProjectionScopeTransition
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.projection import ProjectionScopeTransition
+from apive.sources.projection_config import canonical_projection_scope
 from apive.storage.database import Database
 from tests.test_source_authority_api import _app
 

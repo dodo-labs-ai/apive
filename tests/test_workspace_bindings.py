@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from apive.workspace_bindings import (
+from apive.client.workspace_bindings import (
     WorkspaceBindingError,
     load_workspace_bindings,
     resolve_workspace_binding,

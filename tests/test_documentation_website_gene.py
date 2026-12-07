@@ -18,7 +18,7 @@ from apive.genes.documentation_website_gene import (
 )
 from apive.genes.toolkit.config import SourceConfigInvalid
 from apive.models import ConfigCondition, ConfigFieldType, ContentItem, ScopeListingKind
-from apive.source_artifacts import SourceArtifactContractError
+from apive.sources.artifacts import SourceArtifactContractError
 from apive.source_types import source_type_descriptor
 from tests.connector_http_fixture import FakeConnectorHttp
 

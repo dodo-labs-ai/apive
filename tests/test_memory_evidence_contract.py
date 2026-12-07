@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     AccessContext,
     AuthorityCase,
@@ -24,7 +24,7 @@ from apive.storage.memory_records.evidence import (
     relation_run_id_for,
     validate_evidence_references,
 )
-from apive.source_projection import AnchorKind, SourceAnchor
+from apive.sources.projection import AnchorKind, SourceAnchor
 
 
 def _unit(**overrides) -> EvidenceUnit:

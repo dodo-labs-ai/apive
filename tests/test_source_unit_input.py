@@ -19,7 +19,7 @@ from apive.pipeline.stored_document import (
     load_stored_source_document,
 )
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from apive.source_activity import SourceActivityKind
+from apive.sources.activity import SourceActivityKind
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
 from apive.storage.source_cleanup import SourceArtifactCleanupService
@@ -476,7 +476,7 @@ async def test_a_busy_source_does_not_hold_up_other_sources_cleanup(workspace):
 @pytest.mark.asyncio
 async def test_the_scheduler_cleans_up_released_objects(workspace, tmp_path):
     from apive.runtime import SyncService
-    from apive.scheduler import ARTIFACT_CLEANUP_JOB_ID, SyncScheduler
+    from apive.server.scheduler import ARTIFACT_CLEANUP_JOB_ID, SyncScheduler
 
     await workspace.add_source(TEAM)
     released = workspace.store.store_raw(

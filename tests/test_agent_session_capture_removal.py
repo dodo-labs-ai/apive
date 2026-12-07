@@ -29,7 +29,7 @@ from apive.models import (
     content_hash,
 )
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.source_projection import AnchorKind, SourceAnchor
+from apive.sources.projection import AnchorKind, SourceAnchor
 from apive.storage.database import Database, latest_schema_version
 from apive.storage.recovery_points import RecoveryPoints
 from tests.legacy_capture_tables import (

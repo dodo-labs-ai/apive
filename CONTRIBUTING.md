@@ -94,7 +94,7 @@ uv run pytest tests/test_hook_adapter.py tests/test_workspace_bindings.py tests/
 
 ### MCP proxy integration copies
 
-Edit only `src/apive/plugin_mcp_proxy.py`. The Codex and Claude Code plugin
+Edit only `src/apive/client/plugin_mcp_proxy.py`. The Codex and Claude Code plugin
 copies are generated delivery artifacts so each marketplace package can start
 standalone with system Python. Refresh both copies after a canonical change:
 

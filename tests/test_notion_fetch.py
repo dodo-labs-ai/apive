@@ -13,7 +13,7 @@ from apive.genes import notion_gene
 from apive.genes.notion_files import notion_file_reference
 from apive.genes.notion_gene import NotionGene, notion_raw_envelope
 from apive.models import ContentItem, RawContent, require_attested_content
-from apive.source_artifacts import RawSourceArtifact
+from apive.sources.artifacts import RawSourceArtifact
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import FILE_HOST, TOKEN, NotionFake, dashed, new_id
 

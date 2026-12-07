@@ -90,14 +90,14 @@ from apive.models import (
     ScopeListing,
     ScopeListingKind,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
     RawSourceArtifact,
     SourceArtifactDownload,
     normalize_source_artifact_media_type,
     parse_source_artifact_content_length,
 )
-from apive.source_time import SOURCE_UPDATED_AT_KEY, utc_minute_floor
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, utc_minute_floor
 
 __all__ = ["NOTION_RAW_VERSION", "NotionGene", "notion_envelope", "notion_raw_envelope", "notion_token"]
 

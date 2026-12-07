@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
@@ -16,8 +16,8 @@ from apive.storage.memory_records.evidence import (
     evidence_unit_revision_lineage_is_valid,
 )
 from apive.models import Memory, content_hash
-from apive.source_projection import AnchorKind, SourceAnchor
-from apive.source_access import source_is_discoverable
+from apive.sources.projection import AnchorKind, SourceAnchor
+from apive.sources.access import source_is_discoverable
 from apive.storage.database import Database
 from tests.unit_support_fixture import (
     record_unit_context,

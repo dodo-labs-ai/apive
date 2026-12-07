@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
 from apive.models import Memory, Visibility, content_hash
-from apive.module_hooks import module_hooks
+from apive.modules.hooks import module_hooks
 from apive.runtime import DefaultRuntimeProvider
 from apive.storage.database import Database
 

@@ -7,7 +7,7 @@ from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from apive.api_target import (
+from apive.client.api_target import (
     CAPABILITY_PATH,
     ApiveTarget,
     TargetConfigurationError,

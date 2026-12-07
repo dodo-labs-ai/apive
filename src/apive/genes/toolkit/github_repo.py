@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 
 from apive.models import slugify
-from apive.source_time import source_time_iso
+from apive.sources.time import source_time_iso
 
 DEFAULT_INCLUDE_EXTENSIONS = "md, markdown, txt, adoc, rst"
 DEFAULT_INCLUDE_EXTENSION_LIST = ["md", "markdown", "txt", "adoc", "rst"]

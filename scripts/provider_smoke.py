@@ -70,7 +70,7 @@ from apive.llm.providers import (
     ResolvedInvocation,
     provider_descriptor,
 )
-from apive.model_settings import check_binding
+from apive.server.model_settings import check_binding
 from apive.release import installed_version
 from apive.runtime import DefaultRuntimeProvider
 from apive.server.model_settings_api import ModelDiscoveryResponse, ModelOption, list_endpoint_models

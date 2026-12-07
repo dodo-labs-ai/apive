@@ -12,7 +12,7 @@ from apive.genes.notion_api import notion_link_id
 from apive.genes.notion_gene import NotionGene
 from apive.genes.toolkit.config import SourceConfigInvalid
 from apive.server.admin_api import _validate_source_config
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.projection_config import canonical_projection_scope
 from apive.source_types import source_type_descriptor
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config, _project_binding
 

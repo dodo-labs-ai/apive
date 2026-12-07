@@ -14,7 +14,7 @@ from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingK
 import apive.pipeline.collection_family as collection_family_module
 from apive.pipeline.stored_document import StoredDocumentUnavailable, StoredDocumentUnavailableReason
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from apive.source_item_failures import FailedItemRetry
+from apive.sources.item_failures import FailedItemRetry
 from apive.storage.database import Database
 from tests.recording_consumer_fixture import RecordingConsumer
 from tests.test_sync_bookkeeping import (

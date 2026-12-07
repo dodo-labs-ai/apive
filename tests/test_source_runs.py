@@ -1,4 +1,4 @@
-"""Where a run of a Source starts (:mod:`apive.source_runs`), and how a new release retries failed Documents.
+"""Where a run of a Source starts (:mod:`apive.sources.runs`), and how a new release retries failed Documents.
 
 A run starts where the Source is collected: a server Source with a server
 run, a device Source with a ``document_acquisition`` job on its execution
@@ -24,9 +24,9 @@ from apive.models import SyncState
 from apive.pipeline.collection_family import collection_family_class
 from apive.release import current_release
 from apive.runtime import SourceSyncBoundaryError, SyncService
-from apive.source_activity import SourceCollectionJobActive, SourceSyncRunActive
-from apive.source_item_failures import SourceItemFailure
-from apive.source_runs import (
+from apive.sources.activity import SourceCollectionJobActive, SourceSyncRunActive
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.runs import (
     RELEASE_RECOVERY_TRIGGER,
     CollectionJobQueued,
     ServerRunQueued,
@@ -461,8 +461,8 @@ async def test_a_reprocess_its_device_acquired_is_admitted_without_a_generation_
 
 
 async def test_a_new_release_leaves_a_source_in_a_scope_transition_to_its_next_sync(db, source_runs) -> None:
-    from apive.source_projection import ProjectionScopeTransition
-    from apive.source_projection_config import canonical_projection_scope
+    from apive.sources.projection import ProjectionScopeTransition
+    from apive.sources.projection_config import canonical_projection_scope
 
     source = await _device_wiki(db)
     await _synced(db, source["id"])

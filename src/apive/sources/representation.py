@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Mapping
 
-from apive.source_artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
+from apive.sources.artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
 from apive.source_adapters.contracts import (
     BINARY_ARTIFACT_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
@@ -16,7 +16,7 @@ from apive.source_adapters.contracts import (
     EvidenceRepresentationContract,
     canonical_record_profile,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     EvidenceRepresentationProfile,
     SourceObservationRevision,
     SourceProjection,

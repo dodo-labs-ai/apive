@@ -14,7 +14,7 @@ from apive.pipeline.derivation import (
     UnitOutcome,
     UnitSummary,
 )
-from apive.source_projection import SourceProjection
+from apive.sources.projection import SourceProjection
 from apive.storage.database import Database
 
 

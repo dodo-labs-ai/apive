@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from apive.github_repo_utils import (
+from apive.genes.toolkit.github_repo import (
     github_exclude_paths,
     github_include_paths,
     github_path_in_scope,

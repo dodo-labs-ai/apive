@@ -88,14 +88,14 @@ from apive.models import (
     UnlistedScopeMode,
 )
 from apive.pipeline.normalizer_utils import strip_boilerplate
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
     RawSourceArtifact,
     SourceArtifactContractError,
     SourceArtifactDownload,
 )
-from apive.source_time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, parse_source_time
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, parse_source_time
 
 logger = logging.getLogger(__name__)
 

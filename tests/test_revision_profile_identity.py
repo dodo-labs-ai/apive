@@ -8,14 +8,14 @@ and rebinds its Support exactly, with no model call.
 from __future__ import annotations
 from dataclasses import replace
 import pytest
-from apive import source_representation
+from apive.sources import representation as source_representation
 from apive.pipeline.source_projection_adapters import _stable_id
 from apive.source_adapters import jira as jira_adapter
 from apive.source_adapters.contracts import (
     canonical_record_profile,
 )
-from apive.source_artifacts import StoredSourceArtifact
-from apive.source_projection import ProjectionIdentityConflict
+from apive.sources.artifacts import StoredSourceArtifact
+from apive.sources.projection import ProjectionIdentityConflict
 from tests.test_displayed_framing import (
     _comment,
     _issue,

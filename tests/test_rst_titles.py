@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.source_structure.evidence_fragments import (
     _markdown_parser,
     build_revision_fragment_index,
@@ -19,7 +19,7 @@ from apive.source_adapters.contracts import (
     MARKDOWN_STRUCTURAL_PROFILE,
     file_evidence_profile,
 )
-from apive.source_representation import (
+from apive.sources.representation import (
     declared_representation_profiles,
     representation_profile_for_observation_contract,
 )

@@ -20,7 +20,7 @@ from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.memory_export import (
+from apive.storage.memory_export import (
     EXPORT_SCHEMA,
     HAND_MADE_DIR,
     MEMORIES_FILE,

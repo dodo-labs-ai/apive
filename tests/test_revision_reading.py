@@ -10,12 +10,12 @@ from apive.source_structure.evidence_fragments import (
     canonical_record_field_ranges,
 )
 from apive.source_structure.revision_reading import build_revision_reading_index
-from apive.source_projection import (
+from apive.sources.projection import (
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,
     SourceObservationRevision,
 )
-from apive.source_representation import (
+from apive.sources.representation import (
     BINARY_ARTIFACT_PROFILE,
     MARKDOWN_STRUCTURAL_PROFILE,
     PLAIN_TEXT_PROFILE,

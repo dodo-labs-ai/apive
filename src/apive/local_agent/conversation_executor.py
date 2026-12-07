@@ -31,7 +31,7 @@ from apive.conversations.manifest import (
 )
 from apive.conversations.port import ConversationProvider, MessageArtifact
 from apive.conversations.records import MESSAGE_OBSERVATION_TYPE, MessageIdentity
-from apive.sync_progress import SyncProgressPhase
+from apive.sources.sync_progress import SyncProgressPhase
 
 logger = logging.getLogger(__name__)
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from apive import plugin_mcp_proxy as proxy
-from apive.plugin_mcp_proxy import _compact_memory_response, _compact_search_result
+from apive.client import plugin_mcp_proxy as proxy
+from apive.client.plugin_mcp_proxy import _compact_memory_response, _compact_search_result
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -288,7 +288,7 @@ def test_dismiss_requires_both_content_hashes(monkeypatch) -> None:
 
 
 def test_packaged_mcp_proxies_match_the_canonical_source() -> None:
-    canonical = (ROOT / "src" / "apive" / "plugin_mcp_proxy.py").read_text()
+    canonical = (ROOT / "src" / "apive" / "client" / "plugin_mcp_proxy.py").read_text()
 
     for client in ("codex", "claude-code"):
         packaged = ROOT / "integrations" / client / "apive-memory" / "scripts" / "apive_mcp.py"

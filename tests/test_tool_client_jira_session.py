@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from apive.api_target import build_target
-from apive.tool_client import ToolClient
+from apive.client.api_target import build_target
+from apive.client.tool_client import ToolClient
 
 
 class _Handler(BaseHTTPRequestHandler):

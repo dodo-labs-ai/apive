@@ -3,12 +3,12 @@ import hashlib
 import json
 from dataclasses import replace
 import pytest
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_adapters.confluence_storage import parse_storage
-from apive.source_projection import ProjectionCoverage
+from apive.sources.projection import ProjectionCoverage
 from tests.test_source_projection_adapters import (
     _inputs,
     _item,

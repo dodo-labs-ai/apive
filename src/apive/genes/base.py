@@ -31,7 +31,7 @@ from apive.models import (
     RawContent,
     SourceUnitInput,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
     SourceArtifactDownload,

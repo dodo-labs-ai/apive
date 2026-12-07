@@ -29,7 +29,7 @@ from apive.auth.browser_session import (
 from apive.genes.jira_gene import JIRA_AUTH_MODE_COOKIE, jira_auth_mode
 from apive.genes.toolkit.config import require_https_base_url, tls_verify
 from apive.local_agent.source_contract import source_runs_on_device
-from apive.source_secrets import decrypt_secret, encrypt_secret
+from apive.sources.secrets import decrypt_secret, encrypt_secret
 from apive.system_proxy import system_proxy_transport
 
 logger = logging.getLogger(__name__)

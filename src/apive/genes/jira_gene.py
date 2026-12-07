@@ -29,7 +29,7 @@ from apive.genes.toolkit.config import bearer_headers, bool_config, require_http
 from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.local_agent.jira_contract import validate_jira_observation_identities
-from apive.source_time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, source_time_iso
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, source_time_iso
 from apive.models import (
     AbsenceAnswer,
     ConfigCondition,
@@ -46,7 +46,7 @@ from apive.models import (
     ScopeListing,
     ScopeListingKind,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
     RawSourceArtifact,

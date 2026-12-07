@@ -9,7 +9,7 @@ import pytest
 
 from apive.models import ContentItem, RawContent
 from apive.pipeline.source_projection_adapters import _stable_id, project_source_item
-from apive.source_projection import ProjectionCoverage, SourceRelationType
+from apive.sources.projection import ProjectionCoverage, SourceRelationType
 from apive.source_types import source_type_descriptor
 from apive.genes.notion_gene import NotionGene
 

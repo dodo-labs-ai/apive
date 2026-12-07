@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stdlib-only MCP proxy used by Apive agent-client plugins.
 
-The canonical source is ``src/apive/plugin_mcp_proxy.py``. Packaged
+The canonical source is ``src/apive/client/plugin_mcp_proxy.py``. Packaged
 integration copies are generated with ``scripts/sync_plugin_mcp_proxy.py`` and
 must not be edited independently.
 """

@@ -50,9 +50,9 @@ from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.server.admin_api import create_admin_app
 from apive.source_adapters import teams as teams_adapter
 from apive.source_adapters.teams import MESSAGE_SCHEMA
-from apive.source_artifact_inputs import retain_artifact_input
-from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.artifact_inputs import retain_artifact_input
+from apive.sources.projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.sources.projection_config import canonical_projection_scope
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
 from tests.conversation_attempts_fixture import poll_read, without

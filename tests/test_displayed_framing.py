@@ -7,8 +7,8 @@ from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_adapters.contracts import canonical_record_profile
-from apive.source_projection import SourceObservationRevision
-from apive.source_representation import representation_contract_for_profile
+from apive.sources.projection import SourceObservationRevision
+from apive.sources.representation import representation_contract_for_profile
 _ITEM = ContentItem(
     item_id="jira-PAYR-123", title="Payroll", source_url="https://jira.example.test/browse/PAYR-123",
     last_modified=datetime(2026, 7, 15, tzinfo=timezone.utc), version="1", extra={"issue_key": "PAYR-123"},

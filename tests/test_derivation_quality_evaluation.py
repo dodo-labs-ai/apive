@@ -134,7 +134,7 @@ def _projection_reading_an_image(payload: bytes):
 
     from apive.models import ContentItem, NormalizedContent, RawContent
     from apive.pipeline.source_projection_adapters import project_source_item
-    from apive.source_artifacts import StoredSourceArtifact
+    from apive.sources.artifacts import StoredSourceArtifact
 
     item = ContentItem(
         item_id="confluence-123", title="Page", source_url="https://example.test/123",

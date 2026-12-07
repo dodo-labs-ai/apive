@@ -21,7 +21,7 @@ from apive.config import AppConfig
 from apive.llm import bindings
 from apive.llm.bindings import resolve_active_binding
 from apive.llm.providers import ModelConfigError, ResolvedInvocation
-from apive.model_settings import CandidateDraft, ModelSettings
+from apive.server.model_settings import CandidateDraft, ModelSettings
 from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker, resolve_models
 from apive.server import model_settings_api
 from apive.server.admin_api import create_admin_app

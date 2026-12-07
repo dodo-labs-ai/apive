@@ -48,13 +48,13 @@ from apive.pipeline.stored_document import (
     rediscover_source_document,
     stored_source_item,
 )
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection import (
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection import (
     ProjectionScopeTransition,
     SourceRemoval,
     UnitRemovalReason,
 )
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     ExcludedScopesUnavailable,
     excluded_projection_scopes,
 )
@@ -126,7 +126,7 @@ ExcludedScopeGeneFactory = Callable[[Mapping[str, object]], AbstractAsyncContext
 
 It takes the excluded canonical scope; the Gene reads the Source's current
 configuration and credential with that scope's fields in place of the current
-ones (see :func:`apive.source_projection_config.excluded_scope_config`).
+ones (see :func:`apive.sources.projection_config.excluded_scope_config`).
 The Gene is closed when its ``async with`` block exits.
 """
 

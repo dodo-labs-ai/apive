@@ -48,10 +48,10 @@ from apive.models import (
     SyncState,
 )
 from apive.pipeline.device_acquisition import document_acquisition_job_payload
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection import ProjectionScopeTransition
-from apive.source_projection_config import canonical_projection_scope, projection_scope_fingerprint
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection import ProjectionScopeTransition
+from apive.sources.projection_config import canonical_projection_scope, projection_scope_fingerprint
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
@@ -660,8 +660,8 @@ def _routed_client(client):
 
     from urllib.parse import urlsplit
 
-    from apive.api_target import build_target
-    from apive.tool_client import ToolClient
+    from apive.client.api_target import build_target
+    from apive.client.tool_client import ToolClient
 
     tool_client = ToolClient(target=build_target(origin=DAEMON_SERVER, edition="oss"), api_token=None)
 
@@ -743,8 +743,8 @@ def _leased_job(device, lease, wiki) -> dict:
 
 def test_an_artifact_upload_the_server_answers_while_briefly_unavailable_is_sent_again():
     import apive.main as main
-    from apive.api_target import build_target
-    from apive.tool_client import ToolClient
+    from apive.client.api_target import build_target
+    from apive.client.tool_client import ToolClient
 
     answers = [BAD_GATEWAY, {"input_sha256": "f" * 64}]
     sent: list[dict] = []
@@ -785,10 +785,10 @@ def test_an_artifact_upload_the_server_answers_while_briefly_unavailable_is_sent
 
 def test_a_daemon_job_above_the_bound_fails_with_the_count_and_is_not_retried(wiki, tmp_path, held_wiki_token):
     import apive.main as main
-    from apive.api_target import build_target
+    from apive.client.api_target import build_target
     from apive.local_agent.runner import LocalAgentRunner
     from apive.local_agent.state import LocalAgentStateStore
-    from apive.tool_client import ToolClient
+    from apive.client.tool_client import ToolClient
 
     count = DEVICE_MANIFEST_MAX_ITEMS + 1
     for page_id in range(count):

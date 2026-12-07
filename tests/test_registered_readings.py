@@ -19,8 +19,8 @@ import pytest
 
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.source_adapters.contracts import canonical_record_profile
-from apive.source_projection import SourceObservationRevision
-from apive.source_representation import _CANONICAL_RECORD_SCHEMAS
+from apive.sources.projection import SourceObservationRevision
+from apive.sources.representation import _CANONICAL_RECORD_SCHEMAS
 
 GOLDENS = Path(__file__).parent / "fixtures" / "registered_readings.json"
 _AUTHOR = {"displayName": "Ana", "key": "ana"}

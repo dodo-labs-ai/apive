@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from apive.genes.base import Gene
     from apive.genes.family import CollectionFamilyKind
     from apive.source_adapters.contracts import CanonicalRecordSchema
-    from apive.source_projection import EvidenceRepresentationProfile
+    from apive.sources.projection import EvidenceRepresentationProfile
 
 
 def load_reference(reference: str) -> Any:

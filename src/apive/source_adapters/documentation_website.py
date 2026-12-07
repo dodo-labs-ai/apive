@@ -6,8 +6,8 @@ from __future__ import annotations
 def project_native(*, source_id, item, native, normalized):
     """One page is one Unit, keyed by its canonical URL, whose content is the page's Markdown."""
     from apive.source_adapters.contracts import _NativeProjection, _ObservationInput, _unit_title
-    from apive.source_projection import ProjectionCoverage
-    from apive.source_time import SOURCE_UPDATED_AT_KEY
+    from apive.sources.projection import ProjectionCoverage
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY
 
     body_time = normalized.source_semantics.get(SOURCE_UPDATED_AT_KEY)
     canonical_url = str(

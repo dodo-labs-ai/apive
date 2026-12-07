@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from apive.source_time import utc_minute_floor
+from apive.sources.time import utc_minute_floor
 
 
 def test_utc_minute_floor_drops_seconds_and_microseconds() -> None:

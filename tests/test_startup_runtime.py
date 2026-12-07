@@ -197,7 +197,7 @@ async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monk
 
 
 def test_admin_app_scheduler_registers_its_maintenance(tmp_path):
-    from apive.scheduler import ARTIFACT_CLEANUP_JOB_ID
+    from apive.server.scheduler import ARTIFACT_CLEANUP_JOB_ID
     from apive.server.admin_api import create_admin_app
 
     config = _config(tmp_path)
@@ -1088,7 +1088,7 @@ async def test_pat_source_noop_update_preserves_sync_cursor(db, tmp_path, monkey
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     cfg = _config(tmp_path)
@@ -1158,7 +1158,7 @@ async def test_pat_replacement_preserves_jira_sync_cursor_when_scope_is_unchange
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-pat-refresh"
@@ -1228,7 +1228,7 @@ async def test_jira_pat_replacement_resets_sync_cursor_when_secret_changes(db, t
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-pat-principal-change"
@@ -1297,7 +1297,7 @@ async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatc
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-auth-mode-change"
@@ -1371,7 +1371,7 @@ async def test_jira_auth_mode_change_resets_sync_cursor(db, tmp_path, monkeypatc
 async def test_source_provider_namespace_update_is_rejected(db, tmp_path, monkeypatch):
     from apive.server import admin_api
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     released: list[tuple[str, str]] = []
@@ -1613,7 +1613,7 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
         RawContent,
         SyncState,
     )
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     class ApiKeyGene(DocumentGene):
         listing_kinds = frozenset()
@@ -1998,7 +1998,7 @@ async def test_a_document_scope_change_opens_a_transition_and_keeps_the_sync_cur
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-rescope"
@@ -2095,7 +2095,7 @@ async def test_source_scope_update_cancels_active_sync(db, tmp_path, monkeypatch
 
     from apive.models import SyncState
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-rescope"
@@ -2177,7 +2177,7 @@ async def test_source_scope_update_cancels_active_sync(db, tmp_path, monkeypatch
 @pytest.mark.asyncio
 async def test_source_scope_update_terminates_durable_pending_run(db, tmp_path, monkeypatch):
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-pending-rescope"
@@ -2234,7 +2234,7 @@ async def test_source_scope_update_terminates_durable_pending_run(db, tmp_path, 
 @pytest.mark.asyncio
 async def test_jira_advanced_jql_update_terminates_pending_run(db, tmp_path, monkeypatch):
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-jira-advanced-pending"
@@ -2290,7 +2290,7 @@ async def test_repeated_source_scope_update_creates_a_new_transition_cycle(
     monkeypatch,
 ):
     from apive.server.admin_api import create_admin_app
-    from apive.source_secrets import prepare_source_config_for_storage
+    from apive.sources.secrets import prepare_source_config_for_storage
 
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
     source_id = "src-confluence-repeated-rescope"
@@ -2365,7 +2365,7 @@ async def test_server_sync_routes_translate_atomic_activity_race_to_409(
     import httpx
 
     from apive.server.admin_api import create_admin_app
-    from apive.source_activity import SourceActivityConflict
+    from apive.sources.activity import SourceActivityConflict
 
     source_id = f"src-atomic-{route}"
     await db.upsert_source(
@@ -2402,7 +2402,7 @@ async def test_local_process_route_translates_atomic_activity_race_to_409(
     monkeypatch,
 ):
     from apive.server.admin_api import create_admin_app
-    from apive.source_activity import SourceActivityConflict
+    from apive.sources.activity import SourceActivityConflict
     from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 
     source_id = "src-local-process-atomic-race"

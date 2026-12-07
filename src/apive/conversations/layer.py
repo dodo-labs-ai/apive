@@ -48,7 +48,7 @@ from apive.conversations.records import MessageIdentity, record_revision
 from apive.conversations.time_scope import MAX_INITIAL_HISTORY_DAYS
 from apive.conversations.units import Member, MemberArtifact, Span
 from apive.conversations.windows import GAP_WINDOW_V1, WindowPolicy
-from apive.source_projection import UnitRemovalReason
+from apive.sources.projection import UnitRemovalReason
 
 
 @dataclass(frozen=True, slots=True)

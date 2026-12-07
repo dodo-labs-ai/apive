@@ -32,7 +32,7 @@ from apive.genes import create_gene, gene_exports_pdf
 from apive.genes.family import CollectionFamilyKind
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.source_projection import SourceProjection
+from apive.sources.projection import SourceProjection
 from apive.source_types import SourceTypeDescriptor, registered_source_types
 
 SNAPSHOTS = Path(__file__).resolve().parent / "fixtures" / "evaluation_snapshots"

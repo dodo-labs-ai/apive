@@ -27,8 +27,8 @@ from apive.runtime import (
     GenerationModelUnavailable,
     SyncService,
 )
-from apive.scheduler import SyncScheduler
-from apive.source_runs import SourceRuns
+from apive.server.scheduler import SyncScheduler
+from apive.sources.runs import SourceRuns
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
 from tests.device_report_fixture import DEVICE_ID, connect_device

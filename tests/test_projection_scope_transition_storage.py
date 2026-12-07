@@ -19,7 +19,7 @@ from apive.storage.memory_records.lifecycle_plan import (
 )
 from apive.models import ContentItem, NormalizedContent, RawContent, SourceUnitInput
 from apive.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
-from apive.source_projection import (
+from apive.sources.projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStale,
     ProjectionScopeTransitionStatus,

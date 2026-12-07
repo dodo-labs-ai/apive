@@ -14,7 +14,7 @@ from apive.conversations.records import MessageIdentity, record_revision
 from apive.conversations.undated import UNDATED_MEMBER_TIMES_KEY
 from apive.conversations.units import Member, UnitKind
 from apive.source_adapters.conversation import project_native
-from apive.source_time import SOURCE_UPDATED_AT_KEY
+from apive.sources.time import SOURCE_UPDATED_AT_KEY
 
 CHAT = "c1"
 RECORD_SCHEMA = "teams-message:2"

@@ -20,10 +20,10 @@ from fastapi.testclient import TestClient
 
 from apive.release import current_release
 from apive.server.admin_api import create_admin_app
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
-from apive.source_projection_config import canonical_projection_scope
-from apive.source_secrets import prepare_source_config_for_storage
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
+from apive.sources.projection_config import canonical_projection_scope
+from apive.sources.secrets import prepare_source_config_for_storage
 from apive.storage.database import Database
 from tests.test_startup_runtime import TEST_SOURCE_KEY, _config
 

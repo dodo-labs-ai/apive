@@ -368,7 +368,7 @@ def test_a_confluence_source_moved_to_the_device_commits_only_the_page_that_chan
 @pytest.mark.parametrize("deployment", [TYPES[0]], ids=["confluence"], indirect=True)
 def test_a_scheduled_run_of_a_device_source_queues_its_acquisition_job(deployment):
     from apive.runtime import SyncService
-    from apive.scheduler import SyncScheduler
+    from apive.server.scheduler import SyncScheduler
 
     source_id = _create_and_sync_on_the_server(deployment)
     _move_to_the_device(deployment, source_id)

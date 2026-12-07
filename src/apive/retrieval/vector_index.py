@@ -3,7 +3,7 @@
 The database records each physical index once, with the fingerprint of the
 Embedding Profile it was built with, and marks one of them as in use. An index
 holds one collection per corpus its edition registers
-(``apive.vector_corpora``): the Source Passage vectors, and the Memory vectors
+(``apive.storage.vector_corpora``): the Source Passage vectors, and the Memory vectors
 where the edition has Memories, which one query embedding serves.
 ``open_vector_index`` is the one way to a collection: it returns the
 collection of the index in use together with its fingerprint, so whoever
@@ -37,7 +37,7 @@ import numpy as np
 from chromadb.errors import NotFoundError
 
 from apive.llm.embedding_profile import EmbeddingProfile
-from apive.vector_corpora import MEMORY_CORPUS, adopted_collection_name, collection_name_for
+from apive.storage.vector_corpora import MEMORY_CORPUS, adopted_collection_name, collection_name_for
 
 if TYPE_CHECKING:
     from apive.storage.database import Database

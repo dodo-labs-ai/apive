@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import pytest
 import pytest_asyncio
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
 from apive.storage.memory_records.lifecycle_plan import (
     CoverageProof,
@@ -18,8 +18,8 @@ from apive.storage.memory_records.lifecycle_plan import (
     StaleGuard,
 )
 from apive.models import DocumentRecord, Memory, content_hash
-from apive.source_activity import SourceActivityConflict, SourceActivityKind
-from apive.source_projection import AnchorKind, SourceAnchor
+from apive.sources.activity import SourceActivityConflict, SourceActivityKind
+from apive.sources.projection import AnchorKind, SourceAnchor
 from apive.storage.database import Database
 from tests.test_source_projection_store import (
     _projection,

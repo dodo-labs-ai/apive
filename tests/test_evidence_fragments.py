@@ -2,7 +2,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 import pytest
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.source_structure.evidence_fragments import (
     EvidenceCandidateRange,
     EvidenceFragmentKind,
@@ -13,7 +13,7 @@ from apive.source_structure.evidence_fragments import (
     revision_changed_structural_ranges,
     verify_text_evidence_view,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,

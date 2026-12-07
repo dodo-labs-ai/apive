@@ -65,8 +65,8 @@ def project_native(*, source_id, item, native, normalized):
         _unit_title,
         _UnitEndpoint,
     )
-    from apive.source_projection import ProjectionCoverage, SourceRelationType
-    from apive.source_time import SOURCE_UPDATED_AT_KEY
+    from apive.sources.projection import ProjectionCoverage, SourceRelationType
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY
 
     envelope = notion_envelope(native, item.item_id)
     body_time = normalized.source_semantics.get(SOURCE_UPDATED_AT_KEY)

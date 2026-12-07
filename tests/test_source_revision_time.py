@@ -26,7 +26,7 @@ from apive.genes.local_markdown_gene import LocalMarkdownGene, _uncommitted_path
 from apive.local_agent.teams_contract import MILLISECONDS_PER_SECOND
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.source_artifacts import StoredSourceArtifact
+from apive.sources.artifacts import StoredSourceArtifact
 from apive.storage.database import Database
 # The time Apive fetched or received the content; never a source time.
 SYNC_TIME = datetime(2026, 9, 26, 8, 0, tzinfo=timezone.utc)

@@ -33,7 +33,7 @@ from fastapi.routing import APIRoute
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from apive.api_target import (
+from apive.client.api_target import (
     CAPABILITY_PATH,
     LEGACY_CAPABILITY_PATH,
     UPGRADE_GUIDE_URL,
@@ -74,7 +74,7 @@ from apive.conversations.manifest import LOCAL_AGENT_UPGRADE_REQUIRED, ManifestF
 from apive.conversations.reader import SourceProjectionUnitReader
 from apive.conversations.records import MessageIdentity, canonical_record_json
 from apive.conversations.report import plan_report
-from apive.source_artifact_inputs import retain_artifact_input
+from apive.sources.artifact_inputs import retain_artifact_input
 from apive.genes import (
     GENE_REGISTRY,
     DocumentGene,
@@ -98,14 +98,14 @@ from apive.genes.toolkit.config import (
     validate_tls_ca_bundle,
 )
 from apive.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET, GitHubTreeBudgetExceeded
-from apive.github_repo_utils import github_extension_allowed, github_include_extensions
+from apive.genes.toolkit.github_repo import github_extension_allowed, github_include_extensions
 from apive.storage.memory_records.memory_relation import (
     MemoryRelationLabel,
 )
 from apive.storage.memory_records.lifecycle import normalize_memory_status
-from apive.model_settings import ModelSettings
+from apive.server.model_settings import ModelSettings
 from apive.llm.embedding import EmbeddingIndexMismatch
-from apive.vector_index_errors import (
+from apive.storage.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_IN_PROGRESS_MESSAGE,
     NoVectorIndex,
@@ -126,18 +126,18 @@ from apive.models import (
     UNSORTED_PROJECT_KEY,
     comparison_string,
 )
-from apive.sync_progress import (
+from apive.sources.sync_progress import (
     SyncProgressPhase,
     SyncProgressUnit,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     SOURCE_ARTIFACT_SPOOL_MEMORY_BYTES,
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
     normalize_source_artifact_media_type,
     parse_source_artifact_content_length,
 )
-from apive.provenance import (
+from apive.server.provenance import (
     DocumentArtifactStore,
     document_resource_path,
     list_stored_input_artifacts,
@@ -176,25 +176,25 @@ from apive.pipeline.device_acquisition import (
     retain_acquired_input,
     stored_extras,
 )
-from apive.scheduler import SyncScheduler
+from apive.server.scheduler import SyncScheduler
 from apive.server.model_settings_api import (
     ModelHealthResponse,
     build_model_settings_router,
     listed_native_schema,
     model_health_response,
 )
-from apive.source_secrets import (
+from apive.sources.secrets import (
     decrypt_source_config_for_runtime,
     SecretConfigurationError,
     prepare_source_config_for_storage,
     redact_source_config,
     source_secret_fields,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStale,
 )
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     canonical_scope_transition,
     excluded_scope_config,
     projection_scope_transition_id,
@@ -208,13 +208,13 @@ from apive.source_types import (
     source_type_descriptor,
 )
 from apive.source_types.form import check_config, effective_value
-from apive.source_activity import (
+from apive.sources.activity import (
     SourceAcquisitionLeased,
     SourceActivityConflict,
     SourceActivityKind,
     SourceSyncRunActive,
 )
-from apive.source_runs import (
+from apive.sources.runs import (
     EXECUTION_DEVICE_REQUIRED,
     CollectionJobQueued,
     ServerRunQueued,
@@ -227,7 +227,7 @@ from apive.storage.document_store import LocalDocumentStore
 from apive.storage.recovery_points import RecoveryPoints, UpgradeError
 from apive.storage.source_cleanup import SourceArtifactCleanupService
 from apive.server.extensions import AdminRouterDeps, AdminRouterFactory
-from apive.module_hooks import module_hooks
+from apive.modules.hooks import module_hooks
 from apive.server.passage_api import PassageCardDetail, build_passage_router, passage_card_detail
 from apive.server.source_admin_service import (
     ScopeChangeRemoval,
@@ -238,8 +238,8 @@ from apive.server.source_admin_service import (
     normalize_workspace_role,
     scope_change_removes,
 )
-from apive.source_access import source_is_discoverable
-from apive.source_access_transition import (
+from apive.sources.access import source_is_discoverable
+from apive.sources.access_transition import (
     SourceAccessTransitionError,
     SourceAccessTransitionService,
 )
@@ -445,7 +445,7 @@ def resolve_request_workspace_role(request: Request) -> str:
 async def _report_dormant_memories(db: Database) -> None:
     """Say once at start that the database holds Memories this edition no longer reads (OSS ADR 0062)."""
 
-    from apive.memory_export import EXPORT_COMMAND
+    from apive.storage.memory_export import EXPORT_COMMAND
 
     try:
         count = await db.count_memories()
@@ -3061,7 +3061,7 @@ def _source_credentials_changed(
 def _sync_scope_config(source_type: str, config: dict[str, Any]) -> dict[str, Any]:
     """Return only config fields that affect projected membership."""
 
-    from apive.source_projection_config import canonical_projection_scope
+    from apive.sources.projection_config import canonical_projection_scope
 
     return canonical_projection_scope(source_type, config)
 
@@ -3096,7 +3096,7 @@ def _stored_provider_namespace(source_type: str, config: Mapping[str, Any]) -> d
 def _provider_namespace_config(source_type: str, config: dict[str, Any]) -> dict[str, Any]:
     """Return immutable identity-bearing fields for one Configured Source."""
 
-    from apive.source_projection_config import canonical_provider_namespace
+    from apive.sources.projection_config import canonical_provider_namespace
 
     return canonical_provider_namespace(source_type, config)
 
@@ -6640,7 +6640,7 @@ def create_admin_app(
         config: AppConfig = Depends(get_config),
     ):
         """Return compact memory context for Codex/Claude lifecycle hooks."""
-        from apive.agent_hooks import (
+        from apive.server.agent_hooks import (
             AgentHookContextRequest as HookContextRequest,
             build_agent_hook_context,
         )

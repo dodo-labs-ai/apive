@@ -76,7 +76,7 @@ from apive.runtime import (
     generation_token_limits,
     vector_indexes,
 )
-from apive.vector_index_errors import (
+from apive.storage.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
     REINDEX_NOT_REQUIRED_MESSAGE,

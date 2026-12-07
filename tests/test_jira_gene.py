@@ -12,7 +12,7 @@ from apive.genes import atlassian_auth, jira_gene
 from apive.genes.jira_gene import JiraGene, JiraQueryRejected
 from apive.genes.toolkit.http import ConnectorHttpClient
 from apive.models import AbsenceAnswer, ConfigCondition, ContentItem
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactContractError
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactContractError
 from tests.connector_http_fixture import AnsweringClient, FakeConnectorHttp
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 
@@ -596,7 +596,7 @@ async def test_every_issue_read_projects_the_whole_embedded_changelog_without_ex
     read_issue,
     expected_calls,
 ):
-    from apive.source_projection import ProjectionCoverage
+    from apive.sources.projection import ProjectionCoverage
 
     gene = JiraGene(
         config={"base_url": "https://jira.example.test", "projects": ["PAY"], "include_comments": True},
@@ -620,7 +620,7 @@ async def test_every_issue_read_projects_the_whole_embedded_changelog_without_ex
 
 @pytest.mark.asyncio
 async def test_limited_changelog_keeps_returned_histories_and_projects_partial_coverage():
-    from apive.source_projection import ProjectionCoverage
+    from apive.sources.projection import ProjectionCoverage
 
     class LimitedChangelogClient(RecordingAsyncClient):
         async def answer(self, method: str, url: str, **kwargs):

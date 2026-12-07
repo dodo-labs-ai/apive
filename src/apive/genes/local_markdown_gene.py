@@ -53,7 +53,7 @@ from apive.models import (
     content_hash,
     slugify,
 )
-from apive.source_time import SOURCE_UPDATED_AT_KEY, source_time_iso
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, source_time_iso
 
 __all__ = [
     "DEFAULT_EXCLUDE",

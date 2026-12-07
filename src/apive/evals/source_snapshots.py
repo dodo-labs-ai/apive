@@ -79,8 +79,8 @@ from apive.genes.base import SourceConfigurationError
 from apive.genes.recorded import AcquiredInput, AcquisitionRecordMismatch
 from apive.genes.toolkit.pdf import PdfImage, PdfMaterial
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.source_time import parse_source_time
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.time import parse_source_time
 
 if TYPE_CHECKING:
     from apive.source_adapters.contracts import CanonicalRecordSchema

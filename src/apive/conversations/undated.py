@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from apive.conversations.records import record_source_time
-from apive.source_time import parse_source_time
+from apive.sources.time import parse_source_time
 
 UNDATED_MEMBER_TIMES_KEY = "undated_member_times"
 

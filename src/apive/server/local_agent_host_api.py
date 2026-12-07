@@ -42,7 +42,7 @@ from apive.local_agent.source_contract import (
     source_sync_run_id_from_completion,
 )
 from apive.server.principal import resolve_request_principal
-from apive.sync_progress import normalize_sync_progress_snapshot
+from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
 LOCAL_AGENT_HOST_PREFIX = "/api/cloud/local-agent"
 DEVICE_REPORT_REQUIRED = "device_report_required"

@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.models import DocumentRecord, Memory, content_hash
-from apive.source_access import source_is_discoverable
-from apive.source_access_transition import SourceAccessTransitionService
+from apive.sources.access import source_is_discoverable
+from apive.sources.access_transition import SourceAccessTransitionService
 from apive.storage.adapters.context import MemoryScope
 from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database

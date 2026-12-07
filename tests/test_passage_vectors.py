@@ -15,14 +15,14 @@ import pytest
 from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
 from apive.retrieval.passage_vectors import PassageVectorDelivery, passage_vector_metadata
 from apive.retrieval.vector_metadata import embedding_text_hash
-from apive.source_access_transition import SourceAccessTransitionService
+from apive.sources.access_transition import SourceAccessTransitionService
 from apive.retrieval.vector_index import VectorCollection
 from apive.source_structure.source_passages import passage_id
 from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
 from apive.storage.database import Database
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from tests.source_passage_fixture import outbox_statuses, page_projection, table_rows
 from tests.embedding_fixture import embedding_invocation, embedding_response
 

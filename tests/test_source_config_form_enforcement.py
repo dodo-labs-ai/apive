@@ -14,7 +14,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from apive.source_secrets import prepare_source_config_for_storage
+from apive.sources.secrets import prepare_source_config_for_storage
 from tests.documentation_site_fixture import open_every_site
 from tests.test_source_authority_api import _app, _connect_database
 from tests.test_startup_runtime import TEST_SOURCE_KEY

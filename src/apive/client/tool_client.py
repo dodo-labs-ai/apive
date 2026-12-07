@@ -15,10 +15,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from apive.api_target import ApiveTarget, Edition
+from apive.client.api_target import ApiveTarget, Edition
 from apive.config import DEFAULT_SEARCH_TOP_K
 from apive.retrieval.intents import RankedRetrievalIntent
-from apive.sync_progress import normalize_sync_progress_snapshot
+from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
 
 DEFAULT_TIMEOUT_SECONDS = 60.0

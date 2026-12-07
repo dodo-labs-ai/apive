@@ -47,8 +47,8 @@ from apive.runtime import (
     SourceSyncUnsupportedError,
     SyncService,
 )
-from apive.source_activity import SourceActivityConflict, SourceSyncRunActive
-from apive.source_item_failures import REMOVAL_STAGE
+from apive.sources.activity import SourceActivityConflict, SourceSyncRunActive
+from apive.sources.item_failures import REMOVAL_STAGE
 
 if TYPE_CHECKING:
     from apive.local_agent.job_store import LocalAgentJobStore
@@ -169,7 +169,7 @@ class SourceRuns:
         ``requested_by`` is the person who asked, whose sync retries every
         failed Document of the Source; ``None`` is the server's own sync,
         which retries the failed Documents its rule retries
-        (:class:`~apive.source_item_failures.FailedItemRetry`). ``trigger``
+        (:class:`~apive.sources.item_failures.FailedItemRetry`). ``trigger``
         names why the server runs it. ``dry_run`` asks a collection job to
         report what its attempt would change, and ``retry_job_id`` names the
         queued job a person retries now. Where the runtime provider's
@@ -216,7 +216,7 @@ class SourceRuns:
         its device, so its reprocess is a ``document_acquisition`` job that
         acquires just these Documents, and its run is the reprocess. As on
         the server, it is refused while another run or job of the Source is
-        open (:class:`~apive.source_activity.SourceActivityConflict`).
+        open (:class:`~apive.sources.activity.SourceActivityConflict`).
         ``requested_by`` is the person who asked, or ``None`` for the server.
         """
 

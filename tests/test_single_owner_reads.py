@@ -23,8 +23,10 @@ import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
-from apive import plugin_mcp_proxy, tool_client
-from apive.api_target import build_target
+from apive.client import plugin_mcp_proxy
+
+from apive.client import tool_client
+from apive.client.api_target import build_target
 from apive.config import AppConfig, RetrievalConfig
 from apive.main import cli
 from apive.retrieval.hits import PassageHit

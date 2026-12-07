@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.models import ContentItem, DocumentRecord, SourceUnitInput
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     SourceAnchor,
     SourceProjection,
@@ -36,7 +36,7 @@ from apive.storage.memory_records.extraction import (
     MemoryExtractionResult,
     RawMemory,
 )
-from apive.text_view import TextEvidenceView
+from apive.source_structure.text_view import TextEvidenceView
 
 
 SOURCE_DERIVATION_PENDING = "pending"

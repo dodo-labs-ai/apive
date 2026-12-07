@@ -12,7 +12,7 @@ from apive.source_adapters.contracts import (
     canonical_record_profile,
 )
 from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
-from apive.source_time import latest_source_time, reported_source_time
+from apive.sources.time import latest_source_time, reported_source_time
 
 
 CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
@@ -303,7 +303,7 @@ def _provider_name(value: object) -> object:
 
 def project_native(*, source_id, item, native, normalized):
     """Build provider identity, immutable Observations, relations and coverage."""
-    from apive.source_projection import ProjectionCoverage, SourceRelationType
+    from apive.sources.projection import ProjectionCoverage, SourceRelationType
     from apive.source_adapters.contracts import _ObservationInput, _NativeProjection, _unit_title, _canonical_json
     from apive.local_agent.jira_contract import validate_jira_observation_identities
 

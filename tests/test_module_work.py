@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import pytest
 from apive.config import AppConfig
-from apive.module_work import SliceResult, module_workers
+from apive.modules.work import SliceResult, module_workers
 from apive.runtime import SourceSyncWorker
 class Work:
     def __init__(self, name: str, *, ready: bool = True, result: SliceResult | None = None, fails: bool = False):

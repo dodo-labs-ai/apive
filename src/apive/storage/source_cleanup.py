@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from typing import Any, Protocol
 
 from apive.models import SourceArtifactCleanupTask
-from apive.source_activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
+from apive.sources.activity import SourceActivityConflict, SourceActivityKind, SourceActivityLease
 from apive.storage.document_store import ArtifactNotOwnedError, DocumentStore
 
 logger = logging.getLogger(__name__)

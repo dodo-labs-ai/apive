@@ -18,8 +18,8 @@ if __package__:
     from .api_target import ApiveTarget, build_target
     from .capability_discovery import discover_target
 else:  # pragma: no cover - direct file load used by packaged integrations
-    from apive.api_target import ApiveTarget, build_target
-    from apive.capability_discovery import discover_target
+    from apive.client.api_target import ApiveTarget, build_target
+    from apive.client.capability_discovery import discover_target
 
 
 _CONFIG_CACHE: dict[str, str] | None = None

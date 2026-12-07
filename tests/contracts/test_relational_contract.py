@@ -46,7 +46,7 @@ from apive.models import (
     Visibility,
 )
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.source_item_failures import SourceItemFailure
+from apive.sources.item_failures import SourceItemFailure
 from apive.storage.adapters.protocols import (
     EntityResolutionScope,
     EntityUpsert,

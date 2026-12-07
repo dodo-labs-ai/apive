@@ -10,8 +10,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from apive import plugin_mcp_proxy
-
+from apive.client import plugin_mcp_proxy
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages" / "apive-mcp"
 
@@ -74,6 +73,6 @@ def test_server_json_names_the_apive_mcp_release():
     assert re.search(rf"mcp-name: {re.escape(server['name'])}(?=\s|-->|$)", readme)
     assert len(server["description"]) <= 100
 
-    configuration = (ROOT / "src" / "apive" / "plugin_config.py").read_text()
+    configuration = (ROOT / "src" / "apive" / "client" / "plugin_config.py").read_text()
     for variable in package["environmentVariables"]:
         assert f'"{variable["name"]}"' in configuration

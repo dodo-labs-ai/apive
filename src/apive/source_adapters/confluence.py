@@ -9,7 +9,7 @@ from apive.source_adapters.contracts import (
     canonical_record_profile,
 )
 from apive.source_adapters.confluence_storage import STORAGE_FORMAT
-from apive.source_projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
+from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
 
 PAGE_SCHEMA = CanonicalRecordSchema(
@@ -42,8 +42,8 @@ def page_record(title: str, storage: object) -> dict[str, str]:
 
 def project_native(*, source_id, item, native, normalized):
     """Build provider identity, immutable Observations, relations and coverage."""
-    from apive.source_projection import ProjectionCoverage, SourceRelationType
-    from apive.source_time import SOURCE_UPDATED_AT_KEY
+    from apive.sources.projection import ProjectionCoverage, SourceRelationType
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY
     from apive.source_adapters.contracts import _ObservationInput, _NativeProjection, _UnitEndpoint, _unit_title, _canonical_json
 
     body_time = normalized.source_semantics.get(SOURCE_UPDATED_AT_KEY)

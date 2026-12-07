@@ -26,8 +26,8 @@ from apive.conversations.undated import (
 )
 from apive.conversations.units import UnitKind
 from apive.models import ContentItem, NormalizedContent, RawContent, slugify
-from apive.source_artifacts import RawSourceArtifact
-from apive.source_time import SOURCE_UPDATED_AT_KEY, latest_source_time, parse_source_time
+from apive.sources.artifacts import RawSourceArtifact
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, latest_source_time, parse_source_time
 
 PAYLOAD_KIND = "conversation_unit"
 PAYLOAD_VERSION = 1

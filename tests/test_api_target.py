@@ -8,21 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from apive.api_target import (
+from apive.client.api_target import (
     Edition,
     TargetConfigurationError,
     build_target,
     capability_document,
     target_from_capability_document,
 )
-from apive.capability_discovery import discover_target
-from apive.plugin_config import configured_api_token, configured_target
+from apive.client.capability_discovery import discover_target
+from apive.client.plugin_config import configured_api_token, configured_target
 
 
 @pytest.fixture(autouse=True)
 def _clear_configured_target_cache():
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     plugin_config._target_for_configuration.cache_clear()
     yield
     plugin_config._target_for_configuration.cache_clear()
@@ -183,8 +182,7 @@ def test_configured_target_reads_origin_but_ignores_obsolete_workspace_settings(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     repository = tmp_path / "repository"
     (repository / ".apive").mkdir(parents=True)
     (repository / ".apive" / "config.toml").write_text(
@@ -210,8 +208,7 @@ def test_configured_target_preserves_zero_configuration_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     for name in ("APIVE_API_URL", "APIVE_WORKSPACE_ID", "APIVE_EDITION"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("APIVE_CODEX_CONFIG", str(tmp_path / "missing.toml"))
@@ -226,8 +223,7 @@ def test_configured_target_discovers_custom_domain_without_dns_inference(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     monkeypatch.setenv("APIVE_API_URL", "https://memory.example.com")
     monkeypatch.delenv("APIVE_EDITION", raising=False)
     monkeypatch.setenv("APIVE_CODEX_CONFIG", str(tmp_path / "missing.toml"))
@@ -248,8 +244,7 @@ def test_environment_url_does_not_inherit_edition_from_codex_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text(
         """
@@ -283,8 +278,7 @@ def test_configured_target_caches_discovery_for_the_exact_configuration(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     calls: list[str] = []
     monkeypatch.setenv("APIVE_API_URL", "https://memory.example.com")
     monkeypatch.delenv("APIVE_EDITION", raising=False)
@@ -310,8 +304,7 @@ def test_repository_config_does_not_override_credentials(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text(
         '[apive]\nAPIVE_API_URL = "https://configured.example"\nAPIVE_API_TOKEN = "user-token"\n',
@@ -329,8 +322,7 @@ def test_environment_url_never_takes_the_token_of_the_codex_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text(
         '[apive]\nAPIVE_API_URL = "https://configured.example"\nAPIVE_API_TOKEN = "codex-token"\n',
@@ -348,8 +340,7 @@ def test_codex_config_url_never_takes_the_environment_token(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from apive import plugin_config
-
+    from apive.client import plugin_config
     user_config = tmp_path / "codex-config.toml"
     user_config.write_text('[apive]\nAPIVE_API_URL = "https://configured.example"\n', encoding="utf-8")
     monkeypatch.delenv("APIVE_API_URL", raising=False)
@@ -370,7 +361,7 @@ def test_plugin_config_package_import_does_not_hide_api_target_import_error(
         'raise ImportError("internal_api_target_defect")\n',
         encoding="utf-8",
     )
-    source = Path(__file__).parents[1] / "src" / "apive" / "plugin_config.py"
+    source = Path(__file__).parents[1] / "src" / "apive" / "client" / "plugin_config.py"
     (package / "plugin_config.py").write_text(
         source.read_text(encoding="utf-8"),
         encoding="utf-8",

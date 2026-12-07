@@ -9,7 +9,7 @@ from apive.storage.memory_records.lifecycle_plan import (
     LifecycleVectorDeliveryResult,
     LifecycleVectorDeliveryState,
 )
-from apive.source_activity import SourceActivityLease
+from apive.sources.activity import SourceActivityLease
 from apive.storage.database import Database
 
 

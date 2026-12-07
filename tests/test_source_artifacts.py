@@ -7,8 +7,8 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from apive import source_artifacts
-from apive.source_artifacts import (
+from apive.sources import artifacts as source_artifacts
+from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
     SourceArtifactDownload,

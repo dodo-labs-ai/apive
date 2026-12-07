@@ -25,8 +25,8 @@ import apive.server.admin_api as admin_api
 from apive.config import AppConfig
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from apive.models import SyncState
-from apive.source_activity import SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE
-from apive.source_item_failures import SourceItemFailure
+from apive.sources.activity import SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE
+from apive.sources.item_failures import SourceItemFailure
 from apive.source_types import source_type_descriptor
 from apive.storage.database import Database
 from tests.device_report_fixture import DEVICE_ID, connect_device, device_report

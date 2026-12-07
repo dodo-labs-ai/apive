@@ -40,8 +40,7 @@ def _isolate_apive_plugin_config(monkeypatch, tmp_path):
     monkeypatch.setenv("APIVE_WORKSPACE_BINDINGS_FILE", str(tmp_path / "missing-workspace-bindings.json"))
     monkeypatch.setenv("APIVE_CODEX_CONFIG", str(tmp_path / "missing-codex-config.toml"))
     try:
-        from apive import plugin_config
-
+        from apive.client import plugin_config
         monkeypatch.setattr(plugin_config, "_CONFIG_CACHE", None)
         plugin_config._target_for_configuration.cache_clear()
     except Exception:
@@ -57,8 +56,8 @@ if __package__:
     from .api_target import ApiveTarget, build_target
     from .capability_discovery import discover_target
 else:
-    from apive.api_target import ApiveTarget, build_target
-    from apive.capability_discovery import discover_target
+    from apive.client.api_target import ApiveTarget, build_target
+    from apive.client.capability_discovery import discover_target
 """
         ).body[0],
         ast.parse(
@@ -80,10 +79,10 @@ else:
             and child.module
             in {
                 "api_target",
-                "apive.api_target",
+                "apive.client.api_target",
                 "apive_api_target",
                 "capability_discovery",
-                "apive.capability_discovery",
+                "apive.client.capability_discovery",
                 "apive_capability_discovery",
             }
             for child in ast.walk(node)
@@ -119,8 +118,7 @@ def _forbid_network(monkeypatch) -> None:
 
 
 def test_session_start_emits_usage_guidance_without_network_or_local_state(monkeypatch, tmp_path, capsys):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     monkeypatch.setenv("HOME", str(tmp_path))
     _forbid_network(monkeypatch)
     monkeypatch.setattr(
@@ -163,8 +161,7 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
 
 
 def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": "SessionStart"}))
 
     hook_adapter.main(["context"])
@@ -189,8 +186,7 @@ def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys
     ],
 )
 def test_unknown_hook_mode_lets_the_client_continue(monkeypatch, capsys, argv):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     _forbid_network(monkeypatch)
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": "Stop"}))
 
@@ -201,8 +197,7 @@ def test_unknown_hook_mode_lets_the_client_continue(monkeypatch, capsys, argv):
 
 
 def test_unknown_hook_mode_reads_the_whole_hook_input(monkeypatch, capsys):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     stdin = io.StringIO(json.dumps({"hook_event_name": "Stop", "transcript_path": "/tmp/t.jsonl"}))
     monkeypatch.setattr(hook_adapter.sys, "stdin", stdin)
 
@@ -244,8 +239,7 @@ def test_plugin_wrapper_accepts_a_large_payload_for_an_old_hook_mode(client, mod
 
 @pytest.mark.parametrize("event_name", ["Stop", "PreCompact", "SubagentStop", "UserPromptSubmit"])
 def test_context_mode_adds_nothing_outside_session_start(monkeypatch, capsys, event_name):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     _forbid_network(monkeypatch)
     monkeypatch.setattr(hook_adapter.sys, "stdin", _Stdin({"hook_event_name": event_name}))
 
@@ -255,8 +249,7 @@ def test_context_mode_adds_nothing_outside_session_start(monkeypatch, capsys, ev
 
 @pytest.mark.parametrize("raw_input", ["not json", "[1, 2]", ""])
 def test_unreadable_hook_input_lets_the_client_continue(monkeypatch, capsys, raw_input):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     monkeypatch.setattr(hook_adapter.sys, "stdin", io.StringIO(raw_input))
 
     assert hook_adapter.main(["context"]) == 0
@@ -264,8 +257,7 @@ def test_unreadable_hook_input_lets_the_client_continue(monkeypatch, capsys, raw
 
 
 def test_session_start_ignores_malformed_apive_configuration(monkeypatch, tmp_path, capsys):
-    from apive import hook_adapter
-
+    from apive.client import hook_adapter
     malformed = tmp_path / "codex-config.toml"
     malformed.write_text("[apive\nAPIVE_API_URL = ", encoding="utf-8")
     monkeypatch.setenv("APIVE_CODEX_CONFIG", str(malformed))
@@ -364,8 +356,7 @@ def test_plugin_manifests_describe_guidance_and_mcp_tools_without_capture():
 
 
 def test_mcp_data_tools_accept_repository_context_but_workspace_directory_does_not():
-    from apive import plugin_mcp_proxy
-
+    from apive.client import plugin_mcp_proxy
     assert plugin_mcp_proxy.TOOLS
     for tool in plugin_mcp_proxy.TOOLS:
         if tool["name"] == "list_workspaces":
@@ -384,8 +375,8 @@ def test_packaged_plugin_version_is_consistent():
     # package spells the same version as PEP 440.
     version = "0.4.0-beta.2"
     package = tomllib.loads((root / "pyproject.toml").read_text())
-    canonical_mcp = (root / "src" / "apive" / "plugin_mcp_proxy.py").read_text()
-    canonical_hook = (root / "src" / "apive" / "hook_adapter.py").read_text()
+    canonical_mcp = (root / "src" / "apive" / "client" / "plugin_mcp_proxy.py").read_text()
+    canonical_hook = (root / "src" / "apive" / "client" / "hook_adapter.py").read_text()
 
     assert Version(package["project"]["version"]) == Version(version)
     assert f'SERVER_VERSION = "{version}"' in canonical_mcp
@@ -507,7 +498,7 @@ def test_plugin_wrapper_runs_from_copied_package_without_pythonpath(tmp_path):
 
 def test_plugin_adapters_match_canonical_adapter():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "apive" / "hook_adapter.py").read_text()
+    canonical = (root / "src" / "apive" / "client" / "hook_adapter.py").read_text()
 
     for adapter in (
         root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_hook_adapter.py",
@@ -518,7 +509,7 @@ def test_plugin_adapters_match_canonical_adapter():
 
 def test_packaged_repo_identity_matches_canonical_helper():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "apive" / "repo_identity.py").read_text()
+    canonical = (root / "src" / "apive" / "client" / "repo_identity.py").read_text()
 
     for helper in (
         root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repo_identity.py",
@@ -529,7 +520,7 @@ def test_packaged_repo_identity_matches_canonical_helper():
 
 def test_packaged_repository_context_matches_canonical_module():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "apive" / "repository_context.py").read_text()
+    canonical = (root / "src" / "apive" / "client" / "repository_context.py").read_text()
 
     for helper in (
         root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_repository_context.py",
@@ -540,7 +531,7 @@ def test_packaged_repository_context_matches_canonical_module():
 
 def test_packaged_plugin_config_matches_canonical_target_and_helpers():
     root = Path(__file__).resolve().parents[1]
-    canonical = (root / "src" / "apive" / "plugin_config.py").read_text()
+    canonical = (root / "src" / "apive" / "client" / "plugin_config.py").read_text()
 
     for helper in (
         root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_plugin_config.py",
@@ -550,8 +541,7 @@ def test_packaged_plugin_config_matches_canonical_target_and_helpers():
 
 
 def test_mcp_resource_url_targets_cloud_api(monkeypatch):
-    from apive import plugin_mcp_proxy
-
+    from apive.client import plugin_mcp_proxy
     monkeypatch.setenv("APIVE_API_URL", "https://cloud.example.com")
     monkeypatch.setenv("APIVE_EDITION", "cloud")
     monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
@@ -560,8 +550,8 @@ def test_mcp_resource_url_targets_cloud_api(monkeypatch):
 
 
 def test_mcp_roots_keep_the_user_target_despite_repository_workspace_override(monkeypatch, tmp_path):
-    from apive import plugin_config, plugin_mcp_proxy
-
+    from apive.client import plugin_config
+    from apive.client import plugin_mcp_proxy
     monkeypatch.delenv("APIVE_API_URL")
 
     repository = tmp_path / "repository"
@@ -1247,7 +1237,7 @@ if __package__:
     from .api_target import ApiveTarget, build_target
     unrelated_statement = True
 else:
-    from apive.api_target import ApiveTarget, build_target
+    from apive.client.api_target import ApiveTarget, build_target
 """
 
     with pytest.raises(AssertionError, match="target import compatibility block must be exact"):
@@ -1256,7 +1246,7 @@ else:
 
 def test_plugin_mcp_launchers_match_each_other():
     root = Path(__file__).resolve().parents[1]
-    canonical = root / "src" / "apive" / "plugin_mcp_proxy.py"
+    canonical = root / "src" / "apive" / "client" / "plugin_mcp_proxy.py"
     codex_launcher = root / "integrations" / "codex" / "apive-memory" / "scripts" / "apive_mcp.py"
     claude_launcher = root / "integrations" / "claude-code" / "apive-memory" / "scripts" / "apive_mcp.py"
 
@@ -3954,7 +3944,7 @@ def test_mcp_proxy_rejects_foreign_and_ambiguous_resource_urls(monkeypatch):
 
 def _load_plugin_mcp_proxy():
     root = Path(__file__).resolve().parents[1]
-    proxy_path = root / "src" / "apive" / "plugin_mcp_proxy.py"
+    proxy_path = root / "src" / "apive" / "client" / "plugin_mcp_proxy.py"
     spec = importlib.util.spec_from_file_location("apive_mcp_test", proxy_path)
     assert spec is not None
     assert spec.loader is not None
@@ -4031,8 +4021,7 @@ def _listed_tools(proxy) -> dict[str, dict]:
 
 
 def test_mcp_proxy_lists_only_the_passage_tools_for_an_open_source_server(monkeypatch):
-    from apive import plugin_mcp_proxy as proxy
-
+    from apive.client import plugin_mcp_proxy as proxy
     monkeypatch.setenv("APIVE_EDITION", "oss")
 
     tools = _listed_tools(proxy)
@@ -4050,8 +4039,7 @@ def test_mcp_proxy_lists_only_the_passage_tools_for_an_open_source_server(monkey
 
 
 def test_mcp_proxy_lists_every_tool_for_a_cloud_server_and_one_it_cannot_reach(monkeypatch):
-    from apive import plugin_mcp_proxy as proxy
-
+    from apive.client import plugin_mcp_proxy as proxy
     assert list(_listed_tools(proxy)) == [tool["name"] for tool in proxy.TOOLS]
 
     monkeypatch.delenv("APIVE_EDITION")
@@ -4060,8 +4048,7 @@ def test_mcp_proxy_lists_every_tool_for_a_cloud_server_and_one_it_cannot_reach(m
 
 
 def test_mcp_proxy_answers_a_memory_tool_for_an_open_source_server_without_a_request(monkeypatch):
-    from apive import plugin_mcp_proxy as proxy
-
+    from apive.client import plugin_mcp_proxy as proxy
     monkeypatch.setenv("APIVE_EDITION", "oss")
     monkeypatch.setattr(proxy, "_http_json", lambda *args, **kwargs: pytest.fail("no request expected"))
 
@@ -4077,8 +4064,7 @@ def test_mcp_proxy_answers_a_memory_tool_for_an_open_source_server_without_a_req
 
 
 def test_mcp_proxy_refuses_memory_search_arguments_for_an_open_source_server(monkeypatch):
-    from apive import plugin_mcp_proxy as proxy
-
+    from apive.client import plugin_mcp_proxy as proxy
     monkeypatch.setenv("APIVE_EDITION", "oss")
     monkeypatch.setattr(proxy, "_http_json", lambda *args, **kwargs: pytest.fail("no request expected"))
 
@@ -4093,9 +4079,9 @@ def test_mcp_proxy_refuses_memory_search_arguments_for_an_open_source_server(mon
 
 @pytest.mark.parametrize("configuration", ["local default", "discovered"])
 def test_mcp_proxy_learns_an_open_source_edition_without_one_configured(monkeypatch, configuration):
-    from apive import plugin_config
-    from apive import plugin_mcp_proxy as proxy
-    from apive.api_target import Edition, capability_document
+    from apive.client import plugin_config
+    from apive.client import plugin_mcp_proxy as proxy
+    from apive.client.api_target import Edition, capability_document
 
     monkeypatch.delenv("APIVE_EDITION")
     if configuration == "local default":

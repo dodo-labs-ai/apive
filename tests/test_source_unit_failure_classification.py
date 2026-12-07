@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime, timezone
 import httpx
 from apive.llm.structured import failure_retryable
-from apive.source_item_failures import RunItemFailure, SourceItemFailure
+from apive.sources.item_failures import RunItemFailure, SourceItemFailure
 from apive.storage.database import Database
 from tests.test_projected_lifecycle_integration import (
     db as db,

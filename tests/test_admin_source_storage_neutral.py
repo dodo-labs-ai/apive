@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from apive.config import AppConfig
 from apive.evals.agent_evaluation import QualitySignal, bind_quality_signals, evaluate_runtime_events
 from apive.server.admin_api import ONLINE_EVALUATION_ROW_LIMIT, create_admin_app
-from apive.source_item_failures import SourceItemFailure
+from apive.sources.item_failures import SourceItemFailure
 
 FAILED_AT = datetime(2026, 6, 13, 0, 0, 5, tzinfo=timezone.utc)
 

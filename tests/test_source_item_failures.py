@@ -6,8 +6,8 @@ from apive.config import AppConfig, SyncConfig
 from apive.models import ScopeListing, ScopeListingKind
 from apive.release import current_release
 from apive.runtime import SyncService
-from apive.source_item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
-from apive.source_runs import SourceRuns
+from apive.sources.item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
+from apive.sources.runs import SourceRuns
 from tests.test_stored_input_currency import (
     SOURCE_ID,
     SPRINT_HISTORY,

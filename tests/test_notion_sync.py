@@ -11,14 +11,14 @@ from apive import runtime
 from apive.genes import notion_gene
 from apive.genes.notion_gene import NotionGene
 from apive.pipeline.sync import SourceSyncMode
-from apive.source_artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
-from apive.source_projection import (
+from apive.sources.artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
+from apive.sources.projection import (
     ProjectionCoverage,
     ProjectionScopeTransition,
     ProjectionScopeTransitionStatus,
     UnitRemovalReason,
 )
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.projection_config import canonical_projection_scope
 from apive.storage.database import Database
 from tests.connector_http_fixture import FakeConnectorHttp
 from tests.notion_fake import TOKEN, NotionFake

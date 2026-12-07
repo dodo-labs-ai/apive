@@ -21,7 +21,7 @@ import httpx
 from apive.genes import github_repo_gene
 from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.toolkit.github_api import TREE_REQUEST_BUDGET
-from apive.github_repo_utils import build_github_repo_doc_id
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     DocumentConnectorFakes,

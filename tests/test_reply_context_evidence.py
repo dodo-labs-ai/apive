@@ -3,10 +3,10 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 import pytest
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import EvidenceReference
 from apive.source_structure.evidence_fragments import observation_presentation
-from apive.source_projection import AnchorKind, SourceAnchor
+from apive.sources.projection import AnchorKind, SourceAnchor
 from apive.storage.database import Database
 from tests.test_confluence_native_evidence import (
     projection as confluence_projection,

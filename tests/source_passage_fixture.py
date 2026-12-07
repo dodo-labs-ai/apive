@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from apive.source_adapters.contracts import MARKDOWN_STRUCTURAL_PROFILE
-from apive.source_projection import (
+from apive.sources.projection import (
     ProjectionCoverage,
     SourceObservation,
     SourceObservationRevision,

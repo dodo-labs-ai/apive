@@ -61,16 +61,16 @@ from apive.local_agent.executor_change import move_source_executor
 from apive.local_agent.job_store import LocalAgentJobStore
 from apive.genes import gene_class
 from apive.genes.recorded import AcquiredInput, AcquisitionRecordMismatch
-from apive.github_repo_utils import GITHUB_SYMLINK_MODE, build_github_repo_doc_id, parse_github_repo_url
+from apive.genes.toolkit.github_repo import GITHUB_SYMLINK_MODE, build_github_repo_doc_id, parse_github_repo_url
 from apive.local_agent.document_acquisition import acquisition_job_config
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, SourceUnitInput
 from apive.pipeline.device_acquisition import retain_acquired_body
 from apive.pipeline.source_projection_adapters import DEFAULT_SOURCE_PROJECTION_ADAPTER
 from apive.pipeline.stored_document import StoredDocumentUnavailable, committed_source_artifacts
 from apive.pipeline.sync import SourceSyncMode
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload, StoredSourceArtifact
-from apive.source_projection import ProjectionEnvelope, ProjectionRequest, ProjectionRunMode
-from apive.source_projection_config import canonical_projection_scope, source_access_context
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload, StoredSourceArtifact
+from apive.sources.projection import ProjectionEnvelope, ProjectionRequest, ProjectionRunMode
+from apive.sources.projection_config import canonical_projection_scope, source_access_context
 from apive.source_types.descriptor import SOURCE_EXECUTOR_DEVICE
 
 if TYPE_CHECKING:
@@ -223,7 +223,7 @@ def _rebuild_local_markdown(
         fetched_local_file_item,
         local_file_content_item,
     )
-    from apive.source_time import SOURCE_UPDATED_AT_KEY, parse_source_time
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY, parse_source_time
 
     relative_path = str(package.get("relative_path") or "").strip()
     markdown = package.get("markdown")

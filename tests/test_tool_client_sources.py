@@ -15,9 +15,9 @@ from urllib.error import URLError
 
 import pytest
 
-import apive.tool_client as tool_client
-from apive.api_target import build_host_target, build_target
-from apive.tool_client import MEMORY_UNAVAILABLE_CODE, ToolClient
+import apive.client.tool_client as tool_client
+from apive.client.api_target import build_host_target, build_target
+from apive.client.tool_client import MEMORY_UNAVAILABLE_CODE, ToolClient
 from tests.device_report_fixture import device_report
 
 

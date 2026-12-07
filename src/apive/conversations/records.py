@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
-from apive.source_time import parse_source_time
+from apive.sources.time import parse_source_time
 
 MESSAGE_OBSERVATION_TYPE = "message"
 

@@ -105,7 +105,7 @@ def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
 
 
 async def test_hook_context_caps_the_memories_that_passage_items_hold(tmp_path):
-    from apive.agent_hooks import AgentHookContextRequest, build_agent_hook_context
+    from apive.server.agent_hooks import AgentHookContextRequest, build_agent_hook_context
     from apive.models import SearchResult
     from apive.retrieval.hits import MemoryHit, PassageCard, PassageHit
 

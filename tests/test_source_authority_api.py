@@ -938,7 +938,7 @@ def test_teams_scope_transition_is_attached_to_collection_job(tmp_path):
 
 def test_a_collection_job_carries_a_stored_transition_with_its_scopes_canonicalized_again(tmp_path):
     """A transition stored before Jira's ``query_mode`` existed reaches the device with the field's default."""
-    from apive.source_projection import ProjectionScopeTransition
+    from apive.sources.projection import ProjectionScopeTransition
 
     database = _connect_database(tmp_path)
     try:

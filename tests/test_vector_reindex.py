@@ -10,12 +10,12 @@ from apive import runtime
 from apive.config import AppConfig
 from apive.llm.bindings import resolve_active_binding
 from apive.retrieval import vector_indexes
-from apive.model_settings import CandidateDraft, ModelSettings
+from apive.server.model_settings import CandidateDraft, ModelSettings
 from apive.runtime import DefaultRuntimeProvider
 from apive.server.admin_api import create_admin_app
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from apive.storage.adapters.sqlite import SqlitePassageStore
-from apive.source_activity import SourceActivityKind
+from apive.sources.activity import SourceActivityKind
 from apive.storage.database import Database
 from apive.retrieval.vector_index import collection_name_for
 from tests.source_passage_fixture import (

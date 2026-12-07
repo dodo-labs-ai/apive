@@ -22,7 +22,7 @@ from apive.llm.embedding import (
     embed_query_for_index,
 )
 from apive.llm.embedding_profile import EmbeddingIdentity, EmbeddingProfile
-from apive.model_settings import ModelSettings
+from apive.server.model_settings import ModelSettings
 from apive.retrieval.vector_index import (
     create_index_collection,
     delete_index_collection,
@@ -31,9 +31,9 @@ from apive.retrieval.vector_index import (
 )
 from apive.runtime import DefaultRuntimeProvider
 from apive.storage.adapters.sqlite import SqliteVectorStore
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
 from apive.storage.database import Database
-from apive.vector_index_errors import NoVectorIndex
+from apive.storage.vector_index_errors import NoVectorIndex
 from tests.embedding_fixture import (
     embedding_invocation,
     texts_transport,

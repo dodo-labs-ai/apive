@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import json
 
-from apive import plugin_mcp_proxy as proxy
-
-
+from apive.client import plugin_mcp_proxy as proxy
 def test_mcp_exposes_workspace_directory_and_optional_workspace_selector() -> None:
     tools = {tool["name"]: tool for tool in proxy.TOOLS}
 

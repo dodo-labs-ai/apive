@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Collection, Mapping, Protocol, runtime_checkab
 
 if TYPE_CHECKING:
     from apive.models import ContentItem, NormalizedContent, RawContent
-    from apive.source_artifacts import (
+    from apive.sources.artifacts import (
         SourceArtifactRevision,
         StoredSourceArtifact,
     )

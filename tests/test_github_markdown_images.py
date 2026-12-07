@@ -17,11 +17,11 @@ import pytest
 from apive.genes import github_repo_gene
 from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.toolkit.markdown_images import markdown_image_sources
-from apive.github_repo_utils import github_markdown_file_revision, github_markdown_image_path
+from apive.genes.toolkit.github_repo import github_markdown_file_revision, github_markdown_image_path
 from apive.local_agent.acquisition_daemon import acquire_document_source
 from apive.local_agent.document_acquisition import AcquisitionManifest, AcquisitionRequests
 from apive.models import ContentItem
-from apive.source_artifacts import RawSourceArtifact
+from apive.sources.artifacts import RawSourceArtifact
 from tests.github_api_fixture import FakeGitHub, git_blob_sha
 
 REPO_URL = "https://github.example.test/acme/handbook"

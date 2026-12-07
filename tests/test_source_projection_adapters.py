@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from apive.genes.github_repo_gene import github_renamed_from
-from apive.github_repo_utils import build_github_repo_doc_id
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import (
     _canonical_hash,
@@ -16,17 +16,17 @@ from apive.pipeline.source_projection_adapters import (
     project_source_item,
     project_source_unit_tombstone,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     DeltaAxis,
     EvidenceCoordinateSpace,
     ProjectionCoverage,
     SourceRelationType,
 )
-from apive.source_representation import (
+from apive.sources.representation import (
     representation_contract_for_profile,
     representation_profile_for_observation_contract,
 )
-from apive.source_artifacts import StoredSourceArtifact
+from apive.sources.artifacts import StoredSourceArtifact
 from apive.storage.database import Database
 from tests.conversation_fixture import teams_unit_payload
 

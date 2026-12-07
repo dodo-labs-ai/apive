@@ -38,7 +38,7 @@ from apive.genes.toolkit.github_api import (
     github_rate_limit_wait,
 )
 from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
-from apive.github_repo_utils import (
+from apive.genes.toolkit.github_repo import (
     DEFAULT_INCLUDE_EXTENSIONS,
     GITHUB_SYMLINK_MODE,
     build_github_repo_doc_id,
@@ -74,9 +74,9 @@ from apive.models import (
     ScopeListing,
     ScopeListingKind,
 )
-from apive.repo_identity import normalize_repo_identifier
-from apive.source_time import SOURCE_UPDATED_AT_KEY, latest_source_time
-from apive.source_artifacts import (
+from apive.client.repo_identity import normalize_repo_identifier
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, latest_source_time
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
     SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS,

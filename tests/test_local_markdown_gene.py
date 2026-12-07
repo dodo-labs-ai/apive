@@ -45,7 +45,7 @@ def folder(tmp_path) -> Path:
 def uploaded_bodies(monkeypatch) -> list[str]:
     """The relative path of each file whose body the daemon uploaded, in upload order."""
 
-    from apive.tool_client import ToolClient
+    from apive.client.tool_client import ToolClient
 
     uploaded: list[str] = []
     upload = ToolClient.upload_acquired_input

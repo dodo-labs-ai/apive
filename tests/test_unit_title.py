@@ -11,12 +11,12 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 import pytest
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
-from apive.source_projection import render_unit_title
-from apive.source_projection import (
+from apive.sources.projection import render_unit_title
+from apive.sources.projection import (
     AnchorKind,
     ProjectionCoverage,
     SourceAnchor,
@@ -25,7 +25,7 @@ from apive.source_projection import (
     source_projection_from_payload,
     source_projection_to_payload,
 )
-from apive.source_representation import (
+from apive.sources.representation import (
     UNIT_TITLE_OBSERVATION_PROFILE,
     in_current_representation,
     shown_as_reading_context,

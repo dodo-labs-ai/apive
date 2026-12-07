@@ -7,14 +7,14 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Callable, Mapping
 
-from apive.source_projection import (
+from apive.sources.projection import (
     EvidenceCoordinateSpace,
     EvidenceRepresentationProfile,
     ProjectionCoverage,
     SourceRelationType,
     UnitTitle,
 )
-from apive.source_time import reported_source_time
+from apive.sources.time import reported_source_time
 
 
 @dataclass(frozen=True, slots=True)

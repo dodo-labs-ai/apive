@@ -1,4 +1,4 @@
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     canonical_projection_scope,
     canonical_provider_namespace,
     projection_scope_transition_id,
@@ -157,7 +157,7 @@ def test_scope_transition_ids_are_fixed() -> None:
 
 
 def test_a_stored_scope_reads_a_field_its_transition_target_predates_from_the_configuration() -> None:
-    from apive.source_projection_config import canonical_stored_scope
+    from apive.sources.projection_config import canonical_stored_scope
 
     configured = {"include_paths": ["guide"], "ref": "release"}
     before_ref = {"include_paths": ["guide"]}

@@ -45,7 +45,7 @@ from apive.llm.providers import (
     provider_descriptor,
     route_enforces_response_schema,
 )
-from apive.source_secrets import SecretConfigurationError, decrypt_secret, encrypt_secret
+from apive.sources.secrets import SecretConfigurationError, decrypt_secret, encrypt_secret
 
 if TYPE_CHECKING:
     from apive.config import AppConfig, LlmConfig

@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from apive.local_agent.job_store import LocalAgentJobStore
-from apive.source_activity import SourceAcquisitionLeased
+from apive.sources.activity import SourceAcquisitionLeased
 
 
 class _ExecutorChangingDatabase(Protocol):
@@ -43,7 +43,7 @@ async def move_source_executor(
 
     Raises :class:`SourceAcquisitionLeased` while a daemon holds the Source's
     ``document_acquisition`` job, and whatever ``change_source_executor``
-    raises: :class:`apive.source_activity.SourceSyncRunActive` during a run
+    raises: :class:`apive.sources.activity.SourceSyncRunActive` during a run
     and ``LookupError`` for an unknown Source.
     """
 

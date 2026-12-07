@@ -8,14 +8,14 @@ from click.testing import CliRunner
 import pytest
 
 import apive.main as main
-from apive.api_target import build_host_target, build_target
+from apive.client.api_target import build_host_target, build_target
 import apive.local_agent.runner as local_agent_runner
 from apive.local_agent.runner import CloudJobLeaseLost, LocalAgentRunner, _CloudJobLeaseHeartbeat
 from apive.local_agent.setup_results import TeamsBrowseResult
 from apive.local_agent.source_contract import SourceSyncRunReceiptError
 from apive.local_agent.state import LocalAgentStateStore
 from apive.main import cli
-from apive.tool_client import ToolClient
+from apive.client.tool_client import ToolClient
 
 
 def test_local_agent_state_records_result_and_daemon_heartbeat(tmp_path):

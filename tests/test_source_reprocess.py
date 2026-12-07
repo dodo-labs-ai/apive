@@ -27,10 +27,10 @@ from apive.pipeline.stored_document import (
 )
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.runtime import SourceSyncWorker, SyncService
-from apive.source_activity import SourceSyncRunActive
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.source_projection import ProjectionScopeTransition
-from apive.source_projection_config import canonical_projection_scope, source_access_context
+from apive.sources.activity import SourceSyncRunActive
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.projection import ProjectionScopeTransition
+from apive.sources.projection_config import canonical_projection_scope, source_access_context
 from apive.storage.database import Database
 from apive.storage.document_store import StoredDocumentArtifact
 from tests.gene_fixture import FakeGene

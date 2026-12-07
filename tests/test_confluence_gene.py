@@ -11,7 +11,7 @@ from apive.genes import confluence_gene
 from apive.genes.base import SourceConfigurationError
 from apive.genes.confluence_gene import ConfluenceGene, PREVIEW_DISCOVERY_LIMIT_CONFIG_KEY
 from apive.models import AbsenceAnswer, ConfigCondition, ContentItem
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactContractError
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactContractError
 from tests.connector_http_fixture import AnsweringClient, FakeConnectorHttp
 from tests.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
 

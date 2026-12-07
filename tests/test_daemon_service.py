@@ -12,7 +12,7 @@ import apive.main as main
 import apive.local_agent.service as daemon_service_module
 from apive.local_agent import device_identity
 from apive.local_agent.device_identity import DeviceIdentityStore
-from apive.api_target import build_target
+from apive.client.api_target import build_target
 from apive.local_agent.service import (
     KEYRING_SERVICE,
     DaemonCredentialStore,

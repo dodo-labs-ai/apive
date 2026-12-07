@@ -35,7 +35,7 @@ from apive.models import (
     GeneMetadata,
     ScopeListingKind,
 )
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.projection_config import canonical_projection_scope
 from apive.source_types import (
     ConversationProviderReference,
     LocalAgentCollection,

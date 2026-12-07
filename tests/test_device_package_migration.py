@@ -35,7 +35,7 @@ from apive.genes import github_repo_gene, jira_gene, local_markdown_gene
 from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.jira_gene import JiraGene
 from apive.genes.local_markdown_gene import LocalMarkdownGene
-from apive.github_repo_utils import build_github_repo_doc_id, parse_github_repo_url
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id, parse_github_repo_url
 from apive.models import Memory, slugify
 from apive.pipeline.package_migration import (
     AWAITS_PACKAGE_MIGRATION,
@@ -562,7 +562,7 @@ def test_a_moved_local_markdown_source_keeps_its_documents_and_runs_on_its_devic
 
     # The owner's daemon walks the folder; it uploads and the server commits
     # only the file edited after the migration.
-    from apive.tool_client import ToolClient
+    from apive.client.tool_client import ToolClient
 
     uploaded: list[str] = []
     upload = ToolClient.upload_acquired_input
@@ -768,7 +768,7 @@ def test_a_source_left_on_the_package_path_does_not_sync_until_it_moves(jira, mo
     from datetime import timedelta
 
     from apive.runtime import SyncService
-    from apive.scheduler import SyncScheduler
+    from apive.server.scheduler import SyncScheduler
 
     source_id = _on_the_package_path(jira, monkeypatch)
     held = jira.documents(source_id)

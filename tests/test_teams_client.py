@@ -15,7 +15,7 @@ from apive.genes.teams_client import (
     TeamsMessagePageSchemaError,
     TeamsMessagePaginationError,
 )
-from apive.source_artifacts import SourceArtifactContractError
+from apive.sources.artifacts import SourceArtifactContractError
 from apive.auth.teams_browser_session import CHAT_API_AUDIENCE
 from tests.contracts.conversation_fakes.teams import (
     CHAT,

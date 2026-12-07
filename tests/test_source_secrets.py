@@ -5,7 +5,7 @@ import stat
 import pytest
 
 from apive.config import AppConfig
-from apive.source_secrets import (
+from apive.sources.secrets import (
     SecretConfigurationError,
     decrypt_source_config_for_runtime,
     prepare_source_config_for_storage,

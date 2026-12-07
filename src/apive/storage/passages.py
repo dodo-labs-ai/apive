@@ -25,8 +25,8 @@ from dataclasses import dataclass
 
 import aiosqlite
 
-from apive.project_binding import normalize_project_key, resolve_project_key
-from apive.source_projection import SourceObservationRevision, UnitTitle, render_unit_title
+from apive.sources.project_binding import normalize_project_key, resolve_project_key
+from apive.sources.projection import SourceObservationRevision, UnitTitle, render_unit_title
 from apive.source_structure.source_passages import (
     PASSAGE_COMPILER_VERSION,
     CompiledPassage,

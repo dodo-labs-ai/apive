@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from apive.repo_identity import normalize_repo_identifier
+from apive.client.repo_identity import normalize_repo_identifier
 
 
 def test_normalize_repo_identifier_prefers_canonical_remote_slug():

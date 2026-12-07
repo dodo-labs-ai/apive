@@ -59,8 +59,8 @@ from apive.retrieval.vector_index import (
     stored_vector_dimension,
 )
 from apive.storage.adapters.sqlite import SqlitePassageStore, SqliteVectorStore
-from apive.vector_corpora import PASSAGE_CORPUS
-from apive.vector_index_errors import REINDEX_NOT_REQUIRED
+from apive.storage.vector_corpora import PASSAGE_CORPUS
+from apive.storage.vector_index_errors import REINDEX_NOT_REQUIRED
 
 if TYPE_CHECKING:
     from apive.storage.database import Database
@@ -113,7 +113,7 @@ class VectorCorpus(Protocol):
 
     @property
     def name(self) -> str:
-        """The corpus name an index record keys its collection by (``apive.vector_corpora``)."""
+        """The corpus name an index record keys its collection by (``apive.storage.vector_corpora``)."""
         ...
 
     async def count(self) -> int:

@@ -29,7 +29,7 @@ import pytest
 import pytest_asyncio
 from markdown_it import MarkdownIt
 from tests.memory_schema_fixture import CandidateAdmissionDecision, CandidateAdmissionResponse
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
     EvidencePartKind,
@@ -52,12 +52,12 @@ from apive.storage.memory_records.extraction import (
 from apive.pipeline.source_projection_adapters import (
     project_source_item,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     SourceAnchor,
     SourceProjection,
 )
-from apive.source_artifacts import StoredSourceArtifact
+from apive.sources.artifacts import StoredSourceArtifact
 from apive.storage.memory_records.source_derivation import (
     safe_derivation_error,
 )

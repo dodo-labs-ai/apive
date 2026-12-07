@@ -7,11 +7,11 @@ import json
 from collections.abc import Collection
 
 from apive.llm.structured_images import StructuredLlmImage
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_INFERENCE_BYTES_PER_BATCH,
     source_artifact_revision_from_metadata,
 )
-from apive.source_projection import SourceProjection
+from apive.sources.projection import SourceProjection
 from apive.storage.document_store import DocumentStore
 
 

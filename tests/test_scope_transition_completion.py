@@ -25,12 +25,12 @@ from apive import runtime
 from apive.genes.jira_gene import JiraQueryRejected
 from apive.models import ScopeListing, ScopeListingKind
 from apive.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
-from apive.source_projection import (
+from apive.sources.projection import (
     ProjectionScopeTransition,
     ProjectionScopeTransitionStatus,
     UnitRemovalReason,
 )
-from apive.source_projection_config import canonical_projection_scope
+from apive.sources.projection_config import canonical_projection_scope
 from apive.storage.database import Database
 from tests.recording_consumer_fixture import DeferringConsumer
 from tests.test_document_absence import (

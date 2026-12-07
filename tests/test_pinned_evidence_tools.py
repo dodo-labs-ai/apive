@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from apive import plugin_mcp_proxy as proxy
-from apive import tool_client
-from apive.api_target import build_target
+from apive.client import plugin_mcp_proxy as proxy
+from apive.client import tool_client
+from apive.client.api_target import build_target
 
 
 @pytest.fixture(params=["proxy", "client"])

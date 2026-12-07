@@ -30,7 +30,7 @@ from apive.conversations.port import (
     ThreadingModel,
 )
 from apive.conversations.records import MessageIdentity
-from apive.source_time import parse_source_time
+from apive.sources.time import parse_source_time
 
 MANIFEST_VERSION = 1
 

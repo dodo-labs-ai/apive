@@ -8,7 +8,7 @@ import hashlib
 import json
 from typing import Any, Protocol
 
-from apive.source_projection import ProjectionScopeTransition
+from apive.sources.projection import ProjectionScopeTransition
 from apive.source_types import source_type_descriptor
 
 

@@ -28,7 +28,7 @@ from enum import Enum
 from typing import Protocol
 
 from apive.models import ContentItem
-from apive.source_activity import SourceActivityLease
+from apive.sources.activity import SourceActivityLease
 
 # Consecutive runs of one release in which a Document may fail at the same
 # stage with the same error class before only a manual sync or a later release

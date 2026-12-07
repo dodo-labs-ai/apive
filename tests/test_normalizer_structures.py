@@ -1,6 +1,6 @@
 from apive.pipeline.normalizer_utils import html_to_markdown, strip_boilerplate
 from apive.source_structure.evidence_fragments import compile_fragments
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from tests.test_evidence_fragments import _revision, _authority, MARKDOWN_PROFILE
 
 

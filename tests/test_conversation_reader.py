@@ -6,7 +6,7 @@ import pytest
 
 from apive.conversations.reader import SourceProjectionUnitReader, _members
 from apive.conversations.units import UnitKind, UnitRef
-from apive.source_projection import SourceObservationRevision
+from apive.sources.projection import SourceObservationRevision
 
 UNIT = UnitRef(
     unit_id="unit-1",

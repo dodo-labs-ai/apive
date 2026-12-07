@@ -66,12 +66,12 @@ from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, Exclude
 from apive.local_agent.source_contract import LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD, REPROCESS_PAYLOAD_FIELD
 from apive.models import AbsenceAnswer, ContentItem
 from apive.pipeline.sync import MAX_RETRIES
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
     RawSourceArtifact,
     read_source_artifact_bytes,
 )
-from apive.sync_progress import SyncProgressPhase
+from apive.sources.sync_progress import SyncProgressPhase
 
 __all__ = ["AcquisitionSummary", "AcquisitionTransport", "acquire_document_source"]
 

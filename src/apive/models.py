@@ -15,8 +15,8 @@ from enum import Enum
 from typing import Any, Literal
 
 from apive.evals.agent_evaluation import AgentRuntimeBundle
-from apive.source_activity import SourceActivityLease
-from apive.source_artifacts import RawSourceArtifact
+from apive.sources.activity import SourceActivityLease
+from apive.sources.artifacts import RawSourceArtifact
 
 # ---------------------------------------------------------------------------
 # Entity name canonicalization

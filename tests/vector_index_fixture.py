@@ -6,7 +6,7 @@ from typing import Any
 
 from apive.retrieval import vector_index
 from apive.retrieval.vector_index import VectorCollection
-from apive.vector_corpora import MEMORY_CORPUS
+from apive.storage.vector_corpora import MEMORY_CORPUS
 
 
 def use_collection_as_index(monkeypatch, collection: Any, *, fingerprint: str | None = None) -> list[str]:

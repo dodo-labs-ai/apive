@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-import apive.capability_discovery as discovery
-from apive.api_target import (
+import apive.client.capability_discovery as discovery
+from apive.client.api_target import (
     LEGACY_CAPABILITY_PATH,
     UPGRADE_GUIDE_URL,
     Edition,

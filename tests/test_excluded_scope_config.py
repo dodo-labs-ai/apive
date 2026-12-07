@@ -14,7 +14,7 @@ from apive.genes.base import SourceConfigurationError
 from apive.genes.confluence_gene import ConfluenceGene
 from apive.genes.jira_gene import JiraGene, JiraQueryRejected
 from apive.models import SyncState
-from apive.source_projection_config import canonical_projection_scope, excluded_scope_config
+from apive.sources.projection_config import canonical_projection_scope, excluded_scope_config
 from apive.storage.database import Database
 
 

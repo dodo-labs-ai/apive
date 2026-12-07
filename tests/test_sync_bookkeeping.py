@@ -13,7 +13,7 @@ from apscheduler.triggers.date import DateTrigger
 from apive.genes.base import SourceConfigurationError
 from apive.genes.github_repo_gene import github_renamed_from
 from apive.genes.toolkit.pdf import PdfMaterial
-from apive.github_repo_utils import build_github_repo_doc_id
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id
 from apive.models import (
     ContentItem,
     GeneMetadata,
@@ -37,7 +37,7 @@ from apive.pipeline.sync import (
     summarize_failed_documents,
 )
 from apive.runtime import SyncService
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactDownload,
 )
@@ -47,7 +47,7 @@ from apive.storage.memory_records.source_derivation import (
 from apive.config import AgentEvaluationConfig, AppConfig
 from apive.storage.database import Database
 from apive.storage.database import MIGRATIONS
-from apive.scheduler import SOURCE_SCHEDULE_SCAN_JOB_ID, SyncScheduler
+from apive.server.scheduler import SOURCE_SCHEDULE_SCAN_JOB_ID, SyncScheduler
 from tests.memory_store_fixture import (
     OrchestratorMemoryStore,
 )
@@ -1595,7 +1595,7 @@ async def test_scheduler_shutdown_waits_for_running_job() -> None:
 
 
 def test_reconciliation_without_measurable_work_is_indeterminate():
-    from apive.sync_progress import source_sync_progress_from_pipeline
+    from apive.sources.sync_progress import source_sync_progress_from_pipeline
 
     assert source_sync_progress_from_pipeline(
         {"phase": "detecting_deletions", "current": 0, "total": 0},
@@ -1604,7 +1604,7 @@ def test_reconciliation_without_measurable_work_is_indeterminate():
 
 
 def test_derivation_recovery_progress_is_distinct_from_removed_item_reconciliation():
-    from apive.sync_progress import source_sync_progress_from_pipeline
+    from apive.sources.sync_progress import source_sync_progress_from_pipeline
 
     assert source_sync_progress_from_pipeline(
         {
@@ -1633,7 +1633,7 @@ def test_derivation_recovery_progress_is_distinct_from_removed_item_reconciliati
 
 
 def test_recovered_source_sync_progress_preserves_run_level_work():
-    from apive.sync_progress import SourceSyncProgressAccumulator
+    from apive.sources.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator(
         {
@@ -1660,7 +1660,7 @@ def test_recovered_source_sync_progress_preserves_run_level_work():
 
 
 def test_recovered_source_sync_progress_does_not_reuse_a_changed_workset():
-    from apive.sync_progress import SourceSyncProgressAccumulator
+    from apive.sources.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator(
         {
@@ -1680,7 +1680,7 @@ def test_recovered_source_sync_progress_does_not_reuse_a_changed_workset():
 
 
 def test_source_sync_progress_preserves_attempt_counts_between_phases():
-    from apive.sync_progress import SourceSyncProgressAccumulator
+    from apive.sources.sync_progress import SourceSyncProgressAccumulator
 
     progress = SourceSyncProgressAccumulator()
     progress.update(
