@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Removed: the V1 admin UI. The image no longer serves it at `/v1/`, and
+  `/v2/` no longer redirects to `/`, as the 0.2.0b3 notes announced. With it go
+  the deprecated `kind` field of projects (a request that sends it changes
+  nothing), with the `is_shared` parameter of `RelationalStore.create_project`
+  and `update_project`, which an adapter of your own drops too; the `options`
+  field of source configuration fields (read `choices`); and
+  `GET /api/v1/sources/{source_id}/agent-evaluation` (read
+  `GET /api/v1/agent-evaluations/online-overview` with `source_id`).
+
 - Removed: storage methods no production path called:
   - `RelationalStore.promote_to_workspace`, which only raised `NotImplementedError`;
   - `AdminSourceStore.claim_due_scheduled_sources`;

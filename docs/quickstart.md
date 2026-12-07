@@ -32,9 +32,7 @@ docker compose up
 
 Open `http://localhost:5174`. The UI is served by the `admin-ui` container and
 proxies `/api/*` requests to the `api` container. The API is also available
-directly at `http://localhost:8765`. For this release the container also
-serves the previous admin UI at `http://localhost:5174/v1/`, and a link to a
-page under `/v2/` redirects to the same page at `/`.
+directly at `http://localhost:8765`.
 
 Runtime data is stored in the `apive-data` Docker volume. Remove that volume
 only when you intentionally want a clean local instance. To move to a new
@@ -732,16 +730,6 @@ npm ci
 npm run dev
 ```
 
-The previous admin UI (V1) remains in `admin-ui/` for one release, served at
-`/v1/`. To open it from the dev server at `http://localhost:5175/v1/`, also
-start it in a third terminal:
-
-```bash
-cd admin-ui
-npm ci
-npm run dev
-```
-
 Run checks for the packages you changed before opening a pull request:
 
 ```bash
@@ -768,7 +756,6 @@ Project layout:
 ```text
 src/apive/        Python service, CLI, pipeline, genes, plugin MCP proxy
 admin/               React admin console, served at /
-admin-ui/            V1 console, served at /v1/ for one release
 integrations/        Codex and Claude Code plugin packages
 docs/                Quickstart, architecture overview and API notes
 tests/               Python tests

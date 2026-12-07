@@ -11,9 +11,6 @@ __pycache__
 *.db
 *.log
 
-admin-ui/.tmp-test
-admin-ui/dist
-admin-ui/node_modules
 admin/dist
 admin/node_modules
 admin/playwright-report

@@ -83,7 +83,7 @@ const RESPONSES: Record<string, (url: URL) => unknown> = {
     };
     return { data: [pair], total: 1, limit: 50, offset: 0 };
   },
-  "/api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "payroll-v2", kind: "normal" }], can_manage: true }),
+  "/api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "payroll-v2" }], can_manage: true }),
   "/api/v1/sources": () => ({ data: [{ id: "src-handbook", name: "Payroll handbook" }] }),
   "/api/v1/genes": () => [
     { name: "confluence", display_name: "Confluence" },

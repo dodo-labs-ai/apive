@@ -879,9 +879,7 @@ class RelationalStore(Protocol):
         source_updated_at: datetime | None,
     ) -> None: ...
 
-    # Deprecated (admin-ui-v1): `is_shared` only backs the V1 project label and
-    # is dropped from both project methods with the V1 admin UI.
-    async def create_project(self, *, key: str, name: str, is_shared: bool = False) -> Project: ...
+    async def create_project(self, *, key: str, name: str) -> Project: ...
     async def get_project(self, project_id: str) -> Project | None: ...
     async def list_projects(self) -> list[Project]: ...
     async def update_project(
@@ -889,9 +887,8 @@ class RelationalStore(Protocol):
         project_id: str,
         *,
         name: str | None = None,
-        is_shared: bool | None = None,
     ) -> Project | None:
-        """Rename a project or change its kind.
+        """Rename a project.
 
         An unknown id returns `None`; a call with no fields returns the
         project unchanged. Reserved keys (SHARED, UNSORTED) raise

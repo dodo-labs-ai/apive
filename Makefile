@@ -20,22 +20,16 @@ lint: check-plugin-mcp check-admin-api
 test:
 	uv run pytest -q -n 4 --dist worksteal
 
-# Deprecated (admin-ui-v1): each ui-* target also runs the V1 admin UI until
-# it is removed.
 ui-install:
 	cd admin && npm ci
-	cd admin-ui && npm ci
 
 ui-lint:
 	cd admin && npm run lint && npm run check:api
-	cd admin-ui && npm run lint
 
 ui-test:
 	cd admin && npm test
-	cd admin-ui && npm test
 
 ui-build:
 	cd admin && npm run build
-	cd admin-ui && npm run build
 
 check: lint test ui-lint ui-test ui-build

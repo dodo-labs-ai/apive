@@ -1,9 +1,8 @@
 """HTTP coverage for the `/api/projects` CRUD surface.
 
-The wire model exposes `kind: 'normal' | 'shared'` over the storage
-`is_shared` column. Creating, changing, and deleting projects requires
-workspace admin authority. Reserved keys (SHARED, UNSORTED) refuse to be
-created, renamed, re-kinded, or deleted. A real project's delete
+Creating, changing, and deleting projects requires workspace admin
+authority. Reserved keys (SHARED, UNSORTED) refuse to be created,
+renamed, or deleted. A real project's delete
 rebuckets its memories to UNSORTED across both the relational row and
 the vector metadata before removing the row.
 """
@@ -73,12 +72,12 @@ def test_create_list_update_round_trip(tmp_path):
         with TestClient(app) as client:
             create = client.post(
                 "/api/v1/projects",
-                json={"name": "Payroll", "kind": "normal"},
+                json={"name": "Payroll"},
             )
             assert create.status_code == 201, create.text
             created = create.json()
             assert created["key"] == "PAYROLL"
-            assert created["kind"] == "normal"
+            assert "kind" not in created
             assert created["name"] == "Payroll"
 
             listed = client.get("/api/v1/projects").json()["data"]
@@ -87,12 +86,11 @@ def test_create_list_update_round_trip(tmp_path):
 
             patch = client.patch(
                 f"/api/v1/projects/{created['id']}",
-                json={"name": "Pay", "kind": "shared"},
+                json={"name": "Pay"},
             )
             assert patch.status_code == 200, patch.text
             updated = patch.json()
             assert updated["name"] == "Pay"
-            assert updated["kind"] == "shared"
     finally:
         asyncio.run(database.close())
 
@@ -183,15 +181,13 @@ def test_duplicate_key_returns_conflict(tmp_path):
 
 
 @pytest.mark.parametrize("reserved", [SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY])
-def test_reserved_projects_refuse_rename_kind_change_and_delete(tmp_path, reserved):
+def test_reserved_projects_refuse_rename_and_delete(tmp_path, reserved):
     app, database = _make_app(tmp_path)
     try:
         with TestClient(app) as client:
             before = _projects_by_key(client)[reserved]
             attempts = (
                 client.patch(f"/api/v1/projects/{before['id']}", json={"name": "Renamed"}),
-                client.patch(f"/api/v1/projects/{before['id']}", json={"kind": "normal"}),
-                client.patch(f"/api/v1/projects/{before['id']}", json={"kind": "shared"}),
                 client.delete(f"/api/v1/projects/{before['id']}"),
             )
             for resp in attempts:
@@ -237,7 +233,6 @@ def test_non_admin_roles_cannot_change_projects(tmp_path, role):
             )
             assert created.status_code == 201, created.text
             project_id = created.json()["id"]
-            shared_id = _projects_by_key(client)[SHARED_PROJECT_KEY]["id"]
             before = _projects_by_key(client)
 
             attempts = (
@@ -245,11 +240,6 @@ def test_non_admin_roles_cannot_change_projects(tmp_path, role):
                 client.patch(
                     f"/api/v1/projects/{project_id}",
                     json={"name": "Renamed"},
-                    headers=_as_role(role),
-                ),
-                client.patch(
-                    f"/api/v1/projects/{shared_id}",
-                    json={"kind": "normal"},
                     headers=_as_role(role),
                 ),
                 client.delete(f"/api/v1/projects/{project_id}", headers=_as_role(role)),

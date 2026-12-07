@@ -1854,8 +1854,8 @@ class SqliteRelationalStore:
                 logger.exception("Failed to fetch ranking metadata for memory ids")
         return ranked
 
-    async def create_project(self, *, key: str, name: str, is_shared: bool = False) -> Project:
-        return await self._db.create_project(key=key, name=name, is_shared=is_shared)
+    async def create_project(self, *, key: str, name: str) -> Project:
+        return await self._db.create_project(key=key, name=name)
 
     async def get_project(self, project_id: str) -> Project | None:
         return await self._db.get_project(project_id)
@@ -1868,9 +1868,8 @@ class SqliteRelationalStore:
         project_id: str,
         *,
         name: str | None = None,
-        is_shared: bool | None = None,
     ) -> Project | None:
-        return await self._db.update_project(project_id, name=name, is_shared=is_shared)
+        return await self._db.update_project(project_id, name=name)
 
     async def list_project_memory_ids(self, project_id: str) -> list[str]:
         return await self._db.list_project_memory_ids(project_id)

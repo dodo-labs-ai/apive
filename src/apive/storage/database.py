@@ -17748,14 +17748,14 @@ class Database:
     # Projects
     # ------------------------------------------------------------------
 
-    async def create_project(self, *, key: str, name: str, is_shared: bool = False) -> Project:
+    async def create_project(self, *, key: str, name: str) -> Project:
         """Insert a project row, raising ValueError if `key` already exists."""
         proj_id = f"proj-{uuid.uuid4().hex[:12]}"
         try:
             async with self._write_lock:
                 await self.db.execute(
-                    "INSERT INTO projects (id, key, name, is_shared) VALUES (?, ?, ?, ?)",
-                    (proj_id, key, name, 1 if is_shared else 0),
+                    "INSERT INTO projects (id, key, name) VALUES (?, ?, ?)",
+                    (proj_id, key, name),
                 )
                 await self.db.commit()
         except sqlite3.IntegrityError as exc:
@@ -17767,7 +17767,7 @@ class Database:
 
     async def get_project(self, project_id: str) -> Project | None:
         async with self.db.execute(
-            "SELECT id, key, name, is_shared, created_at FROM projects WHERE id = ?",
+            "SELECT id, key, name, created_at FROM projects WHERE id = ?",
             (project_id,),
         ) as cur:
             row = await cur.fetchone()
@@ -17777,20 +17777,18 @@ class Database:
             id=row["id"],
             key=row["key"],
             name=row["name"],
-            is_shared=bool(row["is_shared"]),
             created_at=_parse_dt(row["created_at"]),
         )
 
     async def list_projects(self) -> list[Project]:
         out: list[Project] = []
-        async with self.db.execute("SELECT id, key, name, is_shared, created_at FROM projects ORDER BY key") as cur:
+        async with self.db.execute("SELECT id, key, name, created_at FROM projects ORDER BY key") as cur:
             async for row in cur:
                 out.append(
                     Project(
                         id=row["id"],
                         key=row["key"],
                         name=row["name"],
-                        is_shared=bool(row["is_shared"]),
                         created_at=_parse_dt(row["created_at"]),
                     )
                 )
@@ -17801,13 +17799,11 @@ class Database:
         project_id: str,
         *,
         name: str | None = None,
-        is_shared: bool | None = None,
     ) -> Project | None:
-        """Rename a project or change its kind; `None` for an unknown id.
+        """Rename a project; `None` for an unknown id.
 
         Reserved keys (SHARED, UNSORTED) raise `ValueError` whenever a
-        field is supplied, so the built-in buckets keep their name and
-        kind.
+        name is supplied, so the built-in buckets keep their name.
         """
         target = await self.get_project(project_id)
         if target is None:
@@ -17817,9 +17813,6 @@ class Database:
         if name is not None:
             fields.append("name = ?")
             params.append(name)
-        if is_shared is not None:
-            fields.append("is_shared = ?")
-            params.append(1 if is_shared else 0)
         if not fields:
             return target
         if target.key in RESERVED_PROJECT_KEYS:
