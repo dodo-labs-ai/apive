@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b2 - 2026-12-07
+
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.2.
 
 - Fixed: on an installation upgraded from 0.3 that holds Memories, a sync
   failed to remove a Document that a dormant Memory named, when the item was
