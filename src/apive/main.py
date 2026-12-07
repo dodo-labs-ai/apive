@@ -3875,8 +3875,13 @@ _CORPUS_ITEMS = {MEMORY_CORPUS: "memories", PASSAGE_CORPUS: "passages"}
 @maintenance.command("reindex")
 @click.option("--check", "mode", flag_value="check", default=True, help="Report the index and what a rebuild would do.")
 @click.option("--apply", "mode", flag_value="apply", help="Rebuild the index and switch to it.")
+@click.option(
+    "--drop-earlier-vectors",
+    is_flag=True,
+    help="With --apply, rebuild although the index holds vectors of an earlier release that the rebuild leaves out.",
+)
 @click.pass_context
-def maintenance_reindex(ctx, mode: str):
+def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
     """Rebuild the vector index for the embedding model.
 
     A rebuild embeds every Source Passage into a new index, verifies it and
@@ -3890,6 +3895,11 @@ def maintenance_reindex(ctx, mode: str):
     an embedding model in use that has not passed a check yet before it
     rebuilds for it. --apply exits with status 1 when the rebuild is refused,
     fails or is interrupted; the index in use is then the one it was.
+
+    An index that still holds vectors this server keeps no collection for,
+    such as the Memory vectors of an index 0.3 built, loses them in a rebuild,
+    and the release that wrote them can no longer open the index. --apply
+    refuses that rebuild unless --drop-earlier-vectors is given.
     """
 
     async def _run() -> int:
@@ -3931,6 +3941,16 @@ def maintenance_reindex(ctx, mode: str):
                 }[view.reindex_target],
             )
             console.print(table)
+            drops = view.rebuild_drops if view.reindex_target is not None else ()
+            if drops:
+                console.print(
+                    "[yellow]The index in use still holds "
+                    + " and ".join(f"{_CORPUS_ITEMS.get(corpus, corpus)} vectors" for corpus in drops)
+                    + " written by an earlier release. A rebuild leaves them out, and that release can no "
+                    "longer open the index afterwards"
+                    + (": Apive 0.3.0b1 cannot open an index 0.4 rebuilt" if MEMORY_CORPUS in drops else "")
+                    + ". To keep the way back, stop Apive and copy its data directory first.[/]"
+                )
             if view.status == "ready" and view.reindex_target == "active":
                 console.print(
                     "The index in use was adopted: its vectors were in place before it was recorded, "
@@ -3945,6 +3965,13 @@ def maintenance_reindex(ctx, mode: str):
                         "can be adopted as they are, and are rebuilt on request."
                     )
                 return 0
+
+            if drops and not drop_earlier_vectors:
+                console.print(
+                    "[red]The rebuild did not start: it would drop vectors of an earlier release. "
+                    "Run it again with --drop-earlier-vectors once you have the copy you need.[/]"
+                )
+                return 1
 
             def progress(corpus: str, indexed: int, total: int) -> None:
                 console.print(f"  [dim]{indexed}/{total} {_CORPUS_ITEMS[corpus]} embedded[/]")

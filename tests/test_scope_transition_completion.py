@@ -1,0 +1,815 @@
+"""A document Source's scope transition completes once every Document its new scope lists has committed under it.
+
+Commitment accumulates across the transition's runs as member rows. Each run
+fetches only the listed Documents that are not members yet, and removes
+nothing until the run that completes the transition, which removes what the
+new scope leaves out and sets the cursor to the time the transition opened.
+
+The runs commit through the seam fake that records each commit and removal
+(OSS ADR 0062), or through one that defers a commit until other Units of the
+run settle. Recovering a deferred commit in a later run is the Memory module's,
+and is covered in Cloud.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import datetime, timezone
+
+import pytest
+
+from apive import runtime
+from apive.genes.jira_gene import JiraQueryRejected
+from apive.models import ScopeListing, ScopeListingKind
+from apive.pipeline.collection_family import DEFAULT_INCREMENTAL_SYNC_OVERLAP
+from apive.source_projection import (
+    ProjectionScopeTransition,
+    ProjectionScopeTransitionStatus,
+    UnitRemovalReason,
+)
+from apive.source_projection_config import canonical_projection_scope
+from apive.storage.database import Database
+from tests.recording_consumer_fixture import DeferringConsumer
+from tests.test_document_absence import (
+    JIRA_CONFIG,
+    SOURCE_ID,
+    JiraProject,
+    Workspace,
+    _synced,
+)
+
+OPENED_AT = datetime(2026, 10, 20, 9, 0, tzinfo=timezone.utc)
+TARGET_CONFIG = {"query_mode": "advanced", "jql": "project = PAY"}
+TRANSITION_ID = "scope-transition-drop-ops"
+
+
+@pytest.fixture
+async def workspace(tmp_path):
+    database = Database(str(tmp_path / "transition.db"))
+    await database.connect()
+    await database.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(JIRA_CONFIG),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    try:
+        yield Workspace(database)
+    finally:
+        await database.close()
+
+
+async def _change_scope(workspace, *, opened_at: datetime = OPENED_AT) -> None:
+    """The user changes the Source's scope: the Source holds the new configuration and an open transition."""
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(TARGET_CONFIG),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    await workspace.db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id=TRANSITION_ID,
+            source_id=SOURCE_ID,
+            previous_scope=canonical_projection_scope("jira", JIRA_CONFIG),
+            target_scope=canonical_projection_scope("jira", TARGET_CONFIG),
+            created_at=opened_at.isoformat(),
+        )
+    )
+
+
+async def _transition(workspace) -> ProjectionScopeTransition:
+    transition = await workspace.db.get_projection_scope_transition(TRANSITION_ID)
+    assert transition is not None
+    return transition
+
+
+async def _members(workspace) -> tuple[str, ...]:
+    return await workspace.db.list_projection_scope_transition_member_doc_ids(TRANSITION_ID)
+
+
+async def _cursor(workspace) -> datetime | None:
+    state = await workspace.db.get_sync_state(SOURCE_ID)
+    return state.last_sync_at if state is not None else None
+
+
+async def _removal_reason(workspace, doc_id: str) -> str | None:
+    unit = await workspace.db.find_source_unit_by_document_id(SOURCE_ID, doc_id)
+    assert unit is not None
+    return unit.locator.get("tombstone_reason")
+
+
+@pytest.mark.asyncio
+async def test_a_scope_change_with_one_failed_fetch_stays_open_removes_nothing_and_keeps_the_cursor(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    cursor = await _cursor(workspace)
+    await _change_scope(workspace)
+
+    # The new scope holds two Documents under new ids, as files do under a new Git ref.
+    repository.move_on(existing={2, 3})
+    repository.broken[3] = ("fetch", ValueError("fetch failed"))
+    state = await workspace.sync(repository)
+    transition = await _transition(workspace)
+
+    assert state.last_sync_status == "partial"
+    assert repository.seen_since[-1] is None
+    assert workspace.tombstoned() == []
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-2"}
+    assert transition.status is ProjectionScopeTransitionStatus.FAILED
+    assert transition.error == "1 listed Documents have not committed under the transition"
+    assert transition.listed_count == 2
+    assert await _members(workspace) == ("jira-2",)
+    assert await _cursor(workspace) == cursor
+
+
+@pytest.mark.asyncio
+async def test_members_accumulate_and_the_run_that_completes_fetches_only_non_members(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    repository.move_on(existing={2, 3})
+    repository.broken[3] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(repository)
+
+    repository.broken.clear()
+    repository.move_on(existing={2, 3})
+    state = await workspace.sync(repository)
+    transition = await _transition(workspace)
+
+    assert state.last_sync_status == "success"
+    assert repository.fetched == ["jira-3"]
+    assert sorted(workspace.tombstoned()) == ["jira-0", "jira-1"]
+    assert await workspace.held() == {"jira-2", "jira-3"}
+    for removed in ("jira-0", "jira-1"):
+        assert await _removal_reason(workspace, removed) == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert transition.status is ProjectionScopeTransitionStatus.APPLIED
+    assert await _members(workspace) == ()
+    # The next run discovers every change made while the transition was open.
+    assert await _cursor(workspace) == OPENED_AT
+    repository.move_on(existing={2, 3})
+    await workspace.sync(repository)
+    assert repository.seen_since[-1] == OPENED_AT - DEFAULT_INCREMENTAL_SYNC_OVERLAP
+
+
+@pytest.mark.asyncio
+async def test_an_unchanged_listed_document_becomes_a_member_without_semantic_work(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+
+    repository.move_on(existing={0, 2})
+    repository.broken[2] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(repository)
+
+    assert "jira-0" in repository.fetched
+    assert ("commit", "jira-0") not in workspace.consumer.events
+    assert await _members(workspace) == ("jira-0",)
+
+
+def _deferring(workspace, *, deferred_doc_id: str = "jira-1", blockers: tuple[str, ...] | None = None) -> DeferringConsumer:
+    """From now on the Source's runs commit through a consumer that defers ``deferred_doc_id`` once."""
+    consumer = DeferringConsumer(workspace.db, deferred_doc_id=deferred_doc_id)
+    consumer.blocker_unit_ids = blockers
+    workspace.consumer = consumer
+    return consumer
+
+
+@pytest.mark.asyncio
+async def test_a_deferred_document_is_not_a_member_while_its_commit_waits(workspace):
+    repository = JiraProject(existing={0}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    # jira-0 changed, so it commits; jira-1 then waits on a Unit nothing in
+    # this run commits or removes.
+    _deferring(workspace, blockers=("unit-external",))
+    repository.move_on(existing={0, 1})
+    repository.edited.add(0)
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "partial"
+    assert await _members(workspace) == ("jira-0",)
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.FAILED
+
+
+@pytest.mark.asyncio
+async def test_a_deferred_document_becomes_a_member_when_its_commit_converges(workspace):
+    repository = JiraProject(existing={0}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    # jira-1 waits on jira-0's Unit, which commits in the same run.
+    consumer = _deferring(workspace)
+    repository.move_on(existing={0, 1})
+    repository.edited.add(0)
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "success"
+    assert consumer.retries == 1, "jira-1 committed through deferred convergence"
+    assert consumer.events == [("commit", "jira-0"), ("commit", "jira-1")]
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_listed_document_blocked_only_by_a_unit_completion_removes_commits_in_the_completing_run(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    consumer = _deferring(workspace, deferred_doc_id="jira-2", blockers=(await workspace.unit_id("jira-1"),))
+
+    # The new scope leaves jira-1 out; jira-2's commit waits on jira-1's Unit.
+    repository.move_on(existing={0, 2})
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "success"
+    assert consumer.events == [("tombstone", "jira-1"), ("commit", "jira-2")]
+    assert await workspace.held() == {"jira-0", "jira-2"}
+    assert await _removal_reason(workspace, "jira-1") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+    assert await _cursor(workspace) == OPENED_AT
+
+
+@pytest.mark.asyncio
+async def test_a_blocked_document_that_still_fails_after_the_removals_leaves_the_transition_open(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    cursor = await _cursor(workspace)
+    await _change_scope(workspace)
+    consumer = _deferring(workspace, deferred_doc_id="jira-2", blockers=(await workspace.unit_id("jira-1"),))
+
+    async def failing_retry(deferred, *, eligible_source_unit_ids):
+        raise RuntimeError("the deferred commit failed")
+
+    consumer.retry_deferred = failing_retry
+    repository.move_on(existing={0, 2})
+    state = await workspace.sync(repository)
+    transition = await _transition(workspace)
+
+    # The removal is applied; the transition waits for jira-2.
+    assert state.last_sync_status == "partial"
+    assert consumer.events == [("tombstone", "jira-1")]
+    assert await workspace.held() == {"jira-0"}
+    assert transition.status is ProjectionScopeTransitionStatus.FAILED
+    assert transition.error == "1 listed Documents did not commit once the Units blocking them were removed"
+    assert await _members(workspace) == ("jira-0",)
+    assert await _cursor(workspace) == cursor
+
+
+@pytest.mark.asyncio
+async def test_a_full_sync_during_a_transition_fetches_members_again(workspace):
+    repository = JiraProject(existing={0}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    repository.move_on(existing={0, 1})
+    repository.broken[1] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(repository)
+
+    repository.broken.clear()
+    repository.move_on(existing={0, 1})
+    await workspace.sync(repository, force_full_sync=True)
+
+    assert repository.fetched == ["jira-0", "jira-1"]
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_successful_run_that_cannot_complete_keeps_the_cursor_and_removes_nothing(workspace):
+    project = JiraProject(existing={0, 1})
+    await _synced(workspace, project)
+    cursor = await _cursor(workspace)
+    await _change_scope(workspace)
+
+    project.move_on(existing={0, 1}, in_query={0})
+    project.listing_error = RuntimeError("Jira search total changed during pagination")
+    state = await workspace.sync(project)
+    transition = await _transition(workspace)
+
+    assert state.last_sync_status == "success"
+    assert state.absence_check_skipped_reason == "scope_listing_failed"
+    assert workspace.tombstoned() == []
+    assert transition.status is ProjectionScopeTransitionStatus.FAILED
+    assert transition.error == "the listing of the new scope failed"
+    assert await _cursor(workspace) == cursor
+
+
+@pytest.mark.asyncio
+async def test_a_successful_run_that_cannot_complete_records_the_opening_time_when_no_cursor_is_left(workspace):
+    """A credential change clears the cursor; a successful run still records one."""
+    project = JiraProject(existing={0, 1})
+    await _synced(workspace, project)
+    await _change_scope(workspace)
+    await workspace.db.reset_source_sync_cursor(SOURCE_ID)
+
+    project.move_on(existing={0, 1}, in_query={0})
+    project.listing_error = RuntimeError("Jira search total changed during pagination")
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.FAILED
+    assert await _cursor(workspace) == OPENED_AT
+
+
+class ExcludedScopes:
+    """Lists each scope a transition excluded, by its JQL, as Jira holds it; records every scope it lists."""
+
+    def __init__(self, listings: dict[str, set[int] | Exception]) -> None:
+        self.listings = listings
+        self.listed: list[dict[str, object]] = []
+
+    @asynccontextmanager
+    async def __call__(self, scope):
+        self.listed.append(dict(scope))
+        yield _ExcludedGene(self.listings[str(scope["jql"])])
+
+
+class _ExcludedGene:
+    def __init__(self, listing: set[int] | Exception) -> None:
+        self.listing = listing
+
+    async def list_scope(self):
+        if isinstance(self.listing, Exception):
+            raise self.listing
+        return ScopeListing(kind=ScopeListingKind.QUERY, doc_ids=frozenset(f"jira-{n}" for n in self.listing))
+
+
+OLD_JQL = JIRA_CONFIG["jql"]
+NEW_JQL = TARGET_CONFIG["jql"]
+
+
+async def _issues_that_left_the_query_before_the_change(workspace) -> JiraProject:
+    """jira-0 and jira-1 match the old JQL; jira-2 and jira-3 left it before the user changed it, and still exist."""
+    project = JiraProject(existing={0, 1, 2, 3})
+    await _synced(workspace, project)
+    project.move_on(existing={0, 1, 2, 3}, in_query={0, 1})
+    await workspace.sync(project)
+    assert workspace.tombstoned() == []
+    return project
+
+
+@pytest.mark.asyncio
+async def test_a_jql_change_removes_only_what_the_old_query_lists_and_the_new_one_does_not(workspace):
+    project = await _issues_that_left_the_query_before_the_change(workspace)
+    await _change_scope(workspace)
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}})
+
+    # The new JQL drops jira-1; jira-3 has since been deleted.
+    project.move_on(existing={0, 1, 2}, in_query={0})
+    state = await workspace.sync(project, excluded_scope_gene=excluded)
+
+    assert state.last_sync_status == "success"
+    assert project.seen_since[-1] is None
+    assert excluded.listed == [canonical_projection_scope("jira", JIRA_CONFIG)]
+    assert sorted(workspace.tombstoned()) == ["jira-1", "jira-3"]
+    assert await _removal_reason(workspace, "jira-1") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert await _removal_reason(workspace, "jira-3") == UnitRemovalReason.ABSENT_FROM_SOURCE.value
+    # jira-2 had left the old query before the change and still exists.
+    assert await workspace.held() == {"jira-0", "jira-2"}
+    assert sorted(project.confirmed) == ["jira-2", "jira-3"]
+    assert state.unlisted_present_count == 1
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+async def _superseded(
+    workspace, transition_id: str, target_jql: str, predecessor: str | None, *, source_id: str = SOURCE_ID,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    await workspace.db.db.execute(
+        """INSERT INTO projection_scope_transitions (
+               id, source_id, previous_scope_json, target_scope_json, status,
+               predecessor_transition_id, created_at, updated_at, completed_at
+           ) VALUES (?, ?, ?, ?, 'superseded', ?, ?, ?, ?)""",
+        (
+            transition_id,
+            source_id,
+            json.dumps(canonical_projection_scope("jira", JIRA_CONFIG)),
+            json.dumps({"query_mode": "advanced", "jql": target_jql}),
+            predecessor,
+            now,
+            now,
+            now,
+        ),
+    )
+    await workspace.db.db.commit()
+
+
+@pytest.mark.asyncio
+async def test_excluded_scopes_are_listed_once_each_and_only_by_the_run_that_can_complete(workspace):
+    project = JiraProject(existing={0, 1, 2, 3})
+    await _synced(workspace, project)
+    # The open change supersedes one to "project = OPS", which superseded one
+    # to the new JQL, which superseded another to "project = OPS".
+    await _superseded(workspace, "superseded-0", "project = OPS", None)
+    await _superseded(workspace, "superseded-1", NEW_JQL, "superseded-0")
+    await _superseded(workspace, "superseded-2", "project = OPS", "superseded-1")
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(TARGET_CONFIG),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    await workspace.db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id=TRANSITION_ID,
+            source_id=SOURCE_ID,
+            previous_scope=canonical_projection_scope("jira", JIRA_CONFIG),
+            target_scope=canonical_projection_scope("jira", TARGET_CONFIG),
+            predecessor_transition_id="superseded-2",
+            created_at=OPENED_AT.isoformat(),
+        )
+    )
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}, "project = OPS": {2}})
+
+    project.move_on(existing={0, 1, 2, 3}, in_query={0, 3})
+    project.broken[3] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(project, excluded_scope_gene=excluded)
+    assert excluded.listed == []
+    assert workspace.tombstoned() == []
+
+    project.broken.clear()
+    project.move_on(existing={0, 1, 2, 3}, in_query={0, 3})
+    await workspace.sync(project, excluded_scope_gene=excluded)
+
+    assert [scope["jql"] for scope in excluded.listed] == [OLD_JQL, "project = OPS"]
+    assert sorted(workspace.tombstoned()) == ["jira-1", "jira-2"]
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_transient_failure_listing_an_excluded_scope_keeps_the_transition_open(workspace):
+    project = await _issues_that_left_the_query_before_the_change(workspace)
+    await _change_scope(workspace)
+    excluded = ExcludedScopes({OLD_JQL: RuntimeError("Jira answered 503")})
+
+    project.move_on(existing={0, 1, 2}, in_query={0})
+    state = await workspace.sync(project, excluded_scope_gene=excluded)
+    transition = await _transition(workspace)
+
+    assert state.last_sync_status == "success"
+    assert workspace.tombstoned() == []
+    assert project.confirmed == []
+    assert transition.status is ProjectionScopeTransitionStatus.FAILED
+    assert transition.error == "listing a scope the change excluded failed"
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_excluded_jql_completes_the_transition_with_the_ordinary_rule(workspace):
+    project = await _issues_that_left_the_query_before_the_change(workspace)
+    await _change_scope(workspace)
+    excluded = ExcludedScopes({OLD_JQL: JiraQueryRejected("Jira rejected the JQL")})
+
+    project.move_on(existing={0, 1, 2}, in_query={0})
+    state = await workspace.sync(project, excluded_scope_gene=excluded)
+
+    # Nothing is known to have left with the change: what still exists is kept.
+    assert state.last_sync_status == "success"
+    assert workspace.tombstoned() == ["jira-3"]
+    assert await _removal_reason(workspace, "jira-3") == UnitRemovalReason.ABSENT_FROM_SOURCE.value
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-2"}
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_query_completion_lists_the_excluded_scopes_before_judging_a_blocked_document(workspace):
+    project = JiraProject(existing={0, 1})
+    await _synced(workspace, project)
+    await _change_scope(workspace)
+    consumer = _deferring(workspace, deferred_doc_id="jira-2", blockers=(await workspace.unit_id("jira-1"),))
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}})
+
+    # The new JQL drops jira-1, still in Jira, and adds jira-2, whose commit waits on jira-1's Unit.
+    project.move_on(existing={0, 1, 2}, in_query={0, 2})
+    state = await workspace.sync(project, excluded_scope_gene=excluded)
+
+    assert state.last_sync_status == "success"
+    assert len(excluded.listed) == 1
+    assert consumer.events == [("tombstone", "jira-1"), ("commit", "jira-2")]
+    assert await _removal_reason(workspace, "jira-1") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_document_blocked_by_a_unit_completion_cannot_remove_lists_no_excluded_scope(workspace):
+    project = JiraProject(existing={0, 1})
+    await _synced(workspace, project)
+    await _change_scope(workspace)
+    _deferring(workspace, deferred_doc_id="jira-2", blockers=("unit-of-another-source",))
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}})
+
+    project.move_on(existing={0, 1, 2}, in_query={0, 2})
+    await workspace.sync(project, excluded_scope_gene=excluded)
+
+    assert excluded.listed == []
+    assert project.confirmed == []
+    assert workspace.tombstoned() == []
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.FAILED
+
+
+@pytest.mark.asyncio
+async def test_a_listed_document_blocked_by_a_unit_of_this_run_and_one_completion_removes_completes(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, repository)
+    await _change_scope(workspace)
+    # jira-0 is unchanged and recorded by this run; jira-1 is left out of the new scope.
+    consumer = _deferring(
+        workspace,
+        deferred_doc_id="jira-2",
+        blockers=(await workspace.unit_id("jira-0"), await workspace.unit_id("jira-1")),
+    )
+
+    repository.move_on(existing={0, 2})
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "success"
+    assert consumer.events == [("tombstone", "jira-1"), ("commit", "jira-2")]
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_an_excluded_scope_that_cannot_be_built_completes_the_transition_with_the_ordinary_rule(
+    workspace, monkeypatch,
+):
+    project = await _issues_that_left_the_query_before_the_change(workspace)
+    await _change_scope(workspace)
+
+    def unbuildable(*, name, config, source_id):
+        raise ValueError("Jira JQL is required in advanced mode")
+
+    monkeypatch.setattr(runtime, "create_gene", unbuildable)
+    project.move_on(existing={0, 1, 2}, in_query={0})
+    await workspace.sync(
+        project,
+        excluded_scope_gene=runtime.excluded_scope_gene_factory({"id": SOURCE_ID, "type": "jira"}, TARGET_CONFIG),
+    )
+
+    assert workspace.tombstoned() == ["jira-3"]
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-2"}
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_failed_confirmation_still_completes_with_the_excluded_scope_removals(workspace):
+    project = await _issues_that_left_the_query_before_the_change(workspace)
+    await _change_scope(workspace)
+
+    project.move_on(existing={0, 1, 2}, in_query={0})
+    project.confirm_error = RuntimeError("Jira answered 503")
+    state = await workspace.sync(project, excluded_scope_gene=ExcludedScopes({OLD_JQL: {0, 1}}))
+
+    # The later ordinary runs confirm jira-2 and jira-3 again.
+    assert workspace.tombstoned() == ["jira-1"]
+    assert await _removal_reason(workspace, "jira-1") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert state.absence_check_skipped_reason == "absence_confirmation_failed"
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+async def _open_transition_superseding(workspace, predecessor: str) -> None:
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(TARGET_CONFIG),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    await workspace.db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id=TRANSITION_ID,
+            source_id=SOURCE_ID,
+            previous_scope=canonical_projection_scope("jira", JIRA_CONFIG),
+            target_scope=canonical_projection_scope("jira", TARGET_CONFIG),
+            predecessor_transition_id=predecessor,
+            created_at=OPENED_AT.isoformat(),
+        )
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chain", ["cycle", "missing", "other-source"])
+async def test_a_superseded_chain_that_cannot_be_walked_keeps_the_transition_open(workspace, chain):
+    project = JiraProject(existing={0, 1})
+    await _synced(workspace, project)
+    if chain == "cycle":
+        await _superseded(workspace, "superseded-a", "project = OPS", "superseded-b")
+        await _superseded(workspace, "superseded-b", "project = SEC", "superseded-a")
+    elif chain == "other-source":
+        await workspace.db.upsert_source(
+            id="src-other", type="jira", name="Other", config_json=json.dumps(JIRA_CONFIG),
+            access_policy="workspace", owner_user_id="dev",
+        )
+        await _superseded(workspace, "superseded-a", "project = OPS", None, source_id="src-other")
+    await _open_transition_superseding(workspace, "superseded-a")
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}, "project = OPS": set(), "project = SEC": set()})
+
+    project.move_on(existing={0, 1}, in_query={0})
+    await asyncio.wait_for(workspace.sync(project, excluded_scope_gene=excluded), timeout=10)
+    transition = await _transition(workspace)
+
+    assert workspace.tombstoned() == []
+    assert excluded.listed == []
+    assert transition.status is ProjectionScopeTransitionStatus.FAILED
+    expected = "loop back to superseded-a" if chain == "cycle" else "superseded transition superseded-a is missing"
+    assert expected in (transition.error or "")
+
+
+@pytest.mark.asyncio
+async def test_an_existence_listing_completes_a_transition_and_removes_what_it_does_not_list(workspace):
+    repository = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    first = await workspace.sync(repository)
+    assert first.last_sync_status == "success"
+    workspace.consumer.events.clear()
+    await _change_scope(workspace)
+
+    repository.move_on(existing={0, 2})
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "success"
+    assert workspace.tombstoned() == ["jira-1"]
+    assert await _removal_reason(workspace, "jira-1") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+SUPERSEDED_CONFIG = {"query_mode": "advanced", "jql": "project = OPS"}
+SUPERSEDED_ID = "scope-transition-to-ops"
+
+
+async def _open_change(workspace, transition_id: str, target_config, *, superseding: str | None = None) -> None:
+    """The user saves a scope change from the last applied scope, superseding the open transition when one is named."""
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(target_config),
+        access_policy="workspace",
+        owner_user_id="dev",
+        projection_scope_transition=ProjectionScopeTransition(
+            id=transition_id,
+            source_id=SOURCE_ID,
+            previous_scope=canonical_projection_scope("jira", JIRA_CONFIG),
+            target_scope=canonical_projection_scope("jira", target_config),
+            predecessor_transition_id=superseding,
+            created_at=OPENED_AT.isoformat(),
+        ),
+        expected_open_transition_id=superseding,
+    )
+
+
+async def _a_superseded_change_that_added_jira_2(workspace, listing_kind: ScopeListingKind) -> JiraProject:
+    """The change to OPS commits jira-2, which only OPS selects, and stays open because jira-1 fails."""
+    project = JiraProject(existing={0, 1}, listing_kind=listing_kind)
+    await _synced(workspace, project)
+    await _open_change(workspace, SUPERSEDED_ID, SUPERSEDED_CONFIG)
+    project.move_on(existing={0, 1, 2}, in_query={0, 1, 2})
+    project.broken[1] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(project)
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-2"}
+    assert await workspace.db.list_projection_scope_transition_member_doc_ids(SUPERSEDED_ID) == ("jira-0", "jira-2")
+
+    await _open_change(workspace, TRANSITION_ID, TARGET_CONFIG, superseding=SUPERSEDED_ID)
+    project.broken.clear()
+    return project
+
+
+@pytest.mark.asyncio
+async def test_a_superseding_existence_change_removes_at_completion_what_only_the_superseded_target_added(workspace):
+    project = await _a_superseded_change_that_added_jira_2(workspace, ScopeListingKind.EXISTENCE)
+    superseded = await workspace.db.get_projection_scope_transition(SUPERSEDED_ID)
+    transition = await _transition(workspace)
+
+    assert superseded.status is ProjectionScopeTransitionStatus.SUPERSEDED
+    assert await workspace.db.list_projection_scope_transition_member_doc_ids(SUPERSEDED_ID) == ()
+    assert transition.predecessor_transition_id == SUPERSEDED_ID
+    assert transition.previous_scope == canonical_projection_scope("jira", JIRA_CONFIG)
+
+    # The new scope holds jira-0, jira-1 and jira-3; the superseding transition counts its own members.
+    project.move_on(existing={0, 1, 3})
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert workspace.tombstoned() == ["jira-2"]
+    assert await _removal_reason(workspace, "jira-2") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-3"}
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_superseding_query_change_removes_at_completion_what_only_the_superseded_target_added(workspace):
+    project = await _a_superseded_change_that_added_jira_2(workspace, ScopeListingKind.QUERY)
+    excluded = ExcludedScopes({OLD_JQL: {0, 1}, SUPERSEDED_CONFIG["jql"]: {0, 1, 2}})
+
+    # The new JQL selects jira-0, jira-1 and jira-3; jira-2 still exists in Jira.
+    project.move_on(existing={0, 1, 2, 3}, in_query={0, 1, 3})
+    state = await workspace.sync(project, excluded_scope_gene=excluded)
+
+    assert state.last_sync_status == "success"
+    assert [scope["jql"] for scope in excluded.listed] == [OLD_JQL, SUPERSEDED_CONFIG["jql"]]
+    assert workspace.tombstoned() == ["jira-2"]
+    assert await _removal_reason(workspace, "jira-2") == UnitRemovalReason.REMOVED_FROM_SCOPE.value
+    assert await workspace.held() == {"jira-0", "jira-1", "jira-3"}
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+@pytest.mark.asyncio
+async def test_a_return_to_the_last_applied_scope_removes_at_completion_what_the_superseded_target_added(workspace):
+    project = await _a_superseded_change_that_added_jira_2_then_reverts(workspace)
+
+    project.move_on(existing={0, 1})
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert workspace.tombstoned() == ["jira-2"]
+    assert await workspace.held() == {"jira-0", "jira-1"}
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+async def _a_superseded_change_that_added_jira_2_then_reverts(workspace) -> JiraProject:
+    project = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+    await _synced(workspace, project)
+    await _open_change(workspace, SUPERSEDED_ID, SUPERSEDED_CONFIG)
+    project.move_on(existing={0, 1, 2})
+    project.broken[1] = ("fetch", ValueError("fetch failed"))
+    await workspace.sync(project)
+    project.broken.clear()
+    # Back to the last applied scope: A→A, after the change to OPS.
+    await _open_change(workspace, TRANSITION_ID, JIRA_CONFIG, superseding=SUPERSEDED_ID)
+    transition = await _transition(workspace)
+    assert transition.previous_scope == transition.target_scope
+    assert transition.predecessor_transition_id == SUPERSEDED_ID
+    return project
+
+
+@pytest.mark.asyncio
+async def test_a_transition_stored_before_a_scope_field_was_added_matches_its_configured_target(workspace):
+    """A Jira target stored without ``query_mode`` reads the field's default, as the configuration does."""
+    simple_config = {"projects": ["PAY"]}
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="jira",
+        name="Jira",
+        config_json=json.dumps(simple_config),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    await workspace.db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id=TRANSITION_ID,
+            source_id=SOURCE_ID,
+            previous_scope={"projects": ["OPS"]},
+            target_scope={"projects": ["PAY"]},
+            created_at=OPENED_AT.isoformat(),
+        )
+    )
+    project = JiraProject(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+
+    state = await workspace.sync(project)
+
+    assert canonical_projection_scope("jira", simple_config) == {"projects": ["PAY"], "query_mode": "simple"}
+    assert state.last_sync_status == "success"
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+
+class RepositoryFiles(JiraProject):
+    """The files of a GitHub repository, listed as the configured ref's tree holds them."""
+
+    @classmethod
+    def metadata(cls):
+        return replace(JiraProject.metadata(), name="github_repo", display_name="GitHub Repository")
+
+
+@pytest.mark.asyncio
+async def test_a_ref_pinned_transition_stored_before_ref_was_a_scope_field_runs_and_completes(workspace):
+    """The stored target has no ``ref``; it reads the configured one, in both scopes."""
+    repo_url = "https://github.example.test/org/handbook"
+    pinned = {"repo_url": repo_url, "include_paths": ["guide"], "ref": "release"}
+    await workspace.db.upsert_source(
+        id=SOURCE_ID,
+        type="github_repo",
+        name="Handbook",
+        config_json=json.dumps(pinned),
+        access_policy="workspace",
+        owner_user_id="dev",
+    )
+    await workspace.db.create_projection_scope_transition(
+        ProjectionScopeTransition(
+            id=TRANSITION_ID,
+            source_id=SOURCE_ID,
+            previous_scope={"include_paths": ["docs"]},
+            target_scope={"include_paths": ["guide"]},
+            created_at=OPENED_AT.isoformat(),
+        )
+    )
+    files = RepositoryFiles(existing={0, 1}, listing_kind=ScopeListingKind.EXISTENCE)
+
+    state = await workspace.sync(files)
+
+    assert state.last_sync_status == "success"
+    assert (await _transition(workspace)).status is ProjectionScopeTransitionStatus.APPLIED
+
+

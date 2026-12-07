@@ -180,6 +180,11 @@ class VectorIndexView:
     # The record of the latest rebuild, whatever became of it.
     reindex: Mapping[str, Any] | None = None
     reindex_running: bool = False
+    # The corpora the index in use holds a collection of that this server
+    # registers none for, such as the Memory corpus an index built by 0.3
+    # holds on 0.4. A rebuild leaves them out, so the release that wrote them
+    # can no longer open the index it switches in.
+    rebuild_drops: tuple[str, ...] = ()
 
     @property
     def reindex_required(self) -> bool:
@@ -347,6 +352,9 @@ class ModelSettings:
             vector_count=vector_count,
             reindex=reindex,
             reindex_running=running,
+            rebuild_drops=(
+                () if in_use is None else tuple(sorted(set(in_use["collections"]) - set(indexes.corpora)))
+            ),
         )
 
     async def save_candidate(self, db: "Database", kind: ModelKind, draft: CandidateDraft) -> KindView:

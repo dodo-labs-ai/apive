@@ -4,7 +4,10 @@
 The document is the open-source app's routes joined with the Memory module's
 part, ``admin/openapi/memory.json``: the paths and schemas of the routes a
 Cloud server adds (OSS ADR 0062). The admin UI serves both kinds of server, so
-its types cover both. Cloud's tests keep that part equal to its routers.
+its types cover both. This repository cannot generate that part: Apive Cloud
+writes it from the routers it serves, and its tests fail while the part of the
+commit it pins differs from them, so a change to a Memory route lands here as
+a new ``memory.json`` before Cloud pins it.
 """
 
 from __future__ import annotations

@@ -179,6 +179,7 @@ export function makeVectorIndex(overrides: Partial<VectorIndex> = {}): VectorInd
     reindex_target: null,
     index: makeIndexRecord(),
     reindex: null,
+    rebuild_drops: [],
     ...overrides,
   };
 }
@@ -242,6 +243,7 @@ export const NO_MODELS: Pick<ModelSettings, "generation" | "embedding" | "vector
     reindex_target: null,
     index: null,
     reindex: null,
+    rebuild_drops: [],
   },
 };
 

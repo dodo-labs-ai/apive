@@ -55,6 +55,7 @@ interface VectorIndex {
   reindex_required: boolean;
   serves_search: boolean;
   reindex_target: "active" | "candidate" | null;
+  rebuild_drops: string[];
   index: {
     fingerprint: string;
     collection: string;
@@ -202,6 +203,7 @@ const NO_INDEX: VectorIndex = {
   reindex_required: false,
   serves_search: false,
   reindex_target: null,
+  rebuild_drops: [],
   index: null,
   reindex: null,
 };
@@ -213,6 +215,7 @@ function fittingIndex(): VectorIndex {
     reindex_required: false,
     serves_search: true,
     reindex_target: null,
+    rebuild_drops: [],
     index: indexOf(EMBEDDING.profile!),
     reindex: null,
   };
@@ -310,6 +313,7 @@ function advanceRebuild(state: Settings, before: VectorIndex, errorCode: string 
     reindex_required: false,
     serves_search: true,
     reindex_target: null,
+    rebuild_drops: [],
     index: indexOf(reindex.profile),
     reindex: { ...finished, state: "succeeded", items_indexed: MEMORY_COUNT },
   };
@@ -721,6 +725,7 @@ test("an installation whose search index does not fit its embedding model is tol
     reindex_required: true,
     serves_search: false,
     reindex_target: "active",
+    rebuild_drops: [],
     index: indexOf(profileOf({ ...EMBEDDING, model_id: "all-minilm", route: "ollama/all-minilm" }, 384)),
     reindex: null,
   };

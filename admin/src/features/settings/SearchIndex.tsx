@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { useId } from "react";
 import { isReindexInProgress } from "@/api";
 import { cn } from "@/lib/cn";
@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { useStartReindex } from "./api";
 import {
   builtWith,
+  rebuildDropWarning,
   rebuildFailure,
   rebuildLabel,
   rebuildProgress,
@@ -76,6 +77,7 @@ export function SearchIndex({ vectorIndex, embedding, providers }: SearchIndexPr
   const failure = rebuildFailure(vectorIndex);
   const properties = indexProperties(vectorIndex, providers);
   const offered = rebuildTarget(vectorIndex) === "active";
+  const dropWarning = offered ? rebuildDropWarning(vectorIndex) : null;
   const required = vectorIndex.status === "reindex_required";
 
   if (vectorIndex.status === "not_managed") return null;
@@ -104,6 +106,11 @@ export function SearchIndex({ vectorIndex, embedding, providers }: SearchIndexPr
       {failure !== null ? (
         <Notice tone="danger" icon={AlertCircle} title={failure.title}>
           {failure.body}
+        </Notice>
+      ) : null}
+      {dropWarning !== null ? (
+        <Notice tone="warn" icon={AlertTriangle} title={dropWarning.title}>
+          {dropWarning.body}
         </Notice>
       ) : null}
       {offered ? (

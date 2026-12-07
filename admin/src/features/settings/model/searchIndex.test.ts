@@ -12,6 +12,7 @@ import {
 import {
   builtWith,
   failedRebuild,
+  rebuildDropWarning,
   rebuildFailure,
   rebuildFailureReason,
   rebuildLabel,
@@ -195,6 +196,26 @@ describe("searchIndexMarks", () => {
   test("an index built by the model the thresholds were tuned on has nothing to mark", () => {
     expect(searchIndexMarks(makeVectorIndex({ index: makeIndexRecord({ profile: OPENAI_PROFILE }) }))).toEqual([]);
     expect(searchIndexMarks(makeVectorIndex({ index: null }))).toEqual([]);
+  });
+});
+
+describe("rebuildDropWarning", () => {
+  test("warns that a rebuild leaves out the Memory vectors Apive 0.3 needs, and how to keep the way back", () => {
+    const warning = rebuildDropWarning(makeVectorIndex({ rebuild_drops: ["memory"] }));
+    expect(warning?.title).toBe("A rebuild ends the way back to Apive 0.3");
+    expect(warning?.body).toContain("Memory vectors");
+    expect(warning?.body).toContain("copy its data directory before you rebuild");
+  });
+
+  test("names no release for vectors of another corpus", () => {
+    const warning = rebuildDropWarning(makeVectorIndex({ rebuild_drops: ["notes"] }));
+    expect(warning?.title).toBe("A rebuild leaves out vectors this server does not use");
+    expect(warning?.body).toContain("notes vectors");
+    expect(warning?.body).not.toContain("0.3");
+  });
+
+  test("says nothing when a rebuild drops nothing", () => {
+    expect(rebuildDropWarning(makeVectorIndex())).toBeNull();
   });
 });
 

@@ -124,6 +124,7 @@ async def test_a_reindex_without_an_embedding_model_is_refused(db, config, setti
         "reindex_target": None,
         "index": None,
         "reindex": None,
+        "rebuild_drops": [],
     }
 
 
@@ -297,3 +298,40 @@ async def test_the_reindex_command_does_not_start_while_a_source_is_syncing(
     assert refused.exit_code == 1, refused.output
     assert "sync_in_progress" in refused.output
     assert await db.get_latest_vector_reindex() is None
+
+
+async def _with_the_memory_collection_of_release_0_3(db: Database) -> None:
+    """Give the index in use the Memory collection an index 0.3.0b1 built holds."""
+    in_use = await db.get_active_vector_index()
+    await db.db.execute(
+        "INSERT INTO vector_index_collections (index_id, corpus, collection_name, item_count, vector_count)"
+        " VALUES (?, ?, ?, 0, 0)",
+        (in_use["id"], MEMORY_CORPUS, collection_name_for(MEMORY_CORPUS, in_use["fingerprint"])),
+    )
+    await db.db.commit()
+
+
+async def test_a_rebuild_that_drops_the_memory_vectors_of_release_0_3_is_reported_and_applied_only_when_asked(
+    db, config, settings, models, monkeypatch
+) -> None:
+    await _installation(db, settings)
+    await _with_the_memory_collection_of_release_0_3(db)
+    await _candidate_b(db, settings)
+
+    assert (await settings.vector_index(db)).rebuild_drops == (MEMORY_CORPUS,)
+    async with _client(create_admin_app(db=db, config=config)) as client:
+        answer = await client.get(API)
+    assert answer.json()["vector_index"]["rebuild_drops"] == [MEMORY_CORPUS]
+    check = await asyncio.to_thread(_cli, config, monkeypatch)
+    assert check.exit_code == 0, check.output
+    assert "Apive 0.3.0b1 cannot open an index 0.4 rebuilt" in " ".join(check.output.split())
+    refused = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+    assert refused.exit_code == 1, refused.output
+    assert "--drop-earlier-vectors" in refused.output
+    assert await db.get_latest_vector_reindex() is None
+
+    applied = await asyncio.to_thread(_cli, config, monkeypatch, "--apply", "--drop-earlier-vectors")
+
+    assert applied.exit_code == 0, applied.output
+    assert list((await db.get_active_vector_index())["collections"]) == [PASSAGE_CORPUS]
+    assert (await settings.vector_index(db)).rebuild_drops == ()
