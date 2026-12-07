@@ -1761,7 +1761,7 @@ async def test_source_id_invariant_rejects_unresolved_blank_provenance(db):
 
 @pytest.mark.asyncio
 async def test_count_source_memories_returns_zero_when_no_search_visible_statuses(db, monkeypatch):
-    monkeypatch.setattr("apive.storage.database.allowed_search_statuses", lambda _include=False: ())
+    monkeypatch.setattr("apive.storage.database.memory.memory_sources.allowed_search_statuses", lambda _include=False: ())
 
     assert await db.count_source_memories("src-exact") == 0
 

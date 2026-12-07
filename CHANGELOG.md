@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Moved: `apive.storage.database` is now a package. `Database` is assembled
+  in `apive.storage.database.core` from one module per storage domain (for
+  example `documents`, `projection`, `sources`, `sync_runs`), and its Memory
+  methods live under `apive.storage.database.memory`. `Database`, `SCHEMA`,
+  `MIGRATIONS`, `latest_schema_version`, `MigrationFailed` and
+  `SchemaNewerThanRelease` still import from `apive.storage.database`; the
+  module no longer re-exports the record types and helpers it imported.
+- Removed: `Database.update_memory_content`, which no route calls since the
+  V1 admin UI went.
+
 - Moved: the modules at the root of the `apive` package now live in
   subpackages, with no aliases at the old paths. Code that imports them
   changes its imports:

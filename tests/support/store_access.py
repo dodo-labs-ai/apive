@@ -12,32 +12,25 @@ from dataclasses import replace
 import json
 
 from apive.storage.memory_records.evidence import LifecycleAction, ReviewCase
-from apive.storage.database import (
-    Database,
+from apive.models import Entity, EntityAlias, Memory, ReplacementKind, SyncState
+from apive.sources.activity import SourceActivityLease
+from apive.sources.project_binding import normalize_project_key
+from apive.storage.database import Database
+from apive.storage.database.memory.rows import _assert_relation_run_retry_matches, _relation_result_memory_id
+from apive.storage.database.rows import _entity_from_row, _now_iso, _parse_dt
+from apive.storage.memory_records.evidence import (
     AuthorityCase,
-    Entity,
-    EntityAlias,
     EvidenceRelationRecord,
     EvidenceUnit,
-    Memory,
     RelationCandidateRecord,
     RelationDirection,
     RelationOutcomeBundle,
     RelationRunRecord,
     RelationType,
-    ReplacementKind,
-    SourceActivityLease,
-    SyncState,
-    _assert_relation_run_retry_matches,
-    _entity_from_row,
-    _now_iso,
-    _parse_dt,
-    _relation_result_memory_id,
-    normalize_memory_status,
-    normalize_project_key,
     relation_bundle_snapshot_audit,
     validate_persisted_evidence_relation,
 )
+from apive.storage.memory_records.lifecycle import normalize_memory_status
 
 
 def _with_empty_relation_snapshot_audit(run: RelationRunRecord) -> RelationRunRecord:

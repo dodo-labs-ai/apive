@@ -115,7 +115,7 @@ def test_status_reports_each_device_of_the_caller_by_its_latest_report(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from apive.storage import database
+    from apive.storage.database import local_agent as database
 
     app = admin_api.create_admin_app(config=_config(tmp_path), principal_resolver=_principal)
     first = datetime(2026, 11, 26, 9, 0, tzinfo=timezone.utc)
