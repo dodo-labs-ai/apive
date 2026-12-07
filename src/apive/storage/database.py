@@ -8062,6 +8062,105 @@ class Database:
                 await self.db.rollback()
                 raise
 
+    async def release_removed_unit_memory_support(
+        self,
+        *,
+        source_id: str,
+        source_unit_id: str,
+        doc_id: str,
+        source_activity: SourceActivityLease | None = None,
+    ) -> tuple[str, ...]:
+        """Release the Memory support of a Source Unit its Source no longer holds, without a Memory module.
+
+        A sync with no derivation consumer calls this for a removed Unit before
+        it deletes the Unit's Document, as Source removal does for a whole
+        Source (ADR 0062 §3): the Unit's active Support assertions end, this
+        Source's provenance rows naming the Document go, and each Memory left
+        without active Support is retired as ``source_deleted``. Returns the
+        retired Memory ids, in order. With no Memory row naming the Unit or
+        the Document it changes nothing.
+        """
+
+        async with self._write_lock:
+            try:
+                await self._assert_source_activity_fence_unlocked(source_id, source_activity)
+                assertion_rows = await self.db.execute_fetchall(
+                    """SELECT assertion.id, assertion.memory_id
+                         FROM memory_unit_support_assertions assertion
+                         JOIN evidence_units unit ON unit.id = assertion.evidence_unit_id
+                        WHERE assertion.source_id = ? AND assertion.active = 1
+                          AND unit.source_lineage_id = ?""",
+                    (source_id, source_unit_id),
+                )
+                provenance_rows = await self.db.execute_fetchall(
+                    "SELECT DISTINCT memory_id FROM memory_sources WHERE source_id = ? AND doc_id = ?",
+                    (source_id, doc_id),
+                )
+                affected_memory_ids = tuple(
+                    sorted(
+                        {str(row["memory_id"]) for row in assertion_rows}
+                        | {str(row["memory_id"]) for row in provenance_rows}
+                    )
+                )
+                if not affected_memory_ids:
+                    # The fence check may have opened a write transaction; close it.
+                    await self.db.rollback()
+                    return ()
+                now = _now_iso()
+                for row in assertion_rows:
+                    await self.db.execute(
+                        "UPDATE memory_unit_support_assertions SET active = 0, removed_at = ? WHERE id = ?",
+                        (now, row["id"]),
+                    )
+                await self.db.execute(
+                    "DELETE FROM memory_sources WHERE source_id = ? AND doc_id = ?",
+                    (source_id, doc_id),
+                )
+                retired_ids: list[str] = []
+                for memory_id in affected_memory_ids:
+                    await self._refresh_memory_metadata_fts_unlocked(memory_id, doc_id)
+                    await self.db.execute(
+                        """UPDATE memories
+                              SET corroboration_count = (
+                                  SELECT COUNT(*) FROM memory_sources WHERE memory_id = memories.id
+                              ), updated_at = ?
+                            WHERE id = ?""",
+                        (now, memory_id),
+                    )
+                    async with self.db.execute(
+                        "SELECT 1 FROM memory_unit_support_assertions WHERE memory_id = ? AND active = 1 LIMIT 1",
+                        (memory_id,),
+                    ) as cursor:
+                        has_support = await cursor.fetchone() is not None
+                    if not has_support:
+                        retired = await self.db.execute(
+                            """UPDATE memories
+                                  SET status = 'retired', retirement_reason = 'source_deleted',
+                                      retired_at = ?, valid_until = ?, updated_at = ?
+                                WHERE id = ? AND status = 'active'""",
+                            (now, _today_iso(), now, memory_id),
+                        )
+                        if retired.rowcount:
+                            retired_ids.append(memory_id)
+                            await self._stale_pending_reviews_unlocked((memory_id,), now=now)
+                    await self._rebuild_memory_fts_unlocked(
+                        memory_id,
+                        search_visible_statuses=set(allowed_search_statuses()),
+                    )
+                for memory_id in retired_ids:
+                    await self.db.execute(
+                        """INSERT INTO source_deletion_vector_outbox (
+                               id, source_id, memory_id, status, created_at, updated_at
+                           ) VALUES (?, ?, ?, 'pending', ?, ?)""",
+                        (f"source-delete-vector-{uuid.uuid4().hex}", source_id, memory_id, now, now),
+                    )
+                await self._assert_source_activity_fence_unlocked(source_id, source_activity)
+                await self.db.commit()
+                return tuple(retired_ids)
+            except Exception:
+                await self.db.rollback()
+                raise
+
     # ==================================================================
     # Source Projection lineage
     # ==================================================================

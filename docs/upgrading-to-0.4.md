@@ -41,6 +41,11 @@ with its Memory vectors. The rows are what count; vectors can be computed again
 from them. When the database holds Memories, the server says so once when it starts,
 with the number it holds and the export command.
 
+The Memory rows follow your sources as they did: when an item is deleted at
+its source, a sync retires the Memories that only it supported, and when an
+item moves, its Memories follow it, as deleting a whole Source always did.
+Export before you upgrade to keep the Memories as they are now.
+
 Most Memories came from your sources, whose text is still searchable as
 passages, so nothing is lost by leaving them. What cannot be derived again is
 what you wrote or decided: Memories you or an agent created, corrections, and

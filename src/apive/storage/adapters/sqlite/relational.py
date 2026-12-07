@@ -531,6 +531,21 @@ class SqliteRelationalStore:
             source_activity=source_activity,
         )
 
+    async def release_removed_unit_memory_support(
+        self,
+        *,
+        source_id: str,
+        source_unit_id: str,
+        doc_id: str,
+        source_activity: SourceActivityLease | None = None,
+    ) -> tuple[str, ...]:
+        return await self._db.release_removed_unit_memory_support(
+            source_id=source_id,
+            source_unit_id=source_unit_id,
+            doc_id=doc_id,
+            source_activity=source_activity,
+        )
+
     async def rebind_projected_document_support(
         self,
         old_doc_id: str,

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on an installation upgraded from 0.3 that holds Memories, a sync
+  failed to remove a Document that a dormant Memory named, when the item was
+  deleted at its source or moved to a new address, and kept failing on every
+  run. A removal now releases the Memory support of the removed item, as
+  deleting a whole Source does: Memories left without support are retired, as
+  `source_deleted`. A move now carries their provenance to the new Document.
+
 ## 0.4.0b1 - 2026-12-07
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.1.
