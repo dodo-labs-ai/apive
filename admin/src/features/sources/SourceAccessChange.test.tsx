@@ -46,7 +46,7 @@ function renderPage(sources: () => Source[], routes: Record<string, Route> = {},
     workspace,
     api: {
       "GET /api/v1/sources": () => ({ data: sources() }),
-      "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll", kind: "normal" }], can_manage: true }),
+      "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true }),
       "GET /api/v1/genes": () => [{ name: "confluence", display_name: "Confluence" }],
       "GET /api/v1/source-list/preferences": () => ({ sort_mode: "name" }),
       "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),

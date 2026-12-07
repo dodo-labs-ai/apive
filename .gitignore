@@ -16,9 +16,6 @@ venv/
 
 # Node / Vite
 node_modules/
-admin-ui/node_modules/
-admin-ui/dist/
-admin-ui/.tmp-test/
 admin/node_modules/
 admin/dist/
 admin/playwright-report/

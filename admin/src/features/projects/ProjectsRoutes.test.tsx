@@ -9,9 +9,9 @@ import { CreateProjectDialog } from "./ProjectFormDialogs";
 import { ProjectsRoutes } from "./ProjectsRoutes";
 
 const PROJECTS = [
-  { id: "p-shared", key: "SHARED", name: "Shared", kind: "shared", memory_count: 1441, created_at: null },
-  { id: "p-unsorted", key: "UNSORTED", name: "Unsorted", kind: "normal", memory_count: 40, created_at: null },
-  { id: "p-pay", key: "PAY", name: "Payroll", kind: "normal", memory_count: 708, created_at: "2026-07-02T00:00:00Z" },
+  { id: "p-shared", key: "SHARED", name: "Shared", memory_count: 1441, created_at: null },
+  { id: "p-unsorted", key: "UNSORTED", name: "Unsorted", memory_count: 40, created_at: null },
+  { id: "p-pay", key: "PAY", name: "Payroll", memory_count: 708, created_at: "2026-07-02T00:00:00Z" },
 ];
 
 afterEach(() => {
@@ -179,9 +179,9 @@ test("a failed delete keeps the dialog open with the reason", async () => {
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only a workspace admin");
 });
 
-test("a new project refuses a built-in code and sends no kind", async () => {
+test("a new project refuses a built-in code and sends only its name", async () => {
   const { calls } = renderAt("/projects", {
-    "POST /api/v1/projects": () => ({ id: "p-new", key: "PAYMENTS", name: "Payments", kind: "normal", created_at: null }),
+    "POST /api/v1/projects": () => ({ id: "p-new", key: "PAYMENTS", name: "Payments", created_at: null }),
   });
 
   await userEvent.click(await screen.findByRole("button", { name: "New project" }));
@@ -203,7 +203,7 @@ test("a new project refuses a built-in code and sends no kind", async () => {
 });
 
 test("onCreated receives the created project", async () => {
-  const created = { id: "p-new", key: "PAYMENTS", name: "Payments", kind: "normal", created_at: null };
+  const created = { id: "p-new", key: "PAYMENTS", name: "Payments", created_at: null };
   const onCreated = vi.fn();
   const onOpenChange = vi.fn();
   renderRoutes([{ path: "*", element: <CreateProjectDialog open onOpenChange={onOpenChange} onCreated={onCreated} /> }], {

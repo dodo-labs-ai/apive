@@ -14,10 +14,6 @@ const LAYER_RULES = [
   { files: ["src/features/**"], forbidden: ["@/app"] },
 ];
 
-const V1_IMPORT = {
-  group: ["**/admin-ui/**"],
-  message: "The V1 admin UI is removed after the parallel run; copy what you need.",
-};
 const FEATURE_INTERNALS = {
   group: ["@/features/*/**"],
   message: "Import another feature through its index, for example '@/features/local-sync'.",
@@ -29,7 +25,6 @@ function layerRule(forbidden, extraPatterns = []) {
       "error",
       {
         patterns: [
-          V1_IMPORT,
           ...extraPatterns,
           ...forbidden.map((layer) => ({
             group: [layer, `${layer}/**`],
