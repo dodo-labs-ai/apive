@@ -127,7 +127,8 @@ class DocumentsMixin:
                 _now_iso(),
             ),
         )
-        await self._refresh_metadata_fts_for_doc_unlocked(doc.doc_id)
+        for participant in self._participants:
+            await participant.document_written(doc.doc_id)
 
     async def get_document(self, doc_id: str) -> DocumentRecord | None:
         async with self.db.execute("SELECT * FROM documents WHERE doc_id = ?", (doc_id,)) as cursor:
@@ -367,18 +368,19 @@ class DocumentsMixin:
     ) -> None:
         """Remove one Source's copy of a Document that it no longer holds.
 
-        This method never changes Memory lifecycle and never deletes Source
-        Projection or Evidence lineage. It requires that no Memory names the
-        Document as this Source's provenance, which this transaction checks; a
-        caller retiring Memories first applies the Lifecycle Plan that removes
-        their document Support.
+        This method never changes a module's rows, such as Memories, and never
+        deletes Source Projection lineage. It requires that no storage
+        participant still names the Document as this Source's, which this
+        transaction checks; a module releases its rows first, as the Memory
+        module does by applying the Lifecycle Plan that removes their
+        document Support.
 
         The stored input of this Source's Units that no longer hold the
         Document is removed and its objects are queued for cleanup; objects
         are written per Source, so no other Source's input shares them. The
         shared Document row stays while another Source holds the Document or
-        another Source's Memory names it, and is deleted with its side tables
-        otherwise.
+        a participant still names it, and is deleted with its side tables,
+        and what the participants keep for it, otherwise.
         """
 
         async with self._write_lock:
@@ -387,12 +389,12 @@ class DocumentsMixin:
                     source_id,
                     source_activity,
                 )
-                async with self.db.execute(
-                    "SELECT 1 FROM memory_sources WHERE doc_id = ? AND source_id = ? LIMIT 1",
-                    (doc_id, source_id),
-                ) as cursor:
-                    if await cursor.fetchone() is not None:
-                        raise ValueError("active document support remains after lifecycle plan")
+                holds = [
+                    await participant.document_hold(doc_id, source_id=source_id)
+                    for participant in self._participants
+                ]
+                if any(hold.by_removing_source for hold in holds):
+                    raise ValueError("active document support remains after lifecycle plan")
                 released_inputs = await self.db.execute_fetchall(
                     """SELECT input.source_unit_id, input.raw_content_uri,
                               input.normalized_content_uri, input.pdf_content_uri
@@ -422,11 +424,7 @@ class DocumentsMixin:
                 ) as cursor:
                     document_row = await cursor.fetchone()
                 if document_row is not None:
-                    async with self.db.execute(
-                        "SELECT 1 FROM memory_sources WHERE doc_id = ? LIMIT 1",
-                        (doc_id,),
-                    ) as cursor:
-                        named_by_memory = await cursor.fetchone() is not None
+                    named_by_module = any(hold.named for hold in holds)
                     surviving_source = await self._document_surviving_source_unlocked(
                         doc_id,
                         excluding_source_id=source_id,
@@ -436,16 +434,9 @@ class DocumentsMixin:
                             "UPDATE documents SET source = ? WHERE doc_id = ? AND source = ?",
                             (surviving_source, doc_id, source_id),
                         )
-                    elif not named_by_memory:
-                        await self.db.execute("DELETE FROM memory_search_metadata_fts WHERE doc_id = ?", (doc_id,))
-                        await self.db.execute(
-                            "DELETE FROM memory_search_metadata_alias_fts WHERE doc_id = ?",
-                            (doc_id,),
-                        )
-                        await self.db.execute(
-                            "DELETE FROM memory_search_metadata_trigram WHERE doc_id = ?",
-                            (doc_id,),
-                        )
+                    elif not named_by_module:
+                        for participant in self._participants:
+                            await participant.document_deleted(doc_id)
                         await self.db.execute("DELETE FROM changelog WHERE doc_id = ?", (doc_id,))
                         await self.db.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
                 await self._assert_source_activity_fence_unlocked(

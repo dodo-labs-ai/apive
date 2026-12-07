@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from apive.storage.database import latest_schema_version
+from apive.storage.recovery_points import core_schema_version
 
 __all__ = [
     "EXPORT_SCHEMA",
@@ -73,7 +74,7 @@ def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportRes
         with _read_only(path) as connection:
             if not _has_table(connection, "schema_migrations") or not _has_table(connection, "memories"):
                 raise MemoryExportError(f"{path} is not an Apive database.")
-            version = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+            version = core_schema_version(connection)
             readable = latest_schema_version()
             if version is None or version < readable:
                 raise MemoryExportError(

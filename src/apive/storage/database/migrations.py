@@ -2729,6 +2729,37 @@ MIGRATIONS: Sequence[tuple[int, str, list[str]]] = [
             )""",
         ],
     ),
+    (
+        138,
+        "Record the module of each migration, and keep a vector corpus name as text",
+        [
+            """CREATE TABLE schema_migrations_by_module (
+                module      TEXT NOT NULL DEFAULT 'core',
+                version     INTEGER NOT NULL,
+                description TEXT NOT NULL,
+                applied_at  TEXT NOT NULL,
+                PRIMARY KEY (module, version)
+            )""",
+            """INSERT INTO schema_migrations_by_module (module, version, description, applied_at)
+               SELECT 'core', version, description, applied_at FROM schema_migrations""",
+            "DROP TABLE schema_migrations",
+            "ALTER TABLE schema_migrations_by_module RENAME TO schema_migrations",
+            """CREATE TABLE vector_index_collections_by_name (
+                index_id        TEXT NOT NULL REFERENCES vector_indexes(id) ON DELETE CASCADE,
+                corpus          TEXT NOT NULL,
+                collection_name TEXT NOT NULL,
+                item_count      INTEGER,
+                vector_count    INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (index_id, corpus)
+            )""",
+            """INSERT INTO vector_index_collections_by_name
+                   (index_id, corpus, collection_name, item_count, vector_count)
+               SELECT index_id, corpus, collection_name, item_count, vector_count
+                 FROM vector_index_collections""",
+            "DROP TABLE vector_index_collections",
+            "ALTER TABLE vector_index_collections_by_name RENAME TO vector_index_collections",
+        ],
+    ),
 ]
 
 # Migrations that rebuild a table other tables refer to run with foreign key

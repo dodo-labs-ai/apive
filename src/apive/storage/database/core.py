@@ -13,6 +13,7 @@ import aiosqlite
 
 from apive.storage import passages as passage_rows
 from apive.storage.document_store import DocumentStore
+from apive.storage.participants import StorageParticipant
 from apive.storage.memory_records.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
 )
@@ -38,6 +39,7 @@ from apive.storage.database.memory.entities import EntitiesMixin
 from apive.storage.database.memory.evidence import MemoryEvidenceMixin
 from apive.storage.database.memory.lifecycle import MemoryLifecycleMixin
 from apive.storage.database.memory.memories import MemoriesMixin
+from apive.storage.database.memory.participant import MemoryStorageParticipant
 from apive.storage.database.memory.memory_sources import MemorySourcesMixin
 from apive.storage.database.memory.relation_discovery import RelationDiscoveryMixin
 from apive.storage.database.memory.relations import MemoryRelationsMixin
@@ -111,8 +113,14 @@ class Database(
         *,
         document_store: DocumentStore | None = None,
         recovery_points: RecoveryPoints | None = None,
+        participants: Sequence[StorageParticipant] | None = None,
     ) -> None:
         """Describe the database at ``db_path``; ``connect`` opens it.
+
+        ``participants`` take part in the core transactions that change rows
+        a module derives from (``apive.storage.participants``). Left out, the
+        database has the Memory participant, while the Memory tables are part
+        of this database.
 
         With ``recovery_points``, the data root is guarded: the open database
         holds its data-root lock, pending migrations are refused while another
@@ -134,6 +142,9 @@ class Database(
         # A database opened read-only keeps the schema it has, which may have
         # no record of vector indexes; it then has no index in use.
         self._records_vector_indexes = True
+        self._participants: tuple[StorageParticipant, ...] = (
+            (MemoryStorageParticipant(self),) if participants is None else tuple(participants)
+        )
 
     async def connect(self, *, run_migrations: bool = True) -> None:
         """Open the database, optionally in a non-mutating evaluation mode.
@@ -204,7 +215,12 @@ class Database(
     async def _applied_migration_versions_unlocked(self) -> set[int]:
         if not await self._table_exists_unlocked("schema_migrations"):
             return set()
-        async with self.db.execute("SELECT version FROM schema_migrations") as cursor:
+        async with self.db.execute("PRAGMA table_info(schema_migrations)") as cursor:
+            by_module = "module" in {str(row[1]) async for row in cursor}
+        # A module's entries are its own ledger, which the core neither reads
+        # nor treats as a newer schema (OSS ADR 0062).
+        sql = "SELECT version FROM schema_migrations" + (" WHERE module = 'core'" if by_module else "")
+        async with self.db.execute(sql) as cursor:
             return {int(row[0]) async for row in cursor}
 
     async def _holds_tables_unlocked(self) -> bool:

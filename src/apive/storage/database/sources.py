@@ -234,16 +234,8 @@ class SourcesMixin:
                             await self._supersede_projection_scope_transition_unlocked(open_transition_id)
                     if projection_scope_transition is not None:
                         await self._insert_projection_scope_transition_unlocked(projection_scope_transition)
-                stale_metadata_rows = await self.db.execute_fetchall(
-                    """SELECT 1
-                     FROM memory_search_metadata_fts
-                    WHERE source_id = ?
-                      AND metadata_source_name_tokens IS NOT ?
-                    LIMIT 1""",
-                    (id, name),
-                )
-                if stale_metadata_rows:
-                    await self._refresh_metadata_fts_for_source_unlocked(id)
+                for participant in self._participants:
+                    await participant.source_written(id, name=name)
                 await self.db.commit()
             except Exception:
                 await self.db.rollback()
@@ -318,12 +310,9 @@ class SourcesMixin:
                 if active:
                     raise RuntimeError("source_access_transition_already_active")
 
-                async with self.db.execute(
-                    "SELECT COUNT(DISTINCT memory_id) AS total FROM memory_sources WHERE source_id = ?",
-                    (source_id,),
-                ) as cursor:
-                    count_row = await cursor.fetchone()
-                total = int(count_row["total"] if count_row else 0)
+                total = 0
+                for participant in self._participants:
+                    total += await participant.access_transition_size(source_id)
                 await self.db.execute(
                     """INSERT INTO source_access_transitions (
                            operation_id, source_id, idempotency_key, actor_user_id,
