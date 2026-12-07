@@ -22,7 +22,7 @@ routers); the open-source edition wires none of them.
 | Retrieval | Ranks source passages by a vector and a keyword channel and fuses them into one list | `src/apive/retrieval` |
 | Agent plugins | Claude Code and Codex plugins. A `SessionStart` hook adds Apive usage guidance, and a local MCP proxy forwards tool calls to the API | `integrations` |
 | Local daemon | Runs on your computer: reads the Sources that run there with their own connector (a local folder, or Jira, GitHub and wiki Sources set to run on My computer) and Teams chats, and hands what it read to the API | `src/apive/local_agent` |
-| Admin UI | The web UI for sources, projects and settings, served at `/` by `admin`. The previous UI, `admin-ui`, is served at `/v1/` for one release | `admin`, `admin-ui` |
+| Admin UI | The web UI for sources, projects and settings, served at `/` by `admin` | `admin` |
 
 ## How data moves
 

@@ -31,7 +31,7 @@ function renderPage(
 ) {
   const api: Record<string, Route> = {
     "GET /api/v1/sources": () => ({ data: sources }),
-    "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll", kind: "normal" }], can_manage: true }),
+    "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true }),
     "GET /api/v1/genes": () => [
       { name: "confluence", display_name: "Confluence" },
       { name: "jira", display_name: "Jira" },
@@ -606,7 +606,7 @@ test("a sync being stopped reads Stopping and a stopped one reads Stopped, not f
 });
 
 const CONFLUENCE_SCHEMA = {
-  fields: [{ key: "spaces", label: "Spaces", field_type: "text", options: [], default: "", help_text: "", group: "content", order: 1, advanced: false }],
+  fields: [{ key: "spaces", label: "Spaces", field_type: "text", choices: [], default: "", help_text: "", group: "content", order: 1, advanced: false }],
   groups: [],
 };
 

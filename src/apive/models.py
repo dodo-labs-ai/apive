@@ -120,9 +120,6 @@ class Project:
     id: str
     key: str
     name: str
-    # Deprecated (admin-ui-v1): a display label with no effect on ranking or
-    # access. Removed with the V1 admin UI.
-    is_shared: bool = False
     created_at: datetime | None = None
 
 

@@ -52,7 +52,7 @@ const TRANSITION = {
 };
 
 const RESPONSES: Record<string, unknown> = {
-  "/api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll", kind: "normal" }], can_manage: true },
+  "/api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true },
   "/api/v1/genes": [{ name: "confluence", display_name: "Confluence" }],
   "/api/v1/source-list/preferences": { sort_mode: "name" },
   "/api/cloud/local-agent/status": localSyncStatus(true),

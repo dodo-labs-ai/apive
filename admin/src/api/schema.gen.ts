@@ -2199,27 +2199,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sources/{source_id}/agent-evaluation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Source Agent Evaluation
-         * @deprecated
-         * @description Return a bounded, authorized online-assessment view for one Source.
-         */
-        get: operations["get_source_agent_evaluation_api_v1_sources__source_id__agent_evaluation_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sources/{source_id}/conversation-collection/bodies": {
         parameters: {
             query?: never;
@@ -3239,13 +3218,6 @@ export interface components {
              * @default false
              */
             namespace: boolean;
-            /**
-             * Options
-             * @deprecated
-             * @description The values of `choices`.
-             * @default []
-             */
-            options: string[];
             /**
              * Order
              * @default 0
@@ -5912,11 +5884,6 @@ export interface components {
         ProjectCreateRequest: {
             /** Key */
             key?: string | null;
-            /**
-             * Kind
-             * @deprecated
-             */
-            kind?: ("normal" | "shared") | null;
             /** Name */
             name: string;
         };
@@ -5959,12 +5926,6 @@ export interface components {
             /** Key */
             key: string;
             /**
-             * Kind
-             * @deprecated
-             * @enum {string}
-             */
-            kind: "normal" | "shared";
-            /**
              * Memory Count
              * @description Active memories in this project that the caller can see, including the caller's private memories.
              */
@@ -5990,22 +5951,11 @@ export interface components {
             id: string;
             /** Key */
             key: string;
-            /**
-             * Kind
-             * @deprecated
-             * @enum {string}
-             */
-            kind: "normal" | "shared";
             /** Name */
             name: string;
         };
         /** ProjectUpdateRequest */
         ProjectUpdateRequest: {
-            /**
-             * Kind
-             * @deprecated
-             */
-            kind?: ("normal" | "shared") | null;
             /** Name */
             name?: string | null;
         };
@@ -11241,39 +11191,6 @@ export interface operations {
                 media_type: string;
                 local_agent_job_id?: string | null;
                 local_agent_attempt_count?: number | null;
-            };
-            header?: never;
-            path: {
-                source_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_source_agent_evaluation_api_v1_sources__source_id__agent_evaluation_get: {
-        parameters: {
-            query?: {
-                days?: number;
             };
             header?: never;
             path: {

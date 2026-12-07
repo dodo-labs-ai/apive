@@ -908,15 +908,9 @@ class RelationalStoreContract:
         store = adapters.relational
         existing = {p.key: p for p in await store.list_projects()}
         for key in sorted(RESERVED_PROJECT_KEYS):
-            reserved = existing.get(key) or await store.create_project(
-                key=key,
-                name=key.title(),
-                is_shared=key == SHARED_PROJECT_KEY,
-            )
+            reserved = existing.get(key) or await store.create_project(key=key, name=key.title())
             with pytest.raises(ValueError):
                 await store.update_project(reserved.id, name="Renamed")
-            with pytest.raises(ValueError):
-                await store.update_project(reserved.id, is_shared=not reserved.is_shared)
             assert await store.get_project(reserved.id) == reserved
 
     async def test_list_project_memory_ids_returns_attached_rows(self, adapters: ContractAdapters) -> None:

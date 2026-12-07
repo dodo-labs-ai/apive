@@ -1201,7 +1201,7 @@ def init(ctx):
     console.print("\nNext steps:")
     console.print("  1. Configure API keys in config.toml or via environment variables")
     console.print("  2. Run: apive api     (start the Admin API)")
-    console.print("  3. Run: cd admin-ui && npm run dev")
+    console.print("  3. Run: cd admin && npm run dev")
     console.print("  4. Add sources in the admin UI")
     console.print("  5. Run sync from the UI, schedule sync, or run: apive sync")
 

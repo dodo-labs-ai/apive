@@ -1096,8 +1096,6 @@ class ConfigFieldResponse(BaseModel):
         default=False,
         description="It names what the Source reads, such as its site, and cannot be changed after the Source is created.",
     )
-    # Deprecated (admin-ui-v1): V1 setup reads bare option values; removed with V1.
-    options: list[str] = Field(default=[], deprecated=True, description="The values of `choices`.")
 
 
 class ConfigGroupResponse(BaseModel):
@@ -1834,32 +1832,19 @@ class ResolvedProjectsResponse(BaseModel):
     projects: list[ResolvedProjectResponse]
 
 
-# Wire/storage translation: `kind` ("normal" | "shared") rides over the wire,
-# `is_shared` lives in the column. Translation happens in `_project_to_response`
-# (storage to wire) and inline in the create/update handlers (wire to storage).
-# Deprecated (admin-ui-v1): ranking and access read only the reserved SHARED
-# key, so `kind` changes a label and nothing else. It is removed with the V1
-# admin UI, together with `is_shared` in storage.
-# The schema flag marks the field in OpenAPI without a runtime warning on V1 calls.
-PROJECT_KIND_SCHEMA = {"deprecated": True}
-
-
 class ProjectCreateRequest(BaseModel):
     name: str
     key: str | None = None
-    kind: Literal["normal", "shared"] | None = Field(default=None, json_schema_extra=PROJECT_KIND_SCHEMA)
 
 
 class ProjectUpdateRequest(BaseModel):
     name: str | None = None
-    kind: Literal["normal", "shared"] | None = Field(default=None, json_schema_extra=PROJECT_KIND_SCHEMA)
 
 
 class ProjectResponse(BaseModel):
     id: str
     key: str
     name: str
-    kind: Literal["normal", "shared"] = Field(json_schema_extra=PROJECT_KIND_SCHEMA)
     created_at: str | None = None
 
 
@@ -3410,7 +3395,6 @@ def _project_to_response(project: Project) -> ProjectResponse:
         id=project.id,
         key=project.key,
         name=project.name,
-        kind="shared" if project.is_shared else "normal",
         created_at=_dt_iso(project.created_at),
     )
 
@@ -4447,7 +4431,6 @@ def create_admin_app(
                     advanced=f.advanced,
                     scope=f.key in scope_fields,
                     namespace=f.key in namespace_fields,
-                    options=[o.value for o in f.choices],
                 )
                 for f in schema.fields
             ],
@@ -5017,52 +5000,6 @@ def create_admin_app(
             "issue_groups": view["issue_groups"],
             "available_source_types": available_source_types,
             "sources": view["sources"],
-            "runtime_events": view["runtime_events"],
-            "assessments": view["assessments"],
-        }
-
-    # Deprecated (admin-ui-v1): only the V1 per-source evaluation dialog calls
-    # this route, and V1 never renders that dialog. The admin UI reads
-    # GET /agent-evaluations/online-overview, scoped by source_id; this route
-    # is removed with the V1 admin UI.
-    @source_router.get("/{source_id}/agent-evaluation", deprecated=True)
-    async def get_source_agent_evaluation(
-        source_id: str,
-        request: Request,
-        days: int = 30,
-        db: Database = Depends(get_db),
-    ):
-        """Return a bounded, authorized online-assessment view for one Source."""
-
-        from apive.evals.agent_evaluation import build_source_online_evaluation_view
-
-        source = await db.get_source(source_id)
-        if not source:
-            raise HTTPException(status_code=404, detail="Source not found")
-        _require_source_discoverability(request, source)
-        occurred_from, occurred_to = _online_evaluation_window(days)
-        principal = resolve_request_principal(request)
-        events, assessments = await _online_evaluation_rows(
-            db,
-            principal=principal,
-            occurred_from=occurred_from,
-            occurred_to=occurred_to,
-            source_id=source_id,
-        )
-        view = build_source_online_evaluation_view(events, assessments)
-        summary = dict(view["summary"])
-        summary["truncated"] = _online_evaluation_truncated(events, assessments)
-        summary["row_limit"] = ONLINE_EVALUATION_ROW_LIMIT
-        return {
-            "source_id": source_id,
-            "window": {
-                "from": occurred_from.isoformat(),
-                "to": occurred_to.isoformat(),
-                "days": days,
-            },
-            "summary": summary,
-            "coverage": view["coverage"],
-            "issue_groups": view["issue_groups"],
             "runtime_events": view["runtime_events"],
             "assessments": view["assessments"],
         }
@@ -6776,7 +6713,6 @@ def create_admin_app(
             created = await adapters.relational.create_project(
                 key=key,
                 name=req.name,
-                is_shared=(req.kind == "shared"),
             )
         except ValueError:
             raise HTTPException(
@@ -6797,14 +6733,7 @@ def create_admin_app(
         _require_project_management(request)
         adapters = await _build_project_adapters(db, config, runtime_provider)
         await _require_mutable_project(adapters.relational, project_id)
-        is_shared: bool | None = None
-        if req.kind is not None:
-            is_shared = req.kind == "shared"
-        updated = await adapters.relational.update_project(
-            project_id,
-            name=req.name,
-            is_shared=is_shared,
-        )
+        updated = await adapters.relational.update_project(project_id, name=req.name)
         if updated is None:
             raise HTTPException(status_code=404, detail="project not found")
         return _project_to_response(updated)

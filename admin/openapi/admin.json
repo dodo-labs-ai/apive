@@ -1361,16 +1361,6 @@
             "title": "Namespace",
             "type": "boolean"
           },
-          "options": {
-            "default": [],
-            "deprecated": true,
-            "description": "The values of `choices`.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Options",
-            "type": "array"
-          },
           "order": {
             "default": 0,
             "title": "Order",
@@ -8163,22 +8153,6 @@
             ],
             "title": "Key"
           },
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "normal",
-                  "shared"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Kind"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -8264,15 +8238,6 @@
             "title": "Key",
             "type": "string"
           },
-          "kind": {
-            "deprecated": true,
-            "enum": [
-              "normal",
-              "shared"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
           "memory_count": {
             "description": "Active memories in this project that the caller can see, including the caller's private memories.",
             "title": "Memory Count",
@@ -8287,7 +8252,6 @@
           "id",
           "key",
           "name",
-          "kind",
           "memory_count"
         ],
         "title": "ProjectListItemResponse",
@@ -8336,15 +8300,6 @@
             "title": "Key",
             "type": "string"
           },
-          "kind": {
-            "deprecated": true,
-            "enum": [
-              "normal",
-              "shared"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -8353,30 +8308,13 @@
         "required": [
           "id",
           "key",
-          "name",
-          "kind"
+          "name"
         ],
         "title": "ProjectResponse",
         "type": "object"
       },
       "ProjectUpdateRequest": {
         "properties": {
-          "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "normal",
-                  "shared"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "title": "Kind"
-          },
           "name": {
             "anyOf": [
               {
@@ -17878,58 +17816,6 @@
           }
         },
         "summary": "Push Local Source Artifact",
-        "tags": [
-          "sources"
-        ]
-      }
-    },
-    "/api/v1/sources/{source_id}/agent-evaluation": {
-      "get": {
-        "deprecated": true,
-        "description": "Return a bounded, authorized online-assessment view for one Source.",
-        "operationId": "get_source_agent_evaluation_api_v1_sources__source_id__agent_evaluation_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "source_id",
-            "required": true,
-            "schema": {
-              "title": "Source Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Source Agent Evaluation",
         "tags": [
           "sources"
         ]
