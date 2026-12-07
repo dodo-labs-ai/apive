@@ -29,7 +29,7 @@ from tests.contracts.document_fakes import (
     ListingConfig,
     ProviderListing,
 )
-from tests.github_api_fixture import FakeGitHub
+from tests.support.github_api_fixture import FakeGitHub
 
 REPO_URL = "https://github.example.test/payroll/architecture"
 API = "https://github.example.test/api/v3/repos/payroll/architecture"

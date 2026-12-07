@@ -42,7 +42,7 @@ from tests.contracts.conversation_fakes import (
     fakes_for,
     fakes_modules,
 )
-from tests.source_type_fixture import register_test_source_type
+from tests.support.source_type_fixture import register_test_source_type
 
 CONVERSATION_TYPES = conversation_source_types()
 

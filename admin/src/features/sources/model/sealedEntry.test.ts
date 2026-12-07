@@ -4,7 +4,7 @@ import { associatedData, sealToDevice, type EntryBinding } from "./sealedEntry";
 
 /**
  * A known-answer vector shared with the device's tests
- * (tests/test_sealed_token_entry.py): with this page's key pair and IV fixed,
+ * (tests/local_agent/test_sealed_token_entry.py): with this page's key pair and IV fixed,
  * the seal must equal what the device's scheme produces, byte for byte.
  */
 const VECTOR = {

@@ -1,6 +1,6 @@
 """Check that real model providers accept what Apive sends them.
 
-``tests/test_provider_request_contract.py``, the provider request contract
+``tests/llm/test_provider_request_contract.py``, the provider request contract
 matrix, states the request Apive writes for every provider and answers it in
 memory. This script sends the same requests to the providers themselves. Run it
 before a release and whenever LiteLLM, the model transport or a provider

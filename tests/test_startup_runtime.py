@@ -1,6 +1,6 @@
 """Startup/runtime wiring tests."""
 from __future__ import annotations
-from tests import store_access
+from tests.support import store_access
 import json
 import logging
 from datetime import datetime, timezone
@@ -9,10 +9,10 @@ from unittest.mock import create_autospec
 import pytest
 from fastapi.testclient import TestClient
 from rich.logging import RichHandler
-from tests.documentation_site_fixture import (
+from tests.support.documentation_site_fixture import (
     open_every_site,
 )
-from tests.leased_job_store import (
+from tests.support.leased_job_store import (
     LeasedJobStore,
 )
 from apive.config import AppConfig
@@ -21,10 +21,10 @@ from apive.local_agent.source_contract import LocalAgentLease
 from apive.models import SyncState
 from apive.server import admin_api
 from apive.storage.database import Database
-from tests.vector_index_fixture import (
+from tests.support.vector_index_fixture import (
     use_collection_as_index,
 )
-from tests.generation_model_fixture import (
+from tests.support.generation_model_fixture import (
     runtime_with_model,
 )
 async def _collection_complete(*args, **kwargs) -> None:
@@ -1600,7 +1600,7 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
     tmp_path,
 ):
     from apive import runtime
-    from tests.source_type_fixture import register_test_source_type
+    from tests.support.source_type_fixture import register_test_source_type
     from apive.genes.document_gene import DocumentGene
     from apive.models import (
         ConfigField,
@@ -1743,7 +1743,7 @@ async def test_run_source_sync_decrypts_gene_declared_secret_fields(
 async def test_gene_discovery_preview_runs_configured_gene_without_saving_source(db, tmp_path, monkeypatch):
     from datetime import datetime, timezone
 
-    from tests.source_type_fixture import register_test_source_type
+    from tests.support.source_type_fixture import register_test_source_type
     from apive.genes.document_gene import DocumentGene
     from apive.models import (
         ConfigField,
@@ -1832,7 +1832,7 @@ async def test_gene_discovery_preview_runs_configured_gene_without_saving_source
 
 @pytest.mark.asyncio
 async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path, monkeypatch):
-    from tests.source_type_fixture import register_test_source_type
+    from tests.support.source_type_fixture import register_test_source_type
     from apive.genes.document_gene import DocumentGene
     from apive.models import (
         ConfigField,

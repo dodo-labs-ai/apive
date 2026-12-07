@@ -89,7 +89,7 @@ keys out of `.env`, which configures the Apive you run.
 For agent plugin changes, also run the focused Python tests:
 
 ```bash
-uv run pytest tests/test_hook_adapter.py tests/test_workspace_bindings.py tests/test_mcp_workspace_contract.py -q
+uv run pytest tests/client/test_hook_adapter.py tests/client/test_workspace_bindings.py tests/client/test_mcp_workspace_contract.py -q
 ```
 
 ### MCP proxy integration copies

@@ -13,7 +13,7 @@ from apive.config import load_config
 from apive.llm.bindings import binding_record, build_binding, new_stored_secret
 from apive.main import cli
 from apive.storage.database import Database
-from tests.test_model_bindings import _database_with_llm_config
+from tests.llm.test_model_bindings import _database_with_llm_config
 
 ENVIRONMENT_KEY = "environment-secret-key-3333"
 SAVED_KEY = "saved-secret-key-1111"

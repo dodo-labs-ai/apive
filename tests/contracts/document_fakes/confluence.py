@@ -23,7 +23,7 @@ import httpx
 from apive.genes import confluence_gene
 from apive.genes.confluence_gene import ConfluenceGene
 from apive.models import ContentItem
-from tests.connector_http_fixture import FakeConnectorHttp
+from tests.support.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     LONG_AGO,
