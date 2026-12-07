@@ -26,12 +26,16 @@ _TARGET_ERROR_MESSAGES = {
         f"as {UPGRADE_GUIDE_URL} describes"
     ),
     "apive_capability_protocol_invalid": (
-        "the server at APIVE_API_URL is not an Apive server, or speaks a protocol this plugin does not know"
+        "the server at the configured API URL is not an Apive server, or speaks a protocol this plugin does not know"
     ),
     "apive_capability_content_type_invalid": (
-        "the server at APIVE_API_URL did not answer with an Apive capability document; check the URL"
+        "the server at the configured API URL answered without an Apive capability document; it may still run "
+        f"MemForge, so upgrade the server first as {UPGRADE_GUIDE_URL} describes, or check the URL"
     ),
-    "apive_capability_unavailable": "the server at APIVE_API_URL did not answer; check the URL and that it runs",
+    "apive_capability_unavailable": (
+        "the server at the configured API URL served no Apive capability document; check the URL and that it "
+        f"runs, and upgrade a MemForge server first as {UPGRADE_GUIDE_URL} describes"
+    ),
 }
 
 
