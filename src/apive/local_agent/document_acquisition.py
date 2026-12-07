@@ -47,7 +47,7 @@ from apive.llm.structured import failure_retryable
 from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, ExcludedScopeListing
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
-from apive.source_artifacts import RawSourceArtifact
+from apive.sources.artifacts import RawSourceArtifact
 
 __all__ = [
     "ACQUIRED_BODY_REQUIRED",
@@ -91,7 +91,7 @@ def acquisition_job_config(source_type: str, config: Mapping[str, Any]) -> dict[
     """
 
     from apive.genes import GENE_REGISTRY
-    from apive.source_secrets import source_secret_fields
+    from apive.sources.secrets import source_secret_fields
     from apive.source_types import source_type_descriptor
 
     descriptor = source_type_descriptor(source_type)

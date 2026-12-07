@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection import ProjectionScopeTransition
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection import ProjectionScopeTransition
 
 
 SOURCE_SYNC_SCHEDULE_DEFAULT_INTERVAL_MINUTES = 1440

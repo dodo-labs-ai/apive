@@ -27,7 +27,7 @@ from apive.local_agent.teams_contract import (
     validate_teams_provider_message,
 )
 from apive.pipeline.normalizer_utils import html_to_markdown
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
     SourceArtifactContractError,

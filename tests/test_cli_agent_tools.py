@@ -10,7 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 import apive.main as main
-from apive.api_target import ApiveTarget, build_target
+from apive.client.api_target import ApiveTarget, build_target
 from apive.local_agent import folder_picker
 from apive.local_agent.setup_results import (
     CredentialCheckResult,

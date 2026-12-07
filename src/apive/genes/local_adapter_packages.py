@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 from typing import Any
 
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SOURCE_ARTIFACT_STREAM_CHUNK_BYTES,
     RawSourceArtifact,
     SourceArtifactContractError,

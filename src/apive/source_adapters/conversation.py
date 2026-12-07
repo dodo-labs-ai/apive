@@ -20,7 +20,7 @@ from apive.conversations.undated import payload_member_times
 from apive.conversations.units import UnitKind
 from apive.models import ContentItem
 from apive.source_adapters.contracts import _NativeProjection, _ObservationInput, _unit_title
-from apive.source_projection import ProjectionCoverage, SourceRelationType
+from apive.sources.projection import ProjectionCoverage, SourceRelationType
 
 
 def project_native(*, item: ContentItem, native: Mapping[str, Any]) -> _NativeProjection:

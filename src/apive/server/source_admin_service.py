@@ -13,18 +13,18 @@ from apive.local_agent.source_contract import (
     is_local_agent_backed_source,
     source_execution_descriptor,
 )
-from apive.source_access import (
+from apive.sources.access import (
     SourceAccessPolicy,
     source_access_policy,
     source_is_discoverable,
     source_owner_user_id,
 )
 from apive.release import current_release
-from apive.source_artifacts import source_artifact_inference_eligibility
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection_config import canonical_projection_scope, canonical_scope_transition
+from apive.sources.artifacts import source_artifact_inference_eligibility
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection_config import canonical_projection_scope, canonical_scope_transition
 from apive.source_types import source_type_descriptor
-from apive.sync_progress import source_progress_unit, source_sync_progress_from_pipeline
+from apive.sources.sync_progress import source_progress_unit, source_sync_progress_from_pipeline
 from apive.storage.admin_source import SourceAdminReader
 
 WORKSPACE_ADMIN_ROLE = "workspace_admin"

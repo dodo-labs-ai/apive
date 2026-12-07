@@ -9,7 +9,7 @@ shows, so it raises the contract identity of each.
 
 from __future__ import annotations
 
-from apive.source_projection import UnitTitle, render_unit_title
+from apive.sources.projection import UnitTitle, render_unit_title
 
 __all__ = ["UNIT_TITLE_DEFINITION", "unit_title_block"]
 

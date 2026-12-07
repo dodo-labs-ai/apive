@@ -43,7 +43,7 @@ from apive.conversations.reader import (
 from apive.genes.base import Gene
 from apive.genes.local_adapter_packages import open_packaged_source_artifact
 from apive.models import ContentItem, NormalizedContent, RawContent
-from apive.source_projection import SourceRemoval
+from apive.sources.projection import SourceRemoval
 
 logger = logging.getLogger(__name__)
 

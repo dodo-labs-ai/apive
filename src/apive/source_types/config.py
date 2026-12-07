@@ -95,7 +95,7 @@ def secret_replaced(field: str, config: Mapping[str, Any], existing_config: Mapp
 def stored_secret_value(field: str, config: Mapping[str, Any]) -> str | None:
     """The stored value of a write-only secret, decrypted; ``None`` when none is stored or it cannot be read."""
 
-    from apive.source_secrets import SecretConfigurationError, decrypt_secret
+    from apive.sources.secrets import SecretConfigurationError, decrypt_secret
 
     encrypted = config.get(f"{field}_encrypted")
     if encrypted:

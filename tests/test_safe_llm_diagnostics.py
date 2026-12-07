@@ -5,8 +5,8 @@ from pydantic import BaseModel
 
 from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
 from apive.llm.structured import StructuredLlmConfig, StructuredLlmError
-from tests.memory_schema_fixture import MemoryStructuredClient
-from tests.test_structured_llm import CompletionResponse, set_native_schema_support
+from tests.support.memory_schema_fixture import MemoryStructuredClient
+from tests.llm.test_structured_llm import CompletionResponse, set_native_schema_support
 
 
 class ScoresResponse(BaseModel):

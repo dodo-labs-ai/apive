@@ -1,0 +1,885 @@
+from __future__ import annotations
+from tests.support import store_access
+import asyncio
+from dataclasses import replace
+from datetime import datetime, timezone
+import pytest
+import pytest_asyncio
+from apive.source_structure.evidence_role import EvidenceRole
+from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceReference, EvidenceUnit
+from apive.storage.memory_records.lifecycle_plan import (
+    CoverageProof,
+    IncumbentDecision,
+    IncumbentDisposition,
+    LifecycleMutation,
+    LifecycleMutationType,
+    LifecyclePlan,
+    ReconciliationScope,
+    StaleGuard,
+)
+from apive.models import DocumentRecord, Memory, content_hash
+from apive.sources.activity import SourceActivityConflict, SourceActivityKind
+from apive.sources.projection import AnchorKind, SourceAnchor
+from apive.storage.database import Database
+from tests.storage.test_source_projection_store import (
+    _projection,
+)
+from tests.support.unit_support_fixture import (
+    complete_unit_parts,
+    primary_reference,
+    record_unit_support,
+)
+@pytest_asyncio.fixture
+async def db(tmp_path):
+    database = Database(str(tmp_path / "lifecycle.db"))
+    await database.connect()
+    await database.upsert_source(
+        id="src-1",
+        type="confluence",
+        name="Engineering",
+        config_json="{}",
+        access_policy="workspace",
+        owner_user_id="owner-1",
+    )
+    memory = Memory(
+        id="mem-1",
+        memory_type="fact",
+        content="Source claim",
+        content_hash=content_hash("Source claim"),
+    )
+    await database.insert_memory(memory)
+    await database.record_source_projection(_projection())
+    try:
+        yield database
+    finally:
+        await database.close()
+
+
+async def _expired_sync_activity(db: Database, activity_id: str):
+    activity = await db.acquire_source_activity(
+        activity_id=activity_id,
+        source_id="src-1",
+        kind=SourceActivityKind.SYNC,
+    )
+    await db.db.execute(
+        "UPDATE source_activity_leases SET lease_until = ? WHERE id = ?",
+        ("2000-01-01T00:00:00+00:00", activity_id),
+    )
+    await db.db.commit()
+    return activity
+
+
+def _unit() -> EvidenceUnit:
+    return EvidenceUnit(
+        id="eu-1",
+        source_id="src-1",
+        doc_id="source-doc",
+        doc_revision_id="unitrev-page-1-v2",
+        source_type="confluence",
+        source_anchor="obs-page-1-body",
+        source_lineage_id="unit-page-1",
+        project_key=None,
+        visibility="workspace",
+        owner_user_id=None,
+        repo_identifier=None,
+        content="Source claim",
+        excerpt="Source claim",
+        evidence_provenance=EvidenceContentProvenance.SOURCE_EXCERPT,
+        access_context_hash="workspace",
+    )
+
+
+async def _attach_source_document(db: Database, doc_id: str = "source-doc") -> None:
+    """Record ``doc_id`` as Source provenance of the fixture Memory."""
+
+    now = "2026-07-15T00:00:00+00:00"
+    await db.db.execute(
+        """INSERT INTO documents (
+               doc_id, source, source_url, title, space_or_project, last_modified, version,
+               content_hash, last_synced
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            doc_id,
+            "src-1",
+            f"https://example.test/{doc_id}",
+            "Engineering page",
+            "ENG",
+            now,
+            "1",
+            "hash",
+            now,
+        ),
+    )
+    await db.add_memory_source(
+        "mem-1",
+        doc_id,
+        "confluence",
+        "Source claim",
+        source_updated_at=None,
+    )
+
+
+async def _persist_exact_support_and_provenance(db: Database) -> str:
+    """Make ``_unit()`` active Support for the fixture Memory and return its id."""
+
+    if not any(source.source_id == "src-1" for source in await db.get_memory_sources("mem-1")):
+        await _attach_source_document(db)
+    unit = _unit()
+    await record_unit_support(
+        db,
+        memory_id="mem-1",
+        unit=unit,
+        references=(
+            primary_reference(
+                SourceAnchor(
+                    kind=AnchorKind.WHOLE_OBSERVATION,
+                    observation_id="obs-page-1-body",
+                    observation_revision_id="obsrev-page-1-v2",
+                )
+            ),
+        ),
+    )
+    return unit.id
+
+
+def _overlapping_source_projection():
+    """Project the same provider object through a distinct Configured Source."""
+
+    original = _projection()
+    observation = replace(
+        original.observations[0],
+        id="obs-page-1-body-source-2",
+        source_id="src-2",
+        source_unit_id="unit-page-1-source-2",
+    )
+    observation_revision = replace(
+        original.observation_revisions[0],
+        id="obsrev-page-1-v2-source-2",
+        observation_id=observation.id,
+    )
+    source_unit = replace(
+        original.source_units[0],
+        id="unit-page-1-source-2",
+        source_id="src-2",
+    )
+    source_unit_revision = replace(
+        original.source_unit_revisions[0],
+        id="unitrev-page-1-v2-source-2",
+        source_unit_id=source_unit.id,
+        observation_revision_ids=(observation_revision.id,),
+    )
+    relation = replace(original.relations[0], from_id=source_unit.id)
+    delta = replace(
+        original.deltas[0],
+        source_unit_id=source_unit.id,
+        previous_unit_revision_id="unitrev-page-1-v1-source-2",
+        current_unit_revision_id=source_unit_revision.id,
+        changed_anchors=(
+            replace(
+                original.deltas[0].changed_anchors[0],
+                observation_id=observation.id,
+                observation_revision_id=observation_revision.id,
+            ),
+        ),
+        fragment_mappings=(
+            replace(
+                original.deltas[0].fragment_mappings[0],
+                observation_id=observation.id,
+                previous_revision_id="obsrev-page-1-v1-source-2",
+                current_revision_id=observation_revision.id,
+            ),
+        ),
+    )
+    return replace(
+        original,
+        run_id="projection-run-source-2",
+        source_id="src-2",
+        observations=(observation,),
+        observation_revisions=(observation_revision,),
+        source_units=(source_unit,),
+        source_unit_revisions=(source_unit_revision,),
+        relations=(relation,),
+        deltas=(delta,),
+    )
+
+
+def _overlapping_support_plan(
+    *,
+    plan_id: str,
+    mutation_type: LifecycleMutationType,
+    evidence_unit: EvidenceUnit,
+    staged_references: tuple[EvidenceReference, ...] = (),
+    support_hash: str | None = None,
+) -> LifecyclePlan:
+    removing = mutation_type is LifecycleMutationType.REMOVE_SUPPORT
+    return LifecyclePlan(
+        id=plan_id,
+        scope=ReconciliationScope(
+            id=f"scope-{plan_id}",
+            source_id="src-2",
+            source_unit_id="unit-page-1-source-2",
+            base_unit_revision_id="unitrev-page-1-v1-source-2",
+            target_unit_revision_id="unitrev-page-1-v2-source-2",
+        ),
+        coverage_proof=CoverageProof(
+            mandatory_incumbent_ids=("mem-1",),
+            incumbent_decisions=(
+                (
+                    IncumbentDecision(
+                        "mem-1",
+                        IncumbentDisposition.REMOVE_SUPPORT,
+                        "overlapping source no longer supports claim",
+                    )
+                    if removing
+                    else IncumbentDecision("mem-1", IncumbentDisposition.KEEP, "overlapping source states the claim")
+                ),
+            ),
+            batch_ids=("batch-overlap",),
+            completed_batch_ids=("batch-overlap",),
+        ),
+        stale_guard=StaleGuard(
+            observation_revision_ids=("obsrev-page-1-v2-source-2",),
+            support_set_hashes=({"mem-1": support_hash} if isinstance(support_hash, str) else {}),
+        ),
+        mutations=(
+            LifecycleMutation(
+                mutation_type,
+                memory_id="mem-1",
+                source_id="src-2",
+                evidence_unit_ids=(evidence_unit.id,),
+                payload={
+                    "access_context_hash": "workspace",
+                    "document_id": "source-doc",
+                },
+            ),
+        ),
+        evidence_units=((evidence_unit,) if staged_references else ()),
+        evidence_references=staged_references,
+    )
+
+
+async def _attach_overlapping_source_support(
+    db: Database,
+    *,
+    plan_id: str,
+) -> EvidenceUnit:
+    await _persist_exact_support_and_provenance(db)
+    await db.upsert_source(
+        id="src-2",
+        type="confluence",
+        name="Engineering overlap",
+        config_json="{}",
+        access_policy="workspace",
+        owner_user_id="owner-1",
+    )
+    await db.record_source_projection(_overlapping_source_projection())
+    unit, references = await complete_unit_parts(
+        db,
+        replace(
+            _unit(),
+            id=f"eu-{plan_id}",
+            source_id="src-2",
+            doc_revision_id="unitrev-page-1-v2-source-2",
+            source_anchor="obs-page-1-body-source-2",
+            source_lineage_id="unit-page-1-source-2",
+        ),
+        (
+            primary_reference(
+                SourceAnchor(
+                    kind=AnchorKind.WHOLE_OBSERVATION,
+                    observation_id="obs-page-1-body-source-2",
+                    observation_revision_id="obsrev-page-1-v2-source-2",
+                )
+            ),
+        ),
+    )
+    await db.apply_lifecycle_plan(
+        _overlapping_support_plan(
+            plan_id=plan_id,
+            mutation_type=LifecycleMutationType.ATTACH_SUPPORT,
+            evidence_unit=unit,
+            staged_references=references,
+        )
+    )
+    return unit
+
+
+async def _attach_same_source_incarnation_support(
+    db: Database,
+) -> tuple[str, str]:
+    """Attach two active Support edges sharing one Memory/source/document.
+
+    Source Unit identity can be reincarnated for a reused document locator, so
+    the doc-level ``memory_sources`` row must remain until both Unit-owned
+    Support edges are gone.
+    """
+
+    first_unit_id = await _persist_exact_support_and_provenance(db)
+    original = _projection()
+    second_unit = replace(
+        original.source_units[0],
+        id="unit-page-1-incarnation-2",
+        provider_key="page-1-incarnation-2",
+    )
+    second_observation = replace(
+        original.observations[0],
+        id="obs-page-1-body-incarnation-2",
+        source_unit_id=second_unit.id,
+        provider_key="page-1-incarnation-2:body",
+    )
+    second_observation_revision = replace(
+        original.observation_revisions[0],
+        id="obsrev-page-1-v2-incarnation-2",
+        observation_id=second_observation.id,
+    )
+    second_unit_revision = replace(
+        original.source_unit_revisions[0],
+        id="unitrev-page-1-v2-incarnation-2",
+        source_unit_id=second_unit.id,
+        observation_revision_ids=(second_observation_revision.id,),
+    )
+    await db.record_source_projection(
+        replace(
+            original,
+            run_id="projection-run-incarnation-2",
+            observations=(second_observation,),
+            observation_revisions=(second_observation_revision,),
+            source_units=(second_unit,),
+            source_unit_revisions=(second_unit_revision,),
+            relations=(),
+            deltas=(),
+        )
+    )
+    second_evidence_unit = replace(
+        _unit(),
+        id="eu-page-1-incarnation-2",
+        doc_revision_id=second_unit_revision.id,
+        source_anchor=second_observation.id,
+        source_lineage_id=second_unit.id,
+    )
+    await record_unit_support(
+        db,
+        memory_id="mem-1",
+        unit=second_evidence_unit,
+        references=(
+            primary_reference(
+                SourceAnchor(
+                    kind=AnchorKind.WHOLE_OBSERVATION,
+                    observation_id=second_observation.id,
+                    observation_revision_id=second_observation_revision.id,
+                )
+            ),
+        ),
+    )
+    return first_unit_id, second_evidence_unit.id
+
+
+def _remove_support_plan(
+    *,
+    plan_id: str,
+    scope_source_unit_id: str,
+    target_unit_revision_id: str,
+    observation_revision_id: str,
+    evidence_unit_id: str,
+    support_hash: str,
+) -> LifecyclePlan:
+    return LifecyclePlan(
+        id=plan_id,
+        scope=ReconciliationScope(
+            id=f"scope-{plan_id}",
+            source_id="src-1",
+            source_unit_id=scope_source_unit_id,
+            base_unit_revision_id=None,
+            target_unit_revision_id=target_unit_revision_id,
+        ),
+        coverage_proof=CoverageProof(
+            mandatory_incumbent_ids=("mem-1",),
+            incumbent_decisions=(
+                IncumbentDecision(
+                    "mem-1",
+                    IncumbentDisposition.REMOVE_SUPPORT,
+                    "one Source Unit no longer supports the claim",
+                ),
+            ),
+            batch_ids=(f"batch-{plan_id}",),
+            completed_batch_ids=(f"batch-{plan_id}",),
+        ),
+        stale_guard=StaleGuard(
+            observation_revision_ids=(observation_revision_id,),
+            support_set_hashes={"mem-1": support_hash},
+        ),
+        mutations=(
+            LifecycleMutation(
+                LifecycleMutationType.REMOVE_SUPPORT,
+                memory_id="mem-1",
+                source_id="src-1",
+                evidence_unit_ids=(evidence_unit_id,),
+                payload={"document_id": "source-doc"},
+            ),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_remove_support_preserves_shared_same_source_document_projection(
+    db: Database,
+) -> None:
+    first_unit_id, second_unit_id = await _attach_same_source_incarnation_support(db)
+    plan = _remove_support_plan(
+        plan_id="plan-remove-first-incarnation",
+        scope_source_unit_id="unit-page-1",
+        target_unit_revision_id="unitrev-page-1-v2",
+        observation_revision_id="obsrev-page-1-v2",
+        evidence_unit_id=first_unit_id,
+        support_hash=await db.get_memory_support_set_hash("mem-1"),
+    )
+
+    await db.apply_lifecycle_plan(plan)
+
+    assert await db.get_active_memory_support_unit_ids("mem-1") == (second_unit_id,)
+    assert [(source.source_id, source.doc_id) for source in await db.get_memory_sources("mem-1")] == [
+        ("src-1", "source-doc")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_overlapping_configured_sources_keep_independent_support_projection(
+    db: Database,
+) -> None:
+    unit = await _attach_overlapping_source_support(
+        db,
+        plan_id="plan-overlapping-attach",
+    )
+
+    rows = await db.db.execute_fetchall(
+        """SELECT source_id FROM memory_sources
+             WHERE memory_id = ? AND doc_id = ? ORDER BY source_id""",
+        ("mem-1", "source-doc"),
+    )
+    assert [row["source_id"] for row in rows] == ["src-1", "src-2"]
+
+    await db.apply_lifecycle_plan(
+        _overlapping_support_plan(
+            plan_id="plan-overlapping-remove",
+            mutation_type=LifecycleMutationType.REMOVE_SUPPORT,
+            evidence_unit=unit,
+            support_hash=await db.get_memory_support_set_hash("mem-1"),
+        )
+    )
+
+    rows = await db.db.execute_fetchall(
+        """SELECT source_id FROM memory_sources
+             WHERE memory_id = ? AND doc_id = ? ORDER BY source_id""",
+        ("mem-1", "source-doc"),
+    )
+    assert [row["source_id"] for row in rows] == ["src-1"]
+    metadata_rows = await db.db.execute_fetchall(
+        """SELECT source_id FROM memory_search_metadata_trigram
+             WHERE memory_id = ? AND doc_id = ? ORDER BY source_id""",
+        ("mem-1", "source-doc"),
+    )
+    assert [row["source_id"] for row in metadata_rows] == ["src-1"]
+
+
+@pytest.mark.asyncio
+async def test_document_owned_corroboration_preserves_an_overlapping_source_projection(
+    db: Database,
+) -> None:
+    await _attach_overlapping_source_support(
+        db,
+        plan_id="plan-overlapping-corroborate",
+    )
+
+    outcome = await db.corroborate_memory(
+        "mem-1",
+        "source-doc",
+        "confluence",
+        "longer owner source excerpt",
+        support_kind="extracted",
+        source_updated_at=None,
+    )
+
+    assert outcome == "updated"
+    rows = await db.db.execute_fetchall(
+        """SELECT source_id, excerpt FROM memory_sources
+             WHERE memory_id = ? AND doc_id = ? ORDER BY source_id""",
+        ("mem-1", "source-doc"),
+    )
+    assert [(row["source_id"], row["excerpt"]) for row in rows] == [
+        ("src-1", "longer owner source excerpt"),
+        ("src-2", "Source claim"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_source_preserves_a_document_projected_by_another_configured_source(
+    db: Database,
+) -> None:
+    overlapping_unit = await _attach_overlapping_source_support(
+        db,
+        plan_id="plan-overlapping-delete-owner",
+    )
+
+    result = await db.delete_source_cascade("src-1")
+
+    assert result.retired_memory_ids == ()
+    document = await db.get_document("source-doc")
+    assert document is not None
+    assert document.source == "src-2"
+    sources = await db.get_memory_sources("mem-1")
+    assert [(source.source_id, source.doc_id) for source in sources] == [
+        ("src-2", "source-doc"),
+    ]
+    assert await db.get_active_memory_support_unit_ids("mem-1") == (overlapping_unit.id,)
+    memory = await db.get_memory("mem-1")
+    assert memory is not None
+    assert memory.status == "active"
+
+
+@pytest.mark.asyncio
+async def test_delete_non_owner_source_removes_its_exact_shared_document_projection(
+    db: Database,
+) -> None:
+    await _attach_overlapping_source_support(
+        db,
+        plan_id="plan-overlapping-delete-non-owner",
+    )
+
+    result = await db.delete_source_cascade("src-2")
+
+    assert result.retired_memory_ids == ()
+    document = await db.get_document("source-doc")
+    assert document is not None
+    assert document.source == "src-1"
+    sources = await db.get_memory_sources("mem-1")
+    assert [(source.source_id, source.doc_id) for source in sources] == [
+        ("src-1", "source-doc"),
+    ]
+    assert await db.get_active_memory_support_unit_ids("mem-1") == ("eu-1",)
+    memory = await db.get_memory("mem-1")
+    assert memory is not None
+    assert memory.status == "active"
+
+
+def _retirement_plan(evidence_unit_id: str, support_hash: str) -> LifecyclePlan:
+    return LifecyclePlan(
+        id="plan-retire-1",
+        scope=ReconciliationScope(
+            id="scope-retire-1",
+            source_id="src-1",
+            source_unit_id="unit-page-1",
+            base_unit_revision_id="unitrev-page-1-v1",
+            target_unit_revision_id="unitrev-page-1-v2",
+        ),
+        coverage_proof=CoverageProof(
+            mandatory_incumbent_ids=("mem-1",),
+            incumbent_decisions=(
+                IncumbentDecision(
+                    "mem-1",
+                    IncumbentDisposition.REMOVE_SUPPORT,
+                    "authoritative evidence removed",
+                ),
+            ),
+            batch_ids=("batch-1",),
+            completed_batch_ids=("batch-1",),
+        ),
+        stale_guard=StaleGuard(
+            observation_revision_ids=("obsrev-page-1-v2",),
+            support_set_hashes={"mem-1": support_hash},
+        ),
+        mutations=(
+            LifecycleMutation(
+                LifecycleMutationType.REMOVE_SUPPORT,
+                memory_id="mem-1",
+                source_id="src-1",
+                evidence_unit_ids=(evidence_unit_id,),
+            ),
+            LifecycleMutation(
+                LifecycleMutationType.RETIRE_MEMORY,
+                memory_id="mem-1",
+                source_id="src-1",
+            ),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_plan_applies_support_removal_and_retirement_atomically(db: Database) -> None:
+    unit_id = await _persist_exact_support_and_provenance(db)
+    plan = _retirement_plan(unit_id, await db.get_memory_support_set_hash("mem-1"))
+    other = Database(db.db_path)
+    await other.connect()
+
+    try:
+        await db.apply_lifecycle_plan(plan)
+        await db.apply_lifecycle_plan(plan)
+        await asyncio.wait_for(
+            other.upsert_source(
+                id="src-after-plan-retry",
+                type="confluence",
+                name="Writer lock probe",
+                config_json="{}",
+                access_policy="workspace",
+                owner_user_id="owner-1",
+            ),
+            timeout=1,
+        )
+    finally:
+        await other.close()
+
+    memory = await db.get_memory("mem-1")
+    assert memory is not None and memory.status == "retired"
+    assert await db.get_lifecycle_plan_status(plan.id) == "applied"
+
+
+@pytest.mark.asyncio
+async def test_failed_vector_tasks_rotate_without_starving_new_pending_cleanup(
+    db: Database,
+) -> None:
+    for index in range(3):
+        await db.db.execute(
+            """INSERT INTO source_deletion_vector_outbox (
+                   id, source_id, memory_id, status, attempts, error,
+                   created_at, updated_at
+               ) VALUES (?, 'src-1', ?, 'failed', 1, 'poison', ?, ?)""",
+            (
+                f"failed-{index}",
+                f"mem-failed-{index}",
+                f"2026-07-15T00:00:0{index}Z",
+                f"2026-07-15T00:00:0{index}Z",
+            ),
+        )
+    await db.db.execute(
+        """INSERT INTO source_deletion_vector_outbox (
+               id, source_id, memory_id, status, created_at, updated_at
+           ) VALUES ('pending-new', 'src-1', 'mem-pending', 'pending',
+                     '2026-07-15T01:00:00Z', '2026-07-15T01:00:00Z')"""
+    )
+    await db.db.commit()
+
+    first = await db.list_lifecycle_vector_tasks(source_id="src-1", limit=2)
+    assert [task.id for task in first] == ["pending-new", "failed-0"]
+    await db.complete_lifecycle_vector_task("pending-new")
+    await db.fail_lifecycle_vector_task("failed-0", "still poison")
+
+    [next_retry] = await db.list_lifecycle_vector_tasks(source_id="src-1", limit=1)
+    assert next_retry.id == "failed-1"
+
+
+@pytest.mark.asyncio
+async def test_stale_lifecycle_plan_rolls_back_without_partial_mutation(db: Database) -> None:
+    unit_id = await _persist_exact_support_and_provenance(db)
+    stale = _retirement_plan(unit_id, "not-the-current-support-hash")
+
+    with pytest.raises(ValueError, match="support stale guard"):
+        await db.apply_lifecycle_plan(stale)
+
+    memory = await db.get_memory("mem-1")
+    assert memory is not None and memory.status == "active"
+    assert await db.get_lifecycle_plan_status(stale.id) is None
+
+
+@pytest.mark.asyncio
+async def test_mutation_failure_rolls_back_staged_evidence_with_the_plan(db: Database) -> None:
+    unit_id = await _persist_exact_support_and_provenance(db)
+    staged_unit, staged_references = await complete_unit_parts(
+        db,
+        replace(_unit(), id="eu-staged-rollback"),
+        (
+            primary_reference(
+                SourceAnchor(
+                    kind=AnchorKind.WHOLE_OBSERVATION,
+                    observation_id="obs-page-1-body",
+                    observation_revision_id="obsrev-page-1-v2",
+                )
+            ),
+        ),
+    )
+    plan = _retirement_plan(
+        unit_id,
+        await db.get_memory_support_set_hash("mem-1"),
+    )
+    plan = replace(
+        plan,
+        id="plan-evidence-rollback",
+        evidence_units=(staged_unit,),
+        evidence_references=staged_references,
+        mutations=(
+            replace(
+                plan.mutations[0],
+                evidence_unit_ids=("eu-not-active-support",),
+            ),
+            plan.mutations[1],
+        ),
+    )
+
+    with pytest.raises(ValueError, match="complete active Evidence Units"):
+        await db.apply_lifecycle_plan(plan)
+
+    assert await db.get_evidence_unit(staged_unit.id) is None
+    assert await db.get_lifecycle_plan_status(plan.id) is None
+    memory = await db.get_memory("mem-1")
+    assert memory is not None and memory.status == "active"
+
+
+@pytest.mark.asyncio
+async def test_mutation_failure_rolls_back_source_projection_with_the_plan(db: Database) -> None:
+    unit_id = await _persist_exact_support_and_provenance(db)
+    previous = _projection()
+    observation_revision = replace(
+        previous.observation_revisions[0],
+        id="obsrev-page-1-v3",
+        semantic_hash="body-hash-v3",
+        content="third body",
+    )
+    unit_revision = replace(
+        previous.source_unit_revisions[0],
+        id="unitrev-page-1-v3",
+        semantic_hash="unit-hash-v3",
+        observation_revision_ids=(observation_revision.id,),
+    )
+    changed_anchor = replace(
+        previous.deltas[0].changed_anchors[0],
+        observation_revision_id=observation_revision.id,
+    )
+    projection = replace(
+        previous,
+        run_id="projection-run-atomic-rollback",
+        observation_revisions=(observation_revision,),
+        source_unit_revisions=(unit_revision,),
+        deltas=(
+            replace(
+                previous.deltas[0],
+                previous_unit_revision_id=previous.source_unit_revisions[0].id,
+                current_unit_revision_id=unit_revision.id,
+                changed_anchors=(changed_anchor,),
+                fragment_mappings=(),
+            ),
+        ),
+    )
+    plan = _retirement_plan(
+        unit_id,
+        await db.get_memory_support_set_hash("mem-1"),
+    )
+    plan = replace(
+        plan,
+        id="plan-projection-rollback",
+        scope=replace(
+            plan.scope,
+            base_unit_revision_id=previous.source_unit_revisions[0].id,
+            target_unit_revision_id=unit_revision.id,
+        ),
+        stale_guard=replace(
+            plan.stale_guard,
+            observation_revision_ids=(observation_revision.id,),
+        ),
+        mutations=(
+            replace(
+                plan.mutations[0],
+                evidence_unit_ids=("eu-not-active-support",),
+            ),
+            plan.mutations[1],
+        ),
+    )
+
+    with pytest.raises(ValueError, match="complete active Evidence Units"):
+        await db.apply_source_projection_lifecycle(projection, plan)
+
+    current = await db.get_current_source_unit_revision("unit-page-1")
+    assert current is not None and current.id == "unitrev-page-1-v2"
+    assert await db.get_source_projection(projection.run_id) is None
+    assert await db.get_lifecycle_plan_status(plan.id) is None
+
+
+@pytest.mark.asyncio
+async def test_memory_version_stale_guard_rejects_concurrent_incumbent_change(
+    db: Database,
+) -> None:
+    unit_id = await _persist_exact_support_and_provenance(db)
+    plan = _retirement_plan(
+        unit_id,
+        await db.get_memory_support_set_hash("mem-1"),
+    )
+    plan = replace(
+        plan,
+        stale_guard=replace(
+            plan.stale_guard,
+            memory_versions={"mem-1": "memory-version-before-concurrent-edit"},
+        ),
+    )
+
+    with pytest.raises(ValueError, match="Memory stale guard"):
+        await db.apply_lifecycle_plan(plan)
+
+    memory = await db.get_memory("mem-1")
+    assert memory is not None and memory.status == "active"
+    assert await db.get_lifecycle_plan_status(plan.id) is None
+
+
+@pytest.mark.asyncio
+async def test_evidence_write_rejects_an_expired_activity_lease(
+    db: Database,
+) -> None:
+    activity = await _expired_sync_activity(db, "sqlite-evidence-stale-fence")
+
+    with pytest.raises(SourceActivityConflict, match="source activity"):
+        await store_access.upsert_evidence_unit(db, _unit(), source_activity=activity)
+
+    assert await db.get_evidence_unit(_unit().id) is None
+
+
+@pytest.mark.asyncio
+async def test_document_write_rejects_an_expired_activity_lease(
+    db: Database,
+) -> None:
+    activity = await _expired_sync_activity(db, "sqlite-document-stale-fence")
+    now = datetime(2026, 7, 19, tzinfo=timezone.utc)
+    document = DocumentRecord(
+        doc_id="doc-stale-fence",
+        source="src-1",
+        source_url=None,
+        title="Stale fenced document",
+        space_or_project=None,
+        author=None,
+        last_modified=now,
+        labels=[],
+        version="1",
+        content_hash="stale-fence-hash",
+        token_count=3,
+        last_synced=now,
+    )
+
+    with pytest.raises(SourceActivityConflict, match="source activity"):
+        await db.upsert_document(
+            document,
+            require_configured_source=True,
+            source_activity=activity,
+        )
+
+    assert await db.get_document(document.doc_id) is None
+
+
+@pytest.mark.asyncio
+async def test_evidence_reference_write_rejects_an_expired_activity_lease(
+    db: Database,
+) -> None:
+    await store_access.upsert_evidence_unit(db, _unit())
+    activity = await _expired_sync_activity(db, "sqlite-reference-stale-fence")
+    reference = EvidenceReference(
+        role=EvidenceRole.PRIMARY,
+        anchor=SourceAnchor(
+            kind=AnchorKind.WHOLE_OBSERVATION,
+            observation_id="obs-page-1-body",
+            observation_revision_id="obsrev-page-1-v2",
+        ),
+        evidence_unit_id=_unit().id,
+    )
+
+    with pytest.raises(SourceActivityConflict, match="source activity"):
+        await db.record_evidence_references(
+            _unit().id,
+            (reference,),
+            source_activity=activity,
+        )
+
+

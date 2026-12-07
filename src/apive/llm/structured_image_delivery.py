@@ -12,7 +12,7 @@ import json
 
 from PIL import Image, __version__ as pillow_version
 
-from apive.raster_views import complete_rectangles, encode_region, open_upright_png, pixel_digest
+from apive.llm.raster_views import complete_rectangles, encode_region, open_upright_png, pixel_digest
 from apive.llm.structured_images import StructuredLlmImage, StructuredLlmImageError, prepare_structured_llm_images
 
 PROFILE = "whole-complete-overlap-png-documented-standard-v2"

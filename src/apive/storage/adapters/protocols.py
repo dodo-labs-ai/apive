@@ -47,8 +47,8 @@ from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWorkSelection,
 )
 from apive.storage.memory_records.review_decision import ReviewVectorTask
-from apive.source_item_failures import SourceItemFailure
-from apive.source_projection import (
+from apive.sources.item_failures import SourceItemFailure
+from apive.sources.projection import (
     ProjectionScopeTransition,
     SourceObservationRevision,
     SourceProjection,
@@ -57,10 +57,10 @@ from apive.source_projection import (
     SourceUnitInventoryPage,
     SourceUnitRevision,
 )
-from apive.source_artifacts import SourceArtifactRevision
+from apive.sources.artifacts import SourceArtifactRevision
 from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.query_plan import MetadataLexicalQueryPlan
-from apive.source_activity import SourceActivityLease
+from apive.sources.activity import SourceActivityLease
 from apive.storage.adapters.context import AccessScope, MemoryScope
 
 

@@ -31,9 +31,9 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
-from apive.api_target import Edition, ApiveTarget, build_target
+from apive.client.api_target import Edition, ApiveTarget, build_target
 from apive.auth import browser_session
-from apive.capability_discovery import discover_target
+from apive.client.capability_discovery import discover_target
 from apive.config import DEFAULT_SEARCH_TOP_K, AppConfig, load_config
 from apive.local_agent.folder_picker import FolderPickerCancelled, FolderPickerUnavailable, pick_folder
 from apive.local_agent.setup_results import (
@@ -48,14 +48,14 @@ from apive.local_agent.source_contract import (
     source_processing_receipt,
 )
 from apive.retrieval.intents import RANKED_RETRIEVAL_INTENTS
-from apive.sync_progress import normalize_sync_progress_snapshot
+from apive.sources.sync_progress import normalize_sync_progress_snapshot
 from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
     SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
 )
-from apive.tool_client import API_UNAVAILABLE_ERROR, MEMORY_UNAVAILABLE_CODE, ToolClient
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
-from apive.workspace_bindings import (
+from apive.client.tool_client import API_UNAVAILABLE_ERROR, MEMORY_UNAVAILABLE_CODE, ToolClient
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.client.workspace_bindings import (
     WORKSPACE_SELECTION_REQUIRED_CODE,
     WorkspaceBindingError,
     resolve_workspace_binding,
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
         AcquisitionRequests,
     )
     from apive.models import ContentItem
-    from apive.source_artifacts import RawSourceArtifact
+    from apive.sources.artifacts import RawSourceArtifact
 
 console = Console()
 log_console = Console(stderr=True)
@@ -1649,7 +1649,7 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
     The device takes its new name once the setup is committed; a setup that
     is rolled back leaves the device as it was named.
     """
-    from apive.api_target import Edition
+    from apive.client.api_target import Edition
     from apive.local_agent.device_identity import DeviceIdentityStore, checked_device_name, device_identity_path
     from apive.local_agent.service import DaemonServiceError
 
@@ -1994,7 +1994,7 @@ def memory_export(ctx, out_dir: Path):
     Markdown Source can index. It never changes the database; running it
     again writes the same files.
     """
-    from apive.memory_export import HAND_MADE_DIR, MEMORIES_FILE, MemoryExportError, export_memories
+    from apive.storage.memory_export import HAND_MADE_DIR, MEMORIES_FILE, MemoryExportError, export_memories
 
     try:
         result = export_memories(ctx.obj["config"].storage.db_path, out_dir)
@@ -2832,7 +2832,7 @@ def _run_cloud_document_acquisition_job(
     from apive.local_agent.document_acquisition import CONFIG_PAYLOAD_FIELD
     from apive.local_agent.runner import CloudJobLeaseLost
     from apive.source_types import source_type_descriptor
-    from apive.sync_progress import source_progress_unit
+    from apive.sources.sync_progress import source_progress_unit
 
     operation = str(job.get("operation") or "").strip()
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
@@ -3904,7 +3904,7 @@ def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
 
     async def _run() -> int:
         from apive.llm.providers import ModelConfigError
-        from apive.model_settings import ModelSettings
+        from apive.server.model_settings import ModelSettings
         from apive.runtime import DefaultRuntimeProvider
         from apive.storage.adapters.sqlite import SqlitePassageStore
 

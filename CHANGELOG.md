@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Moved: the modules at the root of the `apive` package now live in
+  subpackages, with no aliases at the old paths. Code that imports them
+  changes its imports:
+  - `apive.source_*` to `apive.sources.*` (for example
+    `apive.source_projection` to `apive.sources.projection`), with
+    `apive.sync_progress` and `apive.project_binding` also in `apive.sources`;
+  - the plugin runtime (`plugin_mcp_proxy`, `hook_adapter`, `plugin_config`,
+    `api_target`, `capability_discovery`, `repo_identity`,
+    `repository_context`, `workspace_bindings`) and `tool_client` to
+    `apive.client`;
+  - `module_hooks` and `module_work` to `apive.modules.hooks` and
+    `apive.modules.work`;
+  - `agent_hooks`, `provenance`, `scheduler` and `model_settings` to
+    `apive.server`; `memory_export`, `vector_corpora` and
+    `vector_index_errors` to `apive.storage`; `evidence_role` and `text_view`
+    to `apive.source_structure`; `raster_views` to `apive.llm`; and
+    `github_repo_utils` to `apive.genes.toolkit.github_repo`.
+
+  `main`, `runtime`, `config`, `models`, `release`, `system_proxy` and
+  `diagnostics` stay at the root, and the `apive` command is unchanged.
+
 - Settings, and `apive maintenance reindex`, now warn before a rebuild of a
   vector index that still holds the Memory vectors of 0.3: the rebuild leaves
   them out, so 0.3.0b1 can no longer open the index. `--apply` then refuses

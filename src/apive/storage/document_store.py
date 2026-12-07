@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import BinaryIO, ContextManager, Iterator, Protocol
 
 from apive.models import slugify
-from apive.source_artifacts import extension_for_media_type
+from apive.sources.artifacts import extension_for_media_type
 
 logger = logging.getLogger(__name__)
 

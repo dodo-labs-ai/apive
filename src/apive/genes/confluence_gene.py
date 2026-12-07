@@ -29,7 +29,7 @@ from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.genes.toolkit.pdf import PdfMaterial
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
 from apive.genes.confluence_pdf import fetch_confluence_pdf_material
-from apive.source_time import SOURCE_UPDATED_AT_KEY
+from apive.sources.time import SOURCE_UPDATED_AT_KEY
 from apive.models import (
     AbsenceAnswer,
     ConfigCondition,
@@ -47,7 +47,7 @@ from apive.models import (
     SourceUnitInput,
 )
 from apive.pipeline.normalizer_utils import html_to_markdown, strip_boilerplate
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
     SourceArtifactDownload,

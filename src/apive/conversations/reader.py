@@ -16,8 +16,8 @@ from typing import Protocol
 from apive.conversations.records import MESSAGE_OBSERVATION_TYPE, MessageIdentity, record_revision
 from apive.conversations.undated import stored_member_time
 from apive.conversations.units import Member, MemberArtifact, StoredUnit, UnitKind, UnitRef
-from apive.source_artifacts import source_artifact_revision_from_metadata, stored_source_artifact_from_observation
-from apive.source_projection import (
+from apive.sources.artifacts import source_artifact_revision_from_metadata, stored_source_artifact_from_observation
+from apive.sources.projection import (
     SourceObservationRevision,
     SourceUnit,
     SourceUnitInventoryFilter,

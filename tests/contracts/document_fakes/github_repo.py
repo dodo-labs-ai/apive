@@ -21,7 +21,7 @@ import httpx
 from apive.genes import github_repo_gene
 from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.toolkit.github_api import TREE_REQUEST_BUDGET
-from apive.github_repo_utils import build_github_repo_doc_id
+from apive.genes.toolkit.github_repo import build_github_repo_doc_id
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     DocumentConnectorFakes,
@@ -29,7 +29,7 @@ from tests.contracts.document_fakes import (
     ListingConfig,
     ProviderListing,
 )
-from tests.github_api_fixture import FakeGitHub
+from tests.support.github_api_fixture import FakeGitHub
 
 REPO_URL = "https://github.example.test/payroll/architecture"
 API = "https://github.example.test/api/v3/repos/payroll/architecture"

@@ -20,8 +20,8 @@ from apive.source_structure.evidence_fragments import (
     _walk_html_nodes,
     canonical_record_field_ranges,
 )
-from apive.source_projection import SourceAnchor, SourceObservationRevision
-from apive.source_representation import representation_contract_for_profile
+from apive.sources.projection import SourceAnchor, SourceObservationRevision
+from apive.sources.representation import representation_contract_for_profile
 
 
 @dataclass(frozen=True, slots=True)

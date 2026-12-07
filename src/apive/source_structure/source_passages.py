@@ -44,8 +44,8 @@ from typing import Mapping, Sequence
 from apive.source_structure.evidence_fragments import EvidenceFragment, EvidenceFragmentKind, build_revision_fragment_index
 from apive.source_structure.revision_reading import ReadingGroup, RevisionReadingIndex, build_revision_reading_index
 from apive.source_adapters.contracts import CanonicalRecordSchema
-from apive.source_projection import SourceAnchor, SourceObservationRevision
-from apive.source_representation import representation_contract_for_profile
+from apive.sources.projection import SourceAnchor, SourceObservationRevision
+from apive.sources.representation import representation_contract_for_profile
 
 BUDGET = 400
 """Target passage size in tokens; a section larger than this is cut into balanced parts."""

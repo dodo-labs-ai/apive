@@ -25,7 +25,7 @@ from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.vector_index import VectorCollection
 from apive.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from apive.storage.adapters.context import AccessScope, MemoryScope
-from apive.vector_index_errors import NoVectorIndex
+from apive.storage.vector_index_errors import NoVectorIndex
 
 __all__ = ["SqlitePassageVectorStore", "SqliteVectorStore", "SIMILARITY_FLOOR"]
 

@@ -29,7 +29,7 @@ def _validate_config(config: dict[str, Any], existing_config: Mapping[str, Any])
 
 
 def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
-    from apive.github_repo_utils import parse_github_repo_url
+    from apive.genes.toolkit.github_repo import parse_github_repo_url
 
     try:
         repo = parse_github_repo_url(str(config.get("repo_url") or ""))
@@ -41,7 +41,7 @@ def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
 def _suggested_name(config: Mapping[str, Any], submitted: Mapping[str, Any]) -> str | None:
     """The repository as ``owner/repo``, followed by its first include path."""
     from apive.genes.toolkit.config import list_config
-    from apive.github_repo_utils import parse_github_repo_url
+    from apive.genes.toolkit.github_repo import parse_github_repo_url
 
     try:
         repo = parse_github_repo_url(str(config.get("repo_url") or ""))

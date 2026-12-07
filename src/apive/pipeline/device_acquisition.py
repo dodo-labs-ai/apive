@@ -77,9 +77,9 @@ from apive.pipeline.stored_document import (
 )
 from apive.pipeline.sync import select_failed_items
 from apive.release import current_release
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
-from apive.source_item_failures import FailedItemRetry
-from apive.source_projection_config import (
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.item_failures import FailedItemRetry
+from apive.sources.projection_config import (
     ExcludedScopesUnavailable,
     canonical_projection_scope,
     canonical_scope_transition,

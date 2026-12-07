@@ -100,7 +100,7 @@ describe("the list request", () => {
   });
 
   test("sends the search body the server's request model accepts", () => {
-    // tests/test_phase4_search_request.py validates the same fixture against
+    // tests/server/test_phase4_search_request.py validates the same fixture against
     // MemorySearchRequest, so the page and the server cannot drift apart.
     const state = stateFrom("q=payroll+cutoff&project=PAY&scope=only&type=decision&status=retired&source=src-jira");
     expect(memoryListRequest(state)).toEqual({ kind: "search", body: searchRequestContract });

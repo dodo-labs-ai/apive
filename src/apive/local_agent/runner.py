@@ -15,7 +15,7 @@ from apive.local_agent.source_contract import (
     SourceSyncRunReceiptError,
 )
 from apive.local_agent.state import LocalAgentStateStore
-from apive.sync_progress import normalize_sync_progress_snapshot
+from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
 DEFAULT_CLOUD_JOB_LEASE_SECONDS = 60
 DEFAULT_CLOUD_JOB_LEASE_LIMIT = 1

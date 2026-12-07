@@ -31,7 +31,7 @@ from apive.conversations.records import (
 )
 from apive.conversations.units import MemberArtifact
 from apive.models import SourceSyncInput
-from apive.source_artifact_inputs import artifact_input
+from apive.sources.artifact_inputs import artifact_input
 
 
 @runtime_checkable

@@ -13,7 +13,7 @@ Add ``document_fakes/<source_type>.py`` defining ``FAKES``, an instance of a
 :class:`DocumentConnectorFakes` subclass. Fake the provider at its transport,
 never the Gene's own methods, so the checks exercise the Gene's paging,
 validation, retries and error handling. A Gene on ``ConnectorHttpClient`` is
-served by ``tests.connector_http_fixture.FakeConnectorHttp``, which hands the
+served by ``tests.support.connector_http_fixture.FakeConnectorHttp``, which hands the
 client the fake's ``httpx.MockTransport`` and a sleep that returns at once.
 
 Give every item a time either before or after :data:`CHANGED_SINCE`, so

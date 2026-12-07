@@ -10,8 +10,8 @@ def project_native(*, source_id, item, native, normalized):
     is the file's own text, the stored input ``native`` decodes to, read
     under the profile its extension chooses.
     """
-    from apive.source_projection import ProjectionCoverage
-    from apive.source_time import SOURCE_UPDATED_AT_KEY
+    from apive.sources.projection import ProjectionCoverage
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY
     from apive.source_adapters.contracts import (
         _ObservationInput, _NativeProjection, _unit_title, file_evidence_profile,
     )

@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Mapping
 
 from apive.conversations.units import UnitKind
-from apive.source_projection import provider_item_key
+from apive.sources.projection import provider_item_key
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
@@ -55,7 +55,7 @@ def teams_unit_shape(provider_key: str) -> tuple[UnitKind, str | None]:
     Teams keys a thread ``teams-thread:v1:`` and a window ``teams-block:v1:``,
     each followed by the base64url JSON of its source, conversation and root
     or anchor message. A Unit that came back after its removal carries its
-    incarnation (:func:`~apive.source_projection.provider_item_key`).
+    incarnation (:func:`~apive.sources.projection.provider_item_key`).
     """
 
     prefix, _, token = provider_item_key(provider_key).partition(":v1:")

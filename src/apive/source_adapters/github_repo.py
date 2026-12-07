@@ -4,8 +4,8 @@ from __future__ import annotations
 
 def project_native(*, source_id, item, native, normalized):
     """Build provider identity, immutable Observations, relations and coverage."""
-    from apive.source_projection import ProjectionCoverage
-    from apive.source_time import SOURCE_UPDATED_AT_KEY
+    from apive.sources.projection import ProjectionCoverage
+    from apive.sources.time import SOURCE_UPDATED_AT_KEY
     from apive.source_adapters.contracts import (
         _ObservationInput, _NativeProjection, _unit_title, file_evidence_profile,
     )

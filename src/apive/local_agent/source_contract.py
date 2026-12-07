@@ -422,7 +422,7 @@ async def local_agent_sync_job_payload(
     while a scope transition is open, that transition.
     """
 
-    from apive.source_projection_config import canonical_projection_scope, canonical_scope_transition
+    from apive.sources.projection_config import canonical_projection_scope, canonical_scope_transition
 
     source_type = str(source.get("type") or "").strip()
     config = _source_config(source.get("config"))

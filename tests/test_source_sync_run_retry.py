@@ -22,10 +22,10 @@ from apive.genes.toolkit.github_api import GitHubRateLimitError
 from apive.genes.toolkit.http import ConnectorUnreachableError
 from apive.models import SourceSyncRun, SyncState
 from apive.storage.database import Database
-from tests.test_document_absence import JIRA_CONFIG
-from tests.test_stored_input_currency import SOURCE_ID, Harness, JiraProvider
-from tests.test_stored_input_currency import db as db
-from tests.generation_model_fixture import runtime_with_model
+from tests.pipeline.test_document_absence import JIRA_CONFIG
+from tests.genes.test_stored_input_currency import SOURCE_ID, Harness, JiraProvider
+from tests.genes.test_stored_input_currency import db as db
+from tests.support.generation_model_fixture import runtime_with_model
 
 
 def _status_error(status: int) -> httpx.HTTPStatusError:

@@ -7,7 +7,7 @@ FTS5 rows must be manually synced on insert/update/delete of memories.
 
 from __future__ import annotations
 
-from apive.text_view import TextEvidenceView
+from apive.source_structure.text_view import TextEvidenceView
 
 import asyncio
 import hashlib
@@ -51,7 +51,7 @@ from apive.storage.recovery_points import (
     UpgradeError,
     installed_release,
 )
-from apive.source_activity import (
+from apive.sources.activity import (
     SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE,
     SOURCE_SYNC_CANCELLED_BY_USER,
     SourceActivityConflict,
@@ -61,7 +61,7 @@ from apive.source_activity import (
     SourceSyncHeartbeat,
     SourceSyncRunActive,
 )
-from apive.sync_progress import normalize_sync_progress_snapshot
+from apive.sources.sync_progress import normalize_sync_progress_snapshot
 from apive.storage.adapters.protocols import (
     ActiveMemorySupportState,
     ActiveMemoryUnitSupportRow,
@@ -70,7 +70,7 @@ from apive.storage.adapters.protocols import (
     STORAGE_BIND_CHUNK_SIZE,
     build_active_memory_unit_support_states,
 )
-from apive.project_binding import normalize_project_key, released_project_bindings
+from apive.sources.project_binding import normalize_project_key, released_project_bindings
 from apive.models import (
     ChangelogEntry,
     ContentItem,
@@ -103,7 +103,7 @@ from apive.models import (
     source_artifact_cleanup_task_id,
 )
 
-from apive.evidence_role import EvidenceRole
+from apive.source_structure.evidence_role import EvidenceRole
 from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.storage.memory_records.evidence import (
     EVIDENCE_UNIT_SUPPORT_SCOPE,
@@ -241,7 +241,7 @@ from apive.storage.memory_records.evaluation import (
 )
 from apive.storage.memory_records.lifecycle import normalize_memory_status
 from apive.storage.memory_records.review_decision import ReviewVectorTask
-from apive.vector_index_errors import (
+from apive.storage.vector_index_errors import (
     REINDEX_IN_PROGRESS,
     REINDEX_NOT_REQUIRED,
     REINDEX_NOT_REQUIRED_MESSAGE,
@@ -249,8 +249,8 @@ from apive.vector_index_errors import (
 )
 from apive.storage.access_predicate import readable_source_sql, visible_entity_sql, visible_sql
 from apive.retrieval.metadata_text import metadata_alias_text, metadata_compact_text
-from apive.source_access import infer_legacy_source_access
-from apive.source_item_failures import SourceItemFailure
+from apive.sources.access import infer_legacy_source_access
+from apive.sources.item_failures import SourceItemFailure
 from apive.storage.memory_records.source_derivation import (
     DERIVATION_INPUT_SUPERSEDED,
     SOURCE_DERIVATION_BATCH_COMPLETED,
@@ -271,7 +271,7 @@ from apive.storage.memory_records.source_derivation import (
     source_derivation_projection_identity_hash,
     source_unit_derivation_context_from_payload,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     RevisionDelta,
     ProjectionCoverage,
@@ -292,13 +292,13 @@ from apive.source_projection import (
 )
 from apive.storage import passages as passage_rows
 from apive.storage.passages import SOURCE_PASSAGE_STATEMENTS, StalePassageRun
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS, collection_name_for
 from apive.storage.revision_rows import evidence_profile_from_row, revision_from_row
-from apive.source_representation import (
+from apive.sources.representation import (
     EvidenceProfileBackfillReport,
     declared_representation_profiles,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SOURCE_ARTIFACT_OBSERVATION_TYPE,
     SourceArtifactRevision,
     source_artifact_revision_from_metadata,
@@ -6176,7 +6176,7 @@ class Database:
     async def _backfill_evidence_representation_profiles_unlocked(
         self,
     ) -> EvidenceProfileBackfillReport:
-        from apive.source_representation import (
+        from apive.sources.representation import (
             legacy_representation_profile_for_observation_contract,
         )
 
@@ -10055,7 +10055,7 @@ class Database:
         raw_digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         if row["raw_content_sha256"] not in {None, raw_digest}:
             raise ValueError("text Evidence raw digest mismatch")
-        from apive.source_representation import representation_contract_for_profile
+        from apive.sources.representation import representation_contract_for_profile
         pinned_profile = evidence_profile_from_row(row)
         if row["excerpt"] is not None:
             excerpt = str(row["excerpt"])
@@ -16727,7 +16727,7 @@ class Database:
         expects none), the update raises `ProjectionScopeTransitionStale`
         and nothing is written, so the caller can read the Source again.
         """
-        from apive.source_access import memory_visibility_for_source
+        from apive.sources.access import memory_visibility_for_source
 
         memory_visibility_for_source(
             {
@@ -16904,7 +16904,7 @@ class Database:
         target_policy: str,
     ) -> dict[str, Any]:
         """Start one fail-closed, idempotent Source access transition."""
-        from apive.source_access import SourceAccessPolicy, source_access_policy
+        from apive.sources.access import SourceAccessPolicy, source_access_policy
 
         target = SourceAccessPolicy(target_policy)
         now = _now_iso()
@@ -17062,7 +17062,7 @@ class Database:
         source_owner_user_id: str,
     ) -> list[str]:
         """Atomically move one Source's support into its target access context."""
-        from apive.source_access import SourceAccessPolicy
+        from apive.sources.access import SourceAccessPolicy
 
         target = SourceAccessPolicy(target_policy)
         target_visibility = target.value

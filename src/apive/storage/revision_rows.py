@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
-from apive.source_projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile, SourceObservationRevision
+from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile, SourceObservationRevision
 
 
 def evidence_profile_from_row(row: Mapping[str, object]) -> EvidenceRepresentationProfile | None:

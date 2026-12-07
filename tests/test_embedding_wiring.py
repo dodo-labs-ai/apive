@@ -8,10 +8,10 @@ from apive.config import AppConfig
 from apive.llm.providers import ResolvedInvocation
 from apive.runtime import build_embedding_runtime, resolve_models
 from apive.storage.database import Database
-from tests.embedding_fixture import (
+from tests.support.embedding_fixture import (
     embedding_response,
 )
-from tests.vector_index_fixture import (
+from tests.support.vector_index_fixture import (
     use_collection_as_index,
 )
 EMBEDDING_MODEL = "wiring-embedding-model"

@@ -41,7 +41,7 @@ from typing import Protocol, TypeVar
 from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.pdf import PdfMaterial
 from apive.models import AbsenceAnswer, ContentItem, RawContent, ScopeListing
-from apive.source_artifacts import RawSourceArtifact, SourceArtifactDownload
+from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
 
 __all__ = [
     "AcquiredInput",

@@ -82,8 +82,8 @@ from apive.pipeline.derivation import (
     retained_error,
     run_item_failure,
 )
-from apive.project_binding import resolve_project_key
-from apive.source_projection import (
+from apive.sources.project_binding import resolve_project_key
+from apive.sources.projection import (
     ProjectionEnvelope,
     ProjectionRequest,
     ProjectionRunMode,
@@ -92,7 +92,7 @@ from apive.source_projection import (
     SourceProjectionAdapter,
     SourceRemoval,
 )
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     StoredSourceArtifact,
     materialize_source_artifacts,
 )
@@ -108,20 +108,20 @@ from apive.pipeline.stored_document import (
     stored_unit_input,
 )
 from apive.release import current_release
-from apive.source_activity import SourceActivityLease
-from apive.source_item_failures import (
+from apive.sources.activity import SourceActivityLease
+from apive.sources.item_failures import (
     REMOVAL_STAGE,
     FailedItemRetry,
     RunItemFailure,
     SourceItemFailure,
     with_inherited_rename,
 )
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     canonical_projection_scope,
     canonical_scope_transition,
     source_access_context,
 )
-from apive.source_time import SOURCE_UPDATED_AT_KEY, parse_source_time, reported_source_time
+from apive.sources.time import SOURCE_UPDATED_AT_KEY, parse_source_time, reported_source_time
 
 if TYPE_CHECKING:
     from apive.evals.agent_evaluation import RuntimeEventTraceSink
@@ -777,7 +777,7 @@ class GeneSyncOrchestrator:
         failed_item_retry:
             Which rows of the Source's failure ledger a NORMAL run retries:
             ``ALL`` for a sync a person requested, ``RETRYABLE`` for a
-            scheduled one (see :mod:`apive.source_item_failures`).
+            scheduled one (see :mod:`apive.sources.item_failures`).
         collection_attempt:
             The collection attempt a conversation Source's run processes;
             required for, and only read by, the conversation family.

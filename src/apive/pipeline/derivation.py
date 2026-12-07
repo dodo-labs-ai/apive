@@ -20,13 +20,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from apive.llm.structured import failure_retryable
-from apive.source_item_failures import RunItemFailure
+from apive.sources.item_failures import RunItemFailure
 
 if TYPE_CHECKING:
     from apive.models import ContentItem, DocumentRecord, SourceUnitInput
     from apive.pipeline.document_update import DocumentUpdatePlan
-    from apive.source_activity import SourceActivityLease
-    from apive.source_projection import ProjectionScopeTransition, SourceProjection
+    from apive.sources.activity import SourceActivityLease
+    from apive.sources.projection import ProjectionScopeTransition, SourceProjection
 
 __all__ = [
     "DeferredCommit",

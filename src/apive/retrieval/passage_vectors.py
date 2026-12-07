@@ -54,7 +54,7 @@ from apive.llm.embedding import (
 )
 from apive.retrieval.vector_metadata import embedding_text_hash
 from apive.storage.adapters.protocols import PassageVectorItem, PassageVectorOutbox, PassageVectorTask
-from apive.vector_index_errors import NoVectorIndex
+from apive.storage.vector_index_errors import NoVectorIndex
 
 if TYPE_CHECKING:
     from apive.storage.adapters.protocols import VectorStore

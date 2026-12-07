@@ -17,7 +17,7 @@ from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.source_adapters.contracts import (
     _ObservationInput, _NativeProjection, _UnitEndpoint, _unit_title, _canonical_json,
 )
-from apive.source_projection import (
+from apive.sources.projection import (
     AnchorKind,
     DeltaAxis,
     EvidenceRepresentationProfile,
@@ -34,19 +34,19 @@ from apive.source_projection import (
     incarnated_provider_key,
     require_revision_identity,
 )
-from apive.source_time import (
+from apive.sources.time import (
     SOURCE_UPDATED_AT_KEY,
     latest_source_time,
 )
-from apive.source_representation import (
+from apive.sources.representation import (
     in_current_representation,
     representation_profile_for_observation_contract,
 )
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     projection_access_fingerprint,
 )
 from apive.source_types import source_type_descriptor
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SOURCE_ARTIFACT_OBSERVATION_TYPE,
     StoredSourceArtifact,
     source_artifact_observation_metadata,

@@ -46,7 +46,7 @@ from apive.conversations.units import (
     window_unit_key,
 )
 from apive.conversations.windows import GAP_WINDOW_V1, WindowPolicy, assign_to_windows
-from apive.source_projection import UnitRemovalReason
+from apive.sources.projection import UnitRemovalReason
 
 
 @dataclass(frozen=True, slots=True)

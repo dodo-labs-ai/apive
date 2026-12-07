@@ -41,12 +41,12 @@ from apive.local_agent.source_contract import (
     source_collection_operation,
     source_runs_on_device,
 )
-from apive.source_projection_config import (
+from apive.sources.projection_config import (
     excluded_scope_config,
 )
 from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.pipeline.derivation import DerivationConsumer, DerivationInspector
-from apive.module_work import module_workers
+from apive.modules.work import module_workers
 from apive.models import SourceSyncRun, SyncState
 from apive.genes.base import SourceConfigurationError
 from apive.genes.conversation_gene import CollectionAttempt
@@ -78,9 +78,9 @@ from apive.retrieval.query_embedding import QueryEmbedder
 from apive.retrieval.search import SearchEngine
 from apive.retrieval.passage_vectors import PASSAGE_VECTOR_MAX_ATTEMPTS, PassageVectorDelivery
 from apive.release import current_release
-from apive.source_item_failures import FailedItemRetry
-from apive.source_secrets import decrypt_source_config_for_runtime, source_secret_fields
-from apive.source_activity import (
+from apive.sources.item_failures import FailedItemRetry
+from apive.sources.secrets import decrypt_source_config_for_runtime, source_secret_fields
+from apive.sources.activity import (
     SOURCE_SYNC_CANCELLED_BY_SOURCE_CHANGE,
     SOURCE_SYNC_CANCELLED_BY_USER,
     SourceActivityConflict,
@@ -97,8 +97,8 @@ from apive.storage.adapters.sqlite import (
     SqliteVectorStore,
     build_sqlite_adapters,
 )
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
-from apive.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.sources.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
 
 if TYPE_CHECKING:
     from apive.evals.agent_evaluation import RuntimeEventTraceSink
@@ -114,7 +114,7 @@ def failed_item_retry_for_run(run: SourceSyncRun) -> FailedItemRetry:
 
     A run a person requested, or that a request coalesced into, retries every
     row; any other run retries only the rows that may pass (see
-    :mod:`apive.source_item_failures`).
+    :mod:`apive.sources.item_failures`).
     """
 
     return FailedItemRetry.ALL if run.retry_failed_items else FailedItemRetry.RETRYABLE
@@ -1977,7 +1977,7 @@ class SyncService:
         """Queue the server's sync run of the Source, or coalesce into its active run.
 
         This admits the run the server executes; a request to sync a Source
-        goes through :class:`apive.source_runs.SourceRuns`, which starts a
+        goes through :class:`apive.sources.runs.SourceRuns`, which starts a
         Source collected on a device with that device's job. Such a Source's
         run is admitted only bound to what its job collected
         (``input_snapshot_id``), or as the retry of one of its runs
@@ -2029,12 +2029,12 @@ class SyncService:
         """Queue the server's reprocess run of the Source Units of these Documents.
 
         This admits the run the server executes; a request to reprocess goes
-        through :class:`apive.source_runs.SourceRuns`. A device Source's
+        through :class:`apive.sources.runs.SourceRuns`. A device Source's
         reprocess is admitted only bound to the job attempt that acquired it
         (``input_snapshot_id``) and the configuration revision it acquired
         with; any other is refused with :class:`SourceSyncBoundaryError`. It
         is refused while another run of the Source is pending or running
-        (:class:`~apive.source_activity.SourceSyncRunActive`).
+        (:class:`~apive.sources.activity.SourceSyncRunActive`).
 
         Where the provider's derivation needs a generation model, a reprocess
         starts only while one can be called. One a device acquired processes what its job already acquired, so it is

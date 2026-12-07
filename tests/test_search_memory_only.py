@@ -12,7 +12,7 @@ from apive import runtime
 from apive.config import AppConfig
 from apive.models import Memory, content_hash
 from apive.storage.database import Database
-from tests.vector_index_fixture import (
+from tests.support.vector_index_fixture import (
     use_collection_as_index,
 )
 class FakeCollection:

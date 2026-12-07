@@ -7,7 +7,7 @@ and a refusal that says why.
 """
 
 from __future__ import annotations
-from tests import store_access
+from tests.support import store_access
 
 import asyncio
 import json
@@ -27,13 +27,13 @@ from apive.runtime import (
     GenerationModelUnavailable,
     SyncService,
 )
-from apive.scheduler import SyncScheduler
-from apive.source_runs import SourceRuns
+from apive.server.scheduler import SyncScheduler
+from apive.sources.runs import SourceRuns
 from apive.storage.database import Database
 from apive.storage.document_store import LocalDocumentStore
-from tests.device_report_fixture import DEVICE_ID, connect_device
-from tests.generation_model_fixture import DerivingProvider
-from tests.test_source_authority_api import _confluence_payload, _principal, _workspace_role
+from tests.support.device_report_fixture import DEVICE_ID, connect_device
+from tests.support.generation_model_fixture import DerivingProvider
+from tests.server.test_source_authority_api import _confluence_payload, _principal, _workspace_role
 
 SOURCE_KEY = "VV4JjZLLr2BcgRnhV90gCnxzchn43M900VQy3dXJI30="
 OWNER = "owner-a"

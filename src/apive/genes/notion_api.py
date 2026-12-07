@@ -33,7 +33,7 @@ import httpx
 
 from apive.genes.toolkit.http import ConnectorHttpClient
 from apive.genes.toolkit.paging import CursorPage, PagingErrors, paged_by_cursor
-from apive.source_time import utc_minute_floor
+from apive.sources.time import utc_minute_floor
 
 __all__ = [
     "NOTION_API_ORIGIN",

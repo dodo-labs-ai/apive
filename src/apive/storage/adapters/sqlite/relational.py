@@ -40,7 +40,7 @@ from apive.storage.memory_records.relation_discovery_contract import (
     RelationDiscoveryWorkSelection,
 )
 from apive.storage.memory_records.review_decision import ReviewVectorTask
-from apive.source_item_failures import SourceItemFailure
+from apive.sources.item_failures import SourceItemFailure
 from apive.models import (
     DocumentRecord,
     Entity,
@@ -55,9 +55,9 @@ from apive.models import (
 )
 from apive.storage.access_predicate import visible_sql
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.source_activity import SourceActivityLease
-from apive.source_artifacts import SourceArtifactRevision
-from apive.source_projection import (
+from apive.sources.activity import SourceActivityLease
+from apive.sources.artifacts import SourceArtifactRevision
+from apive.sources.projection import (
     SourceObservationRevision,
     SourceProjection,
     SourceUnit,

@@ -6,7 +6,7 @@ import csv
 from html import unescape
 from html.parser import HTMLParser
 
-from apive.source_artifacts import (
+from apive.sources.artifacts import (
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
     SourceArtifactContractError,
     normalize_source_artifact_media_type,

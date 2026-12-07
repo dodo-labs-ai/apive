@@ -1,4 +1,4 @@
-"""A fake Notion: a page tree, a database root, and pages around them, served by ``tests.notion_fake``.
+"""A fake Notion: a page tree, a database root, and pages around them, served by ``tests.support.notion_fake``.
 
 The root page holds a toggle with a child page, a column list whose column
 holds a child page edited in the cursor's minute, a synced block that shows
@@ -27,7 +27,7 @@ import httpx
 from apive.genes import notion_gene
 from apive.genes.notion_gene import NotionGene
 from apive.models import ContentItem
-from tests.connector_http_fixture import FakeConnectorHttp
+from tests.support.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     LONG_AGO,
@@ -37,7 +37,7 @@ from tests.contracts.document_fakes import (
     ListingConfig,
     ProviderListing,
 )
-from tests.notion_fake import TOKEN, NotionFake
+from tests.support.notion_fake import TOKEN, NotionFake
 
 ROOT = "a0000000000040008000000000000001"
 TOGGLE = "a0000000000040008000000000000002"

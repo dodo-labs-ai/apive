@@ -74,7 +74,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from apive.genes.toolkit.http import DEFAULT_RETRY_POLICY, ConnectorHttpClient, retry_after_seconds
-from apive.github_repo_utils import (
+from apive.genes.toolkit.github_repo import (
     github_latest_commit_time,
     github_path_commits_query,
     normalize_github_relative_path,

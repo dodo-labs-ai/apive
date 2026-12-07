@@ -49,7 +49,7 @@ class LocalAgentJobStore(Protocol):
         device, and only with one of its own kind: a dry run with a dry run,
         a collection with a collection. A reprocess, whose payload names its
         Documents (``REPROCESS_PAYLOAD_FIELD``), never coalesces: it raises
-        :class:`~apive.source_activity.SourceCollectionJobActive` while
+        :class:`~apive.sources.activity.SourceCollectionJobActive` while
         another job of the Source is queued or leased, and a collection
         requested while it is open is a new job that runs after it.
         ``next_attempt_at`` is the earliest time a daemon may lease a job this

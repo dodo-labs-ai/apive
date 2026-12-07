@@ -118,7 +118,7 @@ ignore_imports = [
     # lazy lookup; importing the source-structure layer loads no connector.
     "apive.source_types.descriptor -> apive.genes.family",
     "apive.llm.batch_runner -> apive.pipeline.bounded_work",
-    "apive.llm.bindings -> apive.source_secrets",
+    "apive.llm.bindings -> apive.sources.secrets",
     "apive.pipeline.package_migration -> apive.runtime",
     "apive.storage.adapters.protocols -> apive.retrieval.query_plan",
     "apive.storage.adapters.sqlite.keyword -> apive.retrieval.metadata_text",

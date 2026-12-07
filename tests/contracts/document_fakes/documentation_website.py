@@ -23,7 +23,7 @@ import httpx
 
 from apive.genes import documentation_website_gene
 from apive.genes.documentation_website_gene import DocumentationWebsiteGene, page_doc_id
-from tests.connector_http_fixture import FakeConnectorHttp
+from tests.support.connector_http_fixture import FakeConnectorHttp
 from tests.contracts.document_fakes import (
     IN_THE_CURSOR_MINUTE,
     LONG_AGO,

@@ -34,7 +34,7 @@ from apive.local_agent.document_acquisition import (
     AcquisitionRequests,
 )
 from apive.models import ContentItem
-from apive.source_artifacts import RawSourceArtifact
+from apive.sources.artifacts import RawSourceArtifact
 from apive.source_types import source_type_descriptor
 from tests.contracts.document_fakes import document_source_types, fakes_for
 

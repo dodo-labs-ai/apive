@@ -41,7 +41,7 @@ from apive.llm.providers import (
     origin_label,
     provider_descriptor,
 )
-from apive.model_settings import (
+from apive.server.model_settings import (
     BindingView,
     CandidateDraft,
     KindView,
@@ -51,7 +51,7 @@ from apive.model_settings import (
     VectorIndexView,
 )
 from apive.system_proxy import system_proxy_transport
-from apive.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 
 __all__ = [
     "ModelDiscoveryResponse",
