@@ -1,67 +1,41 @@
 """Gateway tool-use responses sometimes serialize container fields as JSON
-strings (for example ``{"memories": "[...]"}``). The structured schemas must
-decode those before validation so a stringified container still parses.
+strings (for example ``{"items": "[...]"}``). A structured schema decodes
+those before validation, so a stringified container still parses.
 """
 
-from tests.evidence_display_fixture import evidence_displays
-
-from apive.llm.structured import (
-    ProjectionFragmentMemoryCandidate,
-    ProjectionFragmentMemoryExtractionResponse,
-    RerankResponse,
-)
+from apive.llm.structured import StructuredResponseModel
 
 
-def test_memories_stringified_array_is_decoded():
-    payload = {
-        "memories": (
-            '[{"content": "pay-api uses PostgreSQL 15", "memory_type": "fact", "primary_ref": "P1", "evidence_displays": [{"ref": "P1", "text": "Fixture evidence."}]}]'
-        )
-    }
-    parsed = ProjectionFragmentMemoryExtractionResponse.model_validate(payload)
-    assert len(parsed.memories) == 1
-    assert parsed.memories[0].memory_type == "fact"
+class _Item(StructuredResponseModel):
+    content: str
+    tags: list[str] = []
 
 
-def test_native_array_is_unchanged():
-    payload = {
-        "memories": [
-            {
-                "content": "x",
-                "memory_type": "fact",
-                "primary_ref": "P1",
-             "evidence_displays": evidence_displays("P1", ())}
-        ]
-    }
-    parsed = ProjectionFragmentMemoryExtractionResponse.model_validate(payload)
-    assert parsed.memories[0].content == "x"
+class _ItemsResponse(StructuredResponseModel):
+    items: list[_Item]
 
 
-def test_nested_stringified_list_field_is_decoded():
-    payload = {
-        "memories": [
-            {
-                "content": "x",
-                "memory_type": "fact",
-                "primary_ref": "P1",
-                "entity_refs": '["pay-api", "postgresql"]',
-             "evidence_displays": evidence_displays("P1", ())}
-        ]
-    }
-    parsed = ProjectionFragmentMemoryExtractionResponse.model_validate(payload)
-    assert parsed.memories[0].entity_refs == ["pay-api", "postgresql"]
+class _RankingResponse(StructuredResponseModel):
+    ranking: list[int]
 
 
-def test_string_scalar_field_is_not_decoded():
-    cand = ProjectionFragmentMemoryCandidate.model_validate(
-        {
-            "content": "[brackets] in text",
-            "memory_type": "fact",
-            "primary_ref": "P1",
-         "evidence_displays": evidence_displays("P1", ())}
-    )
-    assert cand.content == "[brackets] in text"
+def test_a_stringified_array_is_decoded():
+    parsed = _ItemsResponse.model_validate({"items": '[{"content": "pay-api uses PostgreSQL 15"}]'})
+    assert [item.content for item in parsed.items] == ["pay-api uses PostgreSQL 15"]
 
 
-def test_rerank_stringified_int_list_is_decoded():
-    assert RerankResponse.model_validate({"ranking": "[3, 1, 2]"}).ranking == [3, 1, 2]
+def test_a_native_array_is_unchanged():
+    assert _ItemsResponse.model_validate({"items": [{"content": "x"}]}).items[0].content == "x"
+
+
+def test_a_nested_stringified_list_field_is_decoded():
+    parsed = _ItemsResponse.model_validate({"items": [{"content": "x", "tags": '["pay-api", "postgresql"]'}]})
+    assert parsed.items[0].tags == ["pay-api", "postgresql"]
+
+
+def test_a_string_scalar_field_is_not_decoded():
+    assert _Item.model_validate({"content": "[brackets] in text"}).content == "[brackets] in text"
+
+
+def test_a_stringified_int_list_is_decoded():
+    assert _RankingResponse.model_validate({"ranking": "[3, 1, 2]"}).ranking == [3, 1, 2]

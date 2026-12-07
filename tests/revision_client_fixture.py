@@ -17,9 +17,7 @@ from tests.evidence_display_fixture import (
 import json
 from typing import Literal
 from pydantic import BaseModel, Field
-from apive.llm.structured import (
-    SameUnitRelationAssessment,
-)
+from tests.memory_schema_fixture import SameUnitRelationAssessment
 class FixtureRelationDecision(SameUnitRelationAssessment):
     """One scenario relation for an application-issued pair slot.
 
@@ -81,7 +79,7 @@ def change_impact_payload(prompt):
 
 def change_impact_response(prompt, judge=lambda work, payload: "affected"):
     """One Change Impact row per work, labelled by ``judge(work, payload)``."""
-    from apive.llm.structured import ChangeImpactWireResponse
+    from tests.memory_schema_fixture import ChangeImpactWireResponse
 
     payload = change_impact_payload(prompt)
     return ChangeImpactWireResponse.model_validate({"results": [
@@ -103,7 +101,7 @@ def legacy_groups(prompt):
 
 
 def sparse_response(prompt, decisions):
-    from apive.llm.structured import ClaimRevisionWireResponse
+    from tests.memory_schema_fixture import ClaimRevisionWireResponse
     data = catalog_payload(prompt)
     rows = [dict(candidate_id=c["id"], relations=[], uncertain_existing_ids=[]) for c in data["new_claims"]]
     count = len(data["existing_claims"])

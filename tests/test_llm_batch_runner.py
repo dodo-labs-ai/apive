@@ -20,10 +20,10 @@ from apive.llm.structured import (
     INPUT_CAPACITY_EXCEEDED,
     OUTPUT_TRUNCATED,
     PAYLOAD_TOO_LARGE,
-    LiteLlmStructuredClient,
     StructuredLlmConfig,
     StructuredLlmError,
 )
+from tests.memory_schema_fixture import MemoryStructuredClient
 from tests.llm_fixture import (
     FIXTURE_MODEL,
     FixtureBudgetClient,
@@ -761,7 +761,7 @@ class MemoryWorkStore:
         return work
 
 
-def budget_client(monkeypatch, *, metadata, **caps) -> LiteLlmStructuredClient:
+def budget_client(monkeypatch, *, metadata, **caps) -> MemoryStructuredClient:
     def model_info(_model):
         if metadata is None:
             raise Exception("unknown model")
@@ -772,7 +772,7 @@ def budget_client(monkeypatch, *, metadata, **caps) -> LiteLlmStructuredClient:
         "apive.llm.structured.litellm.token_counter",
         lambda *, model, messages: len(messages[0]["content"].split()),
     )
-    return LiteLlmStructuredClient(StructuredLlmConfig(
+    return MemoryStructuredClient(StructuredLlmConfig(
         model="provider/fixture-model", base_url=None, api_key=None, timeout_s=1.0,
         input_budget_fraction=1.0, **caps,
     ))

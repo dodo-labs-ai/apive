@@ -1,6 +1,7 @@
 """Generic LiteLLM provider runtime behavior."""
 
 from __future__ import annotations
+from tests.memory_schema_fixture import MemoryStructuredClient
 
 import logging
 from types import SimpleNamespace
@@ -45,7 +46,7 @@ def test_a_task_output_limit_variable_is_warned_about_and_has_no_effect(monkeypa
 @pytest.mark.asyncio
 async def test_structured_client_omits_empty_base_url_and_api_key(monkeypatch):
     from apive.llm import structured
-    from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+    from apive.llm.structured import StructuredLlmConfig
 
     captured = {}
 
@@ -61,7 +62,7 @@ async def test_structured_client_omits_empty_base_url_and_api_key(monkeypatch):
 
     monkeypatch.setattr(structured.litellm, "acompletion", fake_acompletion)
 
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="provider/chat-model",
             base_url=None,

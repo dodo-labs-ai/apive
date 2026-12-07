@@ -4,7 +4,8 @@ import pytest
 from pydantic import BaseModel
 
 from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_scope
-from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig, StructuredLlmError
+from apive.llm.structured import StructuredLlmConfig, StructuredLlmError
+from tests.memory_schema_fixture import MemoryStructuredClient
 from tests.test_structured_llm import CompletionResponse, set_native_schema_support
 
 
@@ -24,7 +25,7 @@ async def test_diagnostics_preserve_recovery_and_original_failure(monkeypatch, k
         return CompletionResponse(json.dumps({'scores': {key: value}}))
     monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model='openai/gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))
     collector = QualitySignalCollector()
     with quality_signal_scope(collector):
@@ -54,7 +55,7 @@ async def test_broken_diagnostic_reporting_cannot_change_call_outcome(monkeypatc
     monkeypatch.setattr('apive.llm.structured.litellm.acompletion', completion)
     monkeypatch.setattr('apive.evals.agent_evaluation.record_quality_signal', broken)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model='openai/gpt-4o', base_url=None, api_key=None, timeout_s=10, num_retries=0))
     if recover:
         result = await client.evaluate_revision_work('fixture', response_format=ScoresResponse)

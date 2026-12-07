@@ -3,9 +3,7 @@ import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import pytest
-from apive.llm.structured import (
-    RelationCandidateResponse,
-)
+from tests.memory_schema_fixture import RelationCandidateResponse
 from apive.storage.memory_records.memory_relation import (
     newest_evidence_unit_id,
 )

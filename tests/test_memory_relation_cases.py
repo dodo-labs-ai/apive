@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 import pytest
-from apive.llm.structured import RelationCandidateResponse
+from tests.memory_schema_fixture import RelationCandidateResponse
 from apive.storage.memory_records.cross_source_review import CROSS_SOURCE_CONFLICT_REVIEW_KIND
 from apive.models import Memory, MemoryReview, content_hash
 from apive.storage.database import Database

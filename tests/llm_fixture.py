@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from pydantic import BaseModel
 from apive.llm.request_budget import RequestBudget
-from apive.llm.structured import CandidateAdmissionResponse
+from tests.memory_schema_fixture import CandidateAdmissionResponse
 from apive.storage.memory_records.extraction import MemoryExtractionResult
 # Large enough that the context window never binds before the input limit.
 FIXTURE_CONTEXT_WINDOW = 1_000_000

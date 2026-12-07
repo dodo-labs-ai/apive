@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 import pytest
-from apive.llm.structured import RelationCandidateResponse
+from tests.memory_schema_fixture import RelationCandidateResponse
 from apive.models import Memory, content_hash
 from apive.storage.database import Database
 from tests.llm_fixture import (

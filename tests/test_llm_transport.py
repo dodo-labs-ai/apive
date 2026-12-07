@@ -13,7 +13,8 @@ from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 
 from apive.llm.bindings import build_binding, compile_binding
 from apive.llm.embedding import EmbeddingRuntime, EmbeddingSettings
-from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.llm.structured import StructuredLlmConfig
+from tests.memory_schema_fixture import MemoryStructuredClient
 from apive.llm.transport import (
     install_no_redirect_http_client,
     is_retryable_provider_error,
@@ -322,7 +323,7 @@ async def test_a_keyless_ollama_endpoint_is_never_sent_the_ollama_key_of_the_env
         auth_strategy="none",
         config_source="settings",
     )
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig.for_invocation(compile_binding(binding, None), timeout_s=_UNHURRIED_CALL_S)
     )
 
