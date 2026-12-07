@@ -7,16 +7,14 @@ import logging
 import uuid
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Mapping, Sequence
+from typing import Mapping, Sequence
 
 from apive.models import (
     VIRTUAL_DOCUMENT_SOURCE_IDS,
     MemorySource,
     MemorySourceRef,
-    Visibility,
 )
 from apive.retrieval.metadata_text import metadata_alias_text, metadata_compact_text
-from apive.storage import passages as passage_rows
 from apive.storage.access_predicate import readable_source_sql
 from apive.storage.adapters.context import (
     allowed_search_statuses,
@@ -437,285 +435,210 @@ class MemorySourcesMixin:
                 ids.append(str(row[0]))
         return list(dict.fromkeys(ids))
 
-    async def reconcile_source_memory_access(
+    async def _reconcile_source_memory_access_unlocked(
         self,
-        *,
         operation_id: str,
-        source_id: str,
-        target_policy: str,
-        source_owner_user_id: str,
-    ) -> list[str]:
-        """Atomically move one Source's support into its target access context."""
-        from apive.sources.access import SourceAccessPolicy
-
-        target = SourceAccessPolicy(target_policy)
-        target_visibility = target.value
-        target_owner = source_owner_user_id if target is SourceAccessPolicy.PRIVATE else None
-        affected_ids: list[str] = []
-        async with self._write_lock:
-            try:
-                async with self.db.execute(
-                    "SELECT previous_policy FROM source_access_transitions WHERE operation_id = ?",
-                    (operation_id,),
-                ) as cursor:
-                    transition_row = await cursor.fetchone()
-                if transition_row is None:
-                    raise LookupError("source_access_transition_not_found")
-                reverting = str(transition_row["previous_policy"]) == target.value
-                async with self.db.execute(
-                    """SELECT original_memory_id, target_memory_id
-                       FROM source_access_transition_memory_map
-                       WHERE operation_id = ?""",
-                    (operation_id,),
-                ) as cursor:
-                    split_by_target = {
-                        str(row["target_memory_id"]): str(row["original_memory_id"]) async for row in cursor
-                    }
-                target_by_original = {
-                    original_memory_id: target_memory_id
-                    for target_memory_id, original_memory_id in split_by_target.items()
-                }
-                async with self.db.execute(
-                    "SELECT DISTINCT memory_id FROM memory_sources WHERE source_id = ? ORDER BY memory_id",
-                    (source_id,),
-                ) as cursor:
-                    memory_ids = [str(row["memory_id"]) async for row in cursor]
-
-                for memory_id in memory_ids:
-                    memory = await self.get_memory(memory_id)
-                    if memory is None:
-                        continue
-                    original_memory_id = split_by_target.get(memory_id) if reverting else None
-                    if original_memory_id is not None:
-                        await self.db.execute(
-                            """INSERT OR IGNORE INTO memory_sources (
-                                   memory_id, doc_id, source_id, source_type, excerpt,
-                                   support_kind, added_at, source_updated_at
-                               )
-                               SELECT ?, doc_id, source_id, source_type, excerpt,
-                                      support_kind, added_at, source_updated_at
-                               FROM memory_sources
-                               WHERE memory_id = ? AND source_id = ?""",
-                            (original_memory_id, memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            "DELETE FROM memory_sources WHERE memory_id = ? AND source_id = ?",
-                            (memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """INSERT OR REPLACE INTO evidence_relations (
-                                   evidence_unit_id, memory_id, relation_type, relation_direction,
-                                   authority_case, is_authoritative_support,
-                                   source_lineage_id, confidence, reason,
-                                   proposed_memory_content, excerpt, classifier_version,
-                                   relation_run_id, created_at
-                               )
-                               SELECT er.evidence_unit_id, ?, er.relation_type, er.relation_direction,
-                                      er.authority_case, er.is_authoritative_support,
-                                      er.source_lineage_id, er.confidence, er.reason,
-                                      er.proposed_memory_content, er.excerpt,
-                                      er.classifier_version, er.relation_run_id, er.created_at
-                               FROM evidence_relations er
-                               JOIN evidence_units eu ON eu.id = er.evidence_unit_id
-                               WHERE er.memory_id = ? AND eu.source_id = ?""",
-                            (original_memory_id, memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """DELETE FROM evidence_relations
-                               WHERE memory_id = ? AND evidence_unit_id IN (
-                                   SELECT id FROM evidence_units WHERE source_id = ?
-                               )""",
-                            (memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """UPDATE relation_runs SET result_memory_id = ?
-                               WHERE result_memory_id = ? AND evidence_unit_id IN (
-                                   SELECT id FROM evidence_units WHERE source_id = ?
-                               )""",
-                            (original_memory_id, memory_id, source_id),
-                        )
-                        await self._refresh_memory_support_state_unlocked(
-                            original_memory_id,
-                            retire_reason="source_access_transition_revert",
-                        )
-                        await self._refresh_memory_support_state_unlocked(
-                            memory_id,
-                            retire_reason="source_access_transition_revert",
-                        )
-                        affected_ids.extend([original_memory_id, memory_id])
-                        continue
-                    if reverting and memory_id in target_by_original:
-                        affected_ids.extend([memory_id, target_by_original[memory_id]])
-                        continue
-                    if not reverting and memory_id in split_by_target:
-                        affected_ids.extend([split_by_target[memory_id], memory_id])
-                        continue
-                    context_matches = memory.visibility == target_visibility and memory.owner_user_id == target_owner
-                    async with self.db.execute(
-                        "SELECT COUNT(*) AS total FROM memory_sources WHERE memory_id = ? AND source_id <> ?",
-                        (memory_id, source_id),
-                    ) as cursor:
-                        other_row = await cursor.fetchone()
-                    has_other_support = bool(other_row and int(other_row["total"]) > 0)
-
-                    target_memory_id = memory_id
-                    if not context_matches and has_other_support:
-                        target_memory_id = (
-                            "mem-access-"
-                            + uuid.uuid5(
-                                uuid.NAMESPACE_URL,
-                                f"{operation_id}:{source_id}:{memory_id}",
-                            ).hex[:24]
-                        )
-                        if await self.get_memory(target_memory_id) is None:
-                            target_memory = replace(
-                                memory,
-                                id=target_memory_id,
-                                visibility=target_visibility,
-                                owner_user_id=target_owner,
-                                corroboration_count=1,
-                                created_at=datetime.now(timezone.utc),
-                                updated_at=datetime.now(timezone.utc),
-                            )
-                            await self._insert_memory_unlocked(target_memory)
-                            await self.db.execute(
-                                "INSERT OR IGNORE INTO memory_entities (memory_id, entity_id) "
-                                "SELECT ?, entity_id FROM memory_entities WHERE memory_id = ?",
-                                (target_memory_id, memory_id),
-                            )
-                        await self.db.execute(
-                            """INSERT OR IGNORE INTO source_access_transition_memory_map (
-                                   operation_id, source_id, original_memory_id, target_memory_id
-                               ) VALUES (?, ?, ?, ?)""",
-                            (operation_id, source_id, memory_id, target_memory_id),
-                        )
-                        await self.db.execute(
-                            "UPDATE memory_sources SET memory_id = ? WHERE memory_id = ? AND source_id = ?",
-                            (target_memory_id, memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """INSERT OR REPLACE INTO evidence_relations (
-                                   evidence_unit_id, memory_id, relation_type, relation_direction,
-                                   authority_case, is_authoritative_support,
-                                   source_lineage_id, confidence, reason,
-                                   proposed_memory_content, excerpt, classifier_version,
-                                   relation_run_id, created_at
-                               )
-                               SELECT er.evidence_unit_id, ?, er.relation_type, er.relation_direction,
-                                      er.authority_case, er.is_authoritative_support,
-                                      er.source_lineage_id, er.confidence, er.reason,
-                                      er.proposed_memory_content, er.excerpt,
-                                      er.classifier_version, er.relation_run_id, er.created_at
-                               FROM evidence_relations er
-                               JOIN evidence_units eu ON eu.id = er.evidence_unit_id
-                               WHERE er.memory_id = ? AND eu.source_id = ?""",
-                            (target_memory_id, memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """DELETE FROM evidence_relations
-                               WHERE memory_id = ? AND evidence_unit_id IN (
-                                   SELECT id FROM evidence_units WHERE source_id = ?
-                               )""",
-                            (memory_id, source_id),
-                        )
-                        await self.db.execute(
-                            """UPDATE relation_runs SET result_memory_id = ?
-                               WHERE result_memory_id = ? AND evidence_unit_id IN (
-                                   SELECT id FROM evidence_units WHERE source_id = ?
-                               )""",
-                            (target_memory_id, memory_id, source_id),
-                        )
-                        await self._refresh_memory_support_state_unlocked(
-                            memory_id,
-                            retire_reason="source_access_transition",
-                        )
-                    elif not context_matches:
-                        await self.db.execute(
-                            """UPDATE memories
-                               SET visibility = ?, owner_user_id = ?, updated_at = ?
-                               WHERE id = ?""",
-                            (target_visibility, target_owner, _now_iso(), memory_id),
-                        )
-
-                    await self._refresh_memory_support_state_unlocked(
-                        target_memory_id,
-                        retire_reason="source_access_transition",
-                    )
-                    affected_ids.extend([memory_id, target_memory_id])
-
-                await self.db.execute(
-                    """UPDATE evidence_units
-                       SET visibility = ?, owner_user_id = ?, access_context_hash = NULL,
-                           updated_at = ?
-                       WHERE source_id = ?""",
-                    (target_visibility, target_owner, _now_iso(), source_id),
-                )
-                await passage_rows.set_source_access(
-                    self.db, source_id, target_visibility, target_owner, _now_iso()
-                )
-                unique_ids = list(dict.fromkeys(affected_ids))
-                for affected_id in unique_ids:
-                    await self._rebuild_memory_fts_unlocked(
-                        affected_id,
-                        search_visible_statuses=set(allowed_search_statuses()),
-                    )
-                await self.db.execute(
-                    """UPDATE source_access_transitions
-                       SET total_memories = ?, processed_memories = 0, updated_at = ?
-                       WHERE operation_id = ?""",
-                    (len(unique_ids), _now_iso(), operation_id),
-                )
-                await self.db.commit()
-                return unique_ids
-            except Exception:
-                await self.db.rollback()
-                raise
-
-    async def count_source_memories(
-        self,
-        source_id: str,
         *,
-        include_private: bool = False,
-        owner_user_id: str | None = None,
-    ) -> int:
-        visible_statuses = allowed_search_statuses(False)
-        if not visible_statuses:
-            return 0
-        status_placeholders = ", ".join("?" for _ in visible_statuses)
-        visibility_sql = "m.visibility <> ?"
-        params: list[Any] = [source_id, *visible_statuses, Visibility.PRIVATE.value]
-        if include_private and owner_user_id:
-            visibility_sql = "(m.visibility <> ? OR m.owner_user_id = ?)"
-            params = [source_id, *visible_statuses, Visibility.PRIVATE.value, owner_user_id]
-        async with self.db.execute(
-            f"""
-            SELECT COUNT(DISTINCT ms.memory_id)
-            FROM memory_sources ms
-            JOIN memories m ON m.id = ms.memory_id
-            WHERE ms.source_id = ?
-              AND m.status IN ({status_placeholders})
-              AND {visibility_sql}
-            """,
-            params,
-        ) as cursor:
-            row = await cursor.fetchone()
-            return int(row[0]) if row else 0
-
-    async def list_project_memory_ids(self, project_id: str) -> list[str]:
-        """Return memory ids attached to a project, validating that the
-        project is real and not a reserved bucket.
-
-        Pairs with `commit_project_deletion`: the caller (the project
-        delete handler) reads the affected ids first, hands them to the
-        owning vector service so embedding metadata moves to UNSORTED,
-        then asks the database to commit the relational rebucket and
-        drop the project row. Reserved keys (SHARED, UNSORTED) raise
-        `ValueError`; an unknown id raises `LookupError`.
-        """
-        target = await self._deletable_project(project_id)
+        source_id: str,
+        reverting: bool,
+        target_visibility: str,
+        target_owner: str | None,
+    ) -> list[str]:
+        """Move one Source's support into its target access context, inside the caller's transaction."""
         affected_ids: list[str] = []
-        async with self.db.execute("SELECT id FROM memories WHERE project_key = ?", (target.key,)) as cur:
-            async for row in cur:
-                affected_ids.append(row["id"])
-        return affected_ids
+        async with self.db.execute(
+            """SELECT original_memory_id, target_memory_id
+               FROM source_access_transition_memory_map
+               WHERE operation_id = ?""",
+            (operation_id,),
+        ) as cursor:
+            split_by_target = {
+                str(row["target_memory_id"]): str(row["original_memory_id"]) async for row in cursor
+            }
+        target_by_original = {
+            original_memory_id: target_memory_id
+            for target_memory_id, original_memory_id in split_by_target.items()
+        }
+        async with self.db.execute(
+            "SELECT DISTINCT memory_id FROM memory_sources WHERE source_id = ? ORDER BY memory_id",
+            (source_id,),
+        ) as cursor:
+            memory_ids = [str(row["memory_id"]) async for row in cursor]
+
+        for memory_id in memory_ids:
+            memory = await self.get_memory(memory_id)
+            if memory is None:
+                continue
+            original_memory_id = split_by_target.get(memory_id) if reverting else None
+            if original_memory_id is not None:
+                await self.db.execute(
+                    """INSERT OR IGNORE INTO memory_sources (
+                           memory_id, doc_id, source_id, source_type, excerpt,
+                           support_kind, added_at, source_updated_at
+                       )
+                       SELECT ?, doc_id, source_id, source_type, excerpt,
+                              support_kind, added_at, source_updated_at
+                       FROM memory_sources
+                       WHERE memory_id = ? AND source_id = ?""",
+                    (original_memory_id, memory_id, source_id),
+                )
+                await self.db.execute(
+                    "DELETE FROM memory_sources WHERE memory_id = ? AND source_id = ?",
+                    (memory_id, source_id),
+                )
+                await self.db.execute(
+                    """INSERT OR REPLACE INTO evidence_relations (
+                           evidence_unit_id, memory_id, relation_type, relation_direction,
+                           authority_case, is_authoritative_support,
+                           source_lineage_id, confidence, reason,
+                           proposed_memory_content, excerpt, classifier_version,
+                           relation_run_id, created_at
+                       )
+                       SELECT er.evidence_unit_id, ?, er.relation_type, er.relation_direction,
+                              er.authority_case, er.is_authoritative_support,
+                              er.source_lineage_id, er.confidence, er.reason,
+                              er.proposed_memory_content, er.excerpt,
+                              er.classifier_version, er.relation_run_id, er.created_at
+                       FROM evidence_relations er
+                       JOIN evidence_units eu ON eu.id = er.evidence_unit_id
+                       WHERE er.memory_id = ? AND eu.source_id = ?""",
+                    (original_memory_id, memory_id, source_id),
+                )
+                await self.db.execute(
+                    """DELETE FROM evidence_relations
+                       WHERE memory_id = ? AND evidence_unit_id IN (
+                           SELECT id FROM evidence_units WHERE source_id = ?
+                       )""",
+                    (memory_id, source_id),
+                )
+                await self.db.execute(
+                    """UPDATE relation_runs SET result_memory_id = ?
+                       WHERE result_memory_id = ? AND evidence_unit_id IN (
+                           SELECT id FROM evidence_units WHERE source_id = ?
+                       )""",
+                    (original_memory_id, memory_id, source_id),
+                )
+                await self._refresh_memory_support_state_unlocked(
+                    original_memory_id,
+                    retire_reason="source_access_transition_revert",
+                )
+                await self._refresh_memory_support_state_unlocked(
+                    memory_id,
+                    retire_reason="source_access_transition_revert",
+                )
+                affected_ids.extend([original_memory_id, memory_id])
+                continue
+            if reverting and memory_id in target_by_original:
+                affected_ids.extend([memory_id, target_by_original[memory_id]])
+                continue
+            if not reverting and memory_id in split_by_target:
+                affected_ids.extend([split_by_target[memory_id], memory_id])
+                continue
+            context_matches = memory.visibility == target_visibility and memory.owner_user_id == target_owner
+            async with self.db.execute(
+                "SELECT COUNT(*) AS total FROM memory_sources WHERE memory_id = ? AND source_id <> ?",
+                (memory_id, source_id),
+            ) as cursor:
+                other_row = await cursor.fetchone()
+            has_other_support = bool(other_row and int(other_row["total"]) > 0)
+
+            target_memory_id = memory_id
+            if not context_matches and has_other_support:
+                target_memory_id = (
+                    "mem-access-"
+                    + uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"{operation_id}:{source_id}:{memory_id}",
+                    ).hex[:24]
+                )
+                if await self.get_memory(target_memory_id) is None:
+                    target_memory = replace(
+                        memory,
+                        id=target_memory_id,
+                        visibility=target_visibility,
+                        owner_user_id=target_owner,
+                        corroboration_count=1,
+                        created_at=datetime.now(timezone.utc),
+                        updated_at=datetime.now(timezone.utc),
+                    )
+                    await self._insert_memory_unlocked(target_memory)
+                    await self.db.execute(
+                        "INSERT OR IGNORE INTO memory_entities (memory_id, entity_id) "
+                        "SELECT ?, entity_id FROM memory_entities WHERE memory_id = ?",
+                        (target_memory_id, memory_id),
+                    )
+                await self.db.execute(
+                    """INSERT OR IGNORE INTO source_access_transition_memory_map (
+                           operation_id, source_id, original_memory_id, target_memory_id
+                       ) VALUES (?, ?, ?, ?)""",
+                    (operation_id, source_id, memory_id, target_memory_id),
+                )
+                await self.db.execute(
+                    "UPDATE memory_sources SET memory_id = ? WHERE memory_id = ? AND source_id = ?",
+                    (target_memory_id, memory_id, source_id),
+                )
+                await self.db.execute(
+                    """INSERT OR REPLACE INTO evidence_relations (
+                           evidence_unit_id, memory_id, relation_type, relation_direction,
+                           authority_case, is_authoritative_support,
+                           source_lineage_id, confidence, reason,
+                           proposed_memory_content, excerpt, classifier_version,
+                           relation_run_id, created_at
+                       )
+                       SELECT er.evidence_unit_id, ?, er.relation_type, er.relation_direction,
+                              er.authority_case, er.is_authoritative_support,
+                              er.source_lineage_id, er.confidence, er.reason,
+                              er.proposed_memory_content, er.excerpt,
+                              er.classifier_version, er.relation_run_id, er.created_at
+                       FROM evidence_relations er
+                       JOIN evidence_units eu ON eu.id = er.evidence_unit_id
+                       WHERE er.memory_id = ? AND eu.source_id = ?""",
+                    (target_memory_id, memory_id, source_id),
+                )
+                await self.db.execute(
+                    """DELETE FROM evidence_relations
+                       WHERE memory_id = ? AND evidence_unit_id IN (
+                           SELECT id FROM evidence_units WHERE source_id = ?
+                       )""",
+                    (memory_id, source_id),
+                )
+                await self.db.execute(
+                    """UPDATE relation_runs SET result_memory_id = ?
+                       WHERE result_memory_id = ? AND evidence_unit_id IN (
+                           SELECT id FROM evidence_units WHERE source_id = ?
+                       )""",
+                    (target_memory_id, memory_id, source_id),
+                )
+                await self._refresh_memory_support_state_unlocked(
+                    memory_id,
+                    retire_reason="source_access_transition",
+                )
+            elif not context_matches:
+                await self.db.execute(
+                    """UPDATE memories
+                       SET visibility = ?, owner_user_id = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (target_visibility, target_owner, _now_iso(), memory_id),
+                )
+
+            await self._refresh_memory_support_state_unlocked(
+                target_memory_id,
+                retire_reason="source_access_transition",
+            )
+            affected_ids.extend([memory_id, target_memory_id])
+
+        await self.db.execute(
+            """UPDATE evidence_units
+               SET visibility = ?, owner_user_id = ?, access_context_hash = NULL,
+                   updated_at = ?
+               WHERE source_id = ?""",
+            (target_visibility, target_owner, _now_iso(), source_id),
+        )
+        unique_ids = list(dict.fromkeys(affected_ids))
+        for affected_id in unique_ids:
+            await self._rebuild_memory_fts_unlocked(
+                affected_id,
+                search_visible_statuses=set(allowed_search_statuses()),
+            )
+        return unique_ids
 

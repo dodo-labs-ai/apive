@@ -2837,6 +2837,24 @@
         "title": "MemoryReviewMemorySummary",
         "type": "object"
       },
+      "MemoryStatEntry": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ],
+        "title": "MemoryStatEntry",
+        "type": "object"
+      },
       "MemoryStatsResponse": {
         "properties": {
           "by_status": {

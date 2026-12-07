@@ -197,7 +197,7 @@ async def list_source_admin_rows(
         row["pinned_for_me"] = await reader.is_source_pinned_for_user(
             source_id, viewer_id
         )
-        row["memory_count"] = await reader.count_source_memories(
+        row["memory_count"] = await reader.count_source_items(
             source_id,
             include_private=True,
             owner_user_id=viewer_id,

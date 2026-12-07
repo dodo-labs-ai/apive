@@ -913,18 +913,18 @@ class RelationalStoreContract:
                 await store.update_project(reserved.id, name="Renamed")
             assert await store.get_project(reserved.id) == reserved
 
-    async def test_list_project_memory_ids_returns_attached_rows(self, adapters: ContractAdapters) -> None:
+    async def test_list_project_item_ids_returns_attached_rows(self, adapters: ContractAdapters) -> None:
         store = adapters.relational
         project = await store.create_project(key="PAY", name="Payments")
         await store.insert_memory(make_memory("m-pay", project_key="PAY"))
         await store.insert_memory(make_memory("m-other", project_key="RISK"))
-        ids = await store.list_project_memory_ids(project.id)
+        ids = await store.list_project_item_ids(project.id)
         assert ids == ["m-pay"]
 
-    async def test_list_project_memory_ids_rejects_unknown_project(self, adapters: ContractAdapters) -> None:
+    async def test_list_project_item_ids_rejects_unknown_project(self, adapters: ContractAdapters) -> None:
         store = adapters.relational
         with pytest.raises(LookupError):
-            await store.list_project_memory_ids("proj-does-not-exist")
+            await store.list_project_item_ids("proj-does-not-exist")
 
     async def test_commit_project_deletion_rebuckets_to_unsorted_and_drops_row(
         self, adapters: ContractAdapters
@@ -932,7 +932,7 @@ class RelationalStoreContract:
         store = adapters.relational
         project = await store.create_project(key="PAY", name="Payments")
         await store.insert_memory(make_memory("m-pay", project_key="PAY"))
-        affected = await store.list_project_memory_ids(project.id)
+        affected = await store.list_project_item_ids(project.id)
         await store.commit_project_deletion(project.id, affected)
 
         # The project row is gone.

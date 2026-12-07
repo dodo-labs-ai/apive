@@ -49,7 +49,7 @@ def test_source_list_route_uses_storage_neutral_admin_reader(tmp_path):
                 }
             ]
 
-        async def count_source_memories(
+        async def count_source_items(
             self,
             source_id: str,
             *,
@@ -263,7 +263,7 @@ def test_source_list_projects_a_retried_sync_as_a_fresh_attempt(tmp_path):
                 }
             ]
 
-        async def count_source_memories(self, *_: object, **__: object) -> int:
+        async def count_source_items(self, *_: object, **__: object) -> int:
             return 0
 
         async def count_documents(self, *_: object, **__: object) -> int:

@@ -56,7 +56,7 @@ class SourceAccessTransitionService:
             raise SourceAccessTransitionError("source_not_found")
         await self.db.mark_source_access_transition_running(operation_id)
         try:
-            memory_ids = await self.db.reconcile_source_memory_access(
+            memory_ids = await self.db.reconcile_source_access(
                 operation_id=operation_id,
                 source_id=transition["source_id"],
                 target_policy=transition["target_policy"],
@@ -93,7 +93,7 @@ class SourceAccessTransitionService:
             raise SourceAccessTransitionError("source_not_found")
         await self.db.mark_source_access_transition_running(operation_id)
         try:
-            memory_ids = await self.db.reconcile_source_memory_access(
+            memory_ids = await self.db.reconcile_source_access(
                 operation_id=operation_id,
                 source_id=transition["source_id"],
                 target_policy=transition["previous_policy"],

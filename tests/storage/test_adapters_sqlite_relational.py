@@ -1529,7 +1529,7 @@ async def test_recent_memory_updated_listing_excludes_paused_source_only_memorie
 
 
 @pytest.mark.asyncio
-async def test_count_source_memories_uses_canonical_memory_source_id(db):
+async def test_count_source_items_uses_canonical_memory_source_id(db):
     await db.insert_memory(_memory("m1"))
     await db.insert_memory(_memory("m-retired", status="retired"))
     await _document(db, "doc-legacy", source="legacy-document-label")
@@ -1553,8 +1553,8 @@ async def test_count_source_memories_uses_canonical_memory_source_id(db):
         )
     )
 
-    assert await db.count_source_memories("src-exact") == 1
-    assert await db.count_source_memories("legacy-document-label") == 0
+    assert await db.count_source_items("src-exact") == 1
+    assert await db.count_source_items("legacy-document-label") == 0
 
 
 @pytest.mark.asyncio
@@ -1644,7 +1644,7 @@ async def test_source_id_backfill_migration_repairs_legacy_memory_sources(db):
 
     await db._run_migrations()
 
-    assert await db.count_source_memories("src-backfill") == 1
+    assert await db.count_source_items("src-backfill") == 1
 
 
 @pytest.mark.asyncio
@@ -1760,10 +1760,10 @@ async def test_source_id_invariant_rejects_unresolved_blank_provenance(db):
 
 
 @pytest.mark.asyncio
-async def test_count_source_memories_returns_zero_when_no_search_visible_statuses(db, monkeypatch):
-    monkeypatch.setattr("apive.storage.database.memory.memory_sources.allowed_search_statuses", lambda _include=False: ())
+async def test_count_source_items_returns_zero_when_no_search_visible_statuses(db, monkeypatch):
+    monkeypatch.setattr("apive.storage.database.memory.participant.allowed_search_statuses", lambda _include=False: ())
 
-    assert await db.count_source_memories("src-exact") == 0
+    assert await db.count_source_items("src-exact") == 0
 
 
 @pytest.mark.asyncio

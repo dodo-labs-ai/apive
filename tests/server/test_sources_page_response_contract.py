@@ -380,7 +380,7 @@ def test_source_list_validates_rows_shaped_like_the_hana_workspace_store(tmp_pat
                 }
             ]
 
-        async def count_source_memories(self, *_: object, **__: object) -> int:
+        async def count_source_items(self, *_: object, **__: object) -> int:
             return 0
 
         async def count_documents(self, *_: object, **__: object) -> int:

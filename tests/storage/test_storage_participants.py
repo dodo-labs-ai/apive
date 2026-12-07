@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 
 import pytest
 
+from apive.storage.adapters.context import local_owner_scope
 from apive.storage.database import Database
 from apive.storage.participants import NO_HOLD, DocumentHold
 from tests.support.source_passage_fixture import page_projection
@@ -63,6 +64,36 @@ class RecordingParticipant:
 
     async def vector_corpus_size(self, corpus: str) -> int | None:
         return 3 if corpus == "module" else None
+
+    async def source_access_changing(
+        self,
+        operation_id: str,
+        *,
+        source_id: str,
+        reverting: bool,
+        visibility: str,
+        owner_user_id: str | None,
+    ) -> Sequence[str]:
+        await self._write("source_access_changing", source_id, visibility, owner_user_id, reverting)
+        return ("item-1", "item-2", "item-1")
+
+    async def project_items(self, project_key: str) -> Sequence[str]:
+        self.calls.append(("project_items", project_key))
+        return ("item-1",) if project_key == "PAYR" else ()
+
+    async def count_by_source(self, source_id: str, *, owner_user_id: str | None) -> int:
+        return 5 if owner_user_id else 4
+
+    async def count_by_source_project(self, source_id: str, *, owner_user_id: str | None) -> Mapping[str, int]:
+        return {"Payroll": 2, "Nowhere": 9}
+
+    async def count_by_resolved_project(
+        self, source_id: str, *, owner_user_id: str | None
+    ) -> Sequence[tuple[str, int]]:
+        return [("PAYR", 2), ("", 3)]
+
+    async def count_by_project(self, *, scope) -> Mapping[str, int]:
+        return {"PAYR": 2}
 
 
 async def _open(tmp_path, *, participant_factory=None) -> tuple[Database, RecordingParticipant | None]:
@@ -202,6 +233,106 @@ async def test_an_access_change_counts_the_participants_items(tmp_path) -> None:
             target_policy="private",
         )
         assert transition["total_memories"] == 7
+    finally:
+        await database.close()
+
+
+async def test_an_access_change_moves_the_passages_and_the_participants_rows_together(tmp_path) -> None:
+    database, _ = await _open(tmp_path, participant_factory=RecordingParticipant)
+    try:
+        await database.record_source_projection(page_projection("run-1", "rev-1"))
+        await database.create_source_access_transition(
+            operation_id="op-1",
+            source_id="src-1",
+            idempotency_key="once",
+            actor_user_id="alice",
+            target_policy="private",
+        )
+        changed = await database.reconcile_source_access(
+            operation_id="op-1", source_id="src-1", target_policy="private", source_owner_user_id="alice"
+        )
+        assert changed == ["item-1", "item-2"]
+        transition = await database.get_source_access_transition("op-1")
+        assert transition is not None and transition["total_memories"] == 2
+        assert ("source_access_changing", "src-1") in _module_rows(database)
+        with closing(sqlite3.connect(database.db_path)) as connection:
+            visibilities = {row[0] for row in connection.execute("SELECT visibility FROM source_passages")}
+        assert visibilities == {"private"}
+    finally:
+        await database.close()
+
+
+async def test_a_failing_participant_keeps_the_passages_access(tmp_path) -> None:
+    database, _ = await _open(
+        tmp_path, participant_factory=lambda db: RecordingParticipant(db, fail_on="source_access_changing")
+    )
+    try:
+        await database.record_source_projection(page_projection("run-1", "rev-1"))
+        await database.create_source_access_transition(
+            operation_id="op-1",
+            source_id="src-1",
+            idempotency_key="once",
+            actor_user_id="alice",
+            target_policy="private",
+        )
+        with pytest.raises(RuntimeError, match="source_access_changing failed"):
+            await database.reconcile_source_access(
+                operation_id="op-1", source_id="src-1", target_policy="private", source_owner_user_id="alice"
+            )
+        with closing(sqlite3.connect(database.db_path)) as connection:
+            visibilities = {row[0] for row in connection.execute("SELECT visibility FROM source_passages")}
+        assert visibilities == {"workspace"}
+    finally:
+        await database.close()
+
+
+async def test_without_participants_an_access_change_moves_only_the_passages(tmp_path) -> None:
+    database, _ = await _open(tmp_path)
+    try:
+        await database.record_source_projection(page_projection("run-1", "rev-1"))
+        await database.create_source_access_transition(
+            operation_id="op-1",
+            source_id="src-1",
+            idempotency_key="once",
+            actor_user_id="alice",
+            target_policy="private",
+        )
+        assert (
+            await database.reconcile_source_access(
+                operation_id="op-1", source_id="src-1", target_policy="private", source_owner_user_id="alice"
+            )
+            == []
+        )
+        with closing(sqlite3.connect(database.db_path)) as connection:
+            visibilities = {row[0] for row in connection.execute("SELECT visibility FROM source_passages")}
+        assert visibilities == {"private"}
+    finally:
+        await database.close()
+
+
+async def test_the_core_counts_items_through_the_participants(tmp_path) -> None:
+    database, _ = await _open(tmp_path, participant_factory=RecordingParticipant)
+    try:
+        await database.record_source_projection(page_projection("run-1", "rev-1"))
+        project = await database.create_project(key="PAYR", name="Payroll")
+        assert await database.count_source_items("src-1") == 4
+        assert await database.count_source_items("src-1", include_private=True, owner_user_id="alice") == 5
+        assert await database.list_resolved_projects_for_source("src-1") == [("UNSORTED", 3), ("PAYR", 2)]
+        assert await database.count_project_items(scope=local_owner_scope()) == {"PAYR": 2}
+        assert await database.list_project_item_ids(project.id) == ["item-1"]
+    finally:
+        await database.close()
+
+
+async def test_without_participants_the_core_counts_no_items(tmp_path) -> None:
+    database, _ = await _open(tmp_path)
+    try:
+        await database.record_source_projection(page_projection("run-1", "rev-1"))
+        project = await database.create_project(key="PAYR", name="Payroll")
+        assert await database.count_source_items("src-1", include_private=True, owner_user_id="alice") == 0
+        assert await database.list_resolved_projects_for_source("src-1") == []
+        assert await database.count_project_items(scope=local_owner_scope()) == {}
+        assert await database.list_project_item_ids(project.id) == []
     finally:
         await database.close()
 

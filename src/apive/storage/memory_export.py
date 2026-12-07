@@ -41,6 +41,7 @@ __all__ = [
     "MEMORIES_FILE",
     "MemoryExportError",
     "MemoryExportResult",
+    "count_dormant_memories",
     "export_memories",
 ]
 
@@ -97,6 +98,22 @@ def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportRes
     for record in hand_made:
         _write(out / HAND_MADE_DIR / f"{record['id']}.md", _markdown(record))
     return MemoryExportResult(memories=len(records), hand_made=len(hand_made), out_dir=out)
+
+
+async def count_dormant_memories(database: Any) -> int:
+    """How many Memories an open ``Database`` holds; none when it has no Memory table.
+
+    The core keeps no Memory schema, so this reads the table of the version
+    the Memory tables were last migrated by with plain SQL, as the export does.
+    """
+
+    connection = database.db
+    async with connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories'") as cursor:
+        if await cursor.fetchone() is None:
+            return 0
+    async with connection.execute("SELECT COUNT(*) FROM memories") as cursor:
+        row = await cursor.fetchone()
+    return int(row[0]) if row else 0
 
 
 class _read_only:

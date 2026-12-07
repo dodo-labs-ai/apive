@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 from apive.local_agent.source_contract import (
     source_collection_operation,
@@ -13,7 +13,6 @@ from apive.local_agent.source_contract import (
 from apive.models import (
     UNSORTED_PROJECT_KEY,
     SourceSyncRun,
-    Visibility,
 )
 from apive.sources.activity import (
     SourceSyncRunActive,
@@ -23,6 +22,7 @@ from apive.sources.projection import (
     ProjectionScopeTransitionStale,
     ProjectionScopeTransitionStatus,
 )
+from apive.storage import passages as passage_rows
 from apive.storage.admin_source import (
     SOURCE_LIST_DEFAULT_SORT_MODE,
     SOURCE_SYNC_SCHEDULE_DEFAULT_INTERVAL_MINUTES,
@@ -38,6 +38,9 @@ from apive.storage.database.rows import (
     _now_iso,
     _source_from_row,
 )
+
+if TYPE_CHECKING:
+    from apive.storage.adapters.context import AccessScope
 
 logger = logging.getLogger(__name__)
 
@@ -753,41 +756,43 @@ class SourcesMixin:
         include_private: bool = False,
         owner_user_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        visibility_sql = "m.id IS NULL OR m.visibility <> ?"
-        params: list[Any] = [source_id, source_id, Visibility.PRIVATE.value]
-        if include_private and owner_user_id:
-            visibility_sql = "m.id IS NULL OR m.visibility <> ? OR m.owner_user_id = ?"
-            params = [source_id, source_id, Visibility.PRIVATE.value, owner_user_id]
+        """The projects the Documents ``source_id`` holds name, with their Documents and the items they support.
+
+        Each item count comes from the participants and shows private items
+        only to their owner, when ``include_private`` is set.
+        """
+
         projects: list[dict[str, Any]] = []
         async with self.db.execute(
-            f"""
+            """
             SELECT
                 COALESCE(NULLIF(TRIM(d.space_or_project), ''), 'Unspecified') AS project,
                 COUNT(DISTINCT d.doc_id) AS document_count,
-                COUNT(DISTINCT ms.memory_id) AS memory_count,
                 MAX(d.last_modified) AS last_observed_at
             FROM documents d
             JOIN (
                 SELECT DISTINCT document_id FROM source_unit_document_lineage_history
                  WHERE source_id = ? AND is_current = 1
             ) held ON held.document_id = d.doc_id
-            LEFT JOIN memory_sources ms ON ms.doc_id = d.doc_id AND ms.source_id = ?
-            LEFT JOIN memories m ON m.id = ms.memory_id
-            WHERE ({visibility_sql})
             GROUP BY COALESCE(NULLIF(TRIM(d.space_or_project), ''), 'Unspecified')
             ORDER BY last_observed_at DESC, project ASC
             """,
-            params,
+            (source_id,),
         ) as cursor:
             async for row in cursor:
                 projects.append(
                     {
                         "project": str(row["project"]),
                         "document_count": int(row["document_count"]),
-                        "memory_count": int(row["memory_count"]),
+                        "memory_count": 0,
                         "last_observed_at": row["last_observed_at"],
                     }
                 )
+        owner = owner_user_id if include_private else None
+        for participant in self._participants:
+            counts = await participant.count_by_source_project(source_id, owner_user_id=owner)
+            for project in projects:
+                project["memory_count"] += int(counts.get(project["project"], 0))
         return projects
 
     async def list_resolved_projects_for_source(
@@ -797,35 +802,95 @@ class SourcesMixin:
         include_private: bool = False,
         owner_user_id: str | None = None,
     ) -> list[tuple[str, int]]:
-        """Group memories from a source by their resolved `project_key`.
+        """The items ``source_id`` supports, per project they are filed under, most items first.
 
         Distinct from `list_source_projects`, which reports the raw
         `documents.space_or_project` field as observed at sync time. This
-        view follows provenance through `memory_sources` and reads the
-        resolver's verdict on each memory, so the admin can see where
-        writes actually landed under the active `project_binding`.
+        view reads where the participants filed each item under the active
+        `project_binding`.
         """
-        visibility_sql = "m.visibility <> ?"
-        params: list[Any] = [source_id, Visibility.PRIVATE.value]
-        if include_private and owner_user_id:
-            visibility_sql = "(m.visibility <> ? OR m.owner_user_id = ?)"
-            params = [source_id, Visibility.PRIVATE.value, owner_user_id]
-        rows: list[tuple[str, int]] = []
-        async with self.db.execute(
-            f"""
-            SELECT m.project_key AS project_key,
-                   COUNT(DISTINCT m.id) AS memory_count
-            FROM memories m
-            JOIN memory_sources ms ON ms.memory_id = m.id
-            WHERE ms.source_id = ?
-              AND {visibility_sql}
-            GROUP BY m.project_key
-            ORDER BY memory_count DESC, project_key ASC
-            """,
-            params,
-        ) as cursor:
-            async for row in cursor:
-                key = row["project_key"] or UNSORTED_PROJECT_KEY
-                rows.append((str(key), int(row["memory_count"])))
-        return rows
+
+        owner = owner_user_id if include_private else None
+        totals: dict[str, int] = {}
+        for participant in self._participants:
+            for project_key, count in await participant.count_by_resolved_project(source_id, owner_user_id=owner):
+                key = project_key or UNSORTED_PROJECT_KEY
+                totals[key] = totals.get(key, 0) + int(count)
+        return sorted(totals.items(), key=lambda entry: (-entry[1], entry[0]))
+
+    async def count_source_items(
+        self,
+        source_id: str,
+        *,
+        include_private: bool = False,
+        owner_user_id: str | None = None,
+    ) -> int:
+        """How many search-visible items the participants derived from ``source_id``."""
+
+        owner = owner_user_id if include_private else None
+        total = 0
+        for participant in self._participants:
+            total += await participant.count_by_source(source_id, owner_user_id=owner)
+        return total
+
+    async def count_project_items(self, *, scope: AccessScope) -> dict[str, int]:
+        """How many items ``scope`` sees, per project, over every participant."""
+
+        totals: dict[str, int] = {}
+        for participant in self._participants:
+            for project_key, count in (await participant.count_by_project(scope=scope)).items():
+                totals[project_key] = totals.get(project_key, 0) + int(count)
+        return totals
+
+    async def reconcile_source_access(
+        self,
+        *,
+        operation_id: str,
+        source_id: str,
+        target_policy: str,
+        source_owner_user_id: str,
+    ) -> list[str]:
+        """Bring one Source's passages and the participants' rows to ``target_policy`` in one transaction.
+
+        Returns the items the participants changed, and records their number
+        as the access change's total.
+        """
+        from apive.sources.access import SourceAccessPolicy
+
+        target = SourceAccessPolicy(target_policy)
+        target_owner = source_owner_user_id if target is SourceAccessPolicy.PRIVATE else None
+        async with self._write_lock:
+            try:
+                async with self.db.execute(
+                    "SELECT previous_policy FROM source_access_transitions WHERE operation_id = ?",
+                    (operation_id,),
+                ) as cursor:
+                    transition_row = await cursor.fetchone()
+                if transition_row is None:
+                    raise LookupError("source_access_transition_not_found")
+                reverting = str(transition_row["previous_policy"]) == target.value
+                changed: list[str] = []
+                for participant in self._participants:
+                    changed.extend(
+                        await participant.source_access_changing(
+                            operation_id,
+                            source_id=source_id,
+                            reverting=reverting,
+                            visibility=target.value,
+                            owner_user_id=target_owner,
+                        )
+                    )
+                await passage_rows.set_source_access(self.db, source_id, target.value, target_owner, _now_iso())
+                unique_ids = list(dict.fromkeys(changed))
+                await self.db.execute(
+                    """UPDATE source_access_transitions
+                       SET total_memories = ?, processed_memories = 0, updated_at = ?
+                       WHERE operation_id = ?""",
+                    (len(unique_ids), _now_iso(), operation_id),
+                )
+                await self.db.commit()
+                return unique_ids
+            except Exception:
+                await self.db.rollback()
+                raise
 

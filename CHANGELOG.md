@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Changed: the core views that show how many items a Source or project
+  holds read the counts from the storage participants, and so do a Source
+  access change and project deletion. `Database.count_source_memories` is
+  `count_source_items`, `reconcile_source_memory_access` is
+  `reconcile_source_access`, and `RelationalStore.list_project_memory_ids` is
+  `list_project_item_ids`; `Database.count_project_items` counts per project.
+  `StorageParticipant` gains `source_access_changing`, `project_items` and
+  the `count_by_*` reads. A database without participants still changes the
+  access of its passages and counts no items.
+- Removed: `GET /api/v1/stats`, whose counts were Memory counts; no client
+  read it. The runtime health report of the open-source edition no longer
+  reports `audit_failures`, which counted failed Memory audit events
+  (`recent_audit_failure_health` and the `AUDIT_HEALTH_*` constants go too).
+  The start-up notice about dormant Memories counts them with plain SQL.
+
 - Added: `apive.storage.participants.StorageParticipant`, a module's part in
   the core storage transactions that change rows it derives from. `Database`
   takes `participants=` and calls them on its connection before it commits;
