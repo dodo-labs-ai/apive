@@ -23,8 +23,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const PAYROLL = { id: "p-pay", key: "PAY", name: "Payroll", kind: "normal", memory_count: 4, created_at: null };
-const SHARED = { id: "p-shared", key: "SHARED", name: "Shared", kind: "shared", memory_count: 1, created_at: null };
+const PAYROLL = { id: "p-pay", key: "PAY", name: "Payroll", memory_count: 4, created_at: null };
+const SHARED = { id: "p-shared", key: "SHARED", name: "Shared", memory_count: 1, created_at: null };
 const NO_ISSUES = { derived: {}, facts: [], issues: [], credential_site: null };
 const CREATED = { id: "src-new", name: "Payroll wiki", type: "confluence", access_policy: "private" };
 const SHARED_WORKSPACE: WorkspaceTarget = { ...STANDALONE_TARGET, shared: true };
@@ -286,7 +286,7 @@ test("Create source asks for a name when none is suggested or typed", async () =
 
 test("inline project creation selects the new project", async () => {
   let projects = [SHARED, PAYROLL];
-  const payments = { id: "p-new", key: "PAYMENTS", name: "Payments", kind: "normal", created_at: null };
+  const payments = { id: "p-new", key: "PAYMENTS", name: "Payments", created_at: null };
   renderSetup("/sources/new/confluence?step=details", {
     routes: {
       "GET /api/v1/projects": () => ({ data: projects, can_manage: true }),

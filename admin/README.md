@@ -1,7 +1,6 @@
 # Apive admin UI
 
-The Apive admin UI, served at `/`. The V1 admin UI (`admin-ui/`) is served
-at `/v1/` beside it for one release, then removed.
+The Apive admin UI, served at `/`.
 
 ## Run
 
@@ -10,8 +9,7 @@ uv run apive api          # the Admin API on :8765
 cd admin && npm ci && npm run dev
 ```
 
-Open http://localhost:5175. The dev server forwards `/v1/` to the V1 dev server
-on port 5174, so run `npm run dev` in `admin-ui/` too if you want V1 there.
+Open http://localhost:5175.
 
 | Command | What it does |
 |---|---|

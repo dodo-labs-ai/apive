@@ -24,10 +24,10 @@ const SOURCE = {
 };
 
 const PROJECTS = [
-  { id: "p-shared", key: "SHARED", name: "Shared", kind: "shared", memory_count: 1441, created_at: "2026-06-01T00:00:00Z" },
-  { id: "p-unsorted", key: "UNSORTED", name: "Unsorted", kind: "normal", memory_count: 40, created_at: "2026-06-01T00:00:00Z" },
-  { id: "p-payroll", key: "PAYROLL_V2", name: "payroll-v2", kind: "normal", memory_count: 708, created_at: "2026-07-02T00:00:00Z" },
-  { id: "p-apive", key: "APIVE", name: "apive", kind: "normal", memory_count: 1388, created_at: "2026-06-04T00:00:00Z" },
+  { id: "p-shared", key: "SHARED", name: "Shared", memory_count: 1441, created_at: "2026-06-01T00:00:00Z" },
+  { id: "p-unsorted", key: "UNSORTED", name: "Unsorted", memory_count: 40, created_at: "2026-06-01T00:00:00Z" },
+  { id: "p-payroll", key: "PAYROLL_V2", name: "payroll-v2", memory_count: 708, created_at: "2026-07-02T00:00:00Z" },
+  { id: "p-apive", key: "APIVE", name: "apive", memory_count: 1388, created_at: "2026-06-04T00:00:00Z" },
 ];
 
 const RESPONSES: Record<string, unknown> = {

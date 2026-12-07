@@ -115,7 +115,6 @@ If you configured the plugin in `~/.codex/config.toml`, rename its `[memforge]` 
 
 ## What resets once
 
-- The old admin UI under `/v1/` forgets the selected project and the cross-project setting.
 - The local daemon asks for its API token again when you run `apive setup`.
 - Short trace ids in the agent evaluation start with `aps1-` and `apo1-` instead of `mfs1-` and `mfo1-`, and evaluator names start with `apive.`. Traces and assessments recorded before the upgrade keep their old ids and names, so they do not match ones recorded after it for the same event.
 
