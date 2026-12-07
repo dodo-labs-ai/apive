@@ -1390,7 +1390,7 @@ async def test_direct_terminal_transition_rejects_active_source_support(db: Data
         content_hash=content_hash("A7 is retained."),
     )
     with pytest.raises(ValueError, match="active source support"):
-        await store_access.supersede_memory(db, 
+        await store_access.supersede_memory(db,
             incumbent.id,
             replacement,
             replacement_reason="direct bypass",

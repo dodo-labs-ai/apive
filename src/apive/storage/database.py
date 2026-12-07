@@ -524,19 +524,6 @@ def _with_relation_snapshot_audit(bundle: RelationOutcomeBundle) -> RelationOutc
     return replace(bundle, relation_run=replace(bundle.relation_run, audit=audit))
 
 
-def _with_empty_relation_snapshot_audit(run: RelationRunRecord) -> RelationRunRecord:
-    """Return a standalone relation run with the canonical empty snapshot audit."""
-    audit = dict(run.audit)
-    for key, value in relation_bundle_snapshot_audit(candidates=(), relations=()).items():
-        existing = audit.get(key)
-        if existing is not None and existing != value:
-            raise RuntimeError(
-                f"relation_run_id collision for {run.id}: supplied audit does not match empty relation snapshot ({key})"
-            )
-        audit[key] = value
-    return replace(run, audit=audit)
-
-
 _RELATION_SNAPSHOT_AUDIT_KEYS = frozenset(
     {
         "candidate_snapshot_hash",

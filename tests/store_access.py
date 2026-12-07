@@ -8,6 +8,7 @@ same name did before the store stopped exposing it.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 import json
 
 from apive.storage.memory_records.evidence import LifecycleAction, ReviewCase
@@ -19,7 +20,6 @@ from apive.storage.database import (
     EvidenceRelationRecord,
     EvidenceUnit,
     Memory,
-    MemorySource,
     RelationCandidateRecord,
     RelationDirection,
     RelationOutcomeBundle,
@@ -33,27 +33,24 @@ from apive.storage.database import (
     _now_iso,
     _parse_dt,
     _relation_result_memory_id,
-    _with_empty_relation_snapshot_audit,
     normalize_memory_status,
     normalize_project_key,
+    relation_bundle_snapshot_audit,
     validate_persisted_evidence_relation,
 )
 
 
-async def list_current_document_provider_keys(db: Database, source_id: str) -> dict[str, str]:
-    """The provider key of the current Source Unit of each Document the Source holds."""
-    rows = await db.db.execute_fetchall(
-        """SELECT lineage.document_id, su.provider_key
-             FROM source_unit_document_lineage_history lineage
-             JOIN source_units su ON su.id = lineage.source_unit_id
-            WHERE lineage.source_id = ? AND lineage.is_current = 1
-            ORDER BY lineage.document_id, lineage.last_seen_at DESC, su.id""",
-        (source_id,),
-    )
-    keys: dict[str, str] = {}
-    for row in rows:
-        keys.setdefault(str(row["document_id"]), str(row["provider_key"]))
-    return keys
+def _with_empty_relation_snapshot_audit(run: RelationRunRecord) -> RelationRunRecord:
+    """Return a standalone relation run with the canonical empty snapshot audit."""
+    audit = dict(run.audit)
+    for key, value in relation_bundle_snapshot_audit(candidates=(), relations=()).items():
+        existing = audit.get(key)
+        if existing is not None and existing != value:
+            raise RuntimeError(
+                f"relation_run_id collision for {run.id}: supplied audit does not match empty relation snapshot ({key})"
+            )
+        audit[key] = value
+    return replace(run, audit=audit)
 
 
 async def upsert_evidence_unit(db: Database, unit: EvidenceUnit,
@@ -340,19 +337,6 @@ async def record_relation_outcome_bundle(db: Database, bundle: RelationOutcomeBu
             raise
 
 
-async def get_memories_by_entity(db: Database, entity_id: int) -> list[Memory]:
-    results: list[Memory] = []
-    async with db.db.execute(
-        """SELECT m.* FROM memories m
-           JOIN memory_entities me ON m.id = me.memory_id
-           WHERE me.entity_id = ?""",
-        (entity_id,),
-    ) as cursor:
-        async for row in cursor:
-            results.append(db._row_to_memory(row))
-    return results
-
-
 async def supersede_memory(db: Database, old_id: str,
     new_memory: Memory,
     *,
@@ -430,30 +414,6 @@ async def list_memories(db: Database, type: str | None = None,
     async with db.db.execute(query, params) as cursor:
         async for row in cursor:
             results.append(db._row_to_memory(row))
-    return results
-
-
-async def get_corroborated_sources_by_doc(db: Database, doc_id: str) -> list[MemorySource]:
-    results: list[MemorySource] = []
-    async with db.db.execute(
-        """SELECT * FROM memory_sources
-           WHERE doc_id = ? AND support_kind = 'corroborated'""",
-        (doc_id,),
-    ) as cursor:
-        async for row in cursor:
-            d = dict(row)
-            results.append(
-                MemorySource(
-                    memory_id=d["memory_id"],
-                    doc_id=d["doc_id"],
-                    source_type=d["source_type"],
-                    source_id=d.get("source_id"),
-                    excerpt=d["excerpt"],
-                    support_kind=d.get("support_kind", "corroborated"),
-                    added_at=_parse_dt(d["added_at"]),
-                    source_updated_at=_parse_dt(d.get("source_updated_at")),
-                )
-            )
     return results
 
 

@@ -69,7 +69,7 @@ class TestSupersessionMetadata:
         new = _make_memory("mem-new0001", "PostgreSQL version is 16")
         await db.insert_memory(old)
 
-        await store_access.supersede_memory(db, 
+        await store_access.supersede_memory(db,
             old.id,
             new,
             replacement_reason="same_source_replacement",
@@ -101,7 +101,7 @@ class TestSupersessionMetadata:
             source_updated_at=None,
         )
 
-        await store_access.supersede_memory(db, 
+        await store_access.supersede_memory(db,
             old.id,
             new,
             replacement_reason="same_source_replacement",
@@ -154,7 +154,7 @@ class TestSupersessionMetadata:
         await db.insert_memory(old)
 
         with pytest.raises(ValueError, match="replacement kind"):
-            await store_access.supersede_memory(db, 
+            await store_access.supersede_memory(db,
                 old.id,
                 new,
                 replacement_reason="typo",

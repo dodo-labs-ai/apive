@@ -89,7 +89,7 @@ async def _record_run(
     action: LifecycleAction = LifecycleAction.NONE,
     result_memory_id: str | None = None,
 ) -> None:
-    await store_access.record_relation_run(db, 
+    await store_access.record_relation_run(db,
         RelationRunRecord(
             id=run_id,
             evidence_unit_id="eu-1",
@@ -686,7 +686,7 @@ async def test_relation_run_snapshot_migration_backfills_legacy_audit(db: Databa
     assert stored_run is not None
     assert stored_run.audit["candidate_snapshot_hash"] == expected_audit["candidate_snapshot_hash"]
     assert stored_run.audit["relation_snapshot_hash"] == expected_audit["relation_snapshot_hash"]
-    await store_access.record_relation_outcome_bundle(db, 
+    await store_access.record_relation_outcome_bundle(db,
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=replace(stored_run, audit={}),
@@ -933,7 +933,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
         completed_at="2026-06-22T12:05:00+00:00",
     )
 
-    await store_access.record_relation_outcome_bundle(db, 
+    await store_access.record_relation_outcome_bundle(db,
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=original_run,
@@ -943,7 +943,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision"):
-        await store_access.record_relation_outcome_bundle(db, 
+        await store_access.record_relation_outcome_bundle(db,
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=retry_run,
@@ -1012,7 +1012,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_candidate_payload_col
     )
     relation = _relation("mem-original")
 
-    await store_access.record_relation_outcome_bundle(db, 
+    await store_access.record_relation_outcome_bundle(db,
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=run,
@@ -1022,7 +1022,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_candidate_payload_col
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision.*relation_candidates"):
-        await store_access.record_relation_outcome_bundle(db, 
+        await store_access.record_relation_outcome_bundle(db,
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=run,
@@ -1057,7 +1057,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_audit_payload_collisi
     await store_access.record_relation_outcome_bundle(db, RelationOutcomeBundle(evidence_unit=unit, relation_run=run))
 
     with pytest.raises(RuntimeError, match="relation_run_id collision"):
-        await store_access.record_relation_outcome_bundle(db, 
+        await store_access.record_relation_outcome_bundle(db,
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=replace(run, audit={"batch": "two"}),
@@ -1110,7 +1110,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_relation_payload_coll
     )
     relation = _relation("mem-original")
 
-    await store_access.record_relation_outcome_bundle(db, 
+    await store_access.record_relation_outcome_bundle(db,
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=run,
@@ -1120,7 +1120,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_relation_payload_coll
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision.*evidence_relations"):
-        await store_access.record_relation_outcome_bundle(db, 
+        await store_access.record_relation_outcome_bundle(db,
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=run,
@@ -1185,7 +1185,7 @@ async def test_candidate_memories_by_source_anchor_use_current_evidence_relation
     await store_access.upsert_evidence_unit(db, _unit())
     memory = _memory("mem-anchor")
     await db.insert_memory(memory)
-    await store_access.replace_evidence_relations(db, 
+    await store_access.replace_evidence_relations(db,
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1224,7 +1224,7 @@ async def test_candidate_memories_by_existing_relation_graph_are_active(db: Data
     inactive.status = "superseded"
     await db.insert_memory(active)
     await db.insert_memory(inactive)
-    await store_access.replace_evidence_relations(db, 
+    await store_access.replace_evidence_relations(db,
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1283,7 +1283,7 @@ async def test_purge_memory_deletes_related_evidence_unit_content_and_runs(db: D
     await db.insert_memory(_memory("mem-purge-evidence"))
     await _record_run(db, action=LifecycleAction.CREATE_MEMORY, result_memory_id="mem-purge-evidence")
     await store_access.replace_evidence_relations(db, "eu-1", [_relation("mem-purge-evidence")])
-    await store_access.replace_relation_candidates(db, 
+    await store_access.replace_relation_candidates(db,
         "rel-run-1",
         [
             RelationCandidateRecord(
@@ -1334,7 +1334,7 @@ async def test_supersede_preserves_evidence_relation_history_for_old_memory(
     await db.upsert_document(_document("doc-1"))
     await db.insert_memory(old)
     await db.add_memory_source(old.id, "doc-1", "confluence", "source excerpt", source_updated_at=None)
-    await store_access.replace_evidence_relations(db, 
+    await store_access.replace_evidence_relations(db,
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1353,7 +1353,7 @@ async def test_supersede_preserves_evidence_relation_history_for_old_memory(
         ],
     )
 
-    await store_access.supersede_memory(db, 
+    await store_access.supersede_memory(db,
         old.id,
         new,
         replacement_reason="same_source_replacement",
@@ -1374,7 +1374,7 @@ async def test_supersede_memory_rejects_self_supersede(db: Database) -> None:
     memory = _memory("mem-self")
 
     with pytest.raises(ValueError, match="cannot supersede a memory with itself"):
-        await store_access.supersede_memory(db, 
+        await store_access.supersede_memory(db,
             "mem-self",
             memory,
             replacement_reason="same id",

@@ -1781,7 +1781,7 @@ async def test_relation_work_migration_backfills_codes_and_classifier_versions(d
     from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
 
     await _enqueue_relation_work(db)
-    await store_access.upsert_evidence_unit(db, 
+    await store_access.upsert_evidence_unit(db,
         EvidenceUnit(
             id="eu-migration",
             source_id="src-confluence",
