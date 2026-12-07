@@ -105,6 +105,22 @@ make sync-plugin-mcp
 `make lint` and CI run the same `--check` validation and fail if either
 generated copy differs from the canonical source.
 
+## Code Layout
+
+- `src/apive/` keeps at its root only the entry points (`main`, the CLI, and
+  `runtime`, the wiring) and the foundations every layer may import (`config`,
+  `models`, `release`, `system_proxy`, `diagnostics`). Every other module
+  belongs to a subpackage: `sources` for what all Source types share, `client`
+  for what runs in an agent client or the CLI, `modules` for the seams a module
+  plugs into, and the layers and connector packages for the rest.
+- `tests/` mirrors the package: the tests of `apive.<package>` live in
+  `tests/<package>/`, and the tests of a root module at `tests/` itself.
+  `tests/contracts/` holds the suites every adapter of a contract runs,
+  `tests/scripts/` the tests of the scripts, compose file and packaging,
+  `tests/support/` the fixture and fake modules the tests share, and
+  `tests/fixtures/` their data files. Each directory is a package, so two test
+  files may share a name.
+
 ## Design Principles
 
 - Keep client adapters thin. The hook adds static usage guidance, and the MCP
