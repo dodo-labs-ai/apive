@@ -8,6 +8,7 @@ always lists. Every Source waits for a running sync.
 """
 
 from __future__ import annotations
+from tests import store_access
 
 import asyncio
 import json
@@ -220,7 +221,7 @@ async def test_a_change_from_a_crawl_into_a_complete_sitemap_is_allowed(db, tmp_
 async def test_a_return_to_a_last_applied_scope_that_cannot_list_supersedes_and_opens_nothing(db, tmp_path):
     await _source(db, "documentation_website", _docs("docs"))
     cursor = datetime(2026, 10, 22, 8, 0, tzinfo=timezone.utc)
-    await db.upsert_sync_state(SyncState(source=SOURCE_ID, last_sync_at=cursor, last_sync_status="success"))
+    await store_access.upsert_sync_state(db, SyncState(source=SOURCE_ID, last_sync_at=cursor, last_sync_status="success"))
     _save(tmp_path, db, _docs("guide", sitemap_authoritative=True))
     stuck = await _open(db)
     assert await _cursor(db) == cursor

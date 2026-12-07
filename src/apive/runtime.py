@@ -452,6 +452,11 @@ def first_index_settler(provider: object, db: "Database", config: AppConfig) -> 
 class DefaultRuntimeProvider:
     """Default SQLite-backed runtime provider."""
 
+    # The structured client this provider builds. A module that asks the model
+    # its own questions names a subclass carrying its calls; each call answers
+    # one of the module's schemas through ``answer_schema``.
+    structured_llm_client_type: type[LiteLlmStructuredClient] = LiteLlmStructuredClient
+
     def vector_indexes(self, db: "Database", config: AppConfig) -> "VectorIndexes | None":
         return _default_vector_indexes(db, config)
 
@@ -467,7 +472,7 @@ class DefaultRuntimeProvider:
     ) -> LiteLlmStructuredClient | None:
         if models.generation is None:
             return None
-        return LiteLlmStructuredClient(
+        return self.structured_llm_client_type(
             StructuredLlmConfig.for_invocation(
                 models.generation,
                 decision_model=models.decision_route,

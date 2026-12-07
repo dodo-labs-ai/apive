@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from PIL import Image, ImageDraw
 from pydantic import BaseModel
 import pytest
+from tests.memory_schema_fixture import MemoryStructuredClient
 from apive.llm.structured import (
-    LiteLlmStructuredClient,
     StructuredLlmConfig,
 )
 MODEL = "litellm_proxy/team-claude-sonnet"
@@ -15,7 +15,7 @@ class Reply(BaseModel):
 
 def client(transport=None, **options):
     limits = {"max_input_tokens": 1_000_000, "context_window_tokens": 1_000_000, "max_output_tokens": 64_000}
-    return LiteLlmStructuredClient(StructuredLlmConfig(
+    return MemoryStructuredClient(StructuredLlmConfig(
         MODEL, None, None, 60, native_schema_transport="json_schema_response_format", **{**limits, **options},
     ), completion_transport=transport)
 

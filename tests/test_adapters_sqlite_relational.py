@@ -1,5 +1,6 @@
 """SqliteRelationalStore: source-of-truth row reads and writes."""
 from __future__ import annotations
+from tests import store_access
 import asyncio
 from datetime import datetime, timezone
 import pytest
@@ -918,7 +919,7 @@ async def test_upsert_entity_rolls_back_after_cancellation(db, monkeypatch):
         await upsert
 
     monkeypatch.setattr(db, "_refresh_entity_alias_search_unlocked", original_refresh)
-    assert await db.get_entity_by_canonical("cancelled entity") is None
+    assert await store_access.get_entity_by_canonical(db, "cancelled entity") is None
 
     entity_id = await db.upsert_entity("committed entity", "Committed Entity")
     assert await db.get_entity(entity_id) is not None
@@ -938,7 +939,7 @@ async def test_upsert_entity_rolls_back_after_fts_refresh_failure(db, monkeypatc
         await db.upsert_entity("failed entity", "Failed Entity")
 
     monkeypatch.setattr(db, "_refresh_entity_alias_search_unlocked", original_refresh)
-    assert await db.get_entity_by_canonical("failed entity") is None
+    assert await store_access.get_entity_by_canonical(db, "failed entity") is None
 
     entity_id = await db.upsert_entity("recovered entity", "Recovered Entity")
     assert await db.get_entity(entity_id) is not None
@@ -968,7 +969,7 @@ async def test_remove_entity_alias_rolls_back_after_cancellation(db, monkeypatch
         await removal
 
     monkeypatch.setattr(db, "_refresh_entity_alias_search_unlocked", original_refresh)
-    alias = await db.get_entity_by_alias("pcc engine")
+    alias = await store_access.get_entity_by_alias(db, "pcc engine")
     assert alias is not None
     assert alias.canonical_id == entity_id
     assert (await store.link_query_entities("pcc engine validation", scope=_scope(), limit=5)).candidates
@@ -1000,7 +1001,7 @@ async def test_merge_entities_reads_source_and_target_inside_write_lock(db):
     result = await merge
 
     assert result["source_name"] == "current payroll name"
-    merged_alias = await db.get_entity_by_alias("current payroll name")
+    merged_alias = await store_access.get_entity_by_alias(db, "current payroll name")
     assert merged_alias is not None
     assert merged_alias.canonical_id == target_id
 
@@ -1028,7 +1029,7 @@ async def test_merge_entities_rolls_back_partial_work_after_cancellation(db, mon
 
     assert await db.get_entity(source_id) is not None
     assert await db.get_memory_entity_ids("m-merge-cancelled") == [source_id]
-    alias = await db.get_entity_by_alias("old payroll alias")
+    alias = await store_access.get_entity_by_alias(db, "old payroll alias")
     assert alias is not None
     assert alias.canonical_id == source_id
 
@@ -1573,7 +1574,7 @@ async def test_source_scoped_reads_use_the_exact_projection_source(db):
         )
     )
 
-    assert [item.id for item in await db.list_memories(source="src-other")] == [memory.id]
+    assert [item.id for item in await store_access.list_memories(db, source="src-other")] == [memory.id]
     for search in (None, "m-overlapping-source"):
         page = await db.query_memory_admin_page(
             scope=_scope(),
@@ -1780,7 +1781,7 @@ async def test_relation_work_migration_backfills_codes_and_classifier_versions(d
     from apive.storage.memory_records.evidence import EvidenceContentProvenance, EvidenceUnit
 
     await _enqueue_relation_work(db)
-    await db.upsert_evidence_unit(
+    await store_access.upsert_evidence_unit(db,
         EvidenceUnit(
             id="eu-migration",
             source_id="src-confluence",

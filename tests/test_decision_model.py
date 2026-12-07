@@ -6,7 +6,8 @@ import pytest
 from apive.config import AppConfig
 from apive.llm import decision_model
 from apive.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, decision_task_model
-from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from apive.llm.structured import StructuredLlmConfig
+from tests.memory_schema_fixture import MemoryStructuredClient
 from apive.runtime import DefaultRuntimeProvider, resolve_models
 from tests.test_memory_relation_classifier import (
     _Client as RelationClient,
@@ -40,7 +41,7 @@ def test_a_task_uses_the_decision_model_only_when_set_and_registered_at_its_cont
     monkeypatch, configured, registered, expected,
 ) -> None:
     register(monkeypatch, registered)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model=MAIN_MODEL, base_url=None, api_key=None, timeout_s=1.0, decision_model=configured,
     ))
 
@@ -171,7 +172,7 @@ def test_decision_model_capacity_resolves_for_its_own_route(monkeypatch) -> None
         DECISION_MODEL: {"max_input_tokens": 100_000, "max_output_tokens": 8_000},
     }
     monkeypatch.setattr("apive.llm.request_budget.litellm.get_model_info", lambda model: capacities[model])
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model=MAIN_MODEL, base_url=None, api_key=None, timeout_s=1.0, decision_model=DECISION_MODEL,
     ))
 
@@ -206,7 +207,7 @@ async def test_decision_model_calls_use_their_own_schema_transport_and_report_th
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     monkeypatch.setattr("apive.llm.structured.litellm.supports_response_schema", lambda **_kwargs: False)
     telemetry = []
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model=MAIN_MODEL, base_url=None, api_key=None, timeout_s=1.0,
             decision_model=DECISION_MODEL, decision_native_schema_transport="json_schema_response_format",

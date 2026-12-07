@@ -8,6 +8,7 @@ ready, and runs the sync with the type's recorded Gene. A device run and a
 server run against the same provider end alike.
 """
 from __future__ import annotations
+from tests import store_access
 import asyncio
 import base64
 import json
@@ -534,7 +535,7 @@ def test_the_job_carries_the_configuration_without_secrets_since_and_the_due_exc
 
     async def scenario():
         fresh = await document_acquisition_job_payload(database, store, await database.get_source(SOURCE_ID))
-        await database.upsert_sync_state(SyncState(source=SOURCE_ID, last_sync_at=FIRST_RUN, last_sync_status="success"))
+        await store_access.upsert_sync_state(database, SyncState(source=SOURCE_ID, last_sync_at=FIRST_RUN, last_sync_status="success"))
         reprocess = await document_acquisition_job_payload(
             database, store, await database.get_source(SOURCE_ID), reprocess_document_ids=("wiki-b", "wiki-a")
         )

@@ -3,9 +3,8 @@ import asyncio
 import json
 import pytest
 import litellm
-from apive.llm.structured import (
-    ClaimRevisionWireDecision, LiteLlmStructuredClient, RerankResponse, StructuredLlmConfig,
-)
+from apive.llm.structured import LiteLlmStructuredClient, StructuredLlmConfig
+from tests.memory_schema_fixture import ClaimRevisionWireDecision, RerankResponse
 class Sink:
     def __init__(self):
         self.records = {}

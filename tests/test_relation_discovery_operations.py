@@ -1,5 +1,6 @@
 """Operator paths for relation discovery: exhausted work, re-runs and Review conversion."""
 from __future__ import annotations
+from tests import store_access
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -69,7 +70,7 @@ async def _change(db: Database, memory: Memory) -> None:
 
 async def _legacy_discovery_relation(db: Database, memory: Memory) -> None:
     await _memory(db, "mem-lifecycle-support")
-    await db.upsert_evidence_unit(
+    await store_access.upsert_evidence_unit(db,
         EvidenceUnit(
             id="eu-legacy",
             source_id="src-confluence",

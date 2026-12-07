@@ -11,6 +11,21 @@
   `GET /api/v1/sources/{source_id}/agent-evaluation` (read
   `GET /api/v1/agent-evaluations/online-overview` with `source_id`).
 
+- Removed: storage methods no production path called:
+  - `RelationalStore.promote_to_workspace`, which only raised `NotImplementedError`;
+  - `AdminSourceStore.claim_due_scheduled_sources`;
+  - 19 `Database` methods that only tests used.
+
+- Removed: the Memory module's structured-output schemas (extraction,
+  candidate admission, claim revision, relation classification, entity
+  validation, reranking, Support and change-impact assessment, offline judges)
+  and the `LiteLlmStructuredClient` methods that answered them. They live in
+  Apive Cloud with the Memory module. `LiteLlmStructuredClient.answer_schema`
+  answers any schema; a `StructuredResponseModel` names the operation it is
+  traced as in `operation_name`, and the error a refused reply fails with in
+  `refusal_error_code`. A runtime provider builds the client of its
+  `structured_llm_client_type`.
+
 - A MemForge plugin still installed against an Apive server now stops with
   `memforge_capability_version_unsupported`, which says to upgrade it, instead
   of `memforge_capability_content_type_invalid`: the server answers

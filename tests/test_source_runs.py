@@ -8,6 +8,7 @@ reprocesses the failed Documents or syncs the Source.
 """
 
 from __future__ import annotations
+from tests import store_access
 
 import json
 from datetime import datetime, timezone
@@ -96,7 +97,7 @@ async def _teams(db: Database) -> dict:
 
 
 async def _synced(db: Database, source_id: str) -> None:
-    await db.upsert_sync_state(SyncState(source=source_id, last_sync_at=NOW, last_sync_status="partial"))
+    await store_access.upsert_sync_state(db, SyncState(source=source_id, last_sync_at=NOW, last_sync_status="partial"))
 
 
 async def _failed_by_an_earlier_release(db: Database, source_id: str, *document_ids: str) -> None:

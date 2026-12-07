@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 from tests.lifecycle_review_fixture import (
     StoredLifecycleReview,
     store_lifecycle_review,
@@ -27,10 +28,7 @@ from tests.revision_client_fixture import (
 import pytest
 import pytest_asyncio
 from markdown_it import MarkdownIt
-from apive.llm.structured import (
-    CandidateAdmissionDecision,
-    CandidateAdmissionResponse,
-)
+from tests.memory_schema_fixture import CandidateAdmissionDecision, CandidateAdmissionResponse
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
@@ -1392,7 +1390,7 @@ async def test_direct_terminal_transition_rejects_active_source_support(db: Data
         content_hash=content_hash("A7 is retained."),
     )
     with pytest.raises(ValueError, match="active source support"):
-        await db.supersede_memory(
+        await store_access.supersede_memory(db,
             incumbent.id,
             replacement,
             replacement_reason="direct bypass",

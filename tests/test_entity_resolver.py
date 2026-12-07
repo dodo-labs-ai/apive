@@ -1,9 +1,10 @@
 """Tests for the entity resolution pipeline."""
 from __future__ import annotations
+from tests import store_access
 import json
 from dataclasses import dataclass
 import pytest
-from apive.llm.structured import EntityBatchValidationDecision, EntityBatchValidationResponse
+from tests.memory_schema_fixture import EntityBatchValidationDecision, EntityBatchValidationResponse
 from apive.models import EntityAlias, canonicalize_entity_name
 from apive.storage.database import Database
 from apive.storage.adapters.protocols import EntityResolutionScope, EntityUpsert
@@ -168,7 +169,7 @@ async def test_sqlite_entity_resolution_context_is_bounded_and_bulk(db):
         scope=_SCOPE,
     )
     assert current_scope.alias_matches["nc"].canonical_id == created["new component"]
-    assert await db.get_entity_by_alias("nc") is None
+    assert await store_access.get_entity_by_alias(db, "nc") is None
 
     await db.insert_aliases(
         (

@@ -8,13 +8,12 @@ import pytest
 from apive.llm.capability import CapabilityCheckResponse
 from apive.llm.providers import ResolvedInvocation
 from apive.llm.structured import (
-    ChangeImpactWireResponse,
     LiteLlmStructuredClient,
     StructuredLlmCallTelemetry,
     StructuredLlmConfig,
     StructuredLlmError,
-    SupportAssessmentWireResponse,
 )
+from tests.memory_schema_fixture import MemoryStructuredClient, ChangeImpactWireResponse, SupportAssessmentWireResponse
 
 OPENROUTER_ROUTE = "openrouter/anthropic/claude-haiku-5.5"
 OPENROUTER_REASONING_OFF = {"extra_body": {"reasoning": {"enabled": False}}}
@@ -82,7 +81,7 @@ def _reasoned_away(max_tokens: int, *, reasoning_tokens: int | None = None, cont
 
 def _client(transport, *, provider: str | None = "openrouter", model: str = OPENROUTER_ROUTE, **settings):
     telemetry: list[StructuredLlmCallTelemetry] = []
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model=model, base_url=None, api_key=None, timeout_s=5.0, provider=provider, **settings,
         ),
@@ -181,7 +180,7 @@ async def test_an_open_generation_call_keeps_the_provider_default(operation) -> 
 )
 async def test_a_route_without_a_known_safe_parameter_is_sent_the_call_as_before(invocation) -> None:
     transport, calls = _recording(_response(ONE_PAIR_ANSWER))
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig.for_invocation(invocation, timeout_s=5.0), completion_transport=transport,
     )
 
