@@ -3931,6 +3931,14 @@ def maintenance_reindex(ctx, mode: str):
                 }[view.reindex_target],
             )
             console.print(table)
+            if view.rebuild_drops and view.reindex_target is not None:
+                console.print(
+                    "[yellow]The index in use still holds "
+                    + " and ".join(_CORPUS_ITEMS.get(corpus, corpus) for corpus in view.rebuild_drops)
+                    + " written by an earlier release. A rebuild leaves them out, and that release "
+                    "can no longer open the index afterwards: Apive 0.3.0b1 cannot open an index 0.4 "
+                    "rebuilt. To keep the way back, stop Apive and copy its data directory first.[/]"
+                )
             if view.status == "ready" and view.reindex_target == "active":
                 console.print(
                     "The index in use was adopted: its vectors were in place before it was recorded, "

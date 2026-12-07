@@ -1172,12 +1172,7 @@ export interface paths {
          *     pending Memory still opens from the list, a review or its replacement.
          */
         get: operations["get_memory_api_v1_memories__memory_id__get"];
-        /**
-         * Update Memory
-         * @deprecated
-         * @description Update a memory's content or status (admin override).
-         */
-        put: operations["update_memory_api_v1_memories__memory_id__put"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5433,13 +5428,6 @@ export interface components {
             /** Start Date */
             start_date?: string | null;
         };
-        /** MemoryUpdateRequest */
-        MemoryUpdateRequest: {
-            /** Content */
-            content?: string | null;
-            /** Status */
-            status?: string | null;
-        };
         /** MergeEntitiesRequest */
         MergeEntitiesRequest: {
             /** Source Id */
@@ -7612,6 +7600,11 @@ export interface components {
         VectorIndexResponse: {
             /** @description The index in use. */
             index: components["schemas"]["VectorIndexRecordResponse"] | null;
+            /**
+             * Rebuild Drops
+             * @description The corpora the index in use holds vectors of that this server keeps no collection for, such as 'memory' in an index Apive 0.3 built. A rebuild leaves them out, and the release that wrote them can no longer open the index it switches in. Empty when a rebuild drops nothing.
+             */
+            rebuild_drops: string[];
             /** @description The latest rebuild, running or ended; null when none has been started. */
             reindex: components["schemas"]["VectorReindexResponse"] | null;
             /**
@@ -9472,41 +9465,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryDetailResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_memory_api_v1_memories__memory_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                memory_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemoryUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

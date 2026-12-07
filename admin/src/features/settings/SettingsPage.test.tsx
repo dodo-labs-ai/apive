@@ -1268,6 +1268,19 @@ describe("the search index", () => {
     expect(within(index).getByRole("button", { name: "Rebuild search index" })).toBeEnabled();
   });
 
+  test("a rebuild that would leave out the Memory vectors of Apive 0.3 says so beside its button", async () => {
+    renderPage(
+      makeModelSettings({
+        vector_index: makeVectorIndex({ status: "reindex_required", reindex_target: "active", rebuild_drops: ["memory"] }),
+      }),
+    );
+
+    const index = await searchIndex();
+    expect(within(index).getByText("A rebuild ends the way back to Apive 0.3")).toBeInTheDocument();
+    expect(within(index).getByText(/Apive 0.3.0b1 cannot open the index afterwards/)).toBeInTheDocument();
+    expect(within(index).getByRole("button", { name: /Rebuild search index/ })).toBeEnabled();
+  });
+
   test("an index that fits its model, with thresholds tuned on it, offers no rebuild", async () => {
     const tuned = makeProfile({
       provider: "openai",
@@ -1422,6 +1435,17 @@ describe("an embedding model whose vectors cannot be compared with the stored on
   function waitingSettings() {
     return makeModelSettings({ embedding: kindSettings(makeEmbeddingBinding(), waiting), vector_index: WAITING_INDEX });
   }
+
+  test("a new embedding model says before it is saved when its rebuild ends the way back to Apive 0.3", async () => {
+    renderPage(makeModelSettings({ vector_index: makeVectorIndex({ rebuild_drops: ["memory"] }) }));
+    const embedding = await card("Embedding model");
+    expect(within(embedding).queryByText("A rebuild ends the way back to Apive 0.3")).not.toBeInTheDocument();
+
+    await userEvent.clear(within(embedding).getByLabelText("Model"));
+    await userEvent.type(within(embedding).getByLabelText("Model"), "mxbai-embed-large");
+
+    expect(within(embedding).getByText("A rebuild ends the way back to Apive 0.3")).toBeInTheDocument();
+  });
 
   test(
     "passes validation, waits, and is put to use by the rebuild its action starts",

@@ -350,6 +350,14 @@ class VectorIndexResponse(BaseModel):
     reindex: VectorReindexResponse | None = Field(
         description="The latest rebuild, running or ended; null when none has been started.",
     )
+    rebuild_drops: list[str] = Field(
+        description=(
+            "The corpora the index in use holds vectors of that this server keeps no "
+            "collection for, such as 'memory' in an index Apive 0.3 built. A rebuild "
+            "leaves them out, and the release that wrote them can no longer open the "
+            "index it switches in. Empty when a rebuild drops nothing."
+        ),
+    )
 
 
 class ModelSettingsResponse(BaseModel):
@@ -811,6 +819,7 @@ def _vector_index_response(view: VectorIndexView) -> VectorIndexResponse:
         reindex_required=view.reindex_required,
         serves_search=view.serves_search,
         reindex_target=view.reindex_target,
+        rebuild_drops=list(view.rebuild_drops),
         index=(
             None
             if in_use is None

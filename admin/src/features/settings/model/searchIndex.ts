@@ -185,6 +185,34 @@ export function searchIndexMarks(vectorIndex: VectorIndex): SearchIndexMark[] {
   return marks;
 }
 
+/** What the vectors of a corpus the server keeps no collection for are, as a sentence names them. */
+const DROPPED_CORPUS_ITEMS: Record<string, string> = { memory: "Memory vectors" };
+
+export interface RebuildDropWarning {
+  title: string;
+  body: string;
+}
+
+/**
+ * The warning a rebuild needs when the index in use holds vectors of a corpus
+ * this server keeps no collection for, such as the Memory vectors an index
+ * Apive 0.3 built holds on 0.4: the rebuild leaves them out, and the release
+ * that wrote them can no longer open the index it switches in. `null` when a
+ * rebuild drops nothing.
+ */
+export function rebuildDropWarning(vectorIndex: VectorIndex): RebuildDropWarning | null {
+  const drops = vectorIndex.rebuild_drops;
+  if (drops.length === 0) return null;
+  const items = drops.map((corpus) => DROPPED_CORPUS_ITEMS[corpus] ?? `${corpus} vectors`).join(" and ");
+  return {
+    title: "A rebuild ends the way back to Apive 0.3",
+    body:
+      `The search index still holds the ${items} an earlier release wrote. A rebuild leaves them out, and ` +
+      "Apive 0.3.0b1 cannot open the index afterwards. To keep the way back, stop Apive and copy its data " +
+      "directory before you rebuild.",
+  };
+}
+
 export interface RebuildProgress {
   /** How far the rebuild is, from 0 to 100; `null` until the items are counted. */
   percent: number | null;

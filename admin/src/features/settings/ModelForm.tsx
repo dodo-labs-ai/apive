@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, CircleCheck, ListRestart, Loader2, RefreshCw, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, CircleCheck, ListRestart, Loader2, RefreshCw, Undo2 } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from "react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { isReindexInProgress } from "@/api";
@@ -49,7 +49,7 @@ import {
   tokenLimitNames,
 } from "./model/providerFields";
 import { savedKeyFor } from "./model/savedKey";
-import { rebuildLabel, startRefusalReason } from "./model/searchIndex";
+import { rebuildDropWarning, rebuildLabel, startRefusalReason } from "./model/searchIndex";
 import type { AuthStrategy, ModelKind, ModelKindSettings, ModelOption, ModelProvider, VectorIndex } from "./model/types";
 import { ModelSuggestions } from "./ModelSuggestions";
 import { PendingEditNotice } from "./PendingEditNotice";
@@ -355,6 +355,11 @@ export function ModelForm({ kind, title, settings, providers, vectorIndex, onUns
   const rebuilt = rebuild.isSuccess && vectorIndex?.reindex?.state === "succeeded" && candidate === null;
   const rebuildAction = vectorIndex && candidate?.waits_for_reindex && !changed ? rebuildLabel(vectorIndex) : null;
   const rebuildingForEdit = rebuilding && candidate?.waits_for_reindex === true;
+  // A new embedding model is put to use by a rebuild, which may end the way back to an earlier release.
+  const dropWarning =
+    kind === "embedding" && vectorIndex && !locked && (changed || rebuildAction !== null)
+      ? rebuildDropWarning(vectorIndex)
+      : null;
   const working = save.isPending || validate.isPending || rebuild.isPending || rebuildingForEdit;
   const actionLabel = save.isPending
     ? "Saving…"
@@ -598,6 +603,11 @@ export function ModelForm({ kind, title, settings, providers, vectorIndex, onUns
         {rebuilt && !changed && !locked ? (
           <Notice tone="ok" icon={CircleCheck} title="Search index rebuilt">
             Apive now uses this model.
+          </Notice>
+        ) : null}
+        {dropWarning !== null ? (
+          <Notice tone="warn" icon={AlertTriangle} title={dropWarning.title}>
+            {dropWarning.body}
           </Notice>
         ) : null}
         {save.isError ? <ErrorNotice title="Couldn't save" message={errorMessage(save.error)} /> : null}

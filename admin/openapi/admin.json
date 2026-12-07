@@ -7102,34 +7102,6 @@
         "title": "MemoryTimeRangeRequest",
         "type": "object"
       },
-      "MemoryUpdateRequest": {
-        "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          }
-        },
-        "title": "MemoryUpdateRequest",
-        "type": "object"
-      },
       "MergeEntitiesRequest": {
         "properties": {
           "source_id": {
@@ -12407,6 +12379,14 @@
             ],
             "description": "The index in use."
           },
+          "rebuild_drops": {
+            "description": "The corpora the index in use holds vectors of that this server keeps no collection for, such as 'memory' in an index Apive 0.3 built. A rebuild leaves them out, and the release that wrote them can no longer open the index it switches in. Empty when a rebuild drops nothing.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rebuild Drops",
+            "type": "array"
+          },
           "reindex": {
             "anyOf": [
               {
@@ -12464,7 +12444,8 @@
           "serves_search",
           "reindex_target",
           "index",
-          "reindex"
+          "reindex",
+          "rebuild_drops"
         ],
         "title": "VectorIndexResponse",
         "type": "object"
@@ -15135,56 +15116,6 @@
           }
         },
         "summary": "Get Memory",
-        "tags": [
-          "memories"
-        ]
-      },
-      "put": {
-        "deprecated": true,
-        "description": "Update a memory's content or status (admin override).",
-        "operationId": "update_memory_api_v1_memories__memory_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Memory",
         "tags": [
           "memories"
         ]

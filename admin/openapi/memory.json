@@ -2866,34 +2866,6 @@
         "title": "MemoryStatsResponse",
         "type": "object"
       },
-      "MemoryUpdateRequest": {
-        "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          }
-        },
-        "title": "MemoryUpdateRequest",
-        "type": "object"
-      },
       "MergeEntitiesRequest": {
         "properties": {
           "source_id": {
@@ -5193,56 +5165,6 @@
           }
         },
         "summary": "Get Memory",
-        "tags": [
-          "memories"
-        ]
-      },
-      "put": {
-        "deprecated": true,
-        "description": "Update a memory's content or status (admin override).",
-        "operationId": "update_memory_api_v1_memories__memory_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MemoryUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Memory",
         "tags": [
           "memories"
         ]
