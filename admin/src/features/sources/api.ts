@@ -16,6 +16,7 @@ export const sourceKeys = {
   preferences: ["sources", "preferences"] as const,
   types: ["genes"] as const,
   configSchema: (sourceType: string) => ["genes", sourceType, "config-schema"] as const,
+  memoryGeneration: (sourceId: string) => ["sources", "memory-generation", sourceId] as const,
 };
 
 /** The days of online evaluation the rows and the drawer summarize. */
@@ -263,6 +264,34 @@ export function useSetUsedInSearches() {
       }),
     ),
   );
+}
+
+/** Whether the Memory module derives Memories from the source; read only on a server that has it. */
+export function useMemoryGeneration(sourceId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: sourceKeys.memoryGeneration(sourceId),
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/sources/{source_id}/memory-generation", { params: { path: { source_id: sourceId } } })),
+    enabled,
+  });
+}
+
+/** Turns Memory generation for the source on or off; turning it on also queues the derivation of its documents. */
+export function useSetMemoryGeneration() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sourceId, enabled }: { sourceId: string; enabled: boolean }) =>
+      unwrap(
+        api.PUT("/api/v1/sources/{source_id}/memory-generation", {
+          params: { path: { source_id: sourceId } },
+          body: { enabled },
+        }),
+      ),
+    // Turning it on starts a run, which the sources list shows.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: sourceKeys.all }),
+  });
 }
 
 export function useSetPaused() {

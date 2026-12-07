@@ -14,6 +14,7 @@ import { sourceRunsOn } from "./sourceRunsOn";
 import { SourceAccessLabel, SourceAccessTransitionSection } from "./SourceAccess";
 import { SourceEvaluationChip } from "./SourceEvaluationChip";
 import { SourceIcon } from "./SourceIcon";
+import { SourceMemoryGeneration } from "./SourceMemoryGeneration";
 import { ProcessAgainMenuItem } from "./SourceRowActions";
 import { SourceScopeTransitionSection } from "./SourceScopeTransitionSection";
 import type { SourceActions } from "./useSourceActions";
@@ -174,7 +175,12 @@ export function SourceDetailDrawer({
           layout="row"
           items={[
             { label: "Items synced", value: formatCount(source.doc_count) },
-            ...(hasMemory ? [{ label: "Memories", value: formatCount(source.memory_count ?? row.memoryCount) }] : []),
+            ...(hasMemory
+              ? [
+                  { label: "Memories", value: formatCount(source.memory_count ?? row.memoryCount) },
+                  { label: "Create memories", value: <SourceMemoryGeneration source={source} /> },
+                ]
+              : []),
             { label: "Used in my searches", value: source.enabled_for_me ?? true ? "Yes" : "No" },
           ]}
         />

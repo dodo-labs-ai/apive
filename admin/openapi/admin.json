@@ -5202,6 +5202,106 @@
         "title": "MemoryEvidenceItemDetail",
         "type": "object"
       },
+      "MemoryGenerationBackfill": {
+        "description": "The derivation of the Source's current Documents that turning generation on queued, or why it did not.",
+        "properties": {
+          "document_count": {
+            "default": 0,
+            "title": "Document Count",
+            "type": "integer"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "queued"
+        ],
+        "title": "MemoryGenerationBackfill",
+        "type": "object"
+      },
+      "MemoryGenerationRequest": {
+        "additionalProperties": false,
+        "description": "Turn Memory generation for one Source on or off.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "MemoryGenerationRequest",
+        "type": "object"
+      },
+      "MemoryGenerationResponse": {
+        "properties": {
+          "backfill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryGenerationBackfill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "default": false,
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "enabled"
+        ],
+        "title": "MemoryGenerationResponse",
+        "type": "object"
+      },
       "MemoryHitDetail": {
         "description": "A Memory that is an item of its own: no passage the caller can read and the query admits holds its Evidence.",
         "properties": {
@@ -18016,6 +18116,100 @@
           }
         },
         "summary": "Trigger Force Resync",
+        "tags": [
+          "sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{source_id}/memory-generation": {
+      "get": {
+        "description": "Whether the Memory module derives Memories from this Source.",
+        "operationId": "get_source_memory_generation_api_v1_sources__source_id__memory_generation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryGenerationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Source Memory Generation",
+        "tags": [
+          "sources"
+        ]
+      },
+      "put": {
+        "description": "Turn Memory generation for this Source on or off; workspace admins only.\n\nTurning it off keeps the Memories the Source already supports.\nTurning it on queues a reprocess of the Source's current Documents,\nso they are derived; ``backfill`` reports it.",
+        "operationId": "set_source_memory_generation_api_v1_sources__source_id__memory_generation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryGenerationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryGenerationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Source Memory Generation",
         "tags": [
           "sources"
         ]

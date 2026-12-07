@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added: on a server with Memory, the Source detail drawer shows whether
+  memories are created from the Source, and a workspace admin turns it on or
+  off there (`/api/v1/sources/{source_id}/memory-generation`). Turning it on
+  reports how many items the server starts creating memories from, or when
+  to process them again.
 - Removed: the Memory storage. The core keeps, migrates and queries no
   Memory table: `apive.storage.database.memory`, `apive.storage.memory_records`
   (except the evaluation records, now `apive.storage.evaluation_records`),
