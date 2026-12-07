@@ -370,6 +370,22 @@ class RelationalStore(Protocol):
         source_id: str,
         source_activity: SourceActivityLease | None = None,
     ) -> None: ...
+    async def release_removed_unit_memory_support(
+        self,
+        *,
+        source_id: str,
+        source_unit_id: str,
+        doc_id: str,
+        source_activity: SourceActivityLease | None = None,
+    ) -> tuple[str, ...]:
+        """Release the Memory support of a removed Source Unit when no Memory module derives.
+
+        The Unit's active Support assertions end, the Source's provenance rows
+        naming ``doc_id`` go, and each Memory left without active Support is
+        retired as ``source_deleted``, as Source removal does for a whole
+        Source. Returns the retired Memory ids.
+        """
+        ...
     async def record_source_projection(
         self,
         projection: SourceProjection,

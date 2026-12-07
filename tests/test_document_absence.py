@@ -779,3 +779,88 @@ async def test_without_a_derivation_consumer_a_removed_issue_takes_its_document_
         workspace.db, "SELECT COUNT(*) FROM source_passages WHERE source_unit_id = ?", removed_unit
     ) == [(0,)]
 
+
+
+async def _dormant_memory(db: Database, memory_id: str, *, doc_ids: tuple[str, ...]) -> None:
+    """A Memory an earlier release derived from these Documents of the Source, with active Support on each one's Unit."""
+
+    now = "2026-11-01T08:00:00+00:00"
+    await db.db.execute(
+        """INSERT INTO memories (id, memory_type, content, content_hash, visibility, status, created_at, updated_at)
+           VALUES (?, 'fact', ?, ?, 'workspace', 'active', ?, ?)""",
+        (memory_id, f"A fact from {', '.join(doc_ids)}.", f"hash-{memory_id}", now, now),
+    )
+    for doc_id in doc_ids:
+        unit = await db.find_source_unit_by_document_id(SOURCE_ID, doc_id, current_only=True)
+        assert unit is not None
+        evidence_id = f"eu-{memory_id}-{doc_id}"
+        await db.db.execute(
+            """INSERT INTO memory_sources (memory_id, doc_id, source_id, source_type, excerpt, support_kind,
+                                           added_at, source_updated_at)
+               VALUES (?, ?, ?, 'jira', 'An excerpt.', 'extracted', ?, ?)""",
+            (memory_id, doc_id, SOURCE_ID, now, now),
+        )
+        await db.db.execute(
+            """INSERT INTO evidence_units (id, source_id, doc_id, source_type, source_lineage_id, content,
+                                           evidence_provenance)
+               VALUES (?, ?, ?, 'jira', ?, 'An excerpt.', 'projection')""",
+            (evidence_id, SOURCE_ID, doc_id, unit.id),
+        )
+        await db.db.execute(
+            """INSERT INTO memory_unit_support_assertions (id, memory_id, evidence_unit_id, source_id,
+                                                           access_context_hash, active, created_at)
+               VALUES (?, ?, ?, ?, 'ctx', 1, ?)""",
+            (f"sup-{memory_id}-{doc_id}", memory_id, evidence_id, SOURCE_ID, now),
+        )
+    await db.db.commit()
+
+
+@pytest.mark.asyncio
+async def test_without_a_derivation_consumer_a_removed_issue_releases_the_support_of_dormant_memories(
+    workspace_without_derivation,
+):
+    """An installation upgraded past Memory (OSS ADR 0062) still removes a Document its dormant Memories name."""
+
+    workspace = workspace_without_derivation
+    project = JiraProject(existing={0, 1})
+    assert (await workspace.sync(project)).last_sync_status == "success"
+    await _dormant_memory(workspace.db, "mem-only-1", doc_ids=("jira-1",))
+    await _dormant_memory(workspace.db, "mem-both", doc_ids=("jira-0", "jira-1"))
+
+    project.move_on(existing={0})
+    state = await workspace.sync(project)
+
+    assert state.last_sync_status == "success"
+    assert await workspace.ledger() == {}
+    assert await workspace.held() == {"jira-0"}
+    assert await workspace.db.get_document("jira-1") is None
+    assert await _rows(
+        workspace.db, "SELECT id, status, retirement_reason, corroboration_count FROM memories ORDER BY id"
+    ) == [("mem-both", "active", None, 1), ("mem-only-1", "retired", "source_deleted", 0)]
+    assert await _rows(workspace.db, "SELECT memory_id, doc_id FROM memory_sources") == [("mem-both", "jira-0")]
+    assert await _rows(
+        workspace.db, "SELECT id FROM memory_unit_support_assertions WHERE active = 1"
+    ) == [("sup-mem-both-jira-0",)]
+
+
+@pytest.mark.asyncio
+async def test_without_a_derivation_consumer_a_renamed_issue_moves_the_provenance_of_dormant_memories(
+    workspace_without_derivation,
+):
+    workspace = workspace_without_derivation
+    repository = JiraProject(existing={0, 2}, listing_kind=ScopeListingKind.EXISTENCE)
+    assert (await workspace.sync(repository)).last_sync_status == "success"
+    unit_id = await workspace.unit_id("jira-2")
+    await _dormant_memory(workspace.db, "mem-renamed", doc_ids=("jira-2",))
+
+    # jira-2 was renamed to jira-1, which continues jira-2's Unit.
+    repository.move_on(existing={0, 1}, changed={1})
+    repository.renamed[1] = "jira-2"
+    state = await workspace.sync(repository)
+
+    assert state.last_sync_status == "success"
+    assert await workspace.held() == {"jira-0", "jira-1"}
+    assert await workspace.unit_id("jira-1") == unit_id
+    assert await workspace.db.get_document("jira-2") is None
+    assert await _rows(workspace.db, "SELECT id, status FROM memories") == [("mem-renamed", "active")]
+    assert await _rows(workspace.db, "SELECT memory_id, doc_id FROM memory_sources") == [("mem-renamed", "jira-1")]

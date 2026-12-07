@@ -2939,6 +2939,24 @@ class GeneSyncOrchestrator:
         if self.derivation is not None:
             await self.derivation.delete_document(doc_id, deletion)
             return
+        # Without a consumer the Memories an earlier release derived stay as
+        # dormant rows (ADR 0062 §3), and this Source transaction keeps them
+        # consistent, as Source removal does: a move rebinds their provenance
+        # to the successor, and a removal releases the Unit's Support.
+        if deletion.successor_doc_id is not None:
+            await self.db.rebind_projected_document_support(
+                doc_id,
+                deletion.successor_doc_id,
+                source_id=deletion.source_id,
+                source_activity=deletion.source_activity,
+            )
+        else:
+            await self.db.release_removed_unit_memory_support(
+                source_id=deletion.source_id,
+                source_unit_id=deletion.source_unit_id,
+                doc_id=doc_id,
+                source_activity=deletion.source_activity,
+            )
         await self.db.delete_projected_document(
             doc_id,
             source_id=deletion.source_id,
