@@ -6,7 +6,7 @@ and keeps current, is now a module of Apive Cloud. The open-source edition
 syncs your sources and searches their passages, as it did before, and needs
 no generation model.
 
-This page says what stops, what stays, and how to keep what you wrote.
+This page says what stops, what stays, and how what you wrote is kept.
 
 ## What stops
 
@@ -33,39 +33,35 @@ the 0.4 release.
 
 ## Your data
 
-The upgrade runs no destructive migration. Memory tables keep their rows, and
-search no longer reads them. The Memory vectors stay in the vector index until
-0.4 rebuilds it, after you change the embedding model or start a rebuild in
-Settings: the new index holds source passages only, and the old one is deleted
-with its Memory vectors. The rows are what count; vectors can be computed again
-from them. When the database holds Memories, the server says so once when it starts,
-with the number it holds and the export command.
+Up to 0.4.0b3 the upgrade runs no destructive migration: the Memory tables
+keep their rows, search no longer reads them, and a sync keeps them following
+your sources, as it did. The Memory vectors stay in the vector index until 0.4
+rebuilds it, after you change the embedding model or start a rebuild in
+Settings: the new index holds source passages only, and the old one is
+deleted with its Memory vectors.
 
-The Memory rows follow your sources as they did: when an item is deleted at
-its source, a sync retires the Memories that only it supported, and when an
-item moves, its Memories follow it, as deleting a whole Source always did.
-Export before you upgrade to keep the Memories as they are now.
+The release after 0.4.0b3 removes the Memory tables. The first time it opens
+the database, it takes a recovery point, writes every Memory to an export
+folder beside the database, and then drops the Memory tables. It logs how
+many Memories it removed and where the export is. A database without
+Memories is not exported, and a later start finds nothing to remove.
+
+That release opens only a database at schema 138, the schema 0.4.0b3 leaves.
+An older database must be opened once with 0.4.0b3 first; the release after
+it refuses to start on it and says so, without changing it.
 
 Most Memories came from your sources, whose text is still searchable as
-passages, so nothing is lost by leaving them. What cannot be derived again is
-what you wrote or decided: Memories you or an agent created, corrections, and
-Review decisions. Export them to keep them.
+passages, so nothing is lost by removing them. What cannot be derived again
+is what you wrote or decided: Memories you or an agent created, corrections,
+and Review decisions. The export keeps them.
 
-## Export your Memories
+## The Memory export
 
-Start 0.4 once, so that it upgrades the database, then export. The export
-reads the database and never changes it, and running it again writes the same
-files. With Docker Compose:
+The export is in `memory-export/<UTC time>/` in the directory that holds the
+database: with Docker Compose, in the `apive-data` volume. To copy it out:
 
 ```bash
-docker compose exec api apive memory export --out /data/memory-export
 docker compose cp api:/data/memory-export ./memory-export
-```
-
-With the host CLI, which reads the database of its own installation:
-
-```bash
-apive memory export --out ./memory-export
 ```
 
 The folder holds:
@@ -93,9 +89,10 @@ long as 0.4 has not rebuilt the vector index. After a rebuild, 0.3.0b1 cannot
 open the index, which no longer holds Memory vectors. While the index still
 holds them, Settings warns beside each rebuild action: the search index's own,
 and the one a validated embedding model waits for. `apive maintenance reindex`
-says so too, and `--apply` refuses until you add `--drop-earlier-vectors`. If you may go back, stop Apive and copy its data directory before you
-upgrade or rebuild (with Docker Compose, the `apive-data` volume), and
-restore that copy to go back. A rebuild runs in the server while it serves,
+says so too, and `--apply` refuses until you add `--drop-earlier-vectors`. If
+you may go back, stop Apive and copy its data directory before you upgrade or
+rebuild (with Docker Compose, the `apive-data` volume), and restore that copy
+to go back. A rebuild runs in the server while it serves,
 so it takes no recovery point of its own. A release refuses to start on data that a newer release has upgraded, so after
 a later release that migrates the data, going back means restoring the
 recovery point taken before that upgrade, as

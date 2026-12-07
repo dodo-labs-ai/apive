@@ -94,23 +94,20 @@ async def db(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_default_runtime_provider_binds_adapters_to_the_vector_index_in_use(
+async def test_default_runtime_provider_binds_the_core_adapters_without_opening_the_vector_index(
     db,
     tmp_path,
     monkeypatch,
 ):
     from apive import runtime
 
-    collection = FakeCollection()
-    opened = use_collection_as_index(monkeypatch, collection, fingerprint="index-fingerprint")
-    config = _config(tmp_path)
+    opened = use_collection_as_index(monkeypatch, FakeCollection(), fingerprint="index-fingerprint")
 
-    adapters = runtime.DefaultRuntimeProvider().build_adapters(db, config)
+    adapters = runtime.DefaultRuntimeProvider().build_adapters(db, _config(tmp_path))
 
+    assert adapters.relational._db is db
+    assert adapters.passages._db is db
     assert opened == []
-    assert await adapters.vector.open_collection() is collection
-    assert await adapters.vector.index_fingerprint() == "index-fingerprint"
-    assert opened == [config.storage.chroma_path, config.storage.chroma_path]
 
 
 @pytest.mark.asyncio

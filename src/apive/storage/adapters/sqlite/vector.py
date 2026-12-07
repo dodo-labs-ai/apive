@@ -14,17 +14,15 @@ deleted.
 from __future__ import annotations
 
 import asyncio
-import json
-from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from typing import Any, Sequence
 
-from apive.storage.access_predicate import visible_chroma_where, visible_passage_chroma_where
+from apive.storage.access_predicate import visible_passage_chroma_where
 from apive.storage.adapters.sqlite.passages import passage_facet_chroma_where
 from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.retrieval.vector_index import VectorCollection
 from apive.retrieval.vector_metadata import upsert_with_stored_vector_hash
-from apive.storage.adapters.context import AccessScope, MemoryScope
+from apive.storage.adapters.context import AccessScope
 from apive.storage.vector_index_errors import NoVectorIndex
 
 __all__ = ["SqlitePassageVectorStore", "SqliteVectorStore", "SIMILARITY_FLOOR"]
@@ -38,7 +36,11 @@ SIMILARITY_FLOOR = 0.0
 
 
 class SqliteVectorStore:
-    """The embedding channel backed by the Chroma collection of one vector index."""
+    """The embedding channel backed by the Chroma collection of one vector index.
+
+    It writes and reads vectors by id; a module that ranks its own corpus
+    adds its scoped queries in a subclass.
+    """
 
     distance_metric = "cosine"
 
@@ -89,64 +91,6 @@ class SqliteVectorStore:
         """
         return (1.0 - score) < distance_threshold
 
-    async def query(
-        self,
-        embedding: Sequence[float],
-        scope: MemoryScope,
-        memory_types: list[str] | None,
-        limit: int,
-    ) -> list[tuple[str, float]]:
-        return (
-            await self.query_many(
-                (embedding,),
-                (scope,),
-                (memory_types,),
-                limit,
-            )
-        )[0]
-
-    async def query_many(
-        self,
-        embeddings: Sequence[Sequence[float]],
-        scopes: Sequence[MemoryScope],
-        memory_types: Sequence[list[str] | None],
-        limit: int,
-    ) -> list[list[tuple[str, float]]]:
-        if not (len(embeddings) == len(scopes) == len(memory_types)):
-            raise ValueError("vector query batch inputs must have equal length")
-        if not embeddings:
-            return []
-        index = await self._index_in_use()
-        if index is None:
-            return [[] for _ in embeddings]
-        collection = index.collection
-
-        groups: dict[str, list[int]] = defaultdict(list)
-        where_by_key: dict[str, dict[str, Any] | None] = {}
-        for index, (scope, types) in enumerate(zip(scopes, memory_types, strict=True)):
-            where = visible_chroma_where(scope, types)
-            key = json.dumps(where, sort_keys=True, separators=(",", ":"))
-            groups[key].append(index)
-            where_by_key[key] = where
-
-        output: list[list[tuple[str, float]]] = [[] for _ in embeddings]
-        for key, indices in groups.items():
-            params: dict[str, Any] = {
-                "query_embeddings": [list(embeddings[index]) for index in indices],
-                "n_results": limit,
-            }
-            where = where_by_key[key]
-            if where:
-                params["where"] = where
-            results = await asyncio.to_thread(lambda: collection.query(**params))
-            result_ids = (results or {}).get("ids") or []
-            result_distances = (results or {}).get("distances") or []
-            for local_index, output_index in enumerate(indices):
-                ids = result_ids[local_index] if local_index < len(result_ids) else []
-                distances = result_distances[local_index] if local_index < len(result_distances) else [0.0] * len(ids)
-                output[output_index] = [(mid, self.similarity(dist)) for mid, dist in zip(ids, distances, strict=True)]
-        return output
-
     async def upsert(
         self,
         ids: Sequence[str],
@@ -170,13 +114,13 @@ class SqliteVectorStore:
             return
         await asyncio.to_thread(lambda: index.collection.delete(ids=list(ids)))
 
-    async def get_record(self, memory_id: str) -> dict[str, Any] | None:
+    async def get_record(self, item_id: str) -> dict[str, Any] | None:
         index = await self._index_in_use()
         if index is None:
             return None
         raw = await asyncio.to_thread(
             lambda: index.collection.get(
-                ids=[memory_id],
+                ids=[item_id],
                 include=["embeddings", "metadatas"],
             )
         )

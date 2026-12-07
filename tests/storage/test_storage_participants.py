@@ -23,6 +23,9 @@ class RecordingParticipant:
         self._hold = hold
         self.calls: list[tuple[object, ...]] = []
 
+    async def opened(self, *, migrate: bool) -> None:
+        self.calls.append(("opened", migrate))
+
     async def _write(self, operation: str, *args: object) -> None:
         self.calls.append((operation, *args))
         await self._database.db.execute(

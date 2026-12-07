@@ -32,46 +32,6 @@ from tests.test_startup_runtime import (
     TEST_SOURCE_KEY,
 )
 OWNER = {"x-test-user": "owner-user", "x-test-workspace-role": "member"}
-ADMIN = {"x-test-user": "admin-user", "x-test-workspace-role": "workspace_admin"}
-# (method, path, success status, models the document names for that status)
-DECLARED = [
-    ("post", "/api/v1/sources", "200", {"SourceCreatedResponse"}),
-    ("put", "/api/v1/sources/{source_id}", "200", {"SourceUpdatedResponse"}),
-    ("put", "/api/v1/sources/{source_id}/pin", "200", {"SourcePinResponse"}),
-    ("delete", "/api/v1/sources/{source_id}/pin", "200", {"SourcePinResponse"}),
-    ("put", "/api/v1/sources/{source_id}/subscription", "200", {"SourceSubscriptionChangeResponse"}),
-    ("post", "/api/v1/sources/{source_id}/access-transitions", "202", {"SourceAccessTransitionResponse"}),
-    ("get", "/api/v1/sources/{source_id}/access-transition", "200", {"SourceCurrentAccessTransitionResponse"}),
-    (
-        "get",
-        "/api/v1/sources/{source_id}/access-transitions/{operation_id}",
-        "200",
-        {"SourceAccessTransitionOperationResponse"},
-    ),
-    (
-        "post",
-        "/api/v1/sources/{source_id}/access-transitions/{operation_id}/retry",
-        "200",
-        {"SourceAccessTransitionQueuedResponse"},
-    ),
-    (
-        "post",
-        "/api/v1/sources/{source_id}/access-transitions/{operation_id}/revert",
-        "200",
-        {"SourceAccessTransitionQueuedResponse"},
-    ),
-    ("get", "/api/v1/sources/{source_id}/sync-runs/{run_id}", "200", {"SourceSyncRunStateResponse"}),
-    (
-        "post",
-        "/api/v1/sources/{source_id}/force-resync",
-        "202",
-        {"SourceSyncRunReceiptResponse", "LocalCollectionReceiptResponse"},
-    ),
-    ("post", "/api/v1/entities/merge", "200", {"EntityMergeResponse"}),
-    ("get", "/api/v1/entities/{entity_id}/aliases", "200", {"EntityAliasListResponse"}),
-    ("post", "/api/v1/entities/{entity_id}/aliases", "200", {"EntityAliasAddedResponse"}),
-    ("delete", "/api/v1/entities/{entity_id}/aliases/{alias}", "200", {"OkResponse"}),
-]
 @pytest.fixture(autouse=True)
 def _secret_key(monkeypatch):
     monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)

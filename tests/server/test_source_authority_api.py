@@ -1,7 +1,6 @@
 from __future__ import annotations
 from tests.support import store_access
 import asyncio
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pytest
@@ -9,7 +8,6 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from apive.config import AppConfig
 from apive.models import SyncState
-from apive.storage.memory_records.extraction import MemoryExtractionResult
 from apive.source_adapters.teams import MESSAGE_SCHEMA
 from apive.storage.database import Database
 from tests.support.device_report_fixture import (
@@ -17,12 +15,6 @@ from tests.support.device_report_fixture import (
     DEVICE_ID,
     connect_device,
     device_report,
-)
-from tests.support.legacy_capture_tables import (
-    CAPTURE_TABLES_SCHEMA,
-)
-from tests.sources.test_sync_bookkeeping import (
-    ProjectionFragmentRecordingExtractor,
 )
 from tests.support.generation_model_fixture import (
     GENERATION_KEY,
@@ -161,13 +153,6 @@ def _device_jira_payload() -> dict:
     }
 
 
-def _local_markdown_payload() -> dict:
-    return {
-        "type": "local_markdown",
-        "name": "Engineering notes",
-        "access_policy": "workspace",
-        "config": {"root": "/Users/test/engineering-notes", "vault_id": "engineering", "include": ["**/*.md"]},
-    }
 
 
 def test_create_source_requires_explicit_access_policy(tmp_path):
@@ -438,13 +423,6 @@ def test_source_list_returns_the_absence_check_of_the_latest_sync(
         asyncio.run(database.close())
 
 
-class _UnreadPartsExtractor(ProjectionFragmentRecordingExtractor):
-    """Reports every ReadingGroup it is given as one the model could not read."""
-
-    async def extract_projection_fragment_memories(self, catalog, **kwargs):
-        del kwargs
-        self.fragment_calls.append(catalog)
-        return MemoryExtractionResult(memories=[], metadata={"skipped_reading_group_count": 1})
 
 
 def test_member_can_pin_source_only_for_their_own_source_list(tmp_path):
@@ -1499,52 +1477,6 @@ def test_local_source_owner_can_change_connection_without_transferring_ownership
         asyncio.run(database.close())
 
 
-def test_source_execution_owner_migration_backfills_creator(tmp_path):
-    db_path = tmp_path / "legacy.db"
-    connection = sqlite3.connect(db_path)
-    connection.executescript(
-        """
-        CREATE TABLE sources (
-            id TEXT PRIMARY KEY,
-            type TEXT NOT NULL,
-            name TEXT NOT NULL,
-            config TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'active',
-            last_sync TEXT,
-            doc_count INTEGER DEFAULT 0,
-            project_binding TEXT,
-            created_by_user_id TEXT,
-            sync_schedule_enabled INTEGER NOT NULL DEFAULT 0,
-            sync_schedule_interval_minutes INTEGER NOT NULL DEFAULT 1440,
-            sync_schedule_next_at TEXT,
-            sync_schedule_updated_at TEXT,
-            created_at TEXT DEFAULT (datetime('now'))
-        );
-        CREATE TABLE schema_migrations (
-            version INTEGER PRIMARY KEY,
-            description TEXT NOT NULL,
-            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        INSERT INTO sources (id, type, name, config, created_by_user_id)
-        VALUES ('src-legacy-teams', 'teams', 'Legacy Teams', '{}', 'owner-a');
-        """
-    )
-    connection.executemany(
-        "INSERT INTO schema_migrations (version, description) VALUES (?, ?)",
-        [(version, "already applied") for version in range(1, 35)],
-    )
-    connection.executescript(CAPTURE_TABLES_SCHEMA)
-    connection.commit()
-    connection.close()
-
-    database = Database(str(db_path))
-    asyncio.run(database.connect())
-    try:
-        source = asyncio.run(database.get_source("src-legacy-teams"))
-        assert source is not None
-        assert source["execution_owner_user_id"] == "owner-a"
-    finally:
-        asyncio.run(database.close())
 
 
 def test_member_can_toggle_their_own_source_subscription(tmp_path):

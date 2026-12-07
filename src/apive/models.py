@@ -88,6 +88,16 @@ class MemoryStatus(str, Enum):
     PENDING_REVIEW = "pending_review"
 
 
+def normalize_memory_status(status: str | MemoryStatus) -> str:
+    """Return the canonical stored status.
+
+    ``decayed`` remains accepted as a compatibility alias, but new writes store
+    ``retired`` because the status means hidden/retired, not ranking decay.
+    """
+    raw = status.value if isinstance(status, MemoryStatus) else str(status)
+    return "retired" if raw == "decayed" else raw
+
+
 ReplacementKind = Literal["revision", "supersession"]
 
 

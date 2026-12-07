@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import asyncio
 import json
-import sqlite3
 
 import pytest
 
@@ -264,28 +263,6 @@ async def test_exact_local_retry_rejects_stale_payload(db):
             retry_job_id="laj-retry",
         )
     assert await db.get_local_agent_job("laj-retry") == before
-
-
-@pytest.mark.asyncio
-async def test_old_local_job_schema_upgrade_preserves_history(tmp_path):
-    path = str(tmp_path / "old-schema.db")
-    database = Database(path)
-    await database.connect()
-    await _queued_retry(database)
-    before = await database.get_local_agent_job("laj-retry")
-    await database.close()
-    # Materialize the prior schema, not an invented historical retry timestamp.
-    with sqlite3.connect(path) as connection:
-        connection.execute("ALTER TABLE local_agent_jobs DROP COLUMN next_attempt_at")
-        connection.execute("DELETE FROM schema_migrations WHERE version = 91")
-    await database.connect()
-    try:
-        after = await database.get_local_agent_job("laj-retry")
-        assert after["next_attempt_at"] is None
-        for field in ("job_id", "payload", "attempt_count", "status", "last_error", "result", "created_at"):
-            assert after[field] == before[field]
-    finally:
-        await database.close()
 
 
 @pytest.mark.asyncio

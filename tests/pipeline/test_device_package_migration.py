@@ -36,7 +36,7 @@ from apive.genes.github_repo_gene import GitHubRepoGene
 from apive.genes.jira_gene import JiraGene
 from apive.genes.local_markdown_gene import LocalMarkdownGene
 from apive.genes.toolkit.github_repo import build_github_repo_doc_id, parse_github_repo_url
-from apive.models import Memory, slugify
+from apive.models import slugify
 from apive.pipeline.package_migration import (
     AWAITS_PACKAGE_MIGRATION,
     apply_package_migration,
@@ -48,7 +48,14 @@ from tests.contracts.document_fakes import github_repo as github_repo_fakes
 from tests.contracts.document_fakes import jira as jira_fakes
 from tests.support.device_report_fixture import DEVICE_ID, connect_device
 from tests.local_agent.test_device_acquisition import DAEMON_SERVER
-from tests.local_agent.test_device_executor_move import OWNER, TEST_SOURCE_KEY, Deployment, DeviceType, _Runtime, _sync_now_on_the_device
+from tests.local_agent.test_device_executor_move import (
+    OWNER,
+    TEST_SOURCE_KEY,
+    Deployment,
+    DeviceType,
+    _Runtime,
+    _sync_now_on_the_device,
+)
 
 SUBMITTED_AT = "2026-06-02T08:00:00+00:00"
 
@@ -81,8 +88,11 @@ GITHUB = DeviceType(
 
 
 # A local folder needs no provider: the Gene reads the files on the device itself.
-_NO_PROVIDER = SimpleNamespace(_Provider=lambda listing: SimpleNamespace(http=SimpleNamespace(serving=lambda module: nullcontext())))
+_NO_PROVIDER = SimpleNamespace(
+    _Provider=lambda listing: SimpleNamespace(http=SimpleNamespace(serving=lambda module: nullcontext()))
+)
 NOTES = {"ideas.md": "# Ideas\n\nShip smaller releases.\n", "team/plans.md": "# Plans\n\nMove the queue on Friday.\n"}
+
 
 @pytest.fixture(autouse=True)
 def _isolated(monkeypatch):
@@ -119,7 +129,9 @@ def notes(tmp_path) -> Iterator[Deployment]:
     for relative_path, text in NOTES.items():
         (folder / relative_path).parent.mkdir(parents=True, exist_ok=True)
         (folder / relative_path).write_text(text)
-    kind = DeviceType("local_markdown", _NO_PROVIDER, local_markdown_gene, {"root": str(folder), "vault_id": "notes"}, "")
+    kind = DeviceType(
+        "local_markdown", _NO_PROVIDER, local_markdown_gene, {"root": str(folder), "vault_id": "notes"}, ""
+    )
     yield from _deployment(tmp_path, kind)
 
 
@@ -274,7 +286,9 @@ def _on_the_package_path(deployment: Deployment, monkeypatch) -> str:
             patch.setattr(jira_gene, "_issue_doc_id", lambda key: _package_path_jira_doc_id(source_id, key))
         with deployment.serving():
             state = asyncio.run(
-                _runtime(deployment).orchestrator().sync_gene(
+                _runtime(deployment)
+                .orchestrator()
+                .sync_gene(
                     gene=gene_cls(config=dict(kind.config), source_id=source_id),
                     source_name="Team items",
                     source_id=source_id,
@@ -311,19 +325,6 @@ def _apply(deployment: Deployment, source_id: str, *, runtime: _Runtime | None =
     )
 
 
-def _support_on(deployment: Deployment, doc_id: str) -> str:
-    """A dormant Memory supported by ``doc_id``, as a Cloud installation derived it; returns its id."""
-
-    memory = Memory(id=f"mem-{doc_id}", memory_type="fact", content=f"A fact of {doc_id}.", content_hash=f"h-{doc_id}")
-    asyncio.run(deployment.db.insert_memory(memory))
-    asyncio.run(
-        deployment.db.add_memory_source(
-            memory.id, doc_id, deployment.kind.source_type, "a fact", source_updated_at=datetime.now(timezone.utc)
-        )
-    )
-    return memory.id
-
-
 # ---------------------------------------------------------------------------
 # Inventory and dry run
 # ---------------------------------------------------------------------------
@@ -354,8 +355,7 @@ def test_the_dry_run_rebuilds_every_jira_package_without_writing(jira, monkeypat
     assert not plan.refused
     assert sorted(unit.document_id for unit in plan.units) == ["jira-PAY-1", "jira-PAY-2", "jira-PAY-3", "jira-PAY-4"]
     assert sorted(plan.moved_document_ids) == sorted(
-        (_package_path_jira_doc_id(source_id, key), f"jira-{key}")
-        for key in ("PAY-1", "PAY-2", "PAY-3", "PAY-4")
+        (_package_path_jira_doc_id(source_id, key), f"jira-{key}") for key in ("PAY-1", "PAY-2", "PAY-3", "PAY-4")
     )
     # The packages held the issues as the Gene fetches them: no Observation changes.
     assert plan.changed_document_ids == ()
@@ -477,7 +477,9 @@ def _forget_source_times(deployment: Deployment, source_id: str, doc_id: str) ->
                WHERE id IN (SELECT current_revision_id FROM source_observations WHERE source_unit_id = ?)""",
             (unit.id,),
         )
-        await deployment.db.db.execute("UPDATE source_unit_revisions SET observed_at = NULL WHERE source_unit_id = ?", (unit.id,))
+        await deployment.db.db.execute(
+            "UPDATE source_unit_revisions SET observed_at = NULL WHERE source_unit_id = ?", (unit.id,)
+        )
         await deployment.db.db.commit()
 
     asyncio.run(forget())
@@ -541,7 +543,6 @@ def _stored_bodies(deployment: Deployment, source_id: str) -> dict[str, bytes]:
 def test_a_moved_local_markdown_source_keeps_its_documents_and_runs_on_its_device(notes, monkeypatch):
     source_id = _on_the_package_path(notes, monkeypatch)
     held = notes.documents(source_id)
-    memory_id = _support_on(notes, sorted(held)[0])
     notes.consumer.committed.clear()
     connect_device(notes.db, OWNER)
 
@@ -550,7 +551,6 @@ def test_a_moved_local_markdown_source_keeps_its_documents_and_runs_on_its_devic
     assert result.status == "migrated", result
     assert notes.committed_documents() == []
     assert notes.documents(source_id) == held
-    assert [source.doc_id for source in asyncio.run(notes.db.get_memory_sources(memory_id))] == [sorted(held)[0]]
     moved = asyncio.run(notes.db.get_source(source_id))
     assert moved["executor"] == "device"
     assert moved["execution_device_id"] == DEVICE_ID
@@ -626,21 +626,6 @@ def test_a_moved_jira_source_commits_only_the_issue_that_changed(jira, monkeypat
 
     assert jira.committed_documents() == ["jira-PAY-2"]
     assert sorted(jira.documents(source_id)) == ["jira-PAY-1", "jira-PAY-2", "jira-PAY-3", "jira-PAY-4"]
-
-
-def test_a_moved_jira_source_without_a_consumer_moves_a_dormant_memorys_support(jira, monkeypatch):
-    """With every seam empty, the Unit's move rebinds the Support an earlier release derived (ADR 0062 §3)."""
-
-    source_id = _on_the_package_path(jira, monkeypatch)
-    old_pay_1 = _package_path_jira_doc_id(source_id, "PAY-1")
-    memory_id = _support_on(jira, old_pay_1)
-    connect_device(jira.db, OWNER)
-
-    result = _apply(jira, source_id, runtime=_Runtime(jira.db, jira.app.state.document_store, None))
-
-    assert result.status == "migrated", result
-    assert sorted(jira.documents(source_id)) == ["jira-PAY-1", "jira-PAY-2", "jira-PAY-3", "jira-PAY-4"]
-    assert [source.doc_id for source in asyncio.run(jira.db.get_memory_sources(memory_id))] == ["jira-PAY-1"]
 
 
 def _jira_accepts_the_device_session(monkeypatch) -> None:
@@ -808,9 +793,7 @@ def test_a_source_on_the_package_path_keeps_its_configuration_and_executor_until
     source_id = _on_the_package_path(jira, monkeypatch)
     stored = asyncio.run(jira.db.get_source(source_id))
     without_package_path = {
-        key: value
-        for key, value in stored["config"].items()
-        if key not in {"sync_mode", "local_agent_documents_dir"}
+        key: value for key, value in stored["config"].items() if key not in {"sync_mode", "local_agent_documents_dir"}
     }
 
     saved = jira.client.put(f"/api/v1/sources/{source_id}", json={"config": without_package_path})

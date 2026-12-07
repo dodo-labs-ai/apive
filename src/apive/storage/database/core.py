@@ -11,12 +11,8 @@ from typing import AsyncIterator, Sequence
 
 import aiosqlite
 
-from apive.storage import passages as passage_rows
 from apive.storage.document_store import DocumentStore
 from apive.storage.participants import StorageParticipant
-from apive.storage.memory_records.evidence import (
-    EVIDENCE_UNIT_SUPPORT_SCOPE,
-)
 from apive.storage.recovery_points import (
     PRE_UPGRADE,
     DataRootLock,
@@ -33,23 +29,11 @@ from apive.storage.database.documents import DocumentsMixin
 from apive.storage.database.evaluation import EvaluationMixin
 from apive.storage.database.item_failures import ItemFailuresMixin
 from apive.storage.database.local_agent import LocalAgentMixin
-from apive.storage.database.memory.audit import MemoryAuditMixin
-from apive.storage.database.memory.derivation import MemoryDerivationMixin
-from apive.storage.database.memory.entities import EntitiesMixin
-from apive.storage.database.memory.evidence import MemoryEvidenceMixin
-from apive.storage.database.memory.lifecycle import MemoryLifecycleMixin
-from apive.storage.database.memory.memories import MemoriesMixin
-from apive.storage.database.memory.participant import MemoryStorageParticipant
-from apive.storage.database.memory.memory_sources import MemorySourcesMixin
-from apive.storage.database.memory.relation_discovery import RelationDiscoveryMixin
-from apive.storage.database.memory.relations import MemoryRelationsMixin
-from apive.storage.database.memory.reviews import MemoryReviewsMixin
-from apive.storage.database.memory.support import MemorySupportMixin
-from apive.storage.database.migration_steps import MigrationStepsMixin
 from apive.storage.database import migrations as schema_migrations
 from apive.storage.database.migrations import (
-    _SOURCE_PASSAGES_MIGRATION,
+    CUT_SCHEMA_VERSION,
     MigrationFailed,
+    SchemaBelowUpgradeStop,
     SchemaNewerThanRelease,
     _pending_migration_versions,
     latest_schema_version,
@@ -61,7 +45,6 @@ from apive.storage.database.rows import (
     _BUSY_TIMEOUT_MS,
     _TRANSIENT_SQLITE_MESSAGES,
     _TRANSIENT_SQLITE_RESULT_CODES,
-    REFERENCE_SCOPED_SUPPORT_UNSUPPORTED_MESSAGE,
     _now_iso,
     _open_aiosqlite_connection,
     _truncate_write_ahead_log,
@@ -85,18 +68,6 @@ class Database(
     EvaluationMixin,
     ItemFailuresMixin,
     LocalAgentMixin,
-    MemoryAuditMixin,
-    MemoryDerivationMixin,
-    EntitiesMixin,
-    MemoryEvidenceMixin,
-    MemoryLifecycleMixin,
-    MemoriesMixin,
-    MemorySourcesMixin,
-    RelationDiscoveryMixin,
-    MemoryRelationsMixin,
-    MemoryReviewsMixin,
-    MemorySupportMixin,
-    MigrationStepsMixin,
     ModelBindingsMixin,
     ProjectionMixin,
     ProjectsMixin,
@@ -118,9 +89,10 @@ class Database(
         """Describe the database at ``db_path``; ``connect`` opens it.
 
         ``participants`` take part in the core transactions that change rows
-        a module derives from (``apive.storage.participants``). Left out, the
-        database has the Memory participant, while the Memory tables are part
-        of this database.
+        a module derives from (``apive.storage.participants``); left out, the
+        database has those of ``_module_participants``. A module that keeps
+        tables of its own in this database brings them to its schema when the
+        database opens (``StorageParticipant.opened``).
 
         With ``recovery_points``, the data root is guarded: the open database
         holds its data-root lock, pending migrations are refused while another
@@ -143,8 +115,17 @@ class Database(
         # no record of vector indexes; it then has no index in use.
         self._records_vector_indexes = True
         self._participants: tuple[StorageParticipant, ...] = (
-            (MemoryStorageParticipant(self),) if participants is None else tuple(participants)
+            self._module_participants() if participants is None else tuple(participants)
         )
+
+    def _module_participants(self) -> tuple[StorageParticipant, ...]:
+        """The participants of the modules whose tables this database keeps, when none are passed."""
+        return ()
+
+    # Whether opening to migrate removes the Memory tables an earlier release
+    # left (``apive.storage.dormant_memory``). A database class whose module
+    # owns those tables keeps them.
+    removes_memory_tables_of_the_cut = True
 
     async def connect(self, *, run_migrations: bool = True) -> None:
         """Open the database, optionally in a non-mutating evaluation mode.
@@ -180,28 +161,36 @@ class Database(
         await self._db.execute("PRAGMA foreign_keys = ON")
         applied = await self._applied_migration_versions_unlocked()
         self._refuse_newer_schema(applied)
+        await self._refuse_below_upgrade_stop(applied)
         if not run_migrations:
             await self._db.execute("PRAGMA query_only = ON")
-            await self._assert_evidence_unit_support_marker()
+            for participant in self._participants:
+                await participant.opened(migrate=False)
             self._holds_llm_config = await self._table_exists_unlocked("llm_config")
             self._records_vector_indexes = await self._table_exists_unlocked("vector_indexes")
             return
-        await self._refuse_reference_scoped_support_unlocked()
+        from apive.storage import dormant_memory
+
+        removes_memory = self.removes_memory_tables_of_the_cut and await dormant_memory.holds_memory_tables(self.db)
         recovery_point = None
-        if _pending_migration_versions(applied) and self._data_root_lock is not None:
+        if (_pending_migration_versions(applied) or removes_memory) and self._data_root_lock is not None:
             self._data_root_lock.acquire(exclusive=True)
-            # Another process may have applied them before the lock was free.
+            # Another process may have upgraded the data before the lock was free.
             applied = await self._applied_migration_versions_unlocked()
             self._refuse_newer_schema(applied)
-            if _pending_migration_versions(applied) and await self._holds_tables_unlocked():
+            removes_memory = removes_memory and await dormant_memory.holds_memory_tables(self.db)
+            if (_pending_migration_versions(applied) or removes_memory) and await self._holds_tables_unlocked():
                 recovery_point = await self._pre_upgrade_recovery_point(applied)
         await self._db.execute("PRAGMA journal_mode=WAL")
         await self._db.executescript(SCHEMA)
         await self._run_migrations(recovery_point=recovery_point)
+        await self._db.commit()
+        if removes_memory:
+            await dormant_memory.remove_memory_tables(self.db, str(path))
+        for participant in self._participants:
+            await participant.opened(migrate=True)
         for trigger in _REINDEX_WRITE_REFUSAL_TRIGGERS:
             await self._db.execute(trigger)
-        await self._assert_memory_source_ids_resolved()
-        await self._assert_evidence_unit_support_marker()
         await self._db.commit()
         if self._data_root_lock is not None:
             self._data_root_lock.acquire(exclusive=False)
@@ -253,6 +242,22 @@ class Database(
             message += "."
         raise SchemaNewerThanRelease(message)
 
+    async def _refuse_below_upgrade_stop(self, applied: set[int]) -> None:
+        """Refuse a database older than the cut, which only a release before it can migrate (OSS ADR 0062)."""
+        if applied:
+            recorded = max(applied)
+        elif await self._holds_tables_unlocked():
+            recorded = 0
+        else:
+            return
+        if recorded >= CUT_SCHEMA_VERSION:
+            return
+        raise SchemaBelowUpgradeStop(
+            f"The database {self.db_path} has schema {recorded}. This release ({installed_release()}) opens "
+            f"schema {CUT_SCHEMA_VERSION} and newer, and has not changed it. Open it once with Apive 0.4.0b3, "
+            f"which brings it to schema {CUT_SCHEMA_VERSION}, then start this release again."
+        )
+
     async def _pre_upgrade_recovery_point(self, applied: set[int]) -> RecoveryPoint:
         """Return the recovery point of the data as it was before this release upgrades it.
 
@@ -293,37 +298,6 @@ class Database(
         ) as cursor:
             return await cursor.fetchone() is not None
 
-    async def _support_scope_marker_unlocked(self) -> str | None:
-        if not await self._table_exists_unlocked("system_contract_markers"):
-            return None
-        async with self.db.execute(
-            """SELECT marker_value FROM system_contract_markers
-               WHERE marker_key = 'support_scope_version'"""
-        ) as cursor:
-            row = await cursor.fetchone()
-        return None if row is None else str(row["marker_value"])
-
-    async def _assert_evidence_unit_support_marker(self) -> None:
-        """Refuse to serve a workspace whose Support is not Evidence Unit scoped."""
-
-        marker = await self._support_scope_marker_unlocked()
-        if marker != EVIDENCE_UNIT_SUPPORT_SCOPE:
-            raise RuntimeError(
-                f"support_scope_version marker is {marker!r}; this Apive version "
-                f"requires {EVIDENCE_UNIT_SUPPORT_SCOPE!r}"
-            )
-
-    async def _refuse_reference_scoped_support_unlocked(self) -> None:
-        """Refuse a workspace holding reference-scoped Support before changing its schema."""
-
-        if await self._support_scope_marker_unlocked() == EVIDENCE_UNIT_SUPPORT_SCOPE:
-            return
-        if not await self._table_exists_unlocked("memory_support_assertions"):
-            return
-        async with self.db.execute("SELECT 1 FROM memory_support_assertions LIMIT 1") as cursor:
-            if await cursor.fetchone() is not None:
-                raise RuntimeError(REFERENCE_SCOPED_SUPPORT_UNSUPPORTED_MESSAGE)
-
     async def _run_migrations(self, *, recovery_point: RecoveryPoint | None = None) -> None:
         """Apply the pending schema migrations, each in a transaction of its own.
 
@@ -338,149 +312,36 @@ class Database(
         for version, description, statements in schema_migrations.MIGRATIONS:
             if version in applied:
                 continue
-            without_foreign_keys = version in schema_migrations._MIGRATIONS_WITHOUT_FOREIGN_KEYS
-            if without_foreign_keys:
-                await self.db.execute("PRAGMA foreign_keys = OFF")
+            await self.db.execute("BEGIN IMMEDIATE")
             try:
-                await self.db.execute("BEGIN IMMEDIATE")
-                try:
-                    await self._apply_migration_unlocked(version, statements)
-                    await self.db.execute(
-                        "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                        (version, description, _now_iso()),
+                await self._apply_migration_unlocked(version, statements)
+                await self.db.execute(
+                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                    (version, description, _now_iso()),
+                )
+                await self.db.commit()
+            except BaseException as exc:
+                await self.db.rollback()
+                if not isinstance(exc, Exception):
+                    raise
+                message = (
+                    f"Migration {version} ({description}) failed and was rolled back; the database "
+                    f"stays at schema {max(applied, default=0)}. {type(exc).__name__}: {exc}."
+                )
+                if recovery_point is not None:
+                    message += (
+                        f" The data as it was before this upgrade is kept as recovery point "
+                        f"{recovery_point.id}; to go back to it, stop Apive and run "
+                        f"`apive backup restore {recovery_point.id}`."
                     )
-                    await self.db.commit()
-                except BaseException as exc:
-                    await self.db.rollback()
-                    if not isinstance(exc, Exception):
-                        raise
-                    message = (
-                        f"Migration {version} ({description}) failed and was rolled back; the database "
-                        f"stays at schema {max(applied, default=0)}. {type(exc).__name__}: {exc}."
-                    )
-                    if recovery_point is not None:
-                        message += (
-                            f" The data as it was before this upgrade is kept as recovery point "
-                            f"{recovery_point.id}; to go back to it, stop Apive and run "
-                            f"`apive backup restore {recovery_point.id}`."
-                        )
-                    raise MigrationFailed(message) from exc
-            finally:
-                if without_foreign_keys:
-                    await self.db.execute("PRAGMA foreign_keys = ON")
-                    async with self.db.execute("PRAGMA foreign_keys") as cursor:
-                        foreign_keys = await cursor.fetchone()
-                    if not foreign_keys or int(foreign_keys[0]) != 1:
-                        raise RuntimeError("failed to restore SQLite foreign key enforcement")
+                raise MigrationFailed(message) from exc
             applied.add(version)
             logger.info("Applied migration %d: %s", version, description)
-        await self._assert_memory_source_ids_resolved()
 
     async def _apply_migration_unlocked(self, version: int, statements: Sequence[str]) -> None:
-        """Run one migration's statements and data steps inside the transaction the runner holds."""
-        if version == 66:
-            await self._assert_memory_source_ids_resolved()
-        if version == 53:
-            async with self.db.execute("PRAGMA table_info(memories)") as cursor:
-                memory_columns = {str(row[1]) async for row in cursor}
-            if "memory_level" in memory_columns:
-                async with self.db.execute("SELECT id FROM memories WHERE memory_level = 'consolidated'") as cursor:
-                    consolidated_memory_ids = [str(row[0]) async for row in cursor]
-                for memory_id in consolidated_memory_ids:
-                    # At this schema an Agent Knowledge claim may still name the Memory.
-                    await self.db.execute(
-                        """DELETE FROM agent_claim_citations
-                           WHERE claim_id IN (SELECT id FROM agent_claims WHERE memory_id = ?)""",
-                        (memory_id,),
-                    )
-                    await self.db.execute("DELETE FROM agent_claims WHERE memory_id = ?", (memory_id,))
-                    await self._purge_memory_unlocked(memory_id)
-        if version == 79:
-            await self._migrate_agent_runtime_event_v3_unlocked()
-        if version == 122:
-            await self._name_teams_units_as_conversation_units_unlocked()
-        if version == 124:
-            await self._bound_teams_initial_history_unlocked()
-        if version == 131:
-            await self._retire_agent_session_sources_unlocked()
-        if version == 133:
-            await self._name_jira_auth_modes_unlocked()
-        if version == 135:
-            await self._remove_replaced_pages_sources_unlocked()
+        """Run one migration's statements inside the transaction the runner holds."""
         for sql in statements:
-            try:
-                await self.db.execute(sql)
-            except Exception as e:
-                message = str(e).lower()
-                legacy_scope_backfill = version == 15 and "no such column" in message and "scope" in sql.lower()
-                if "duplicate column" in message or legacy_scope_backfill:
-                    logger.debug(
-                        "Migration %d: expected-absent column on this DB, skipping: %s",
-                        version,
-                        sql,
-                    )
-                else:
-                    raise
-        if version == 53:
-            await self._drop_columns_if_present_unlocked("memories", "curation_cluster_id", "memory_level")
-        if version == 96:
-            await self._drop_columns_if_present_unlocked("memories", "contradiction_count")
-        if version == 106:
-            await self._drop_columns_if_present_unlocked("cross_document_relations", "reason")
-        if version == 105:
-            superseded = await self._remove_source_activity_epoch_unlocked()
-            logger.info("Superseded %d unapplied derivations staged with a Source activity epoch", superseded)
-        if version == 123:
-            await self._drop_columns_if_present_unlocked("source_sync_snapshot_manifests", "scope_attestations_json")
-        if version == 107:
-            await self._drop_columns_if_present_unlocked("memories", "confidence")
-            await self._drop_columns_if_present_unlocked("agent_claims", "confidence")
-        if version == 121:
-            await self._drop_columns_if_present_unlocked("memories", "extraction_context")
-        if version == 26:
-            await self._backfill_relation_run_snapshot_audit()
-        if version in (30, 31, 66):
-            await self._rebuild_memory_metadata_fts_unlocked()
-        if version == 42:
-            await self._migrate_source_access_policy_unlocked()
-        if version == 45:
-            await self._partition_legacy_agent_session_sources_unlocked()
-        if version == 88:
-            profile_report = await self._backfill_evidence_representation_profiles_unlocked()
-            logger.info(
-                "Evidence profile backfill scanned=%d backfilled=%d unresolved=%d",
-                profile_report.scanned_revision_count,
-                profile_report.backfilled_revision_count,
-                len(profile_report.unresolved_revision_ids),
-            )
-            if profile_report.unresolved_revision_ids:
-                logger.warning(
-                    "Evidence profile backfill left %d revisions unselectable; "
-                    "run the report method for exact revision ids",
-                    len(profile_report.unresolved_revision_ids),
-                )
-        if version == 90:
-            await self._backfill_evidence_context_associations_unlocked()
-        if version == 102:
-            classified = await self._classify_jira_changelog_revisions_unlocked()
-            logger.info("Classified %d stored Jira changelog revisions", classified)
-        if version == 103:
-            superseded = await self._supersede_stored_input_reprocess_derivations_unlocked()
-            logger.info("Superseded %d unapplied reprocess derivations staged from stored input", superseded)
-        if version == 111:
-            deactivated = await self._deactivate_context_without_declared_reply_unlocked()
-            logger.info("Deactivated %d Context associations without a declared reply", deactivated)
-        if version == 104:
-            recorded = await self._move_stored_input_to_source_units_unlocked()
-            logger.info("Recorded the stored input of %d current Source Unit revisions", recorded)
-        if version == 115:
-            rebuilt = await self._rebuild_all_memory_fts_unlocked()
-            logger.info("Rebuilt the FTS5 rows of %d Memories", rebuilt)
-        if version == _SOURCE_PASSAGES_MIGRATION:
-            titled = await passage_rows.record_unit_titles_from_projection_runs(self.db)
-            logger.info("Recorded the current title of %d Source Units", titled)
-        if version == 137:
-            await self._split_vector_index_collections_unlocked()
+            await self.db.execute(sql)
 
     async def _truncate_wal_unlocked(self, *, wait_for_readers: bool) -> bool:
         """Move the write-ahead log into the database file and empty it.

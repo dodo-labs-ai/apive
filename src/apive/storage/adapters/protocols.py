@@ -1,52 +1,22 @@
-"""Storage adapter protocols: the three narrow contracts the core binds to.
+"""Storage adapter protocols: the narrow contracts the core binds to.
 
-RelationalStore is the source-of-truth rows, KeywordSearch is the BM25/FTS5
-channel, VectorStore is the embedding channel. Enforcement is each
-adapter's job, never the caller's.
+RelationalStore is the core's source-of-truth rows, PassageStore and the
+passage vector protocols are the Source Passage channels, and VectorStore is
+an embedding collection. A module that keeps rows of its own declares its
+protocols itself (OSS ADR 0062). Enforcement is each adapter's job, never the
+caller's.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
-import hashlib
-import json
-from typing import Any, Collection, Mapping, Protocol, Sequence, TypedDict, runtime_checkable
+from typing import Any, Collection, Mapping, Protocol, Sequence, runtime_checkable
 
-from apive.storage.memory_records.derivation_work import DerivationWork
-from apive.evals.agent_evaluation import AgentRuntimeBundle
 from apive.models import (
     DocumentRecord,
-    Entity,
-    EntityAlias,
-    Memory,
-    MemorySource,
-    MemorySourceRef,
     Project,
     SourceUnitInput,
 )
-from apive.storage.memory_records.evidence import (
-    ActiveSupportEvidence,
-    CandidateMemory,
-    EvidenceReference,
-    EvidenceUnit,
-    EVIDENCE_UNIT_SUPPORT_SCOPE,
-    MemoryEvidenceUnitProjection,
-    MemoryUnitSupportAssertion,
-    RelationOutcomeBundle,
-)
-from apive.storage.memory_records.memory_relation import MemoryRelationOutcome, CurrentMemoryRelation
-from apive.storage.memory_records.lifecycle_plan import (
-    LifecyclePlan,
-    LifecycleReview,
-    LifecycleReviewStatus,
-    LifecycleVectorTask,
-)
-from apive.storage.memory_records.relation_discovery_contract import (
-    RelationDiscoveryWork,
-    RelationDiscoveryWorkSelection,
-)
-from apive.storage.memory_records.review_decision import ReviewVectorTask
 from apive.sources.item_failures import SourceItemFailure
 from apive.sources.projection import (
     ProjectionScopeTransition,
@@ -59,286 +29,24 @@ from apive.sources.projection import (
 )
 from apive.sources.artifacts import SourceArtifactRevision
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.retrieval.query_plan import MetadataLexicalQueryPlan
 from apive.sources.activity import SourceActivityLease
-from apive.storage.adapters.context import AccessScope, MemoryScope
+from apive.storage.adapters.context import AccessScope
 
-
-@dataclass(frozen=True)
-class KeywordSourceRef:
-    """Authorized source support row that contributed keyword evidence."""
-
-    source_id: str | None
-    doc_id: str
-    source_type: str
-
-
-@dataclass(frozen=True)
-class KeywordCandidate:
-    """Structured keyword candidate with channel and matched metadata evidence."""
-
-    memory_id: str
-    score: float
-    channel: str
-    matched_fields: tuple[str, ...] = ()
-    source_refs: tuple[KeywordSourceRef, ...] = ()
-    matched_text: tuple[str, ...] = ()
-    matched_terms: tuple[str, ...] = ()
-    term_coverage: float = 0.0
-    term_weights: tuple[tuple[str, float], ...] = ()
-
-
-@dataclass(frozen=True)
-class RecentMemoryItem:
-    """One deterministically ordered current Memory in a recent listing."""
-
-    memory_id: str
-    sort_at: datetime
-
-
-@dataclass(frozen=True)
-class RecentMemoryPage:
-    """Exact current-Memory page below one retrieval-owned watermark."""
-
-    items: tuple[RecentMemoryItem, ...]
-    total_count: int
-    has_more: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ActiveMemorySupportState:
-    """Active Evidence Unit Support plus the current-revision subset."""
-
-    unit_ids: tuple[str, ...]
-    support_set_hash: str
-    current_unit_ids: tuple[str, ...]
-    current_support_set_hash: str
-    source_ids: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class ActiveMemoryUnitSupportRow:
-    memory_id: str
-    support_id: str
-    evidence_unit_id: str
-    source_id: str
-    access_context_hash: str
-    part_set_digest: str
-    is_current: bool
-
-
-def build_active_memory_unit_support_states(
-    memory_ids: Sequence[str],
-    rows: Sequence[ActiveMemoryUnitSupportRow],
-) -> Mapping[str, ActiveMemorySupportState]:
-    ids = tuple(dict.fromkeys(str(memory_id) for memory_id in memory_ids if memory_id))
-    grouped: dict[str, list[tuple[str, str, str, str, str]]] = {
-        memory_id: [] for memory_id in ids
-    }
-    current_grouped: dict[str, list[tuple[str, str, str, str, str]]] = {
-        memory_id: [] for memory_id in ids
-    }
-    for row in sorted(
-        rows,
-        key=lambda item: (
-            item.memory_id,
-            item.support_id,
-            item.evidence_unit_id,
-            item.source_id,
-            item.access_context_hash,
-            item.part_set_digest,
-        ),
-    ):
-        if row.memory_id not in grouped:
-            continue
-        value = (
-            row.support_id,
-            row.evidence_unit_id,
-            row.source_id,
-            row.access_context_hash,
-            row.part_set_digest,
-        )
-        grouped[row.memory_id].append(value)
-        if row.is_current:
-            current_grouped[row.memory_id].append(value)
-
-    def digest(values: Sequence[tuple[str, str, str, str, str]]) -> str:
-        return hashlib.sha256(
-            json.dumps(
-                [EVIDENCE_UNIT_SUPPORT_SCOPE, list(values)],
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
-
-    return {
-        memory_id: ActiveMemorySupportState(
-            unit_ids=tuple(unit_id for _sid, unit_id, _source, _access, _part in values),
-            support_set_hash=digest(values),
-            current_unit_ids=tuple(
-                unit_id
-                for _sid, unit_id, _source, _access, _part in current_grouped[memory_id]
-            ),
-            current_support_set_hash=digest(current_grouped[memory_id]),
-            source_ids=tuple(
-                dict.fromkeys(source_id for _sid, _uid, source_id, _access, _part in values)
-            ),
-        )
-        for memory_id, values in grouped.items()
-    }
-
-
-DEFAULT_ENTITY_LINK_LIMIT = 5
-"""Default maximum linked entities per query; keeps graph fan-out bounded."""
 
 STORAGE_BIND_CHUNK_SIZE = 500
 """Shared conservative bind-set size used inside relational adapters."""
 
 
-@dataclass(frozen=True)
-class EntityLinkCandidate:
-    """Visible entity candidate with channel evidence.
-
-    `activates_graph` is true only for linker channels trusted to seed graph
-    retrieval, such as explicit, exact-alias, and lexical-alias matches.
-    Diagnostic channels such as compact formatting recall can return visible
-    candidates while leaving graph retrieval disabled.
-    """
-
-    entity_id: int
-    canonical_name: str
-    matched_alias: str
-    channel: str
-    contributing_channels: tuple[str, ...]
-    score: float
-    matched_text: str
-    activates_graph: bool
-    visible_memory_count: int = 0
-    visible_source_count: int = 0
-    specificity: float = 0.0
-
-
-@dataclass(frozen=True)
-class EntityLinkResult:
-    """Query-time entity-linking result with unmatched explicit hints."""
-
-    candidates: tuple[EntityLinkCandidate, ...] = ()
-    unmatched_explicit_entities: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class EntityResolutionContext:
-    """Bounded exact, alias, and recall candidates for one resolver batch."""
-
-    exact_matches: Mapping[str, Entity]
-    alias_matches: Mapping[str, EntityAlias]
-    candidates: Mapping[str, tuple[Entity, ...]]
-
-
-@dataclass(frozen=True, slots=True)
-class EntityResolutionScope:
-    """Access fence for learned aliases during one extraction batch."""
-
-    access_context_hash: str
-
-
-@dataclass(frozen=True, slots=True)
-class EntityUpsert:
-    """One canonical Entity requested by the batch resolver."""
-
-    canonical_name: str
-    display_name: str
-
-
-class RankingMetadata(TypedDict, total=False):
-    """The per-memory inputs the ranker needs alongside RRF scores.
-
-    `updated_at` drives the recency curve; `project_key` drives the
-    cross-project affinity penalty. Both come back in one relational read
-    so the ranker never makes a second roundtrip.
-    """
-
-    updated_at: datetime | None
-    project_key: str | None
-    repo_identifier: str | None
-
-
 @runtime_checkable
 class RelationalStore(Protocol):
-    """Source-of-truth rows: memories and their provenance, plus the scoped
-    relational channels that read those rows.
+    """The core's source-of-truth rows: Documents, Source projections, item failures and projects.
 
-    Bound to one datastore at construction. Memory-row writes and the
-    co-transactional FTS write stay inside the existing Database methods:
-    this protocol delegates to those methods rather than relocating their
-    SQL, preserving the single-commit atomicity that keeps SQLite and FTS5
-    in sync. The read channels (graph, the post-fusion re-check, the ranking
-    fetch, and the source/date re-check) own the SQL that callers run
-    inline today, so a caller never reaches a database connection directly.
+    Bound to one datastore at construction. Row writes stay inside the
+    Database methods: this protocol delegates to them rather than relocating
+    their SQL, so a caller never reaches a database connection directly.
     """
 
-    async def insert_memory(self, memory: Memory) -> str: ...
-    async def load_entity_resolution_context(
-        self,
-        canonical_names: Sequence[str],
-        *,
-        candidate_limit: int,
-        scope: EntityResolutionScope,
-    ) -> EntityResolutionContext: ...
-    async def upsert_entities(
-        self,
-        entities: Sequence[EntityUpsert],
-    ) -> Mapping[str, int]: ...
-    async def insert_aliases(self, aliases: Sequence[EntityAlias]) -> None: ...
-    async def get_memory(self, memory_id: str) -> Memory | None: ...
-    async def list_memories_by_ids(self, memory_ids: Sequence[str]) -> list[Memory]:
-        """Return persisted rows in caller order, regardless of lifecycle status."""
-        ...
-
-    async def get_memory_source_ids_many(
-        self,
-        memory_ids: Sequence[str],
-    ) -> Mapping[str, tuple[str, ...]]: ...
-    async def get_memory_source_refs_many(
-        self,
-        memory_ids: Sequence[str],
-        scope: AccessScope,
-    ) -> Mapping[str, tuple[MemorySourceRef, ...]]:
-        """Return each Memory's Sources that the caller may read, virtual Sources included."""
-        ...
-
-    async def list_memory_relations(
-        self,
-        memory_ids: Sequence[str],
-        scope: AccessScope,
-    ) -> Mapping[str, tuple[CurrentMemoryRelation, ...]]:
-        """Return up to MAX_RELATIONS_PER_MEMORY current relations per Memory.
-
-        A relation is current when both Memories are active and visible under
-        ``scope``, both contents equal the stored hashes, and no dismissal that
-        is not undone names the same label and both hashes. Rows are ordered by
-        RELATION_READ_ORDER, then newest decision first.
-        """
-        ...
-    async def get_memory_entity_ids(self, memory_id: str) -> list[int]: ...
-    async def get_current_relation_evidence_unit(
-        self,
-        memory_id: str,
-        *,
-        source_id: str,
-        source_unit_id: str,
-    ) -> EvidenceUnit | None:
-        """The current Evidence Unit ``newest_evidence_unit_id`` chooses among the Memory's in one Source Unit."""
-        ...
     async def list_disabled_source_ids_for_user(self, user_id: str) -> list[str]: ...
-    async def list_active_memories(self, memory_ids: Sequence[str]) -> list[Memory]:
-        """Return active rows in caller order, chunked by each adapter's bind limit."""
-        ...
-
-    async def list_active_candidate_memories(
-        self,
-        memory_ids: Sequence[str],
-    ) -> list[CandidateMemory]: ...
-    async def get_memory_sources(self, memory_id: str) -> list[MemorySource]: ...
     async def upsert_document(
         self,
         doc: DocumentRecord,
@@ -362,30 +70,7 @@ class RelationalStore(Protocol):
         Memory provenance.
         """
         ...
-    async def rebind_projected_document_support(
-        self,
-        old_doc_id: str,
-        new_doc_id: str,
-        *,
-        source_id: str,
-        source_activity: SourceActivityLease | None = None,
-    ) -> None: ...
-    async def release_removed_unit_memory_support(
-        self,
-        *,
-        source_id: str,
-        source_unit_id: str,
-        doc_id: str,
-        source_activity: SourceActivityLease | None = None,
-    ) -> tuple[str, ...]:
-        """Release the Memory support of a removed Source Unit when no Memory module derives.
 
-        The Unit's active Support assertions end, the Source's provenance rows
-        naming ``doc_id`` go, and each Memory left without active Support is
-        retired as ``source_deleted``, as Source removal does for a whole
-        Source. Returns the retired Memory ids.
-        """
-        ...
     async def record_source_projection(
         self,
         projection: SourceProjection,
@@ -449,12 +134,6 @@ class RelationalStore(Protocol):
         self,
         observation_revision_id: str,
     ) -> SourceArtifactRevision | None: ...
-    async def get_memory_evidence_units(
-        self,
-        memory_id: str,
-        *, include_historical: bool = False,
-        context_reference_id: str | None = None,
-    ) -> tuple[MemoryEvidenceUnitProjection, ...]: ...
     async def find_source_unit_by_document_id(
         self,
         source_id: str,
@@ -574,46 +253,6 @@ class RelationalStore(Protocol):
         capability: str | None = None,
         lease_seconds: int = 900,
     ) -> SourceActivityLease: ...
-    async def record_evidence_references(
-        self,
-        evidence_unit_id: str,
-        references: Sequence[EvidenceReference],
-        *,
-        source_activity: SourceActivityLease | None = None,
-    ) -> tuple[EvidenceReference, ...]: ...
-    async def get_evidence_unit(self, evidence_unit_id: str) -> EvidenceUnit | None: ...
-    async def upsert_memory_unit_support_assertion(
-        self,
-        assertion: MemoryUnitSupportAssertion,
-        *,
-        source_activity: SourceActivityLease | None = None,
-    ) -> None: ...
-    async def get_memory_support_set_hash(self, memory_id: str) -> str: ...
-    async def get_active_memory_support_unit_ids(self, memory_id: str) -> tuple[str, ...]: ...
-    async def get_active_memory_support_states(
-        self,
-        memory_ids: Sequence[str],
-    ) -> Mapping[str, ActiveMemorySupportState]: ...
-    async def get_active_memory_support_evidence_many(
-        self,
-        memory_ids: Sequence[str],
-        *,
-        source_id: str | None = None,
-    ) -> Mapping[str, tuple[ActiveSupportEvidence, ...]]:
-        """Map every requested id to active Evidence using adapter-bounded chunks."""
-        ...
-
-    async def get_active_memory_support_observation_ids_many(
-        self,
-        memory_ids: Sequence[str],
-        *,
-        source_id: str,
-    ) -> Mapping[str, tuple[str, ...]]: ...
-    async def get_source_unit_support_unit_ids(
-        self,
-        source_unit_id: str,
-    ) -> Mapping[str, tuple[str, ...]]: ...
-
     def is_transient_error(self, error: BaseException) -> bool:
         """Whether one of this adapter's own driver errors may succeed when the work runs again.
 
@@ -623,10 +262,6 @@ class RelationalStore(Protocol):
         statement, is not.
         """
         ...
-
-    async def stage_derivation_work(self, *, derivation_id: str, work: DerivationWork) -> DerivationWork: ...
-
-    async def record_derivation_work(self, *, derivation_id: str, work: DerivationWork) -> DerivationWork: ...
 
     async def upsert_source_item_failure(
         self,
@@ -662,222 +297,6 @@ class RelationalStore(Protocol):
         ``source_activity`` fences the delete as it fences an upsert.
         """
         ...
-
-    async def apply_source_projection_lifecycle(
-        self,
-        projection: SourceProjection,
-        plan: LifecyclePlan,
-        *,
-        document: DocumentRecord | None = None,
-        unit_input: SourceUnitInput | None = None,
-        derivation_id: str | None = None,
-        derivation_context_identity_hash: str | None = None,
-        required_derivation_work_ids: tuple[str, ...] = (),
-        source_activity: SourceActivityLease | None = None,
-        runtime_bundle: AgentRuntimeBundle | None = None,
-        scope_transition_id: str | None = None,
-    ) -> None:
-        """Commit a projection and its Lifecycle Plan in one transaction.
-
-        ``scope_transition_id`` records the committed Document as a member of
-        that open transition, as ``record_source_projection`` does.
-        """
-        ...
-    async def apply_lifecycle_plan(self, plan: LifecyclePlan) -> None: ...
-    async def get_lifecycle_plan_payload(
-        self,
-        lifecycle_plan_id: str,
-    ) -> Mapping[str, object] | None: ...
-    async def get_lifecycle_review(self, review_id: str) -> LifecycleReview | None: ...
-    async def list_lifecycle_reviews(
-        self,
-        source_id: str | None = None,
-        *,
-        status: LifecycleReviewStatus | None = None,
-        limit: int | None = None,
-        offset: int = 0,
-        newest_first: bool = False,
-    ) -> list[LifecycleReview]: ...
-    async def count_lifecycle_reviews(
-        self,
-        source_id: str | None = None,
-        *,
-        status: LifecycleReviewStatus | None = None,
-    ) -> int: ...
-    async def resolve_lifecycle_review(
-        self,
-        review_id: str,
-        status: LifecycleReviewStatus,
-        *,
-        reviewer: str | None = None,
-        review_note: str | None = None,
-    ) -> LifecycleReview: ...
-    async def list_lifecycle_vector_tasks(
-        self,
-        *,
-        source_id: str | None = None,
-        lifecycle_plan_id: str | None = None,
-        limit: int = 100,
-    ) -> list[LifecycleVectorTask]: ...
-    async def list_ready_lifecycle_vector_tasks(
-        self,
-        *,
-        source_id: str | None = None,
-        lifecycle_plan_id: str | None = None,
-        limit: int = 100,
-        max_attempts: int,
-        now: str | None = None,
-    ) -> list[LifecycleVectorTask]: ...
-    async def complete_lifecycle_vector_task(self, task_id: str) -> None: ...
-    async def fail_lifecycle_vector_task(
-        self,
-        task_id: str,
-        error: str,
-        *,
-        next_attempt_at: str | None = None,
-    ) -> None: ...
-    async def list_review_vector_tasks(
-        self,
-        *,
-        review_id: str | None = None,
-        limit: int = 100,
-    ) -> list[ReviewVectorTask]: ...
-    async def list_ready_review_vector_tasks(
-        self,
-        *,
-        review_id: str | None = None,
-        limit: int = 100,
-        max_attempts: int,
-        now: str | None = None,
-    ) -> list[ReviewVectorTask]: ...
-    async def complete_review_vector_task(self, task_id: str) -> None: ...
-    async def fail_review_vector_task(
-        self,
-        task_id: str,
-        error: str,
-        *,
-        next_attempt_at: str | None = None,
-    ) -> None: ...
-    async def has_ready_relation_discovery_work(self, *, max_attempts: int) -> bool: ...
-    async def exhaust_expired_relation_discovery_work(self, *, max_attempts: int, release: str) -> int:
-        """Record work whose lease expired on its last attempt as exhausted by ``release``; returns how many."""
-        ...
-    async def lease_relation_discovery_work(
-        self,
-        *,
-        worker_id: str,
-        limit: int,
-        lease_seconds: int,
-        max_attempts: int,
-        source_id: str | None = None,
-    ) -> list[RelationDiscoveryWork]: ...
-    async def complete_relation_discovery_work(
-        self,
-        work_id: str,
-        *,
-        worker_id: str,
-        lease_token: str,
-        relation_run: RelationOutcomeBundle,
-        memory_relations: MemoryRelationOutcome,
-    ) -> None: ...
-    async def fail_relation_discovery_work(
-        self,
-        work_id: str,
-        *,
-        worker_id: str,
-        lease_token: str,
-        error: str,
-        error_code: str,
-        next_attempt_at: str | None,
-        exhausted: bool,
-        release: str,
-    ) -> None:
-        """Record a failure of ``release``; exhausted work is not retried, other work is retried at ``next_attempt_at``."""
-        ...
-    async def count_relation_discovery_work(
-        self,
-        selection: RelationDiscoveryWorkSelection,
-    ) -> int: ...
-    async def rerun_relation_discovery_work(
-        self,
-        selection: RelationDiscoveryWorkSelection,
-        *,
-        actor: str,
-        reason: str | None = None,
-    ) -> int:
-        """Queue the selected completed or exhausted work again, auditing each item's last state; returns how many."""
-        ...
-    async def obsolete_relation_discovery_work(
-        self,
-        work_id: str,
-        *,
-        worker_id: str,
-        lease_token: str,
-        reason: str,
-    ) -> None: ...
-    async def get_aliases_for_entity(self, entity_id: int) -> list[EntityAlias]: ...
-    async def get_all_entities(self) -> list[Entity]: ...
-    async def get_all_aliases(self) -> list[tuple[str, int]]: ...
-    async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]: ...
-    async def filter_ids_by_source_and_time(
-        self,
-        ids: Sequence[str],
-        source_filter: SourceFilter | None = None,
-        time_range: SearchTimeRange | None = None,
-    ) -> set[str]: ...
-    async def list_ids_by_source_and_time(
-        self,
-        source_filter: SourceFilter | None,
-        time_range: SearchTimeRange | None,
-        scope: MemoryScope,
-        *,
-        limit: int,
-        offset: int,
-        memory_types: Sequence[str] = (),
-    ) -> tuple[list[str], int]: ...
-    async def list_recent_memory_ids(
-        self,
-        source_filter: SourceFilter,
-        time_range: SearchTimeRange,
-        scope: MemoryScope,
-        *,
-        memory_types: Sequence[str],
-        listing_watermark: datetime,
-        after: RecentMemoryItem | None,
-        limit: int,
-    ) -> RecentMemoryPage: ...
-    async def fetch_ranking_metadata(self, ids: Sequence[str]) -> Mapping[str, RankingMetadata]: ...
-    async def graph_search(
-        self,
-        entity_ids: Sequence[int],
-        scope: MemoryScope,
-        memory_types: list[str] | None,
-        limit: int,
-        *,
-        source_filter: SourceFilter | None = None,
-        time_range: SearchTimeRange | None = None,
-    ) -> list[tuple[str, float]]: ...
-    async def link_query_entities(
-        self,
-        query: str,
-        *,
-        scope: MemoryScope,
-        explicit_entities: Sequence[str] = (),
-        source_filter: SourceFilter | None = None,
-        time_range: SearchTimeRange | None = None,
-        memory_types: Sequence[str] | None = None,
-        limit: int = DEFAULT_ENTITY_LINK_LIMIT,
-    ) -> EntityLinkResult: ...
-    async def add_memory_source(
-        self,
-        memory_id: str,
-        doc_id: str,
-        source_type: str,
-        excerpt: str | None,
-        *,
-        support_kind: str = "extracted",
-        source_updated_at: datetime | None,
-    ) -> None: ...
 
     async def create_project(self, *, key: str, name: str) -> Project: ...
     async def get_project(self, project_id: str) -> Project | None: ...
@@ -1097,38 +516,6 @@ class PassageVectorStore(Protocol):
 
 
 @runtime_checkable
-class KeywordSearch(Protocol):
-    """BM25/FTS5 channel.
-
-    The SQLite implementation is a thin facade: memory-row writes and their
-    FTS writes stay inside the existing co-transactional Database methods, so
-    this protocol owns only the read-path FTS query and the one standalone
-    FTS delete.
-    """
-
-    async def remove(self, memory_id: str) -> None: ...
-    async def search(
-        self,
-        fts_query: str,
-        scope: MemoryScope,
-        memory_types: list[str] | None,
-        limit: int,
-    ) -> list[tuple[str, float]]: ...
-
-    async def search_metadata(
-        self,
-        query_plan: MetadataLexicalQueryPlan,
-        scope: MemoryScope,
-        memory_types: list[str] | None,
-        limit: int,
-        *,
-        source_filter: SourceFilter | None = None,
-        time_range: SearchTimeRange | None = None,
-        include_subchannel_hits: bool = False,
-    ) -> list[KeywordCandidate]: ...
-
-
-@runtime_checkable
 class VectorStore(Protocol):
     """Embedding channel. It owns every distance/score conversion so no
     caller ever assumes cosine: similarity() maps native distance to [0, 1],
@@ -1163,18 +550,4 @@ class VectorStore(Protocol):
         metadatas: Sequence[dict[str, Any]],
     ) -> None: ...
     async def delete(self, ids: Sequence[str]) -> None: ...
-    async def query(
-        self,
-        embedding: Sequence[float],
-        scope: MemoryScope,
-        memory_types: list[str] | None,
-        limit: int,
-    ) -> list[tuple[str, float]]: ...
-    async def query_many(
-        self,
-        embeddings: Sequence[Sequence[float]],
-        scopes: Sequence[MemoryScope],
-        memory_types: Sequence[list[str] | None],
-        limit: int,
-    ) -> list[list[tuple[str, float]]]: ...
-    async def get_record(self, memory_id: str) -> dict[str, Any] | None: ...
+    async def get_record(self, item_id: str) -> dict[str, Any] | None: ...

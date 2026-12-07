@@ -5,21 +5,16 @@ no Evidence and no part of a Unit revision, so revisions are compared in the
 current representation only.
 """
 import json
-from hashlib import sha256
 from html import escape
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 import pytest
-from apive.source_structure.evidence_role import EvidenceRole
-from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.sources.projection import render_unit_title
 from apive.sources.projection import (
-    AnchorKind,
     ProjectionCoverage,
-    SourceAnchor,
     SourceObservation,
     SourceObservationRevision,
     source_projection_from_payload,
@@ -130,19 +125,6 @@ def with_stored_title(projection):
     )
 
 
-def title_part(stored):
-    """Required Evidence a Support selected on the stored Unit Title."""
-    revision = next(item for item in stored.observation_revisions if not in_current_representation(item))
-    return ActiveSupportEvidence(
-        memory_id="memory", source_id=stored.source_id, reference_id="e-title", evidence_unit_id="eu1",
-        role=EvidenceRole.REQUIRED,
-        anchor=SourceAnchor(
-            kind=AnchorKind.REVISION_RANGE, observation_id=revision.observation_id,
-            observation_revision_id=revision.id, range_start=0, range_end=len(revision.content),
-        ),
-        excerpt=revision.content, raw_content_sha256=sha256(revision.content.encode()).hexdigest(),
-        presentation_sha256=sha256(revision.content.encode()).hexdigest(),
-    )
 
 
 async def database_with_stored_title(tmp_path, monkeypatch, stored) -> Database:

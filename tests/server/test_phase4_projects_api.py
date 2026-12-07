@@ -15,11 +15,8 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from apive.config import AppConfig
 from apive.models import (
-    Memory,
     SHARED_PROJECT_KEY,
     UNSORTED_PROJECT_KEY,
-    Visibility,
-    content_hash,
 )
 from apive.storage.database import Database
 def _config(tmp_path: Path) -> AppConfig:
@@ -95,47 +92,6 @@ def test_create_list_update_round_trip(tmp_path):
         asyncio.run(database.close())
 
 
-def test_list_reports_the_memories_each_project_shows_the_caller(tmp_path):
-    app, database = _make_role_app(tmp_path)
-
-    def _memory(memory_id: str, project_key: str, **fields) -> Memory:
-        return Memory(
-            id=memory_id,
-            memory_type="fact",
-            content=memory_id,
-            content_hash=content_hash(memory_id),
-            project_key=project_key,
-            **fields,
-        )
-
-    async def _seed():
-        for memory in (
-            _memory("m-pay-1", "PAY"),
-            _memory("m-pay-2", "PAY"),
-            _memory("m-pay-mine", "PAY", visibility=Visibility.PRIVATE.value, owner_user_id="workspace-user"),
-            _memory("m-pay-theirs", "PAY", visibility=Visibility.PRIVATE.value, owner_user_id="someone-else"),
-            _memory("m-pay-retired", "PAY", status="retired"),
-            _memory("m-shared", SHARED_PROJECT_KEY),
-        ):
-            await database.insert_memory(memory)
-
-    asyncio.run(_seed())
-
-    try:
-        with TestClient(app) as client:
-            create = client.post(
-                "/api/v1/projects", json={"name": "Pay", "key": "PAY"}, headers=_as_role("workspace_admin")
-            )
-            assert create.status_code == 201, create.text
-            create = client.post(
-                "/api/v1/projects", json={"name": "Risk", "key": "RISK"}, headers=_as_role("workspace_admin")
-            )
-            assert create.status_code == 201, create.text
-
-            counts = {key: project["memory_count"] for key, project in _projects_by_key(client).items()}
-            assert counts == {"PAY": 3, "RISK": 0, SHARED_PROJECT_KEY: 1, UNSORTED_PROJECT_KEY: 0}
-    finally:
-        asyncio.run(database.close())
 
 
 def test_create_with_explicit_key(tmp_path):
@@ -324,67 +280,6 @@ async def _seed_bound_sources(database: Database) -> None:
         )
 
 
-def test_delete_releases_every_source_binding_that_names_the_project(tmp_path):
-    app, database = _make_role_app(tmp_path)
-    admin = _as_role("workspace_admin")
-
-    async def _seed():
-        await _seed_bound_sources(database)
-        await database.insert_memory(
-            Memory(
-                id="m-pay-retired",
-                memory_type="fact",
-                content="retired payroll fact",
-                content_hash=content_hash("retired payroll fact"),
-                project_key="PAY",
-                status="retired",
-            )
-        )
-
-    asyncio.run(_seed())
-
-    try:
-        with TestClient(app) as client:
-            project_id = client.post("/api/v1/projects", json={"name": "Pay", "key": "PAY"}, headers=admin).json()["id"]
-
-            impact = client.get(f"/api/v1/projects/{project_id}/deletion-impact", headers=admin)
-            assert impact.status_code == 200, impact.text
-            assert impact.json() == {"memory_count": 1, "source_count": 2}
-
-            deleted = client.delete(f"/api/v1/projects/{project_id}", headers=admin)
-            assert deleted.status_code == 200, deleted.text
-            assert deleted.json()["released_source_count"] == 2
-            assert deleted.json()["rebucketed_memory_ids"] == ["m-pay-retired"]
-
-        async def _bindings():
-            return {source["id"]: source["project_binding"] for source in await database.list_sources()}
-
-        assert asyncio.run(_bindings()) == {
-            "src-fixed-pay": None,
-            "src-fixed-risk": {"mode": "fixed", "project_key": "RISK"},
-            "src-field-pay": {
-                "mode": "by_field",
-                "field": "repo",
-                "map": {"risk-engine": "RISK"},
-                "default": UNSORTED_PROJECT_KEY,
-            },
-            "src-field-risk": {
-                "mode": "by_field",
-                "field": "repo",
-                "map": {"risk-engine": "RISK"},
-                "default": "UNSORTED",
-            },
-            "src-unbound": None,
-        }
-        retired_source = asyncio.run(database.get_source("src-retired-pay"))
-        assert retired_source is not None
-        assert retired_source["project_binding"] == {"mode": "fixed", "project_key": "PAY"}
-        stored = asyncio.run(database.get_memory("m-pay-retired"))
-        assert stored is not None
-        assert stored.project_key == UNSORTED_PROJECT_KEY
-        assert stored.status == "retired"
-    finally:
-        asyncio.run(database.close())
 
 
 def test_a_failed_relational_commit_keeps_the_sources_bound(tmp_path):
@@ -489,62 +384,8 @@ def test_deletion_impact_refuses_built_in_projects(tmp_path):
         asyncio.run(database.close())
 
 
-def test_delete_real_project_rebuckets_to_unsorted(tmp_path):
-    app, database = _make_app(tmp_path)
-    try:
-        # Seed a memory under PAY so the delete has something to rebucket.
-        async def _seed():
-            await database.insert_memory(
-                Memory(
-                    id="m-pay",
-                    memory_type="fact",
-                    content="payroll fact",
-                    content_hash=content_hash("payroll fact"),
-                    visibility=Visibility.WORKSPACE.value,
-                    owner_user_id=None,
-                    project_key="PAY",
-                )
-            )
-
-        asyncio.run(_seed())
-
-        with TestClient(app) as client:
-            create = client.post(
-                "/api/v1/projects",
-                json={"name": "Pay", "key": "PAY"},
-            )
-            assert create.status_code == 201, create.text
-            project_id = create.json()["id"]
-
-            delete = client.delete(f"/api/v1/projects/{project_id}")
-            assert delete.status_code == 200, delete.text
-            body = delete.json()
-            assert body["id"] == project_id
-            assert body["rebucketed_count"] == 1
-            assert body["rebucketed_memory_ids"] == ["m-pay"]
-
-            # The project row is gone.
-            assert client.get("/api/v1/projects").status_code == 200
-            keys = set(_projects_by_key(client))
-            assert "PAY" not in keys
-
-        async def _verify_rebucket():
-            stored = await database.get_memory("m-pay")
-            assert stored is not None
-            assert stored.project_key == UNSORTED_PROJECT_KEY
-
-        asyncio.run(_verify_rebucket())
-    finally:
-        asyncio.run(database.close())
 
 
-class _EmptyCollection:
-    def __init__(self) -> None:
-        self.requested_ids: list[str] = []
-
-    def get(self, *, ids, include):
-        self.requested_ids.extend(ids)
-        return {"ids": [], "embeddings": [], "metadatas": []}
 
 
 def test_delete_unknown_project_returns_404(tmp_path):
@@ -695,77 +536,5 @@ def test_update_source_can_clear_project_binding_to_unmapped(tmp_path):
         asyncio.run(database.close())
 
 
-def test_resolved_projects_endpoint_groups_memories_by_resolved_key(tmp_path):
-    """GET /api/sources/{id}/projects/resolved reports the resolver's
-    verdict on memories from this source, distinct from the raw
-    `documents.space_or_project` view served by /projects."""
-    from datetime import datetime, timezone
-
-    from apive.models import DocumentRecord
-
-    app, database = _make_app(tmp_path)
-
-    async def _seed():
-        await database.upsert_source(
-            id="src-doc",
-            type="local_markdown",
-            name="private notes",
-            config_json="{}",
-            access_policy="private",
-            owner_user_id="dev",
-        )
-        ts = datetime.now(tz=timezone.utc)
-        for doc_id in ("doc-1", "doc-2"):
-            await database.upsert_document(
-                DocumentRecord(
-                    doc_id=doc_id,
-                    source="src-doc",
-                    source_url="",
-                    title=doc_id,
-                    space_or_project="ignored-raw-value",
-                    author=None,
-                    last_modified=ts,
-                    labels=[],
-                    version="1",
-                    content_hash=f"h-{doc_id}",
-                    token_count=None,
-                    last_synced=ts,
-                )
-            )
-        for mid, doc, key in (
-            ("m-pay", "doc-1", "PAY"),
-            ("m-other", "doc-2", "RISK"),
-        ):
-            await database.insert_memory(
-                Memory(
-                    id=mid,
-                    memory_type="fact",
-                    content=mid,
-                    content_hash=content_hash(mid),
-                    visibility=Visibility.WORKSPACE.value,
-                    owner_user_id=None,
-                    project_key=key,
-                )
-            )
-            await database.add_memory_source(
-                memory_id=mid,
-                doc_id=doc,
-                source_type="local_markdown",
-                excerpt=None,
-                source_updated_at=None,
-            )
-
-    asyncio.run(_seed())
-
-    try:
-        with TestClient(app) as client:
-            resp = client.get("/api/v1/sources/src-doc/projects/resolved")
-            assert resp.status_code == 200, resp.text
-            body = resp.json()
-            assert body["source_id"] == "src-doc"
-            by_key = {p["project_key"]: p["memory_count"] for p in body["projects"]}
-            assert by_key == {"PAY": 1, "RISK": 1}
-    finally:
-        asyncio.run(database.close())
 
 

@@ -1,8 +1,9 @@
-"""Export the Memories an installation holds since Memory left the open-source edition.
+"""Export the Memories an earlier release kept, before the upgrade removes their tables.
 
 The open-source edition no longer derives, searches or serves Memories (OSS
-ADR 0062), and the upgrade leaves their rows on disk untouched. This module
-reads them back out, read-only:
+ADR 0062). When the core first opens a database that still holds the Memory
+tables of the cut, it writes them out here, read-only, and then drops the
+tables (``apive.storage.dormant_memory``):
 
 - ``memories.jsonl``: one JSON object per Memory, oldest first, with its
   type, content, status, visibility, owner, project, origin and clients,
@@ -17,10 +18,11 @@ reads them back out, read-only:
   the folder as a Local Repository Source makes those notes searchable as
   passages.
 
-The database is opened read-only and never migrated, so the export refuses a
-database at any other schema version than this release's. Opening a closed
-database in WAL mode leaves its empty ``-wal`` and ``-shm`` files beside it;
-the database itself does not change. Running it again writes the same files.
+The database is opened read-only. The Memory tables have the schema of the
+cut (core schema ``CUT_SCHEMA_VERSION``), which no later core migration
+changes, so the export reads any database from the cut up to this release's
+schema, and refuses one whose Memory tables a Memory module has since
+migrated. Running it again writes the same files.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from apive.storage.database import latest_schema_version
+from apive.storage.database import CUT_SCHEMA_VERSION, latest_schema_version
 from apive.storage.recovery_points import core_schema_version
 
 __all__ = [
@@ -41,7 +43,6 @@ __all__ = [
     "MEMORIES_FILE",
     "MemoryExportError",
     "MemoryExportResult",
-    "count_dormant_memories",
     "export_memories",
 ]
 
@@ -50,7 +51,6 @@ MEMORIES_FILE = "memories.jsonl"
 HAND_MADE_DIR = "hand-made"
 # The source types a Memory a person or an agent wrote is filed under, and its origin in the export.
 WRITTEN_ORIGINS = {"user_memory": "hand_made", "user_correction": "correction"}
-EXPORT_COMMAND = "apive memory export --out DIR"
 
 
 class MemoryExportError(RuntimeError):
@@ -77,10 +77,15 @@ def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportRes
                 raise MemoryExportError(f"{path} is not an Apive database.")
             version = core_schema_version(connection)
             readable = latest_schema_version()
-            if version is None or version < readable:
+            if version is None or version < CUT_SCHEMA_VERSION:
                 raise MemoryExportError(
-                    f"The database is at schema version {version} and this release reads version {readable}. "
-                    "Start Apive once so that it upgrades the database, then export."
+                    f"The database is at schema version {version}; this release reads the Memory tables as "
+                    f"schema version {CUT_SCHEMA_VERSION} left them. Open it once with an Apive 0.4 release "
+                    f"that brings it to schema {CUT_SCHEMA_VERSION}, then export."
+                )
+            if _module_ledger(connection, "memory"):
+                raise MemoryExportError(
+                    f"The Memory module has migrated the Memory tables of {path}; export with that module."
                 )
             if version > readable:
                 raise MemoryExportError(
@@ -100,22 +105,6 @@ def export_memories(db_path: str | Path, out_dir: str | Path) -> MemoryExportRes
     return MemoryExportResult(memories=len(records), hand_made=len(hand_made), out_dir=out)
 
 
-async def count_dormant_memories(database: Any) -> int:
-    """How many Memories an open ``Database`` holds; none when it has no Memory table.
-
-    The core keeps no Memory schema, so this reads the table of the version
-    the Memory tables were last migrated by with plain SQL, as the export does.
-    """
-
-    connection = database.db
-    async with connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memories'") as cursor:
-        if await cursor.fetchone() is None:
-            return 0
-    async with connection.execute("SELECT COUNT(*) FROM memories") as cursor:
-        row = await cursor.fetchone()
-    return int(row[0]) if row else 0
-
-
 class _read_only:
     """A read-only connection to the SQLite file: the export never writes the database."""
 
@@ -129,6 +118,15 @@ class _read_only:
 
     def __exit__(self, *exc: object) -> None:
         self.connection.close()
+
+
+def _module_ledger(connection: sqlite3.Connection, module: str) -> bool:
+    """Whether ``module`` records migrations of its own in the ledger."""
+    columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(schema_migrations)")}
+    if "module" not in columns:
+        return False
+    row = connection.execute("SELECT 1 FROM schema_migrations WHERE module = ? LIMIT 1", (module,)).fetchone()
+    return row is not None
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:

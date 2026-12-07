@@ -15,16 +15,12 @@ from apive.sources.activity import (
 from apive.storage import passages as passage_rows
 
 
-from apive.storage.database.migrations import (
-    _SOURCE_PASSAGES_MIGRATION,
-)
 from apive.storage.database.rows import (
     _now_iso,
     _parse_dt,
 )
 
 logger = logging.getLogger(__name__)
-
 
 
 class SourceRemovalMixin:
@@ -36,7 +32,7 @@ class SourceRemovalMixin:
         *,
         source_activity: SourceActivityLease | None = None,
     ) -> SourceDeletionResult:
-        """Retire a Source and return Memories retired by last-support loss.
+        """Retire a Source and return the items its storage participants retired with it.
 
         The Source row, its Source Units with their stored input, its Evidence
         Units and their lineage stay as immutable history; its active Support
@@ -66,8 +62,8 @@ class SourceRemovalMixin:
         takes the write lock nor commits. Each storage participant releases
         what it derived from the Source in the same transaction, after the
         Documents the Source wrote last are handed to a surviving Source; the
-        Memory participant retires the Memories left without Support. A missing or already retired
-        Source retires nothing. A Source with open work (a sync run pending or
+        Memory module's participant retires the Memories left without Support.
+        A missing or already retired Source retires nothing. A Source with open work (a sync run pending or
         running, a local agent job queued or leased, or an access transition
         queued, running or failed) is refused with a ``ValueError`` naming that
         work, before anything changes.
@@ -151,8 +147,7 @@ class SourceRemovalMixin:
                 WHERE id = ?""",
             (source_id,),
         )
-        if _SOURCE_PASSAGES_MIGRATION in await self._applied_migration_versions_unlocked():
-            await passage_rows.delete_source_passages(self.db, source_id, now)
+        await passage_rows.delete_source_passages(self.db, source_id, now)
         await self.db.execute(
             "DELETE FROM sync_state WHERE source = ?",
             (source_id,),

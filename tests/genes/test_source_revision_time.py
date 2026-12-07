@@ -285,48 +285,6 @@ async def test_storage_writes_a_missing_source_time_once(db: Database) -> None:
     assert (await _stored_times(db, unit_id))[body_id] == SOURCE_TIME_UTC
 
 
-@pytest.mark.asyncio
-async def test_migration_gives_current_confluence_bodies_their_page_version_time(tmp_path) -> None:
-    path = tmp_path / "confluence-time.db"
-    legacy = Database(str(path))
-    await legacy.connect()
-    await legacy.upsert_source(
-        id="src-1",
-        type="confluence",
-        name="Engineering",
-        config_json="{}",
-        access_policy="workspace",
-        owner_user_id="owner-1",
-    )
-    page = _project("confluence", _item("confluence-123", page_id="123", space_key="ENG"), b"# Body", {})
-    await legacy.record_source_projection(page)
-    now = SYNC_TIME.isoformat()
-    await legacy.db.execute(
-        """INSERT INTO documents (
-               doc_id, source, source_url, title, space_or_project, last_modified,
-               version, content_hash, last_synced, created_at, updated_at
-           ) VALUES ('confluence-123', 'src-1', 'https://example.test', 'Title', 'ENG', ?, '7', 'h', ?, ?, ?)""",
-        ("2026-02-11T10:00:00+00:00", now, now, now),
-    )
-    await legacy.db.execute("DELETE FROM schema_migrations WHERE version = 101")
-    await legacy.db.commit()
-    await legacy.close()
-
-    migrated = Database(str(path))
-    await migrated.connect()
-    try:
-        times = {
-            revision.observation_id: revision.observed_at
-            for revision in (
-                await migrated.get_current_source_observation_revisions(page.source_units[0].id)
-            ).values()
-        }
-        types = {observation.id: observation.observation_type for observation in page.observations}
-        assert {types[observation_id]: time for observation_id, time in times.items()} == {
-            "page_body": "2026-02-11T10:00:00+00:00",
-        }
-    finally:
-        await migrated.close()
 
 
 def _git(root: Path, *args: str, date: str | None = None) -> None:
@@ -548,20 +506,5 @@ def test_a_rename_counts_both_its_paths_as_uncommitted(tmp_path) -> None:
     assert _uncommitted_paths(root / "docs") == frozenset({"new.md", "old.md"})
 
 
-class _GitHubSubjectStore:
-    """Relation subject reads: Evidence from the fixture, Observation Revisions from the database."""
-
-    def __init__(self, db: Database, units) -> None:
-        self._db = db
-        self._units = units
-
-    async def get_memory_evidence_units(self, memory_id):
-        return self._units.get(memory_id, ())
-
-    async def get_document(self, doc_id):
-        return None
-
-    async def get_current_source_observation_revisions(self, source_unit_id):
-        return await self._db.get_current_source_observation_revisions(source_unit_id)
 
 

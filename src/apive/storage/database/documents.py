@@ -368,12 +368,12 @@ class DocumentsMixin:
     ) -> None:
         """Remove one Source's copy of a Document that it no longer holds.
 
-        This method never changes a module's rows, such as Memories, and never
-        deletes Source Projection lineage. It requires that no storage
-        participant still names the Document as this Source's, which this
-        transaction checks; a module releases its rows first, as the Memory
-        module does by applying the Lifecycle Plan that removes their
-        document Support.
+        This method changes a module's rows, such as Memories, only through
+        that module's storage participant, and never deletes Source
+        Projection lineage. It requires that no participant still names the
+        Document as this Source's, which this transaction checks; a module
+        releases its rows first, as the Memory module does by applying the
+        Lifecycle Plan that removes their document Support.
 
         The stored input of this Source's Units that no longer hold the
         Document is removed and its objects are queued for cleanup; objects

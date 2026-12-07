@@ -1972,40 +1972,8 @@ def get_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, works
 
 @cli.group("memory")
 def memory():
-    """Export Memories, search, and fetch source artifacts; Memory reads need Apive Cloud."""
+    """Search and fetch source artifacts; Memory reads need Apive Cloud."""
     pass
-
-
-@memory.command("export")
-@click.option(
-    "--out",
-    "out_dir",
-    required=True,
-    type=click.Path(file_okay=False, path_type=Path),
-    help="Folder to write memories.jsonl and hand-made/ into.",
-)
-@click.pass_context
-def memory_export(ctx, out_dir: Path):
-    """Export the Memories this installation holds, read-only.
-
-    Apive no longer derives or searches Memories, and the upgrade left them
-    on disk. This writes every Memory to memories.jsonl, and each one a
-    person or an agent wrote also to hand-made/<id>.md, which a Local
-    Markdown Source can index. It never changes the database; running it
-    again writes the same files.
-    """
-    from apive.storage.memory_export import HAND_MADE_DIR, MEMORIES_FILE, MemoryExportError, export_memories
-
-    try:
-        result = export_memories(ctx.obj["config"].storage.db_path, out_dir)
-    except MemoryExportError as exc:
-        raise click.ClickException(str(exc)) from exc
-    console.print(f"Exported {result.memories} Memories to {result.out_dir / MEMORIES_FILE}.")
-    if result.hand_made:
-        console.print(
-            f"{result.hand_made} hand-made Memories are also in {result.out_dir / HAND_MADE_DIR}; "
-            "add that folder as a Local Repository Source to search them as passages."
-        )
 
 
 @memory.command("search")

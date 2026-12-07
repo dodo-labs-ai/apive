@@ -130,9 +130,7 @@ class AgentEvaluationContentPolicy:
                 or self.recipient_queue_id is None
                 or not self.recipient_queue_id.strip()
             ):
-                raise ValueError(
-                    "Langfuse calibration policy requires its provider and queue recipient"
-                )
+                raise ValueError("Langfuse calibration policy requires its provider and queue recipient")
         elif any(value is not None for value in recipients):
             raise ValueError("human calibration policy cannot name a model recipient")
 
@@ -201,18 +199,14 @@ class ExternalAnnotationTask:
         ):
             _required(name, str(getattr(self, name)))
         if (self.result_id is None) == (self.candidate_id is None):
-            raise ValueError(
-                "external annotation task requires exactly one result or candidate target"
-            )
+            raise ValueError("external annotation task requires exactly one result or candidate target")
         if self.result_id is not None:
             _required("result_id", self.result_id)
         if self.candidate_id is not None:
             _required("candidate_id", self.candidate_id)
         _require_hex_digest("score_config_fingerprint", self.score_config_fingerprint)
         _require_hex_digest("protected_payload_hash", self.protected_payload_hash)
-        if len(self.trace_id) != 32 or any(
-            char not in "0123456789abcdef" for char in self.trace_id
-        ):
+        if len(self.trace_id) != 32 or any(char not in "0123456789abcdef" for char in self.trace_id):
             raise ValueError("trace_id must be 32 lowercase hexadecimal characters")
         lease = (self.lease_owner, self.lease_token, self.lease_expires_at)
         if any(value is None for value in lease) and any(value is not None for value in lease):
@@ -222,10 +216,14 @@ class ExternalAnnotationTask:
                 raise ValueError("prepared annotation task cannot have provider objects")
         elif self.observation_id is None:
             raise ValueError("delivered annotation task requires an observation")
-        if self.state in {
-            ExternalAnnotationTaskState.QUEUED,
-            ExternalAnnotationTaskState.IMPORTED,
-        } and self.queue_item_id is None:
+        if (
+            self.state
+            in {
+                ExternalAnnotationTaskState.QUEUED,
+                ExternalAnnotationTaskState.IMPORTED,
+            }
+            and self.queue_item_id is None
+        ):
             raise ValueError("queued annotation task requires a queue item")
         if self.state is ExternalAnnotationTaskState.IMPORTED:
             if any(
@@ -297,9 +295,7 @@ def validate_external_annotation_task_transition(
         ExternalAnnotationTaskState.CONFLICT: set(),
     }
     if target is not current and target not in allowed[current]:
-        raise ValueError(
-            f"invalid external annotation transition: {current.value} -> {target.value}"
-        )
+        raise ValueError(f"invalid external annotation transition: {current.value} -> {target.value}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,9 +468,7 @@ def agent_evaluation_content_policy_from_payload(
         recipient_provider=_optional_str(payload.get("recipient_provider")),
         recipient_model=_optional_str(payload.get("recipient_model")),
         recipient_queue_id=_optional_str(payload.get("recipient_queue_id")),
-        schema_version=str(
-            payload.get("schema_version") or OFFLINE_CONTENT_POLICY_SCHEMA_VERSION
-        ),
+        schema_version=str(payload.get("schema_version") or OFFLINE_CONTENT_POLICY_SCHEMA_VERSION),
     )
 
 
@@ -496,9 +490,7 @@ def agent_evaluation_candidate_from_payload(
         provenance_hash=str(payload["provenance_hash"]),
         created_by=str(payload["created_by"]),
         created_at=str(payload["created_at"]),
-        schema_version=str(
-            payload.get("schema_version") or OFFLINE_EVALUATION_SCHEMA_VERSION
-        ),
+        schema_version=str(payload.get("schema_version") or OFFLINE_EVALUATION_SCHEMA_VERSION),
     )
 
 
@@ -538,12 +530,8 @@ def external_annotation_task_from_payload(
         lease_expires_at=_optional_str(payload.get("lease_expires_at")),
         error_code=_optional_str(payload.get("error_code")),
         provider_score_id=_optional_str(payload.get("provider_score_id")),
-        provider_score_updated_at=_optional_str(
-            payload.get("provider_score_updated_at")
-        ),
-        provider_score_fingerprint=_optional_str(
-            payload.get("provider_score_fingerprint")
-        ),
+        provider_score_updated_at=_optional_str(payload.get("provider_score_updated_at")),
+        provider_score_fingerprint=_optional_str(payload.get("provider_score_fingerprint")),
         assessment_id=_optional_str(payload.get("assessment_id")),
         candidate_id=_optional_str(payload.get("candidate_id")),
         schema_version=str(payload.get("schema_version") or "1"),
@@ -577,9 +565,7 @@ def accepted_ground_truth_from_payload(
         rubric_hash=str(payload["rubric_hash"]),
         accepted_by=str(payload["accepted_by"]),
         accepted_at=str(payload["accepted_at"]),
-        supporting_assessment_ids=tuple(
-            str(value) for value in payload.get("supporting_assessment_ids", [])
-        ),
+        supporting_assessment_ids=tuple(str(value) for value in payload.get("supporting_assessment_ids", [])),
         acceptance_policy_version=_optional_str(payload.get("acceptance_policy_version")),
         adjudication_note=_optional_str(payload.get("adjudication_note")),
         schema_version=str(payload.get("schema_version") or OFFLINE_EVALUATION_SCHEMA_VERSION),
@@ -639,14 +625,10 @@ def agent_evaluation_run_to_payload(run: AgentEvaluationRun) -> dict[str, object
         "completed_at": run.completed_at,
         "baseline_run_id": run.baseline_run_id,
         "semantic_judge_manifest": (
-            dict(run.semantic_judge_manifest)
-            if run.semantic_judge_manifest is not None
-            else None
+            dict(run.semantic_judge_manifest) if run.semantic_judge_manifest is not None else None
         ),
         "expectation_judge_manifest": (
-            dict(run.expectation_judge_manifest)
-            if run.expectation_judge_manifest is not None
-            else None
+            dict(run.expectation_judge_manifest) if run.expectation_judge_manifest is not None else None
         ),
         "schema_version": run.schema_version,
     }
@@ -667,9 +649,7 @@ def agent_evaluation_run_from_payload(payload: Mapping[str, object]) -> AgentEva
         completed_at=_optional_str(payload.get("completed_at")),
         baseline_run_id=_optional_str(payload.get("baseline_run_id")),
         semantic_judge_manifest=(
-            _mapping(payload, "semantic_judge_manifest")
-            if payload.get("semantic_judge_manifest") is not None
-            else None
+            _mapping(payload, "semantic_judge_manifest") if payload.get("semantic_judge_manifest") is not None else None
         ),
         expectation_judge_manifest=(
             _mapping(payload, "expectation_judge_manifest")

@@ -1,22 +1,24 @@
-"""An installation upgraded past Memory keeps its Memories on disk, unread, and exports them (OSS ADR 0062).
+"""An installation upgraded past Memory gets its Memories exported and their tables removed (OSS ADR 0062).
 
-The upgrade test of the Memory module move: a database that holds Memories
-opens, searches passages, says at start that it holds Memories, and exports
-them read-only. The export of the fixture database below matches the files
-stored in ``tests/fixtures/memory_export``; a change to the export format
-changes those files and the format's version together.
+The upgrade test of the Memory module move: a database of the cut that holds
+Memories opens after a recovery point, writes them to an export folder beside
+the database, drops the Memory tables and searches passages. The export of
+the fixture database below matches the files stored in
+``tests/fixtures/memory_export``; a change to the export format changes
+those files and the format's version together. The Memory tables are created
+from ``tests/fixtures/memory_tables_of_the_cut.sql``, the Memory part of a
+database at core schema 138.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import logging
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
@@ -30,7 +32,9 @@ from apive.storage.memory_export import (
 from apive.models import DocumentRecord
 from apive.storage.database import Database
 
-EXPECTED = Path(__file__).resolve().parents[1] / "fixtures" / "memory_export"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+EXPECTED = FIXTURES / "memory_export"
+MEMORY_TABLES = (FIXTURES / "memory_tables_of_the_cut.sql").read_text(encoding="utf-8")
 WHEN = datetime(2026, 11, 2, 9, 30, tzinfo=timezone.utc)
 
 
@@ -53,14 +57,13 @@ def _document(doc_id: str, source: str, title: str, *, client: str | None = None
 
 
 async def _seed(path: Path) -> None:
-    """A database an earlier release left: Memories from a Source with Evidence, an agent's note and its correction, a Relation and a Review."""
+    """A database the cut left: Memories from a Source with Evidence, an agent's note and its correction, a Relation and a Review."""
 
     db = Database(str(path))
     await db.connect()
     try:
-        await db.upsert_source(
-            "src-wiki", "confluence", "Wiki", "{}", access_policy="workspace", owner_user_id="dev"
-        )
+        await db.db.executescript(MEMORY_TABLES)
+        await db.upsert_source("src-wiki", "confluence", "Wiki", "{}", access_policy="workspace", owner_user_id="dev")
         await db.upsert_document(_document("wiki-1", "src-wiki", "Release process"))
         await db.upsert_document(_document("user-memory-mem-c", "user_memory", "User memory mem-c", client="codex"))
         await db.upsert_document(_document("correction-mem-d", "user_correction", "Correction mem-d"))
@@ -72,17 +75,70 @@ async def _seed(path: Path) -> None:
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 # mem-a names mem-b as its replacement, so mem-b goes in first.
                 [
-                    ("mem-b", "fact", "Releases ship on Wednesdays.", "hash-b", "workspace", None, "KES", "active",
-                     None, None, None, None, "2026-11-03T10:00:00+00:00", "2026-11-03T10:00:00+00:00"),
-                    ("mem-a", "fact", "Releases ship on Tuesdays.", "hash-a", "workspace", None, "KES", "superseded",
-                     "mem-b", "2026-11-03T10:00:00+00:00", "revision", "The release day moved.",
-                     "2026-11-01T08:00:00+00:00", "2026-11-03T10:00:00+00:00"),
-                    ("mem-d", "convention", "Name branches after the ticket key in lower case.", "hash-d", "private",
-                     "dev", "UNSORTED", "active", None, None, None, None,
-                     "2026-11-05T08:00:00+00:00", "2026-11-05T08:00:00+00:00"),
-                    ("mem-c", "convention", "Name branches after the ticket key.", "hash-c", "private", "dev",
-                     "UNSORTED", "superseded", "mem-d", "2026-11-05T08:00:00+00:00", "revision",
-                     "Branch names are lower case.", "2026-11-04T12:00:00+00:00", "2026-11-05T08:00:00+00:00"),
+                    (
+                        "mem-b",
+                        "fact",
+                        "Releases ship on Wednesdays.",
+                        "hash-b",
+                        "workspace",
+                        None,
+                        "KES",
+                        "active",
+                        None,
+                        None,
+                        None,
+                        None,
+                        "2026-11-03T10:00:00+00:00",
+                        "2026-11-03T10:00:00+00:00",
+                    ),
+                    (
+                        "mem-a",
+                        "fact",
+                        "Releases ship on Tuesdays.",
+                        "hash-a",
+                        "workspace",
+                        None,
+                        "KES",
+                        "superseded",
+                        "mem-b",
+                        "2026-11-03T10:00:00+00:00",
+                        "revision",
+                        "The release day moved.",
+                        "2026-11-01T08:00:00+00:00",
+                        "2026-11-03T10:00:00+00:00",
+                    ),
+                    (
+                        "mem-d",
+                        "convention",
+                        "Name branches after the ticket key in lower case.",
+                        "hash-d",
+                        "private",
+                        "dev",
+                        "UNSORTED",
+                        "active",
+                        None,
+                        None,
+                        None,
+                        None,
+                        "2026-11-05T08:00:00+00:00",
+                        "2026-11-05T08:00:00+00:00",
+                    ),
+                    (
+                        "mem-c",
+                        "convention",
+                        "Name branches after the ticket key.",
+                        "hash-c",
+                        "private",
+                        "dev",
+                        "UNSORTED",
+                        "superseded",
+                        "mem-d",
+                        "2026-11-05T08:00:00+00:00",
+                        "revision",
+                        "Branch names are lower case.",
+                        "2026-11-04T12:00:00+00:00",
+                        "2026-11-05T08:00:00+00:00",
+                    ),
                 ],
             ),
             (
@@ -90,16 +146,46 @@ async def _seed(path: Path) -> None:
                                                added_at, source_updated_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
-                    ("mem-a", "wiki-1", "src-wiki", "confluence", "We release on Tuesdays.", "extracted",
-                     "2026-11-01T08:00:00+00:00", "2026-11-01T07:00:00+00:00"),
-                    ("mem-b", "wiki-1", "src-wiki", "confluence", "We release on Wednesdays.", "extracted",
-                     "2026-11-03T10:00:00+00:00", "2026-11-03T09:00:00+00:00"),
-                    ("mem-c", "user-memory-mem-c", "user_memory", "user_memory",
-                     "Agreed in the team chat on 4 November.", "extracted", "2026-11-04T12:00:00+00:00",
-                     "2026-11-04T12:00:00+00:00"),
-                    ("mem-d", "correction-mem-d", "user_correction", "user_correction",
-                     "The release manager asked for lower case.", "extracted", "2026-11-05T08:00:00+00:00",
-                     "2026-11-05T08:00:00+00:00"),
+                    (
+                        "mem-a",
+                        "wiki-1",
+                        "src-wiki",
+                        "confluence",
+                        "We release on Tuesdays.",
+                        "extracted",
+                        "2026-11-01T08:00:00+00:00",
+                        "2026-11-01T07:00:00+00:00",
+                    ),
+                    (
+                        "mem-b",
+                        "wiki-1",
+                        "src-wiki",
+                        "confluence",
+                        "We release on Wednesdays.",
+                        "extracted",
+                        "2026-11-03T10:00:00+00:00",
+                        "2026-11-03T09:00:00+00:00",
+                    ),
+                    (
+                        "mem-c",
+                        "user-memory-mem-c",
+                        "user_memory",
+                        "user_memory",
+                        "Agreed in the team chat on 4 November.",
+                        "extracted",
+                        "2026-11-04T12:00:00+00:00",
+                        "2026-11-04T12:00:00+00:00",
+                    ),
+                    (
+                        "mem-d",
+                        "correction-mem-d",
+                        "user_correction",
+                        "user_correction",
+                        "The release manager asked for lower case.",
+                        "extracted",
+                        "2026-11-05T08:00:00+00:00",
+                        "2026-11-05T08:00:00+00:00",
+                    ),
                 ],
             ),
             (
@@ -126,12 +212,32 @@ async def _seed(path: Path) -> None:
                                                content, excerpt, evidence_provenance, created_at, updated_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
-                    ("eu-1", "src-wiki", "wiki-1", "rev-body-1", "confluence", "2026-11-01T07:00:00+00:00",
-                     "We release on Tuesdays.", "We release on Tuesdays.", "projection", "2026-11-01T08:00:00+00:00",
-                     "2026-11-01T08:00:00+00:00"),
-                    ("eu-2", "src-wiki", "wiki-1", "rev-body-2", "confluence", "2026-11-03T09:00:00+00:00",
-                     "We release on Wednesdays.", "We release on Wednesdays.", "projection",
-                     "2026-11-03T10:00:00+00:00", "2026-11-03T10:00:00+00:00"),
+                    (
+                        "eu-1",
+                        "src-wiki",
+                        "wiki-1",
+                        "rev-body-1",
+                        "confluence",
+                        "2026-11-01T07:00:00+00:00",
+                        "We release on Tuesdays.",
+                        "We release on Tuesdays.",
+                        "projection",
+                        "2026-11-01T08:00:00+00:00",
+                        "2026-11-01T08:00:00+00:00",
+                    ),
+                    (
+                        "eu-2",
+                        "src-wiki",
+                        "wiki-1",
+                        "rev-body-2",
+                        "confluence",
+                        "2026-11-03T09:00:00+00:00",
+                        "We release on Wednesdays.",
+                        "We release on Wednesdays.",
+                        "projection",
+                        "2026-11-03T10:00:00+00:00",
+                        "2026-11-03T10:00:00+00:00",
+                    ),
                 ],
             ),
             (
@@ -140,12 +246,45 @@ async def _seed(path: Path) -> None:
                                                     display_text, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
-                    ("ref-1", "eu-1", "primary", "text_range", "obs-body", "rev-body-1", 0, 23,
-                     "We release on Tuesdays.", None, "2026-11-01T08:00:00+00:00"),
-                    ("ref-2", "eu-2", "primary", "text_range", "obs-body", "rev-body-2", 0, 25,
-                     "We release on Wednesdays.", "We release on Wednesdays.", "2026-11-03T10:00:00+00:00"),
-                    ("ref-ctx", None, "context", "text_range", "obs-body", "rev-body-2", 0, 7, "We release",
-                     None, "2026-11-03T10:00:00+00:00"),
+                    (
+                        "ref-1",
+                        "eu-1",
+                        "primary",
+                        "text_range",
+                        "obs-body",
+                        "rev-body-1",
+                        0,
+                        23,
+                        "We release on Tuesdays.",
+                        None,
+                        "2026-11-01T08:00:00+00:00",
+                    ),
+                    (
+                        "ref-2",
+                        "eu-2",
+                        "primary",
+                        "text_range",
+                        "obs-body",
+                        "rev-body-2",
+                        0,
+                        25,
+                        "We release on Wednesdays.",
+                        "We release on Wednesdays.",
+                        "2026-11-03T10:00:00+00:00",
+                    ),
+                    (
+                        "ref-ctx",
+                        None,
+                        "context",
+                        "text_range",
+                        "obs-body",
+                        "rev-body-2",
+                        0,
+                        7,
+                        "We release",
+                        None,
+                        "2026-11-03T10:00:00+00:00",
+                    ),
                 ],
             ),
             (
@@ -159,8 +298,16 @@ async def _seed(path: Path) -> None:
                                                                access_context_hash, active, created_at, removed_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
-                    ("sup-a", "mem-a", "eu-1", "src-wiki", "ctx", 0, "2026-11-01T08:00:00+00:00",
-                     "2026-11-03T10:00:00+00:00"),
+                    (
+                        "sup-a",
+                        "mem-a",
+                        "eu-1",
+                        "src-wiki",
+                        "ctx",
+                        0,
+                        "2026-11-01T08:00:00+00:00",
+                        "2026-11-03T10:00:00+00:00",
+                    ),
                     ("sup-b", "mem-b", "eu-2", "src-wiki", "ctx", 1, "2026-11-03T10:00:00+00:00", None),
                 ],
             ),
@@ -169,16 +316,39 @@ async def _seed(path: Path) -> None:
                                                          high_content_hash, low_evidence_time, high_evidence_time,
                                                          decided_by, decided_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                [("mem-a", "mem-b", "updates", "hash-a", "hash-b", "2026-11-01T07:00:00+00:00",
-                  "2026-11-03T09:00:00+00:00", "classifier", "2026-11-03T10:05:00+00:00")],
+                [
+                    (
+                        "mem-a",
+                        "mem-b",
+                        "updates",
+                        "hash-a",
+                        "hash-b",
+                        "2026-11-01T07:00:00+00:00",
+                        "2026-11-03T09:00:00+00:00",
+                        "classifier",
+                        "2026-11-03T10:05:00+00:00",
+                    )
+                ],
             ),
             (
                 """INSERT INTO memory_reviews (id, kind, status, incumbent_memory_id, challenger_memory_id, reason,
                                                review_note, reviewer, replacement_kind, created_at, resolved_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                [("rev-1", "supersession", "approved", "mem-a", "mem-b", "The page changed the release day.",
-                  "Confirmed with the release manager.", "dev", "revision", "2026-11-03T09:30:00+00:00",
-                  "2026-11-03T10:00:00+00:00")],
+                [
+                    (
+                        "rev-1",
+                        "supersession",
+                        "approved",
+                        "mem-a",
+                        "mem-b",
+                        "The page changed the release day.",
+                        "Confirmed with the release manager.",
+                        "dev",
+                        "revision",
+                        "2026-11-03T09:30:00+00:00",
+                        "2026-11-03T10:00:00+00:00",
+                    )
+                ],
             ),
         ]
         for sql, rows in statements:
@@ -197,7 +367,11 @@ def upgraded(tmp_path) -> Path:
 
 
 def _files(root: Path) -> dict[str, str]:
-    return {str(path.relative_to(root)): path.read_text(encoding="utf-8") for path in sorted(root.rglob("*")) if path.is_file()}
+    return {
+        str(path.relative_to(root)): path.read_text(encoding="utf-8")
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
 
 
 def test_the_export_of_the_fixture_database_matches_the_stored_files(upgraded, tmp_path) -> None:
@@ -223,12 +397,10 @@ def test_the_export_never_writes_the_database_and_a_second_run_writes_the_same_f
 
 
 def test_a_database_this_release_has_not_upgraded_is_refused(upgraded, tmp_path) -> None:
-    import sqlite3
-
     with sqlite3.connect(upgraded) as connection:
         connection.execute("DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)")
 
-    with pytest.raises(MemoryExportError, match="Start Apive once"):
+    with pytest.raises(MemoryExportError, match="Open it once with an Apive 0.4 release"):
         export_memories(upgraded, tmp_path / "out")
     assert not (tmp_path / "out").exists()
 
@@ -255,33 +427,61 @@ def test_a_database_a_newer_release_wrote_is_refused(upgraded, tmp_path) -> None
         export_memories(upgraded, tmp_path / "out")
 
 
-def test_the_command_exports_the_configured_database(upgraded, tmp_path, monkeypatch) -> None:
-    from apive.main import cli
+def test_an_upgraded_database_exports_its_memories_drops_their_tables_and_searches_passages(upgraded, tmp_path) -> None:
+    import sqlite3
 
-    monkeypatch.setenv("APIVE_STORAGE_DB_PATH", str(upgraded))
-    out = tmp_path / "cli"
-    outcome = CliRunner().invoke(cli, ["memory", "export", "--out", str(out)])
-
-    assert outcome.exit_code == 0, outcome.output
-    assert "Exported 4 Memories" in outcome.output
-    assert (out / HAND_MADE_DIR / "mem-d.md").is_file()
-
-
-def test_an_upgraded_database_opens_searches_passages_and_says_it_holds_memories(upgraded, tmp_path, caplog) -> None:
     from apive.server.admin_api import create_admin_app
+    from apive.storage.recovery_points import RecoveryPoints
 
     config = AppConfig(base_dir=tmp_path / "apive")
     config.storage.db_path = str(upgraded)
     config.sync.worker_enabled = False
     config.sync.scheduler_enabled = False
 
-    with caplog.at_level(logging.WARNING, logger="apive.server.admin_api"):
-        with TestClient(create_admin_app(config=config)) as client:
-            searched = client.post("/api/v1/memories/search", json={"query": "release day", "top_k": 5})
-            memory_route = client.get("/api/v1/memories/mem-b")
+    with TestClient(create_admin_app(config=config)) as client:
+        searched = client.post("/api/v1/memories/search", json={"query": "release day", "top_k": 5})
+        memory_route = client.get("/api/v1/memories/mem-b")
 
     assert searched.status_code == 200, searched.text
     assert all(row["kind"] == "passage" for row in searched.json()["results"])
     assert memory_route.status_code == 404
-    [notice] = [record.getMessage() for record in caplog.records if "Memories from an earlier release" in record.getMessage()]
-    assert "holds 4 Memories" in notice and "apive memory export --out DIR" in notice
+    with sqlite3.connect(upgraded) as connection:
+        assert connection.execute("SELECT name FROM sqlite_master WHERE name LIKE 'memor%'").fetchall() == []
+    [folder] = (upgraded.parent / "memory-export").iterdir()
+    assert _files(folder) == _files(EXPECTED)
+    [point] = RecoveryPoints.for_config(config).list()
+    with sqlite3.connect(point.database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM memories").fetchone() == (4,)
+
+
+def test_a_second_start_finds_no_memory_tables_and_exports_nothing(upgraded, tmp_path) -> None:
+    async def open_twice() -> None:
+        for _ in range(2):
+            database = Database(str(upgraded))
+            await database.connect()
+            await database.close()
+
+    asyncio.run(open_twice())
+
+    assert len(list((upgraded.parent / "memory-export").iterdir())) == 1
+
+
+def test_memory_tables_a_memory_module_owns_are_left_alone(upgraded, tmp_path) -> None:
+    import sqlite3
+
+    with sqlite3.connect(upgraded) as connection:
+        connection.execute(
+            "INSERT INTO schema_migrations (module, version, description, applied_at) "
+            "VALUES ('memory', 1, 'adopted by a Memory module', '2026-12-07T00:00:00+00:00')"
+        )
+
+    async def open_core() -> None:
+        database = Database(str(upgraded))
+        await database.connect()
+        await database.close()
+
+    asyncio.run(open_core())
+
+    with sqlite3.connect(upgraded) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0] > 0
+    assert not (upgraded.parent / "memory-export").exists()

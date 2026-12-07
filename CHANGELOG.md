@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- Removed: the Memory storage. The core keeps, migrates and queries no
+  Memory table: `apive.storage.database.memory`, `apive.storage.memory_records`
+  (except the evaluation records, now `apive.storage.evaluation_records`),
+  `apive.storage.admin_memory`, `apive.storage.admin_review`, the SQLite
+  `KeywordSearch` adapter, `apive.retrieval.query_analyzer`, and the Memory
+  methods and records of `RelationalStore` and `VectorStore` move to the
+  Memory module of Apive Cloud. `MemoryScope` and the `visible_*` helpers go
+  with them; `apive.storage.access_predicate` makes the helpers a module
+  needs public (`visibility_sql`, `visibility_chroma_where`,
+  `project_mode_keys`, `readable_source_sql`). `normalize_memory_status`
+  moves to `apive.models`.
+- Changed: the migration history before schema 138 is one baseline entry,
+  `CUT_SCHEMA_VERSION`. A fresh database gets the core schema of the cut; a
+  database below it is refused with `SchemaBelowUpgradeStop`, unchanged, and
+  must be opened with 0.4.0b3 first.
+- Changed: the first start on a database that still holds the Memory tables
+  takes a recovery point, writes every Memory to `memory-export/<UTC time>/`
+  beside the database (`apive.memory-export/1`), and drops the Memory tables.
+  Memory tables a Memory module has adopted, which its own ledger entries
+  record, are left alone. The `apive memory export` command and the start-up
+  notice about dormant Memories are removed.
+- Changed: `build_sqlite_adapters(db)` takes no vector collection or audit
+  logger, and `RuntimeProvider.build_adapters` and `build_search_engine` take
+  no audit logger. `StorageParticipant` gains `opened(*, migrate)`, which the
+  core calls after its own migrations so a module brings its tables to its
+  schema.
+
 - Changed: the core views that show how many items a Source or project
   holds read the counts from the storage participants, and so do a Source
   access change and project deletion. `Database.count_source_memories` is
@@ -15,13 +42,10 @@
   read it. The runtime health report of the open-source edition no longer
   reports `audit_failures`, which counted failed Memory audit events
   (`recent_audit_failure_health` and the `AUDIT_HEALTH_*` constants go too).
-  The start-up notice about dormant Memories counts them with plain SQL.
 
 - Added: `apive.storage.participants.StorageParticipant`, a module's part in
   the core storage transactions that change rows it derives from. `Database`
-  takes `participants=` and calls them on its connection before it commits;
-  while the Memory tables are in the core it has the Memory participant by
-  default.
+  takes `participants=` and calls them on its connection before it commits.
 - Changed: migration 138 records the module of each migration in
   `schema_migrations` (primary key `(module, version)`), and the core reads
   only its own entries. It also lets `vector_index_collections.corpus` hold

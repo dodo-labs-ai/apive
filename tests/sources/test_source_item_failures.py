@@ -1,13 +1,8 @@
 """The failure ledger owns the retry of each failed Document, once per release."""
 from __future__ import annotations
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from apive.config import AppConfig, SyncConfig
-from apive.models import ScopeListing, ScopeListingKind
 from apive.release import current_release
-from apive.runtime import SyncService
 from apive.sources.item_failures import FailedItemRetry, RunItemFailure, SourceItemFailure, with_inherited_rename
-from apive.sources.runs import SourceRuns
 from tests.genes.test_stored_input_currency import (
     SOURCE_ID,
     SPRINT_HISTORY,
@@ -16,54 +11,9 @@ from tests.genes.test_stored_input_currency import (
     authored,
     doc_id,
 )
-from tests.sources.test_sync_bookkeeping import (
-    ProjectionFragmentRecordingExtractor,
-)
 SCHEDULED = FailedItemRetry.RETRYABLE
-class BreakableProvider(JiraProvider):
-    """A Jira provider whose issues can fail in a chosen step, and whose incremental discovery returns changed issues.
-
-    ``changed`` holds the issues an incremental discovery returns; a full
-    discovery returns every issue. ``broken`` maps an issue to the error its
-    fetch or normalization raises. ``modified`` holds each changed issue's
-    change time, which its discovered item carries.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.changed: set[str] = set()
-        self.broken: dict[str, tuple[str, type[Exception]]] = {}
-        self.fetches: list[str] = []
-        self.modified: dict[str, datetime] = {}
-
-    def _item(self, issue_key: str):
-        item = super()._item(issue_key)
-        item.last_modified = self.modified.get(issue_key, item.last_modified)
-        return item
-
-    async def discover(self, since=None):
-        async for item in super().discover(since):
-            if since is None or item.extra["issue_key"] in self.changed:
-                yield item
-
-    def _break(self, step: str, issue_key: str) -> None:
-        if self.broken.get(issue_key, (None,))[0] == step:
-            raise self.broken[issue_key][1](f"{step} of {issue_key} failed")
-
-    async def fetch(self, item):
-        issue_key = item.extra["issue_key"]
-        self.fetches.append(issue_key)
-        self._break("fetch", issue_key)
-        return await super().fetch(item)
-
-    async def normalize(self, raw):
-        self._break("normalize", raw.item.extra["issue_key"])
-        return await super().normalize(raw)
 
 
-class RaisingExtractor(ProjectionFragmentRecordingExtractor):
-    async def extract_projection_fragment_memories(self, catalog, **kwargs):
-        raise ValueError("extraction raised")
 
 
 def _change(harness, issue_key: str) -> str:
@@ -76,63 +26,14 @@ def _change(harness, issue_key: str) -> str:
     return entry_id
 
 
-def _source_runs(harness) -> SourceRuns:
-    """What starts the runs of the harness's workspace, as the server's startup builds it."""
-    return SourceRuns(
-        SyncService(harness.db, AppConfig(sync=SyncConfig(max_extraction_workers=1))),
-        jobs=harness.db,
-        document_store=harness.store,
-    )
 
 
-class RevisingProvider(BreakableProvider):
-    """A provider whose ``fetch`` extends an item's version with what it read, as a Markdown file's images do."""
-
-    async def fetch(self, item):
-        item.version = f"{item.version}+images"
-        return await super().fetch(item)
 
 
-class ConnectingProvider(BreakableProvider):
-    """A provider read only through the connection ``authenticate`` opens, as a real Gene's client is."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.connected = False
-
-    async def authenticate(self) -> None:
-        self.connected = True
-
-    async def rediscover(self, item):
-        if not self.connected:
-            raise RuntimeError("provider is not connected: call authenticate() first")
-        return await super().rediscover(item)
-
-    async def fetch(self, item):
-        if not self.connected:
-            raise RuntimeError("provider is not connected: call authenticate() first")
-        return await super().fetch(item)
 
 
-def connecting_provider(source_type: str) -> ConnectingProvider:
-    """A :class:`ConnectingProvider` named as the Gene of ``source_type`` is, so it runs a Source of that type."""
-
-    class Provider(ConnectingProvider):
-        @classmethod
-        def metadata(cls):
-            return replace(super().metadata(), name=source_type)
-
-    return Provider()
 
 
-class ExistenceListedProvider(BreakableProvider):
-    """A provider whose listing is an existence listing: an item it leaves out is gone."""
-
-    listing_kinds = frozenset({ScopeListingKind.EXISTENCE})
-
-    async def list_scope(self):
-        listing = await super().list_scope()
-        return ScopeListing(kind=ScopeListingKind.EXISTENCE, doc_ids=listing.doc_ids)
 
 
 def test_a_ledger_row_keeps_the_rename_an_earlier_item_attested():

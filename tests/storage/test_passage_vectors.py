@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import sqlite3
-from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
@@ -22,7 +20,6 @@ from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.sqlite import SqlitePassageStore, SqlitePassageVectorStore, SqliteVectorStore
 from apive.storage.database import Database
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from tests.support.source_passage_fixture import outbox_statuses, page_projection, table_rows
 from tests.support.embedding_fixture import embedding_invocation, embedding_response
 
@@ -231,41 +228,6 @@ async def test_passage_vector_metadata_is_the_items_metadata_with_its_text_hash(
     assert passage_vector_metadata(item) == {**item.metadata, "embedding_text_hash": embedding_text_hash(item.text)}
 
 
-async def test_the_migration_gives_each_index_a_collection_per_corpus(tmp_path) -> None:
-    path = tmp_path / "upgrade.db"
-    database = Database(str(path))
-    await database.connect()
-    await database.close()
-    with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(
-            """DELETE FROM schema_migrations WHERE version >= 137;
-               DROP TABLE vector_index_collections;
-               ALTER TABLE vector_indexes ADD COLUMN collection_name TEXT NOT NULL DEFAULT '';
-               ALTER TABLE vector_indexes ADD COLUMN memory_count INTEGER;
-               ALTER TABLE vector_indexes ADD COLUMN vector_count INTEGER NOT NULL DEFAULT 0;
-               INSERT INTO vector_indexes
-                   (id, fingerprint, collection_name, state, adopted, dimension, memory_count, vector_count, created_at)
-               VALUES ('in-use', 'f', 'memories-f', 'active', 0, 3, 5, 5, '2026-10-14T00:00:00+00:00'),
-                      ('adopted', 'g', 'memories', 'retired', 1, 3, NULL, 2, '2026-10-13T00:00:00+00:00');"""
-        )
-        connection.commit()
-
-    upgraded = Database(str(path))
-    await upgraded.connect()
-    try:
-        assert (await upgraded.get_active_vector_index())["collections"] == {
-            MEMORY_CORPUS: {"collection_name": "memories-f", "item_count": 5, "vector_count": 5},
-            PASSAGE_CORPUS: {"collection_name": "passages-f", "item_count": None, "vector_count": 0},
-        }
-        (retired,) = await upgraded.list_vector_indexes("retired")
-        assert {corpus: c["collection_name"] for corpus, c in retired["collections"].items()} == {
-            MEMORY_CORPUS: "memories",
-            PASSAGE_CORPUS: "passages",
-        }
-        columns = {row[1] for row in await table_rows(upgraded, "PRAGMA table_info(vector_indexes)")}
-        assert not columns & {"collection_name", "memory_count", "vector_count"}
-    finally:
-        await upgraded.close()
 
 
 async def test_a_vector_query_applies_project_mode_and_the_facets_before_its_limit(db, collection, provider) -> None:

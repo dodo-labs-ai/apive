@@ -12,21 +12,6 @@ from starlette.requests import Request
 from apive.config import AppConfig
 from apive.storage.database import Database, latest_schema_version
 
-REMOVAL = 132
-
-PRIOR_USERS_TABLE = """
-CREATE TABLE users (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    username        TEXT UNIQUE NOT NULL,
-    display_name    TEXT,
-    password_hash   TEXT NOT NULL,
-    role            TEXT NOT NULL DEFAULT 'viewer',
-    last_login      TEXT,
-    created_at      TEXT DEFAULT (datetime('now'))
-);
-INSERT INTO users (username, display_name, password_hash, role) VALUES ('admin', 'Admin', 'hash', 'admin');
-"""
-
 
 def _tables(path: Path) -> set[str]:
     with closing(sqlite3.connect(path)) as connection:
@@ -46,20 +31,6 @@ async def _open_and_close(path: Path) -> None:
 
 async def test_a_fresh_database_keeps_no_users(tmp_path) -> None:
     path = tmp_path / "fresh.db"
-    await _open_and_close(path)
-
-    assert _schema(path) == latest_schema_version()
-    assert "users" not in _tables(path)
-
-
-async def test_upgrade_drops_the_users_table_and_its_password_hashes(tmp_path) -> None:
-    path = tmp_path / "prior.db"
-    await _open_and_close(path)
-    with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(PRIOR_USERS_TABLE)
-        connection.execute("DELETE FROM schema_migrations WHERE version >= ?", (REMOVAL,))
-        connection.commit()
-
     await _open_and_close(path)
 
     assert _schema(path) == latest_schema_version()

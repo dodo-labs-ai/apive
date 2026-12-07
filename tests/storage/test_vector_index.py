@@ -2,7 +2,6 @@
 from __future__ import annotations
 import sqlite3
 from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
 import chromadb
 import pytest
@@ -215,23 +214,6 @@ async def test_an_installation_has_at_most_one_index_in_use(db) -> None:
         )
 
 
-async def test_the_migration_adds_the_index_table_to_a_database_that_has_none(tmp_path) -> None:
-    database = Database(str(tmp_path / "earlier.db"))
-    await database.connect()
-    await database.db.execute("DROP TABLE vector_indexes")
-    await database.db.execute("DELETE FROM schema_migrations WHERE version = 114")
-    await database.db.commit()
-    await database.close()
-
-    reopened = Database(str(tmp_path / "earlier.db"))
-    await reopened.connect()
-    try:
-        assert await reopened.get_active_vector_index() is None
-        with sqlite3.connect(reopened.db_path) as raw:
-            applied = raw.execute("SELECT description FROM schema_migrations WHERE version = 114").fetchone()
-        assert applied == ("Record each Memory vector index with the fingerprint it was built with",)
-    finally:
-        await reopened.close()
 
 
 class _PagedVectors:
@@ -298,23 +280,6 @@ async def test_validating_the_active_model_settles_the_first_index(db, tmp_path,
     assert after.reindex_target is None
 
 
-async def _with_pending_vector_work(db: Database, memory_id: str) -> None:
-    now = datetime.now(timezone.utc).isoformat()
-    await db.upsert_source("src-index", "confluence", "Index", "{}", access_policy="workspace", owner_user_id="dev")
-    await db.db.execute(
-        """INSERT INTO lifecycle_plans (
-               id, reconciliation_scope_id, source_id, source_unit_id,
-               target_unit_revision_id, status, payload_json, payload_hash, created_at
-           ) VALUES ('plan-pending', 'scope-pending', 'src-index', 'unit-1', 'unitrev-1', 'applied', '{}', 'hash', ?)""",
-        (now,),
-    )
-    await db.db.execute(
-        """INSERT INTO lifecycle_vector_outbox (
-               id, lifecycle_plan_id, memory_id, operation, status, created_at, updated_at
-           ) VALUES ('task-pending', 'plan-pending', ?, 'upsert', 'pending', ?, ?)""",
-        (memory_id, now, now),
-    )
-    await db.db.commit()
 
 
 async def test_health_and_settings_say_a_reindex_is_required_for_another_model(db, tmp_path, models) -> None:
@@ -431,7 +396,6 @@ async def test_a_store_with_no_index_in_use_reads_nothing_and_refuses_a_vector(d
     assert await store.index_fingerprint() is None
     assert await store.open_collection() is None
     assert await store.get_record("mem-none") is None
-    assert await store.query_many([[1.0]], [None], [None], 5) == [[]]
     await store.delete(["mem-none"])
     with pytest.raises(NoVectorIndex):
         await store.upsert(["mem-none"], [[1.0]], [{}])

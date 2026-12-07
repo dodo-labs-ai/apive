@@ -1,14 +1,10 @@
 """Provider-owned native compilation through the actual projection/reading seam."""
 import hashlib
 import json
-from dataclasses import replace
 import pytest
-from apive.source_structure.evidence_role import EvidenceRole
-from apive.storage.memory_records.evidence import ActiveSupportEvidence
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_adapters.confluence_storage import parse_storage
-from apive.sources.projection import ProjectionCoverage
 from tests.source_adapters.test_source_projection_adapters import (
     _inputs,
     _item,
@@ -24,12 +20,6 @@ def projection(storage, prior=None, normalized="INTENTIONALLY WRONG NORMALIZATIO
     )
 
 
-def support(base, fragment):
-    return ActiveSupportEvidence(
-        memory_id="memory", source_id=base.source_id, reference_id="e", evidence_unit_id="eu",
-        role=EvidenceRole.PRIMARY, anchor=fragment.anchor, excerpt=fragment.presentation_text,
-        raw_content_sha256=fragment.raw_content_sha256, presentation_sha256=fragment.presentation_sha256,
-    )
 
 
 def test_native_source_is_pinned_instead_of_lossy_normalized_body():
@@ -52,16 +42,6 @@ def test_native_code_cdata_is_literal_while_formatted_children_are_decoded():
     assert "<rule>&amp;</rule>" in parsed.fragments[1].presentation
 
 
-def coverage_target(base, coverage):
-    if coverage == "complete_present":
-        return base
-    if coverage == "partial_carried":
-        return replace(base, observations=(), coverage=ProjectionCoverage.PARTIAL_PROJECTION,
-                       carried_observation_revision_ids=tuple(r.id for r in base.observation_revisions), deltas=())
-    unit = replace(base.source_unit_revisions[0], id="removed-target", observation_revision_ids=())
-    delta = replace(base.deltas[0], current_unit_revision_id=unit.id, added_observation_ids=(),
-                    changed_anchors=(), removed_observation_ids=tuple(o.id for o in base.observations), fragment_mappings=())
-    return replace(base, observations=(), observation_revisions=(), source_unit_revisions=(unit,), deltas=(delta,))
 
 
 @pytest.mark.parametrize("native", [

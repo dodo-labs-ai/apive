@@ -1,10 +1,9 @@
-"""Run the parameterizable contract suite against the in-repo SQLite/FTS/Chroma
+"""Run the parameterizable contract suite against the in-repo SQLite/Chroma
 adapters.
 
 This is the single in-repo consumer of ``tests/contracts``: every behavior
-asserted in the abstract base classes runs here against the same
-``SqliteRelationalStore``, ``SqliteKeywordSearch``, and ``SqliteVectorStore``
-the live API binds. A future non-SQLite adapter family ships its own
+asserted in the core abstract base classes runs here against the same
+``SqliteRelationalStore`` and ``SqliteVectorStore`` the live API binds. A future non-SQLite adapter family ships its own
 mirror of this module without repeating any of the test bodies themselves.
 """
 
@@ -17,6 +16,7 @@ import chromadb
 import pytest
 
 from apive.storage.adapters.sqlite.factory import build_sqlite_adapters
+from apive.storage.adapters.sqlite.vector import SqliteVectorStore
 from apive.storage.database import Database
 
 from tests.contracts._support import (
@@ -24,7 +24,6 @@ from tests.contracts._support import (
     ContractAdapters,
     FactoryResult,
 )
-from tests.contracts.test_keyword_contract import KeywordSearchContract
 from tests.contracts.test_relational_contract import RelationalStoreContract
 from tests.contracts.test_vector_contract import VectorStoreContract
 
@@ -74,11 +73,10 @@ def _sqlite_adapters_factory(tmp_path) -> AdaptersFactory:
                 created_by_user_id="dev",
             )
         collection = chroma_client.get_or_create_collection(collection_name)
-        adapters = build_sqlite_adapters(database, collection)
+        adapters = build_sqlite_adapters(database)
         bundle = ContractAdapters(
             relational=adapters.relational,
-            keyword=adapters.keyword,
-            vector=adapters.vector,
+            vector=SqliteVectorStore(collection),
             transient_errors=(_lock_error(tmp_path / f"lock-{uuid.uuid4().hex[:8]}.db"),),
         )
 
@@ -98,12 +96,6 @@ def _sqlite_adapters_factory(tmp_path) -> AdaptersFactory:
 
 
 class TestSqliteRelationalStoreContract(RelationalStoreContract):
-    @pytest.fixture
-    def adapters_factory(self, tmp_path) -> AdaptersFactory:
-        return _sqlite_adapters_factory(tmp_path)
-
-
-class TestSqliteKeywordSearchContract(KeywordSearchContract):
     @pytest.fixture
     def adapters_factory(self, tmp_path) -> AdaptersFactory:
         return _sqlite_adapters_factory(tmp_path)

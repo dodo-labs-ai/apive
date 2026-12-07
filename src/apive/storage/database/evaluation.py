@@ -15,7 +15,7 @@ from apive.evals.agent_evaluation import (
     AgentRuntimeEvent,
     AgentRuntimeEventQuery,
 )
-from apive.storage.memory_records.evaluation import (
+from apive.storage.evaluation_records import (
     AcceptedGroundTruthRevision,
     AgentEvaluationCandidate,
     AgentEvaluationCase,
@@ -59,10 +59,8 @@ from apive.storage.database.rows import (
 logger = logging.getLogger(__name__)
 
 
-
 class EvaluationMixin:
     """The ``Database`` methods of: agent runtime events, the offline agent evaluation and agent assessments."""
-
 
     async def record_agent_runtime_events(
         self,

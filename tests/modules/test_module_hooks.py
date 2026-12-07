@@ -93,23 +93,3 @@ def test_a_source_removal_calls_each_hook_after_it_commits(tmp_path, database, f
     assert hooks.calls == [("source_deleted", "src-hooks", ())]
     source = asyncio.run(database.get_source("src-hooks"))
     assert source is not None and source["status"] == "retired"
-
-
-def test_a_failing_hook_aborts_the_project_deletion(tmp_path, database) -> None:
-    from apive.server.admin_api import create_admin_app
-
-    hooks = RecordingHooks(fail_project_move=True)
-    app = create_admin_app(db=database, config=_config(tmp_path), runtime_provider=ProviderWithHooks(hooks))
-    with TestClient(app, raise_server_exceptions=False) as client:
-        created = client.post("/api/v1/projects", json={"name": "Pay", "key": "PAY"})
-        assert created.status_code == 201, created.text
-        asyncio.run(database.insert_memory(_memory("m-pay", "PAY")))
-
-        deleted = client.delete(f"/api/v1/projects/{created.json()['id']}")
-        listed = client.get("/api/v1/projects")
-
-    assert deleted.status_code == 500
-    assert hooks.calls == [("project_items_moving", ("m-pay",), "UNSORTED")]
-    assert "PAY" in {project["key"] for project in listed.json()["data"]}
-    stored = asyncio.run(database.get_memory("m-pay"))
-    assert stored is not None and stored.project_key == "PAY"

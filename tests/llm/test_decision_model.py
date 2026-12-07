@@ -1,6 +1,5 @@
 """The decision model setting and the registry of Decision tasks that passed their evaluation."""
 from __future__ import annotations
-from dataclasses import dataclass, field
 from types import MappingProxyType, SimpleNamespace
 import pytest
 from apive.config import AppConfig
@@ -9,12 +8,6 @@ from apive.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, dec
 from apive.llm.structured import StructuredLlmConfig
 from tests.support.memory_schema_fixture import MemoryStructuredClient
 from apive.runtime import DefaultRuntimeProvider, resolve_models
-from tests.storage.test_memory_relation_classifier import (
-    _Client as RelationClient,
-)
-from tests.storage.test_entity_resolver import (
-    EntityClient,
-)
 MAIN_MODEL = "gateway/main-model"
 DECISION_MODEL = "gateway/decision-model"
 TASK = DecisionTask("fixture_task", "fixture-task-v2")
@@ -144,26 +137,8 @@ async def test_unset_decision_model_builds_a_client_that_runs_every_task_on_the_
     assert client.decision_model is None
 
 
-@dataclass
-class DecisionRelationClient(RelationClient):
-    decision_model: str = DECISION_MODEL
-
-    def __post_init__(self):
-        self.models = []
-
-    async def classify_relation_candidates(self, prompt, *, model=None):
-        self.models.append(model)
-        return await super().classify_relation_candidates(prompt, model=model)
 
 
-@dataclass
-class DecisionEntityClient(EntityClient):
-    decision_model: str = DECISION_MODEL
-    models: list[str | None] = field(default_factory=list)
-
-    async def validate_entity_batch(self, prompt, *, model):
-        self.models.append(model)
-        return await super().validate_entity_batch(prompt, model=model)
 
 
 def test_decision_model_capacity_resolves_for_its_own_route(monkeypatch) -> None:
