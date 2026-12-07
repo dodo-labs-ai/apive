@@ -1,6 +1,6 @@
 {
   "name": "memory",
-  "version": "0.4.0-beta.1",
+  "version": "0.4.0-beta.2",
   "description": "Apive for Claude Code: session-start guidance and MCP tools that search your team's sources, with Memory on Apive Cloud.",
   "author": {
     "name": "Apive Team"
