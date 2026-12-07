@@ -204,12 +204,20 @@ export function rebuildDropWarning(vectorIndex: VectorIndex): RebuildDropWarning
   const drops = vectorIndex.rebuild_drops;
   if (drops.length === 0) return null;
   const items = drops.map((corpus) => DROPPED_CORPUS_ITEMS[corpus] ?? `${corpus} vectors`).join(" and ");
+  const keepTheWayBack = "To keep the way back, stop Apive and copy its data directory before you rebuild.";
+  if (drops.includes("memory")) {
+    return {
+      title: "A rebuild ends the way back to Apive 0.3",
+      body:
+        `The search index still holds the ${items} an earlier release wrote. A rebuild leaves them out, and ` +
+        `Apive 0.3.0b1 cannot open the index afterwards. ${keepTheWayBack}`,
+    };
+  }
   return {
-    title: "A rebuild ends the way back to Apive 0.3",
+    title: "A rebuild leaves out vectors this server does not use",
     body:
-      `The search index still holds the ${items} an earlier release wrote. A rebuild leaves them out, and ` +
-      "Apive 0.3.0b1 cannot open the index afterwards. To keep the way back, stop Apive and copy its data " +
-      "directory before you rebuild.",
+      `The search index holds ${items} that this server keeps no collection for. A rebuild leaves them out, and ` +
+      `a release or module that wrote them cannot open the index afterwards. ${keepTheWayBack}`,
   };
 }
 

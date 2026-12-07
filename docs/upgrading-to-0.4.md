@@ -90,10 +90,10 @@ install it with `pipx install apive==0.3.0b1`.
 
 0.4.0b1 applies no schema migration, so 0.3.0b1 opens the data it leaves as
 long as 0.4 has not rebuilt the vector index. After a rebuild, 0.3.0b1 cannot
-open the index, which no longer holds Memory vectors. Settings warns beside
-the rebuild, and beside a new embedding model, whose validation starts one,
-while the index still holds them, and `apive maintenance reindex` says so
-too. If you may go back, stop Apive and copy its data directory before you
+open the index, which no longer holds Memory vectors. While the index still
+holds them, Settings warns beside each rebuild action: the search index's own,
+and the one a validated embedding model waits for. `apive maintenance reindex`
+says so too, and `--apply` refuses until you add `--drop-earlier-vectors`. If you may go back, stop Apive and copy its data directory before you
 upgrade or rebuild (with Docker Compose, the `apive-data` volume), and
 restore that copy to go back. A rebuild runs in the server while it serves,
 so it takes no recovery point of its own. A release refuses to start on data that a newer release has upgraded, so after

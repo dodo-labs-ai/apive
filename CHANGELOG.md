@@ -4,8 +4,9 @@
 
 - Settings, and `apive maintenance reindex`, now warn before a rebuild of a
   vector index that still holds the Memory vectors of 0.3: the rebuild leaves
-  them out, so 0.3.0b1 can no longer open the index. The model settings
-  response names those corpora in `vector_index.rebuild_drops`.
+  them out, so 0.3.0b1 can no longer open the index. `--apply` then refuses
+  unless `--drop-earlier-vectors` is given. The model settings response names
+  those corpora in `vector_index.rebuild_drops`.
 
 - Removed: the V1 admin UI. The image no longer serves it at `/v1/`, and
   `/v2/` no longer redirects to `/`, as the 0.2.0b3 notes announced. With it go

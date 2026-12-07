@@ -207,6 +207,13 @@ describe("rebuildDropWarning", () => {
     expect(warning?.body).toContain("copy its data directory before you rebuild");
   });
 
+  test("names no release for vectors of another corpus", () => {
+    const warning = rebuildDropWarning(makeVectorIndex({ rebuild_drops: ["notes"] }));
+    expect(warning?.title).toBe("A rebuild leaves out vectors this server does not use");
+    expect(warning?.body).toContain("notes vectors");
+    expect(warning?.body).not.toContain("0.3");
+  });
+
   test("says nothing when a rebuild drops nothing", () => {
     expect(rebuildDropWarning(makeVectorIndex())).toBeNull();
   });

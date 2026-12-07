@@ -311,7 +311,7 @@ async def _with_the_memory_collection_of_release_0_3(db: Database) -> None:
     await db.db.commit()
 
 
-async def test_a_rebuild_that_drops_the_memory_vectors_of_release_0_3_is_reported_until_it_has_run(
+async def test_a_rebuild_that_drops_the_memory_vectors_of_release_0_3_is_reported_and_applied_only_when_asked(
     db, config, settings, models, monkeypatch
 ) -> None:
     await _installation(db, settings)
@@ -325,8 +325,13 @@ async def test_a_rebuild_that_drops_the_memory_vectors_of_release_0_3_is_reporte
     check = await asyncio.to_thread(_cli, config, monkeypatch)
     assert check.exit_code == 0, check.output
     assert "Apive 0.3.0b1 cannot open an index 0.4 rebuilt" in " ".join(check.output.split())
+    refused = await asyncio.to_thread(_cli, config, monkeypatch, "--apply")
+    assert refused.exit_code == 1, refused.output
+    assert "--drop-earlier-vectors" in refused.output
+    assert await db.get_latest_vector_reindex() is None
 
-    finished = await settings.run_reindex(db)
+    applied = await asyncio.to_thread(_cli, config, monkeypatch, "--apply", "--drop-earlier-vectors")
 
-    assert list(finished["collections"]) == [PASSAGE_CORPUS]
+    assert applied.exit_code == 0, applied.output
+    assert list((await db.get_active_vector_index())["collections"]) == [PASSAGE_CORPUS]
     assert (await settings.vector_index(db)).rebuild_drops == ()

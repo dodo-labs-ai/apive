@@ -355,11 +355,9 @@ export function ModelForm({ kind, title, settings, providers, vectorIndex, onUns
   const rebuilt = rebuild.isSuccess && vectorIndex?.reindex?.state === "succeeded" && candidate === null;
   const rebuildAction = vectorIndex && candidate?.waits_for_reindex && !changed ? rebuildLabel(vectorIndex) : null;
   const rebuildingForEdit = rebuilding && candidate?.waits_for_reindex === true;
-  // A new embedding model is put to use by a rebuild, which may end the way back to an earlier release.
+  // The action that rebuilds for a validated embedding model may end the way back to an earlier release.
   const dropWarning =
-    kind === "embedding" && vectorIndex && !locked && (changed || rebuildAction !== null)
-      ? rebuildDropWarning(vectorIndex)
-      : null;
+    kind === "embedding" && vectorIndex && !locked && rebuildAction !== null ? rebuildDropWarning(vectorIndex) : null;
   const working = save.isPending || validate.isPending || rebuild.isPending || rebuildingForEdit;
   const actionLabel = save.isPending
     ? "Saving…"
