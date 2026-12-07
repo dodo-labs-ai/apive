@@ -36,7 +36,7 @@ const SOURCE = {
 const RESPONSES: Record<string, unknown> = {
   "GET /api/v1/genes": FORMS.genes,
   "GET /api/v1/genes/confluence/config-schema": FORMS.schemas.confluence,
-  "GET /api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll", kind: "normal", memory_count: 1 }], can_manage: true },
+  "GET /api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll", memory_count: 1 }], can_manage: true },
   "GET /api/v1/source-list/preferences": { sort_mode: "name" },
   "GET /api/cloud/local-agent/status": localSyncStatus(true),
   "GET /api/v1/local-agent/jobs/current": { data: [] },

@@ -606,7 +606,7 @@ test("a sync being stopped reads Stopping and a stopped one reads Stopped, not f
 });
 
 const CONFLUENCE_SCHEMA = {
-  fields: [{ key: "spaces", label: "Spaces", field_type: "text", options: [], default: "", help_text: "", group: "content", order: 1, advanced: false }],
+  fields: [{ key: "spaces", label: "Spaces", field_type: "text", choices: [], default: "", help_text: "", group: "content", order: 1, advanced: false }],
   groups: [],
 };
 

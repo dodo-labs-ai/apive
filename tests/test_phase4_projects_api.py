@@ -181,15 +181,13 @@ def test_duplicate_key_returns_conflict(tmp_path):
 
 
 @pytest.mark.parametrize("reserved", [SHARED_PROJECT_KEY, UNSORTED_PROJECT_KEY])
-def test_reserved_projects_refuse_rename_kind_change_and_delete(tmp_path, reserved):
+def test_reserved_projects_refuse_rename_and_delete(tmp_path, reserved):
     app, database = _make_app(tmp_path)
     try:
         with TestClient(app) as client:
             before = _projects_by_key(client)[reserved]
             attempts = (
                 client.patch(f"/api/v1/projects/{before['id']}", json={"name": "Renamed"}),
-                client.patch(f"/api/v1/projects/{before['id']}", json={"kind": "normal"}),
-                client.patch(f"/api/v1/projects/{before['id']}", json={"kind": "shared"}),
                 client.delete(f"/api/v1/projects/{before['id']}"),
             )
             for resp in attempts:
@@ -235,7 +233,6 @@ def test_non_admin_roles_cannot_change_projects(tmp_path, role):
             )
             assert created.status_code == 201, created.text
             project_id = created.json()["id"]
-            shared_id = _projects_by_key(client)[SHARED_PROJECT_KEY]["id"]
             before = _projects_by_key(client)
 
             attempts = (
@@ -243,11 +240,6 @@ def test_non_admin_roles_cannot_change_projects(tmp_path, role):
                 client.patch(
                     f"/api/v1/projects/{project_id}",
                     json={"name": "Renamed"},
-                    headers=_as_role(role),
-                ),
-                client.patch(
-                    f"/api/v1/projects/{shared_id}",
-                    json={"kind": "normal"},
                     headers=_as_role(role),
                 ),
                 client.delete(f"/api/v1/projects/{project_id}", headers=_as_role(role)),
