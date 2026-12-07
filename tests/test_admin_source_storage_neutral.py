@@ -24,14 +24,6 @@ def _config(tmp_path) -> AppConfig:
 
 def test_source_list_route_uses_storage_neutral_admin_reader(tmp_path):
     class FakeSourceReader:
-        async def claim_due_scheduled_sources(
-            self,
-            *,
-            now: datetime | None = None,
-            limit: int = 50,
-            exclude_source_ids: set[str] | None = None,
-        ) -> list[dict]:
-            return []
 
         async def list_sources(self) -> list[dict]:
             return [
@@ -237,8 +229,6 @@ def test_source_list_projects_a_retried_sync_as_a_fresh_attempt(tmp_path):
     )
 
     class RetrySourceReader:
-        async def claim_due_scheduled_sources(self, **_: object) -> list[dict]:
-            return []
 
         async def get_open_projection_scope_transition(self, source_id: str):
             return None
@@ -324,14 +314,6 @@ def test_source_list_projects_a_retried_sync_as_a_fresh_attempt(tmp_path):
 
 def test_source_projects_route_uses_storage_neutral_admin_reader(tmp_path):
     class FakeSourceReader:
-        async def claim_due_scheduled_sources(
-            self,
-            *,
-            now: datetime | None = None,
-            limit: int = 50,
-            exclude_source_ids: set[str] | None = None,
-        ) -> list[dict]:
-            return []
 
         async def get_open_projection_scope_transition(self, source_id: str):
             return None
@@ -423,8 +405,6 @@ def test_source_agent_evaluation_route_is_bounded_and_storage_neutral(tmp_path):
     assessments = list(evaluate_runtime_events((event,)))
 
     class FakeSourceReader:
-        async def claim_due_scheduled_sources(self, **_kwargs) -> list[dict]:
-            return []
 
         async def get_source(self, source_id: str) -> dict | None:
             assert source_id == "src-neutral"
@@ -520,8 +500,6 @@ def test_source_agent_evaluation_route_groups_actionable_cases_and_preserves_sem
     ]
 
     class FakeSourceReader:
-        async def claim_due_scheduled_sources(self, **_kwargs) -> list[dict]:
-            return []
 
         async def get_source(self, source_id: str) -> dict | None:
             assert source_id == "src-neutral"
@@ -694,8 +672,6 @@ def test_workspace_agent_evaluation_route_aggregates_only_discoverable_sources(t
     ]
 
     class FakeWorkspaceEvaluationReader:
-        async def claim_due_scheduled_sources(self, **_kwargs) -> list[dict]:
-            return []
 
         async def list_sources(self):
             return sources
@@ -805,8 +781,6 @@ def test_workspace_agent_evaluation_route_filters_source_type_without_new_evalua
     assessments = list(evaluate_runtime_events(tuple(events)))
 
     class FakeWorkspaceEvaluationReader:
-        async def claim_due_scheduled_sources(self, **_kwargs) -> list[dict]:
-            return []
 
         async def list_sources(self):
             return [
@@ -859,15 +833,6 @@ def test_source_schedule_routes_use_storage_neutral_store(tmp_path):
     class FakeSourceReader:
         def __init__(self) -> None:
             self.updated: tuple[str, bool, int] | None = None
-
-        async def claim_due_scheduled_sources(
-            self,
-            *,
-            now: datetime | None = None,
-            limit: int = 50,
-            exclude_source_ids: set[str] | None = None,
-        ) -> list[dict]:
-            return []
 
         async def get_open_projection_scope_transition(self, source_id: str):
             return None

@@ -51,7 +51,6 @@ from apive.models import (
     Project,
     SourceUnitInput,
     VIRTUAL_DOCUMENT_SOURCE_IDS,
-    Visibility,
     canonicalize_entity_name,
 )
 from apive.storage.access_predicate import visible_sql
@@ -1138,43 +1137,6 @@ class SqliteRelationalStore:
             support_kind=support_kind,
             source_updated_at=source_updated_at,
         )
-
-    async def promote_to_workspace(
-        self,
-        memory_id: str,
-        *,
-        actor_user_id: str,
-        reason: str,
-    ) -> None:
-        """Flip a private memory to workspace visibility.
-
-        The full flip-and-redo flow (re-stamping vector metadata in place and
-        re-running dedup against the team set) is designed but not yet
-        implemented. This method locks the contract: it verifies the row
-        exists and is private, that the actor owns it, audits the attempt,
-        and then refuses with NotImplementedError. A non-owner caller is
-        rejected before any audit row is written, so a hostile attempt
-        leaves no trail.
-        """
-        target = await self.get_memory(memory_id)
-        if target is None:
-            raise LookupError(f"memory {memory_id!r} not found")
-        if target.visibility != Visibility.PRIVATE.value:
-            raise ValueError(f"memory {memory_id!r} is not private; nothing to promote")
-        if target.owner_user_id != actor_user_id:
-            raise PermissionError(f"actor {actor_user_id!r} does not own memory {memory_id!r}")
-        if self._audit_logger is not None:
-            await self._audit_logger.emit(
-                "memory_promoted",
-                "failed",
-                memory_id=memory_id,
-                reason="not_implemented",
-                payload={
-                    "requested_reason": reason,
-                    "actor": actor_user_id,
-                },
-            )
-        raise NotImplementedError("promote_to_workspace is not yet implemented")
 
     async def filter_visible_ids(self, ids: Sequence[str], scope: MemoryScope) -> set[str]:
         visible: set[str] = set()

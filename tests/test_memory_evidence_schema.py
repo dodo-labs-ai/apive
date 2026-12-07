@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 
 import pytest
 import pytest_asyncio
@@ -106,7 +107,7 @@ async def test_sqlite_rejects_new_directionless_refinement(db: Database) -> None
     )
 
     with pytest.raises(ValueError, match="require a direction"):
-        await db.replace_evidence_relations("eu-1", (relation,))
+        await store_access.replace_evidence_relations(db, "eu-1", (relation,))
 
 
 @pytest.mark.asyncio

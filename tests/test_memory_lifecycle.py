@@ -1,5 +1,6 @@
 """Tests for the lean memory lifecycle state machine."""
 from __future__ import annotations
+from tests import store_access
 from datetime import datetime, timedelta, timezone
 import pytest
 from apive.models import Memory, content_hash
@@ -68,7 +69,7 @@ class TestSupersessionMetadata:
         new = _make_memory("mem-new0001", "PostgreSQL version is 16")
         await db.insert_memory(old)
 
-        await db.supersede_memory(
+        await store_access.supersede_memory(db, 
             old.id,
             new,
             replacement_reason="same_source_replacement",
@@ -100,7 +101,7 @@ class TestSupersessionMetadata:
             source_updated_at=None,
         )
 
-        await db.supersede_memory(
+        await store_access.supersede_memory(db, 
             old.id,
             new,
             replacement_reason="same_source_replacement",
@@ -119,13 +120,13 @@ class TestSupersessionMetadata:
         third = _make_memory("mem-chain-3", "Third version")
         await db.insert_memory(first)
 
-        await db.supersede_memory(first.id, second, replacement_reason="revision", replacement_kind="revision")
-        await db.supersede_memory(second.id, third, replacement_reason="revision", replacement_kind="revision")
+        await store_access.supersede_memory(db, first.id, second, replacement_reason="revision", replacement_kind="revision")
+        await store_access.supersede_memory(db, second.id, third, replacement_reason="revision", replacement_kind="revision")
 
-        assert await db.resolve_current_memory_id(first.id) == third.id
-        assert await db.resolve_current_memory_id(second.id) == third.id
-        assert await db.resolve_current_memory_id(third.id) == third.id
-        assert await db.resolve_current_memory_id("missing-memory") is None
+        assert await store_access.resolve_current_memory_id(db, first.id) == third.id
+        assert await store_access.resolve_current_memory_id(db, second.id) == third.id
+        assert await store_access.resolve_current_memory_id(db, third.id) == third.id
+        assert await store_access.resolve_current_memory_id(db, "missing-memory") is None
 
     @pytest.mark.asyncio
     async def test_resolve_current_memory_id_rejects_cycles(self, db):
@@ -144,7 +145,7 @@ class TestSupersessionMetadata:
         await db.db.commit()
 
         with pytest.raises(RuntimeError, match="cycle"):
-            await db.resolve_current_memory_id(first.id)
+            await store_access.resolve_current_memory_id(db, first.id)
 
     @pytest.mark.asyncio
     async def test_supersede_rejects_invalid_replacement_kind(self, db):
@@ -153,7 +154,7 @@ class TestSupersessionMetadata:
         await db.insert_memory(old)
 
         with pytest.raises(ValueError, match="replacement kind"):
-            await db.supersede_memory(
+            await store_access.supersede_memory(db, 
                 old.id,
                 new,
                 replacement_reason="typo",

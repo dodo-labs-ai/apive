@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -822,7 +823,7 @@ async def test_evidence_write_rejects_an_expired_activity_lease(
     activity = await _expired_sync_activity(db, "sqlite-evidence-stale-fence")
 
     with pytest.raises(SourceActivityConflict, match="source activity"):
-        await db.upsert_evidence_unit(_unit(), source_activity=activity)
+        await store_access.upsert_evidence_unit(db, _unit(), source_activity=activity)
 
     assert await db.get_evidence_unit(_unit().id) is None
 
@@ -862,7 +863,7 @@ async def test_document_write_rejects_an_expired_activity_lease(
 async def test_evidence_reference_write_rejects_an_expired_activity_lease(
     db: Database,
 ) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     activity = await _expired_sync_activity(db, "sqlite-reference-stale-fence")
     reference = EvidenceReference(
         role=EvidenceRole.PRIMARY,

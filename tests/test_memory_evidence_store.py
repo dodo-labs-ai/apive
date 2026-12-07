@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 
 from dataclasses import replace
 from datetime import datetime
@@ -88,7 +89,7 @@ async def _record_run(
     action: LifecycleAction = LifecycleAction.NONE,
     result_memory_id: str | None = None,
 ) -> None:
-    await db.record_relation_run(
+    await store_access.record_relation_run(db, 
         RelationRunRecord(
             id=run_id,
             evidence_unit_id="eu-1",
@@ -126,7 +127,7 @@ def _relation(memory_id: str, *, run_id: str = "rel-run-1") -> EvidenceRelationR
 
 @pytest.mark.asyncio
 async def test_evidence_unit_round_trips_source_scope_and_metadata(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
 
     stored = await db.get_evidence_unit("eu-1")
 
@@ -156,8 +157,8 @@ async def test_evidence_unit_retry_preserves_identity_fields(db: Database) -> No
         access_context_hash="ctx-2",
     )
 
-    await db.upsert_evidence_unit(original)
-    await db.upsert_evidence_unit(retry)
+    await store_access.upsert_evidence_unit(db, original)
+    await store_access.upsert_evidence_unit(db, retry)
 
     stored = await db.get_evidence_unit(original.id)
 
@@ -182,7 +183,7 @@ async def test_evidence_unit_retry_preserves_identity_fields(db: Database) -> No
 
 @pytest.mark.asyncio
 async def test_replace_evidence_relations_keeps_one_current_set_per_unit(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-old"))
     await db.insert_memory(_memory("mem-new"))
     first = EvidenceRelationRecord(
@@ -214,15 +215,15 @@ async def test_replace_evidence_relations_keeps_one_current_set_per_unit(db: Dat
         created_at="2026-06-22T12:00:01+00:00",
     )
 
-    await db.replace_evidence_relations("eu-1", [first])
-    await db.replace_evidence_relations("eu-1", [second])
+    await store_access.replace_evidence_relations(db, "eu-1", [first])
+    await store_access.replace_evidence_relations(db, "eu-1", [second])
 
-    assert await db.get_evidence_relations("eu-1") == [second]
+    assert await store_access.get_evidence_relations(db, "eu-1") == [second]
 
 
 @pytest.mark.asyncio
 async def test_evidence_relations_reject_non_persisted_relation_types(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-old"))
     relation = EvidenceRelationRecord(
         evidence_unit_id="eu-1",
@@ -239,14 +240,14 @@ async def test_evidence_relations_reject_non_persisted_relation_types(db: Databa
     )
 
     with pytest.raises(ValueError, match="not a persisted evidence relation"):
-        await db.replace_evidence_relations("eu-1", [relation])
+        await store_access.replace_evidence_relations(db, "eu-1", [relation])
     with pytest.raises(ValueError, match="not a persisted evidence relation"):
         await db.restore_evidence_relation_snapshot(relation)
 
 
 @pytest.mark.asyncio
 async def test_relation_run_round_trips_candidate_completeness_and_apply_outcome(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     run = RelationRunRecord(
         id="rel-run-1",
         evidence_unit_id="eu-1",
@@ -264,9 +265,9 @@ async def test_relation_run_round_trips_candidate_completeness_and_apply_outcome
         completed_at="2026-06-22T12:00:01+00:00",
     )
 
-    await db.record_relation_run(run)
+    await store_access.record_relation_run(db, run)
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         run,
         audit={
             **run.audit,
@@ -277,7 +278,7 @@ async def test_relation_run_round_trips_candidate_completeness_and_apply_outcome
 
 @pytest.mark.asyncio
 async def test_relation_run_exact_retry_is_idempotent(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     run = RelationRunRecord(
         id="rel-run-1",
         evidence_unit_id="eu-1",
@@ -295,10 +296,10 @@ async def test_relation_run_exact_retry_is_idempotent(db: Database) -> None:
         completed_at="2026-06-22T12:00:01+00:00",
     )
 
-    await db.record_relation_run(run)
-    await db.record_relation_run(run)
+    await store_access.record_relation_run(db, run)
+    await store_access.record_relation_run(db, run)
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         run,
         audit={
             **run.audit,
@@ -309,7 +310,7 @@ async def test_relation_run_exact_retry_is_idempotent(db: Database) -> None:
 
 @pytest.mark.asyncio
 async def test_relation_run_rejects_id_collision_with_different_payload(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     original = RelationRunRecord(
         id="rel-run-1",
         evidence_unit_id="eu-1",
@@ -337,12 +338,12 @@ async def test_relation_run_rejects_id_collision_with_different_payload(db: Data
         completed_at="2026-06-22T12:05:00+00:00",
     )
 
-    await db.record_relation_run(original)
+    await store_access.record_relation_run(db, original)
 
     with pytest.raises(RuntimeError, match="relation_run_id collision"):
-        await db.record_relation_run(collision)
+        await store_access.record_relation_run(db, collision)
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         original,
         audit={
             **original.audit,
@@ -355,7 +356,7 @@ async def test_relation_run_rejects_id_collision_with_different_payload(db: Data
 async def test_replace_relation_candidates_keeps_auditable_checked_universe(
     db: Database,
 ) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-anchor"))
     await db.insert_memory(_memory("mem-vector"))
     await _record_run(db)
@@ -386,16 +387,16 @@ async def test_replace_relation_candidates_keeps_auditable_checked_universe(
         reason="Semantic neighbor under cap.",
     )
 
-    await db.replace_relation_candidates("rel-run-1", [anchor, vector])
+    await store_access.replace_relation_candidates(db, "rel-run-1", [anchor, vector])
 
-    assert await db.get_relation_candidates("rel-run-1") == [anchor, vector]
+    assert await store_access.get_relation_candidates(db, "rel-run-1") == [anchor, vector]
 
 
 @pytest.mark.asyncio
 async def test_replace_relation_candidates_is_idempotent_per_run(
     db: Database,
 ) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-old"))
     await db.insert_memory(_memory("mem-new"))
     await _record_run(db)
@@ -424,10 +425,10 @@ async def test_replace_relation_candidates_is_idempotent_per_run(
         was_checked=True,
     )
 
-    await db.replace_relation_candidates("rel-run-1", [old_candidate])
-    await db.replace_relation_candidates("rel-run-1", [new_candidate])
+    await store_access.replace_relation_candidates(db, "rel-run-1", [old_candidate])
+    await store_access.replace_relation_candidates(db, "rel-run-1", [new_candidate])
 
-    assert await db.get_relation_candidates("rel-run-1") == [new_candidate]
+    assert await store_access.get_relation_candidates(db, "rel-run-1") == [new_candidate]
 
 
 @pytest.mark.asyncio
@@ -435,7 +436,7 @@ async def test_relation_outcome_bundle_exact_retry_is_idempotent(
     db: Database,
 ) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     await db.insert_memory(_memory("mem-retry"))
     original_candidate = RelationCandidateRecord(
@@ -475,10 +476,10 @@ async def test_relation_outcome_bundle_exact_retry_is_idempotent(
         relations=(_relation("mem-original"),),
     )
 
-    await db.record_relation_outcome_bundle(original_bundle)
-    await db.record_relation_outcome_bundle(original_bundle)
+    await store_access.record_relation_outcome_bundle(db, original_bundle)
+    await store_access.record_relation_outcome_bundle(db, original_bundle)
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         original_run,
         audit={
             **original_run.audit,
@@ -488,7 +489,7 @@ async def test_relation_outcome_bundle_exact_retry_is_idempotent(
             ),
         },
     )
-    assert await db.get_relation_candidates("rel-run-1") == [original_candidate]
+    assert await store_access.get_relation_candidates(db, "rel-run-1") == [original_candidate]
     assert [relation.memory_id for relation in await db.get_evidence_relations_by_memory("mem-original")] == [
         "mem-original"
     ]
@@ -500,7 +501,7 @@ async def test_relation_outcome_bundle_retry_uses_immutable_relation_snapshot(
     db: Database,
 ) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     await db.insert_memory(_memory("mem-later"))
     original_candidate = RelationCandidateRecord(
@@ -576,9 +577,9 @@ async def test_relation_outcome_bundle_retry_uses_immutable_relation_snapshot(
         relations=(_relation("mem-later", run_id=later_run.id),),
     )
 
-    await db.record_relation_outcome_bundle(original_bundle)
-    await db.record_relation_outcome_bundle(later_bundle)
-    await db.record_relation_outcome_bundle(original_bundle)
+    await store_access.record_relation_outcome_bundle(db, original_bundle)
+    await store_access.record_relation_outcome_bundle(db, later_bundle)
+    await store_access.record_relation_outcome_bundle(db, original_bundle)
 
     current_original = await db.get_evidence_relations_by_memory("mem-original")
     current_later = await db.get_evidence_relations_by_memory("mem-later")
@@ -590,7 +591,7 @@ async def test_relation_outcome_bundle_retry_uses_immutable_relation_snapshot(
 @pytest.mark.asyncio
 async def test_relation_run_snapshot_migration_backfills_legacy_audit(db: Database) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     candidate = RelationCandidateRecord(
         relation_run_id="rel-run-legacy",
@@ -681,11 +682,11 @@ async def test_relation_run_snapshot_migration_backfills_legacy_audit(db: Databa
     await db._run_migrations()
 
     expected_audit = relation_bundle_snapshot_audit(candidates=(candidate,), relations=(relation,))
-    stored_run = await db.get_relation_run("rel-run-legacy")
+    stored_run = await store_access.get_relation_run(db, "rel-run-legacy")
     assert stored_run is not None
     assert stored_run.audit["candidate_snapshot_hash"] == expected_audit["candidate_snapshot_hash"]
     assert stored_run.audit["relation_snapshot_hash"] == expected_audit["relation_snapshot_hash"]
-    await db.record_relation_outcome_bundle(
+    await store_access.record_relation_outcome_bundle(db, 
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=replace(stored_run, audit={}),
@@ -882,7 +883,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
     db: Database,
 ) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     await db.insert_memory(_memory("mem-retry"))
     original_candidate = RelationCandidateRecord(
@@ -932,7 +933,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
         completed_at="2026-06-22T12:05:00+00:00",
     )
 
-    await db.record_relation_outcome_bundle(
+    await store_access.record_relation_outcome_bundle(db, 
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=original_run,
@@ -942,7 +943,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision"):
-        await db.record_relation_outcome_bundle(
+        await store_access.record_relation_outcome_bundle(db, 
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=retry_run,
@@ -951,7 +952,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
             )
         )
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         original_run,
         audit={
             **original_run.audit,
@@ -961,7 +962,7 @@ async def test_relation_outcome_bundle_rejects_run_id_collision(
             ),
         },
     )
-    assert await db.get_relation_candidates("rel-run-1") == [original_candidate]
+    assert await store_access.get_relation_candidates(db, "rel-run-1") == [original_candidate]
     assert [relation.memory_id for relation in await db.get_evidence_relations_by_memory("mem-original")] == [
         "mem-original"
     ]
@@ -973,7 +974,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_candidate_payload_col
     db: Database,
 ) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     original_candidate = RelationCandidateRecord(
         relation_run_id="rel-run-1",
@@ -1011,7 +1012,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_candidate_payload_col
     )
     relation = _relation("mem-original")
 
-    await db.record_relation_outcome_bundle(
+    await store_access.record_relation_outcome_bundle(db, 
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=run,
@@ -1021,7 +1022,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_candidate_payload_col
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision.*relation_candidates"):
-        await db.record_relation_outcome_bundle(
+        await store_access.record_relation_outcome_bundle(db, 
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=run,
@@ -1053,17 +1054,17 @@ async def test_relation_outcome_bundle_rejects_same_run_id_audit_payload_collisi
         started_at="2026-06-22T12:00:00+00:00",
     )
 
-    await db.record_relation_outcome_bundle(RelationOutcomeBundle(evidence_unit=unit, relation_run=run))
+    await store_access.record_relation_outcome_bundle(db, RelationOutcomeBundle(evidence_unit=unit, relation_run=run))
 
     with pytest.raises(RuntimeError, match="relation_run_id collision"):
-        await db.record_relation_outcome_bundle(
+        await store_access.record_relation_outcome_bundle(db, 
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=replace(run, audit={"batch": "two"}),
             )
         )
 
-    assert await db.get_relation_run("rel-run-1") == replace(
+    assert await store_access.get_relation_run(db, "rel-run-1") == replace(
         run,
         audit={
             **run.audit,
@@ -1077,7 +1078,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_relation_payload_coll
     db: Database,
 ) -> None:
     unit = _unit()
-    await db.upsert_evidence_unit(unit)
+    await store_access.upsert_evidence_unit(db, unit)
     await db.insert_memory(_memory("mem-original"))
     candidate = RelationCandidateRecord(
         relation_run_id="rel-run-1",
@@ -1109,7 +1110,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_relation_payload_coll
     )
     relation = _relation("mem-original")
 
-    await db.record_relation_outcome_bundle(
+    await store_access.record_relation_outcome_bundle(db, 
         RelationOutcomeBundle(
             evidence_unit=unit,
             relation_run=run,
@@ -1119,7 +1120,7 @@ async def test_relation_outcome_bundle_rejects_same_run_id_relation_payload_coll
     )
 
     with pytest.raises(RuntimeError, match="relation_run_id collision.*evidence_relations"):
-        await db.record_relation_outcome_bundle(
+        await store_access.record_relation_outcome_bundle(db, 
             RelationOutcomeBundle(
                 evidence_unit=unit,
                 relation_run=run,
@@ -1181,10 +1182,10 @@ async def test_candidate_memories_by_source_doc_are_active_and_complete(db: Data
 
 @pytest.mark.asyncio
 async def test_candidate_memories_by_source_anchor_use_current_evidence_relations(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     memory = _memory("mem-anchor")
     await db.insert_memory(memory)
-    await db.replace_evidence_relations(
+    await store_access.replace_evidence_relations(db, 
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1217,13 +1218,13 @@ async def test_candidate_memories_by_source_anchor_use_current_evidence_relation
 
 @pytest.mark.asyncio
 async def test_candidate_memories_by_existing_relation_graph_are_active(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     active = _memory("mem-existing-active")
     inactive = _memory("mem-existing-inactive")
     inactive.status = "superseded"
     await db.insert_memory(active)
     await db.insert_memory(inactive)
-    await db.replace_evidence_relations(
+    await store_access.replace_evidence_relations(db, 
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1265,24 +1266,24 @@ async def test_candidate_memories_by_existing_relation_graph_are_active(db: Data
 
 @pytest.mark.asyncio
 async def test_materialized_evidence_history_survives_current_relation_invalidation(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-materialized"))
     await _record_run(db, action=LifecycleAction.CREATE_MEMORY, result_memory_id="mem-purge-evidence")
-    await db.replace_evidence_relations("eu-1", [_relation("mem-materialized")])
+    await store_access.replace_evidence_relations(db, "eu-1", [_relation("mem-materialized")])
 
     await db.db.execute("DELETE FROM evidence_relations WHERE evidence_unit_id = ?", ("eu-1",))
     await db.db.commit()
 
-    assert await db.has_materialized_evidence_unit("eu-1") is True
+    assert await store_access.has_materialized_evidence_unit(db, "eu-1") is True
 
 
 @pytest.mark.asyncio
 async def test_purge_memory_deletes_related_evidence_unit_content_and_runs(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-purge-evidence"))
     await _record_run(db, action=LifecycleAction.CREATE_MEMORY, result_memory_id="mem-purge-evidence")
-    await db.replace_evidence_relations("eu-1", [_relation("mem-purge-evidence")])
-    await db.replace_relation_candidates(
+    await store_access.replace_evidence_relations(db, "eu-1", [_relation("mem-purge-evidence")])
+    await store_access.replace_relation_candidates(db, 
         "rel-run-1",
         [
             RelationCandidateRecord(
@@ -1304,36 +1305,36 @@ async def test_purge_memory_deletes_related_evidence_unit_content_and_runs(db: D
     assert await db.purge_memory("mem-purge-evidence") is True
 
     assert await db.get_evidence_unit("eu-1") is None
-    assert await db.get_relation_run("rel-run-1") is None
-    assert await db.get_relation_candidates("rel-run-1") == []
-    assert await db.get_evidence_relations("eu-1") == []
+    assert await store_access.get_relation_run(db, "rel-run-1") is None
+    assert await store_access.get_relation_candidates(db, "rel-run-1") == []
+    assert await store_access.get_evidence_relations(db, "eu-1") == []
 
 
 @pytest.mark.asyncio
 async def test_purge_memory_does_not_delete_non_materializing_evidence_unit(db: Database) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     await db.insert_memory(_memory("mem-purge-candidate"))
     await _record_run(db, action=LifecycleAction.CREATE_REVIEW)
-    await db.replace_evidence_relations("eu-1", [_relation("mem-purge-candidate")])
+    await store_access.replace_evidence_relations(db, "eu-1", [_relation("mem-purge-candidate")])
 
     assert await db.purge_memory("mem-purge-candidate") is True
 
     assert await db.get_evidence_unit("eu-1") is not None
-    assert await db.get_relation_run("rel-run-1") is not None
-    assert await db.get_evidence_relations("eu-1") == []
+    assert await store_access.get_relation_run(db, "rel-run-1") is not None
+    assert await store_access.get_evidence_relations(db, "eu-1") == []
 
 
 @pytest.mark.asyncio
 async def test_supersede_preserves_evidence_relation_history_for_old_memory(
     db: Database,
 ) -> None:
-    await db.upsert_evidence_unit(_unit())
+    await store_access.upsert_evidence_unit(db, _unit())
     old = _memory("mem-old")
     new = _memory("mem-new")
     await db.upsert_document(_document("doc-1"))
     await db.insert_memory(old)
     await db.add_memory_source(old.id, "doc-1", "confluence", "source excerpt", source_updated_at=None)
-    await db.replace_evidence_relations(
+    await store_access.replace_evidence_relations(db, 
         "eu-1",
         [
             EvidenceRelationRecord(
@@ -1352,14 +1353,14 @@ async def test_supersede_preserves_evidence_relation_history_for_old_memory(
         ],
     )
 
-    await db.supersede_memory(
+    await store_access.supersede_memory(db, 
         old.id,
         new,
         replacement_reason="same_source_replacement",
         replacement_kind="supersession",
     )
 
-    relations = await db.get_evidence_relations("eu-1")
+    relations = await store_access.get_evidence_relations(db, "eu-1")
     assert relations[0].memory_id == old.id
     assert relations[0].relation_type == RelationType.EQUIVALENT
     sources = await db.get_memory_sources(old.id)
@@ -1373,7 +1374,7 @@ async def test_supersede_memory_rejects_self_supersede(db: Database) -> None:
     memory = _memory("mem-self")
 
     with pytest.raises(ValueError, match="cannot supersede a memory with itself"):
-        await db.supersede_memory(
+        await store_access.supersede_memory(db, 
             "mem-self",
             memory,
             replacement_reason="same id",

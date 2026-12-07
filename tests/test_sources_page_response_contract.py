@@ -6,6 +6,7 @@ so a field a client reads cannot disappear from the response unnoticed.
 """
 
 from __future__ import annotations
+from tests import store_access
 
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -224,7 +225,7 @@ def test_source_list_rows_carry_exactly_the_contract_fields(tmp_path):
                 ),
             )
             asyncio.run(
-                database.insert_sync_history(
+                store_access.insert_sync_history(database, 
                     source=ids["history"],
                     status="partial",
                     docs_processed=3,
@@ -335,9 +336,6 @@ def test_source_list_validates_rows_shaped_like_the_hana_workspace_store(tmp_pat
     class HanaShapedReader:
         async def get_schedule_config(self) -> dict:
             return {"enabled": False}
-
-        async def claim_due_scheduled_sources(self, **_: object) -> list[dict]:
-            return []
 
         async def get_open_projection_scope_transition(self, source_id: str):
             return None

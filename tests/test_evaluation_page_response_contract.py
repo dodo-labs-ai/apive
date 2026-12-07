@@ -93,8 +93,6 @@ def test_online_overview_response_keeps_every_key_the_view_produces(tmp_path):
     view = build_workspace_online_evaluation_view(SOURCES, events, assessments)
 
     class FakeEvaluationReader:
-        async def claim_due_scheduled_sources(self, **_kwargs) -> list[dict]:
-            return []
 
         async def list_sources(self):
             return SOURCES

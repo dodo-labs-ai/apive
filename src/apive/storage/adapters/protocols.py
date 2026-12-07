@@ -878,22 +878,6 @@ class RelationalStore(Protocol):
         support_kind: str = "extracted",
         source_updated_at: datetime | None,
     ) -> None: ...
-    async def promote_to_workspace(
-        self,
-        memory_id: str,
-        *,
-        actor_user_id: str,
-        reason: str,
-    ) -> None:
-        """Flip a private memory to workspace visibility.
-
-        The full promotion flow (re-stamping vector metadata in place,
-        re-running dedup against the team set) is designed but not yet
-        implemented. Implementations must raise NotImplementedError after
-        auditing the attempt and after verifying the actor owns the row.
-        A non-owner caller must be rejected before any audit emission.
-        """
-        ...
 
     # Deprecated (admin-ui-v1): `is_shared` only backs the V1 project label and
     # is dropped from both project methods with the V1 admin UI.

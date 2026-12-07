@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 
 import asyncio
 from pathlib import Path
@@ -64,7 +65,7 @@ def test_hook_context_reports_source_warnings_even_for_trivial_prompt(tmp_path):
         await database.upsert_source(
             "src-warn", "jira", "Project Jira", "{}", access_policy="workspace", owner_user_id="dev"
         )
-        await database.upsert_sync_state(
+        await store_access.upsert_sync_state(database, 
             SyncState(
                 source="src-warn",
                 last_sync_status="partial",

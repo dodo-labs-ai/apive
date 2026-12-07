@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests import store_access
 
 import json
 from http.cookiejar import Cookie, CookieJar
@@ -260,7 +261,7 @@ async def test_jira_auth_session_refresh_resets_matching_sources_only_after_prin
             access_policy="workspace",
             owner_user_id="dev",
         )
-        await db.upsert_sync_state(SyncState(source=source_id, last_sync_status="success"))
+        await store_access.upsert_sync_state(db, SyncState(source=source_id, last_sync_status="success"))
 
     with pytest.raises(JiraPrincipalChangedError):
         await service.store_validated_session(

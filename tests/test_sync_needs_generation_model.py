@@ -7,6 +7,7 @@ and a refusal that says why.
 """
 
 from __future__ import annotations
+from tests import store_access
 
 import asyncio
 import json
@@ -237,7 +238,7 @@ async def test_the_sync_service_refuses_a_run_without_a_generation_model(tmp_pat
 
 async def test_what_a_local_agent_already_collected_is_queued_for_its_run_to_end(tmp_path, database):
     await _device_jira(database)
-    await database.upsert_sync_state(
+    await store_access.upsert_sync_state(database, 
         SyncState(source="src-device-jira", last_sync_at=datetime.now(timezone.utc), last_sync_status="success")
     )
     service = SyncService(database, _config(tmp_path, model=False), runtime_provider=DerivingProvider())
