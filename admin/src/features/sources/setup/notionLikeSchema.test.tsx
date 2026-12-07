@@ -13,7 +13,6 @@ function textField(overrides: Partial<ConfigField> & Pick<ConfigField, "key" | "
     default: "",
     help_text: "",
     namespace: false,
-    options: [],
     order: 0,
     placeholder: "",
     required: false,

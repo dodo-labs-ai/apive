@@ -1,9 +1,8 @@
 """HTTP coverage for the `/api/projects` CRUD surface.
 
-The wire model exposes `kind: 'normal' | 'shared'` over the storage
-`is_shared` column. Creating, changing, and deleting projects requires
-workspace admin authority. Reserved keys (SHARED, UNSORTED) refuse to be
-created, renamed, re-kinded, or deleted. A real project's delete
+Creating, changing, and deleting projects requires workspace admin
+authority. Reserved keys (SHARED, UNSORTED) refuse to be created,
+renamed, or deleted. A real project's delete
 rebuckets its memories to UNSORTED across both the relational row and
 the vector metadata before removing the row.
 """
@@ -73,12 +72,12 @@ def test_create_list_update_round_trip(tmp_path):
         with TestClient(app) as client:
             create = client.post(
                 "/api/v1/projects",
-                json={"name": "Payroll", "kind": "normal"},
+                json={"name": "Payroll"},
             )
             assert create.status_code == 201, create.text
             created = create.json()
             assert created["key"] == "PAYROLL"
-            assert created["kind"] == "normal"
+            assert "kind" not in created
             assert created["name"] == "Payroll"
 
             listed = client.get("/api/v1/projects").json()["data"]
@@ -87,12 +86,11 @@ def test_create_list_update_round_trip(tmp_path):
 
             patch = client.patch(
                 f"/api/v1/projects/{created['id']}",
-                json={"name": "Pay", "kind": "shared"},
+                json={"name": "Pay"},
             )
             assert patch.status_code == 200, patch.text
             updated = patch.json()
             assert updated["name"] == "Pay"
-            assert updated["kind"] == "shared"
     finally:
         asyncio.run(database.close())
 

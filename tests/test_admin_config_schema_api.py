@@ -44,13 +44,6 @@ def test_the_response_carries_labelled_choices_and_conditions(client):
     assert fields["pat"]["required"] is True
 
 
-def test_the_response_derives_the_deprecated_options_from_choices(client):
-    fields = _fields(_schema(client, "teams"))
-
-    assert fields["rolling_retention_days"]["options"] == ["forever", "365", "730", "1095"]
-    assert fields["conversation_ids"]["options"] == []
-
-
 def test_groups_carry_their_purpose_description_and_panels(client):
     groups = {group["key"]: group for group in _schema(client, "jira")["groups"]}
 
@@ -91,12 +84,6 @@ def test_gene_list_offers_every_registered_source_type(client):
 
     assert [gene["name"] for gene in genes] == sorted(d.source_type for d in registered_source_types())
     assert all("managed" not in gene for gene in genes)
-
-
-def test_the_openapi_document_marks_options_deprecated(client):
-    properties = client.get("/openapi.json").json()["components"]["schemas"]["ConfigFieldResponse"]["properties"]
-
-    assert properties["options"]["deprecated"] is True
 
 
 def test_each_field_says_whether_it_names_what_the_source_reads(client):

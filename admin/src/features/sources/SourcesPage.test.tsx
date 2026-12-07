@@ -31,7 +31,7 @@ function renderPage(
 ) {
   const api: Record<string, Route> = {
     "GET /api/v1/sources": () => ({ data: sources }),
-    "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll", kind: "normal" }], can_manage: true }),
+    "GET /api/v1/projects": () => ({ data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true }),
     "GET /api/v1/genes": () => [
       { name: "confluence", display_name: "Confluence" },
       { name: "jira", display_name: "Jira" },

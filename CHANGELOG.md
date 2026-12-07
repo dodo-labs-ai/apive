@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Removed: the V1 admin UI. The image no longer serves it at `/v1/`, and
+  `/v2/` no longer redirects to `/`, as the 0.2.0b3 notes announced. With it go
+  the deprecated `kind` field of projects, the `options` field of source
+  configuration fields (read `choices`), and
+  `GET /api/v1/sources/{source_id}/agent-evaluation` (read
+  `GET /api/v1/agent-evaluations/online-overview` with `source_id`).
+
 ## 0.4.0b2 - 2026-12-07
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.2.
