@@ -2951,12 +2951,21 @@ class GeneSyncOrchestrator:
                 source_activity=deletion.source_activity,
             )
         else:
-            await self.db.release_removed_unit_memory_support(
+            # Each step converges when retried: a removal whose deletion failed
+            # finds no Support left to release on the next run.
+            retired = await self.db.release_removed_unit_memory_support(
                 source_id=deletion.source_id,
                 source_unit_id=deletion.source_unit_id,
                 doc_id=doc_id,
                 source_activity=deletion.source_activity,
             )
+            if retired:
+                logger.info(
+                    "Retired %d dormant Memories that only removed document %s supported: %s",
+                    len(retired),
+                    doc_id,
+                    ", ".join(retired),
+                )
         await self.db.delete_projected_document(
             doc_id,
             source_id=deletion.source_id,

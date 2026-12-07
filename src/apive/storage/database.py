@@ -8103,6 +8103,8 @@ class Database:
                     )
                 )
                 if not affected_memory_ids:
+                    # The fence check may have opened a write transaction; close it.
+                    await self.db.rollback()
                     return ()
                 now = _now_iso()
                 for row in assertion_rows:

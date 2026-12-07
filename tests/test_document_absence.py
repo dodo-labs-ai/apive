@@ -841,6 +841,14 @@ async def test_without_a_derivation_consumer_a_removed_issue_releases_the_suppor
     assert await _rows(
         workspace.db, "SELECT id FROM memory_unit_support_assertions WHERE active = 1"
     ) == [("sup-mem-both-jira-0",)]
+    # The retired Memory leaves the vector index through the outbox, as Source removal's do.
+    assert await _rows(workspace.db, "SELECT memory_id, status FROM source_deletion_vector_outbox") == [
+        ("mem-only-1", "pending")
+    ]
+
+    # A later sync has nothing left to release.
+    assert (await workspace.sync(project)).last_sync_status == "success"
+    assert await _rows(workspace.db, "SELECT memory_id FROM source_deletion_vector_outbox") == [("mem-only-1",)]
 
 
 @pytest.mark.asyncio

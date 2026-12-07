@@ -17,6 +17,9 @@ Invariants covered:
   named memories into UNSORTED in one transaction)
 * transient error classification: the driver errors the factory names are
   transient, and an error of no driver is not
+* removed Source Unit support: a Memory only the removed Document named is
+  retired and its provenance goes, other Memories keep theirs, and a retry
+  or a Unit no Memory names changes nothing
 * the failure ledger: a row round-trips with its discovered item, an upsert
   replaces the Document's row, rows list by Source, and a delete removes only
   the named Documents of its Source
@@ -181,6 +184,40 @@ class RelationalStoreContract:
         assert [row.document_id for row in await store.list_source_item_failures(source_id="src-ledger-b")] == [
             "doc-1",
         ]
+
+    # -- Removed Source Unit support ------------------------------------------
+
+    async def test_a_removed_unit_retires_only_the_memories_its_document_alone_named(
+        self, adapters: ContractAdapters
+    ) -> None:
+        store = adapters.relational
+        for memory_id in ("m-gone", "m-kept"):
+            await store.insert_memory(make_memory(memory_id))
+        for doc_id in ("doc-gone", "doc-kept"):
+            await store.upsert_document(make_document(doc_id, source="src-removed"))
+        await store.add_memory_source("m-gone", "doc-gone", "jira", None, source_updated_at=None)
+        await store.add_memory_source("m-kept", "doc-kept", "jira", None, source_updated_at=None)
+
+        retired = await store.release_removed_unit_memory_support(
+            source_id="src-removed", source_unit_id="unit-gone", doc_id="doc-gone"
+        )
+
+        assert retired == ("m-gone",)
+        gone = await store.get_memory("m-gone")
+        assert gone is not None and gone.status == "retired"
+        assert await store.get_memory_sources("m-gone") == []
+        kept = await store.get_memory("m-kept")
+        assert kept is not None and kept.status == "active"
+        assert [source.doc_id for source in await store.get_memory_sources("m-kept")] == ["doc-kept"]
+        # A retry finds nothing left to release.
+        assert await store.release_removed_unit_memory_support(
+            source_id="src-removed", source_unit_id="unit-gone", doc_id="doc-gone"
+        ) == ()
+
+    async def test_a_removed_unit_no_memory_names_changes_nothing(self, adapters: ContractAdapters) -> None:
+        assert await adapters.relational.release_removed_unit_memory_support(
+            source_id="src-removed", source_unit_id="unit-none", doc_id="doc-none"
+        ) == ()
 
     # -- Round-trip ---------------------------------------------------------
 
