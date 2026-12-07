@@ -10,22 +10,12 @@ from tests.source_adapters.test_jira_native_evidence import (
     projection as jira_projection,
 )
 FROZEN = json.loads((Path(__file__).parents[1] / "fixtures/native_text_v1_contract.json").read_text())["cases"]
-FROZEN_EVIDENCE = json.loads((Path(__file__).parents[1] / "fixtures/native_text_v1_evidence_rows.json").read_text())["cases"]
 @pytest.mark.parametrize("case", FROZEN, ids=lambda case: case["source"])
 def test_registered_v1_native_contract_preserves_frozen_outputs(case):
     parser = parse_storage if case["source"] == "confluence" else LEGACY_RENDERED_HTML_FORMAT.parse
     assert json.loads(json.dumps(asdict(parser(case["input"])))) == case["parsed"]
 
 
-@pytest.mark.parametrize("case", FROZEN_EVIDENCE, ids=lambda case: case["source"])
-def test_persisted_v1_evidence_is_readable_under_compatible_extension(case):
-    from apive.storage.database import Database
-    row = case['row']
-    result = Database._project_memory_evidence_item(row)
-    assert result.interpretation_available
-    assert result.excerpt == row['excerpt']
-    assert result.anchor.range_start == row['range_start']
-    assert result.raw_content_sha256 == row['raw_content_sha256']
 
 
 @pytest.mark.parametrize('profile', ['markdown', 'plain'])

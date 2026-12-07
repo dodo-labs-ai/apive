@@ -30,10 +30,7 @@ ERROR_TEXT_MAX_CHARS = 1000
 API_UNAVAILABLE_ERROR = "Apive API unavailable"
 # The error code of a Memory request to an open-source server, which has no Memory.
 MEMORY_UNAVAILABLE_CODE = "memory_unavailable"
-MEMORY_UNAVAILABLE_ERROR = (
-    "This Apive server is the open-source edition, which has no Memory. "
-    "`apive memory export` reads the Memories an upgraded installation still holds."
-)
+MEMORY_UNAVAILABLE_ERROR = "This Apive server is the open-source edition, which has no Memory."
 
 
 class NoRedirectHandler(HTTPRedirectHandler):

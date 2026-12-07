@@ -8,14 +8,9 @@ import pytest
 import pytest_asyncio
 
 from apive.models import (
-    Memory,
     SHARED_PROJECT_KEY,
     UNSORTED_PROJECT_KEY,
-    Visibility,
-    content_hash,
 )
-from apive.storage.adapters.context import MemoryScope
-from apive.storage.adapters.sqlite import build_sqlite_adapters
 from apive.storage.database import Database
 
 
@@ -69,34 +64,3 @@ async def test_key_is_unique(db):
 async def test_sources_table_has_project_binding_column(db):
     cols = await _columns(db, "sources")
     assert "project_binding" in cols
-
-
-@pytest.mark.asyncio
-async def test_project_first_visibility_after_projects_table_rename(db):
-    """Project-first visibility does not depend on a projects-table lookup.
-
-    Migration 17 renames the reserved-project key column from `project_key`
-    to `key`. The access predicate should keep broad project-first visibility
-    without consulting either column for project-mode narrowing.
-    """
-    mem = Memory(
-        id="m-dangle",
-        memory_type="fact",
-        content="x",
-        content_hash=content_hash("x"),
-        visibility=Visibility.WORKSPACE.value,
-        owner_user_id=None,
-        project_key="DANGLING",
-    )
-    await db.insert_memory(mem)
-
-    adapters = build_sqlite_adapters(db, memory_collection=None)
-    scope = MemoryScope(
-        user_id="dev",
-        include_private=False,
-        allowed_statuses=("active",),
-        active_project=None,
-        scope_mode="project-first",
-    )
-    visible = await adapters.relational.filter_visible_ids({"m-dangle"}, scope)
-    assert "m-dangle" in visible

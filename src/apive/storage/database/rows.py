@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 import aiosqlite
@@ -15,13 +14,9 @@ import aiosqlite
 from apive.models import (
     ContentItem,
     DocumentRecord,
-    Entity,
-    ReplacementKind,
     SourceSyncInput,
     SourceSyncRun,
     SourceUnitInput,
-    Visibility,
-    slugify,
 )
 from apive.sources.activity import (
     SourceActivityLease,
@@ -29,13 +24,7 @@ from apive.sources.activity import (
 from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_DEFAULT_INTERVAL_MINUTES,
 )
-from apive.storage.memory_records.source_derivation import (
-    SOURCE_DERIVATION_COMPLETED,
-    SOURCE_DERIVATION_PENDING,
-    SOURCE_DERIVATION_RETRYABLE_FAILURE,
-)
 from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
-
 
 
 logger = logging.getLogger(__name__)
@@ -72,37 +61,6 @@ def _projection_retry_comparison_json(
 
 def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-async def _drain_task_despite_cancellation(task: asyncio.Future[Any]) -> Any:
-    """Wait for transaction cleanup even if the caller is cancelled repeatedly."""
-
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-    return task.result()
-
-
-def _agent_session_source_id_for_owner(client: str, owner_user_id: str) -> str:
-    owner_fingerprint = hashlib.sha256(owner_user_id.encode("utf-8")).hexdigest()[:16]
-    return f"src-agent-sessions-{slugify(client)[:32]}-{owner_fingerprint}"
-
-
-def _legacy_agent_session_client(source_id: str) -> str:
-    prefix = "src-agent-sessions-"
-    if source_id == "src-agent-sessions":
-        return ""
-    if not source_id.startswith(prefix):
-        return ""
-    suffix = source_id[len(prefix) :]
-    if suffix.startswith("claude-code"):
-        return "claude-code"
-    if suffix.startswith("codex"):
-        return "codex"
-    return suffix.rsplit("-", 1)[0]
-
 
 
 def _now_iso() -> str:
@@ -176,10 +134,6 @@ def _document_item_extra_json(doc: DocumentRecord) -> str | None:
     return json.dumps(doc.item_extra, sort_keys=True) if doc.item_extra else None
 
 
-def _today_iso() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
-
-
 def _utc_iso(dt: datetime | None) -> str:
     value = dt or datetime.now(timezone.utc)
     if value.tzinfo is None or value.utcoffset() is None:
@@ -195,39 +149,9 @@ def _parse_utc_iso(value: object) -> datetime | None:
         return None
 
 
-def _lifecycle_memory_version(row: Any | None) -> str:
-    if row is None:
-        return ""
-    digest = hashlib.sha256(
-        "\x1f".join(
-            (
-                str(row["status"] or ""),
-                str(row["content_hash"] or ""),
-                str(row["updated_at"] or ""),
-            )
-        ).encode("utf-8")
-    ).hexdigest()[:16]
-    return f"memory-version-{digest}"
-
-
 def _non_empty_string(value: object) -> str | None:
     text = str(value or "").strip()
     return text or None
-
-
-
-
-def _validate_replacement_kind(value: str) -> ReplacementKind:
-    if value not in {"revision", "supersession"}:
-        raise ValueError(f"Unsupported memory replacement kind: {value}")
-    return value  # type: ignore[return-value]
-
-
-# A derivation in these states can still be resumed and committed.
-_UNAPPLIED_DERIVATION_STATUSES_SQL = ", ".join(
-    f"'{status}'"
-    for status in (SOURCE_DERIVATION_PENDING, SOURCE_DERIVATION_RETRYABLE_FAILURE, SOURCE_DERIVATION_COMPLETED)
-)
 
 
 def _source_unit_input_from_row(row) -> SourceUnitInput:
@@ -251,12 +175,6 @@ def _parse_dt(s: str | None) -> datetime | None:
     if not s:
         return None
     return datetime.fromisoformat(s)
-
-
-def _parse_date(s: str | None) -> date | None:
-    if not s:
-        return None
-    return date.fromisoformat(str(s)[:10])
 
 
 def _source_schedule_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -353,78 +271,6 @@ def _local_agent_job_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
             parsed = {}
         data[field.removesuffix("_json")] = parsed if isinstance(parsed, dict) else {}
     return data
-
-
-REFERENCE_SCOPED_SUPPORT_UNSUPPORTED_MESSAGE = (
-    "This workspace records reference-scoped Support, which this Apive version "
-    "cannot read. The database was left unchanged. Move it aside and start with a "
-    "new database; syncing the Sources again rebuilds their Memories with Evidence "
-    "Unit Support."
-)
-
-_VALID_VISIBILITIES = frozenset({Visibility.WORKSPACE.value, Visibility.PRIVATE.value})
-
-
-def _validate_visibility(visibility: str, owner_user_id: str | None) -> None:
-    """Enforce the owner/visibility invariant before any memory write."""
-    if visibility not in _VALID_VISIBILITIES:
-        raise ValueError(f"visibility must be one of {sorted(_VALID_VISIBILITIES)}, got {visibility!r}")
-    if (visibility == Visibility.PRIVATE.value) != (owner_user_id is not None):
-        raise ValueError(
-            "owner_user_id must be set iff visibility is private "
-            f"(visibility={visibility!r}, owner_user_id={owner_user_id!r})"
-        )
-
-
-def _entity_from_row(d: dict) -> Entity:
-    """Deserialize the durable Entity identity fields."""
-    return Entity(
-        id=d["id"],
-        canonical_name=d["canonical_name"],
-        display_name=d["display_name"],
-        created_at=_parse_dt(d.get("created_at")),
-    )
-
-
-def _admin_fts_query(value: str) -> str:
-    terms = value.strip().split()
-    if not terms:
-        return '""'
-    quoted_terms = []
-    for term in terms:
-        escaped = term.replace('"', '""')
-        quoted_terms.append(f'"{escaped}"')
-    return " ".join(quoted_terms)
-
-
-def _admin_like_pattern(value: str) -> str:
-    escaped = value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
-def _enabled_source_visibility_condition(
-    disabled_source_ids: list[str],
-) -> tuple[str | None, list[str]]:
-    if not disabled_source_ids:
-        return None, []
-    placeholders = ", ".join("?" for _ in disabled_source_ids)
-    return (
-        f"""(
-            NOT EXISTS (
-                SELECT 1
-                FROM memory_sources ms_any
-                WHERE ms_any.memory_id = m.id
-            )
-            OR EXISTS (
-                SELECT 1
-                FROM memory_sources ms_enabled
-                WHERE ms_enabled.memory_id = m.id
-                  AND (ms_enabled.source_id IS NULL OR ms_enabled.source_id NOT IN ({placeholders}))
-            )
-        )""",
-        list(disabled_source_ids),
-    )
-
 
 
 class _ActiveSourceSyncRunChanged(RuntimeError):

@@ -6,17 +6,9 @@ import json
 from dataclasses import replace
 from datetime import datetime, timezone
 
-import aiosqlite
 import pytest
 import pytest_asyncio
 
-from apive.storage.memory_records.evidence import EVIDENCE_UNIT_SUPPORT_SCOPE
-from apive.storage.memory_records.lifecycle_plan import (
-    CoverageProof,
-    LifecyclePlan,
-    ReconciliationScope,
-    StaleGuard,
-)
 from apive.models import ContentItem, NormalizedContent, RawContent, SourceUnitInput
 from apive.pipeline.source_projection_adapters import project_source_item, project_source_unit_tombstone
 from apive.sources.projection import (
@@ -25,7 +17,7 @@ from apive.sources.projection import (
     ProjectionScopeTransitionStatus,
     SourceProjection,
 )
-from apive.storage.database import MIGRATIONS, SCHEMA, Database
+from apive.storage.database import Database
 
 SOURCE = "src-docs"
 OTHER_SOURCE = "src-other"
@@ -114,148 +106,10 @@ async def _member_revisions(db: Database, transition_id: str) -> dict[str, str]:
     return {str(row["doc_id"]): str(row["unit_revision_id"]) for row in rows}
 
 
-def _plan(projection: SourceProjection, *, observation_revision_ids: tuple[str, ...] = ()) -> LifecyclePlan:
-    delta = projection.deltas[0]
-    return LifecyclePlan(
-        id=f"plan-{projection.run_id}",
-        scope=ReconciliationScope(
-            id=f"scope-{projection.run_id}",
-            source_id=projection.source_id,
-            source_unit_id=delta.source_unit_id,
-            base_unit_revision_id=None,
-            target_unit_revision_id=delta.current_unit_revision_id,
-        ),
-        coverage_proof=CoverageProof((), (), (), ()),
-        stale_guard=StaleGuard(observation_revision_ids, {}),
-        mutations=(),
-    )
 
 
-async def _database_at_schema_124(path: str) -> None:
-    """A database at schema 124, whose transitions still record a coverage and know no supersession."""
-
-    connection = await aiosqlite.connect(path)
-    await connection.executescript(SCHEMA)
-    await connection.executescript(
-        """
-        DROP TABLE projection_scope_transition_members;
-        DROP TABLE projection_scope_transitions;
-        CREATE TABLE projection_scope_transitions (
-            id TEXT PRIMARY KEY,
-            source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-            previous_scope_json TEXT NOT NULL,
-            target_scope_json TEXT NOT NULL,
-            status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'applied', 'failed')),
-            run_id TEXT,
-            coverage TEXT,
-            error TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            completed_at TEXT
-        );
-        CREATE INDEX idx_projection_scope_transitions_source
-            ON projection_scope_transitions(source_id, created_at);
-        """
-    )
-    for version, description, _statements in MIGRATIONS:
-        if version > 124:
-            break
-        await connection.execute(
-            "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-            (version, description, "2026-10-01T00:00:00+00:00"),
-        )
-    await connection.execute(
-        "INSERT INTO system_contract_markers (marker_key, marker_value, updated_at) VALUES (?, ?, ?)",
-        ("support_scope_version", EVIDENCE_UNIT_SUPPORT_SCOPE, "2026-10-01T00:00:00+00:00"),
-    )
-    await connection.execute(
-        "INSERT INTO sources (id, type, name, config, access_policy, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
-        (SOURCE, "local_markdown", SOURCE, "{}", "workspace", "dev"),
-    )
-    await connection.executemany(
-        """INSERT INTO projection_scope_transitions (
-               id, source_id, previous_scope_json, target_scope_json, status, run_id,
-               coverage, error, created_at, updated_at, completed_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        [
-            (
-                "transition-applied",
-                SOURCE,
-                '{"path":"/a"}',
-                '{"path":"/b"}',
-                "applied",
-                "run-1",
-                "complete_snapshot",
-                None,
-                "2026-10-01T00:00:00+00:00",
-                "2026-10-01T01:00:00+00:00",
-                "2026-10-01T01:00:00+00:00",
-            ),
-            (
-                "transition-open",
-                SOURCE,
-                '{"path":"/b"}',
-                '{"path":"/c"}',
-                "failed",
-                "run-2",
-                "partial_projection",
-                "one fetch failed",
-                "2026-10-02T00:00:00+00:00",
-                "2026-10-02T01:00:00+00:00",
-                None,
-            ),
-        ],
-    )
-    await connection.commit()
-    await connection.close()
 
 
-async def test_migration_keeps_transitions_and_drops_their_coverage(tmp_path):
-    path = str(tmp_path / "schema-124.db")
-    await _database_at_schema_124(path)
-
-    database = Database(path)
-    await database.connect()
-    try:
-        columns = {
-            str(row[1]) for row in await database.db.execute_fetchall("PRAGMA table_info(projection_scope_transitions)")
-        }
-        indexes = {
-            str(row[1]) for row in await database.db.execute_fetchall("PRAGMA index_list(projection_scope_transitions)")
-        }
-        open_transition = await database.get_open_projection_scope_transition(SOURCE)
-        transitions = await database.list_projection_scope_transitions(SOURCE)
-        member_columns = [
-            str(row[1])
-            for row in await database.db.execute_fetchall("PRAGMA table_info(projection_scope_transition_members)")
-        ]
-        await database.db.execute(
-            "UPDATE projection_scope_transitions SET status = 'superseded' WHERE id = 'transition-open'"
-        )
-        foreign_key_violations = await database.db.execute_fetchall("PRAGMA foreign_key_check")
-    finally:
-        await database.close()
-
-    assert "coverage" not in columns
-    assert {"predecessor_transition_id", "excluded_scopes_due"} <= columns
-    assert "idx_projection_scope_transitions_source" in indexes
-    assert member_columns == ["transition_id", "doc_id", "unit_revision_id"]
-    assert open_transition == ProjectionScopeTransition(
-        id="transition-open",
-        source_id=SOURCE,
-        previous_scope={"path": "/b"},
-        target_scope={"path": "/c"},
-        status=ProjectionScopeTransitionStatus.FAILED,
-        run_id="run-2",
-        error="one fetch failed",
-        created_at="2026-10-02T00:00:00+00:00",
-        updated_at="2026-10-02T01:00:00+00:00",
-    )
-    assert [(t.id, t.status, t.predecessor_transition_id, t.completed_at) for t in transitions] == [
-        ("transition-open", ProjectionScopeTransitionStatus.FAILED, None, None),
-        ("transition-applied", ProjectionScopeTransitionStatus.APPLIED, None, "2026-10-01T01:00:00+00:00"),
-    ]
-    assert foreign_key_violations == []
 
 
 async def test_a_member_keeps_its_latest_revision_and_survives_failure(db: Database) -> None:
@@ -316,27 +170,6 @@ async def test_a_member_needs_the_committed_unit_input(db: Database) -> None:
     assert await db.get_source_projection(projection.run_id) is None
 
 
-async def test_a_member_rolls_back_with_its_lifecycle_commit(db: Database) -> None:
-    await db.create_projection_scope_transition(_transition("t1", "/new"))
-    refused, refused_input = _document("a.md", "refused")
-    committed, committed_input = _document("b.md", "committed")
-
-    with pytest.raises(ValueError, match="observation revision stale guard"):
-        await db.apply_source_projection_lifecycle(
-            refused,
-            _plan(refused, observation_revision_ids=("obsrev-superseded",)),
-            unit_input=refused_input,
-            scope_transition_id="t1",
-        )
-    await db.apply_source_projection_lifecycle(
-        committed,
-        _plan(committed),
-        unit_input=committed_input,
-        scope_transition_id="t1",
-    )
-
-    assert await db.get_source_projection(refused.run_id) is None
-    assert await db.list_projection_scope_transition_member_doc_ids("t1") == ("b.md",)
 
 
 async def test_completion_takes_no_coverage_and_deletes_the_members(db: Database) -> None:

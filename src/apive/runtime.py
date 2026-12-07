@@ -44,7 +44,6 @@ from apive.local_agent.source_contract import (
 from apive.sources.projection_config import (
     excluded_scope_config,
 )
-from apive.storage.memory_records.audit import MemoryAuditLogger
 from apive.pipeline.derivation import DerivationConsumer, DerivationInspector
 from apive.modules.work import module_workers
 from apive.models import SourceSyncRun, SyncState
@@ -97,7 +96,7 @@ from apive.storage.adapters.sqlite import (
     SqliteVectorStore,
     build_sqlite_adapters,
 )
-from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
+from apive.storage.vector_corpora import PASSAGE_CORPUS
 from apive.sources.sync_progress import SourceSyncProgressAccumulator, source_sync_progress_from_pipeline
 
 if TYPE_CHECKING:
@@ -307,13 +306,11 @@ class RuntimeProvider(Protocol):
         self,
         db: "Database",
         config: AppConfig,
-        *,
-        audit_logger: MemoryAuditLogger | None = None,
     ) -> Any:
-        """Return the relational, keyword, and vector adapters bound to ``db``.
+        """Return the storage adapters bound to ``db``: at least ``relational`` and ``passages``.
 
         The provider owns its vector backend, so callers never open a vector
-        collection themselves.
+        collection themselves; a provider with modules adds theirs.
         """
         ...
 
@@ -321,8 +318,6 @@ class RuntimeProvider(Protocol):
         self,
         db: "Database",
         config: AppConfig,
-        *,
-        audit_logger: MemoryAuditLogger | None = None,
     ) -> Any: ...
 
     async def check_health(self, db: "Database", config: AppConfig) -> RuntimeHealthReport: ...
@@ -490,17 +485,13 @@ class DefaultRuntimeProvider:
         self,
         db: "Database",
         config: AppConfig,
-        *,
-        audit_logger: MemoryAuditLogger | None = None,
     ) -> SqliteAdapters:
-        return _build_default_adapters(db, config, audit_logger=audit_logger)
+        return build_sqlite_adapters(db)
 
     async def build_search_engine(
         self,
         db: "Database",
         config: AppConfig,
-        *,
-        audit_logger: MemoryAuditLogger | None = None,
     ) -> Any:
         models = await resolve_models(db, config)
         structured_llm_client = self.build_structured_llm_client(
@@ -512,7 +503,6 @@ class DefaultRuntimeProvider:
             config=config,
             models=models,
             structured_llm_client=structured_llm_client,
-            audit_logger=audit_logger,
             first_index=first_index_settler(self, db, config),
         )
 
@@ -795,20 +785,6 @@ def retrieval_config_for_models(config: AppConfig, models: ResolvedModels):
     return replace(config.retrieval, rerank_model=models.generation_route)
 
 
-def _build_default_adapters(
-    db: "Database",
-    config: AppConfig,
-    *,
-    audit_logger: MemoryAuditLogger | None,
-) -> SqliteAdapters:
-    """Bind the SQLite stores to the Memory collection of the vector index in use at ``config.storage.chroma_path``."""
-    return build_sqlite_adapters(
-        db,
-        _vector_store_in_use(db, config.storage.chroma_path, MEMORY_CORPUS),
-        audit_logger=audit_logger,
-    )
-
-
 def _vector_store_in_use(db: "Database", chroma_path: str, corpus: str) -> SqliteVectorStore:
     """The vector store of ``corpus`` in whichever index is in use at each operation."""
     return SqliteVectorStore.of_index_in_use(_index_opener(db, chroma_path, corpus))
@@ -838,23 +814,9 @@ def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes
     return VectorIndexes(db, config.storage.chroma_path, [PassageVectorCorpus(db)])
 
 
-async def build_search_engine(
-    db: "Database",
-    config: AppConfig,
-    *,
-    audit_logger: MemoryAuditLogger | None = None,
-) -> Any:
-    """Build the service-owned retrieval engine used by HTTP and agent-proxy clients.
-
-    The optional audit logger is threaded into the relational adapter so any
-    promote-to-workspace path reachable through the engine records its attempts
-    on the same audit channel as the rest of the runtime.
-    """
-    return await DefaultRuntimeProvider().build_search_engine(
-        db,
-        config,
-        audit_logger=audit_logger,
-    )
+async def build_search_engine(db: "Database", config: AppConfig) -> Any:
+    """Build the service-owned retrieval engine used by HTTP and agent-proxy clients."""
+    return await DefaultRuntimeProvider().build_search_engine(db, config)
 
 
 def _build_default_search_engine(
@@ -863,10 +825,9 @@ def _build_default_search_engine(
     config: AppConfig,
     models: ResolvedModels,
     structured_llm_client: LiteLlmStructuredClient | None,
-    audit_logger: MemoryAuditLogger | None,
     first_index: ProfileObserver | None = None,
 ) -> Any:
-    adapters = _build_default_adapters(db, config, audit_logger=audit_logger)
+    adapters = build_sqlite_adapters(db)
     embedding = build_embedding_runtime(
         models.embedding,
         config,

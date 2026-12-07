@@ -99,10 +99,6 @@ from apive.genes.toolkit.config import (
 )
 from apive.genes.toolkit.github_api import BROWSE_TREE_REQUEST_BUDGET, GitHubTreeBudgetExceeded
 from apive.genes.toolkit.github_repo import github_extension_allowed, github_include_extensions
-from apive.storage.memory_records.memory_relation import (
-    MemoryRelationLabel,
-)
-from apive.storage.memory_records.lifecycle import normalize_memory_status
 from apive.server.model_settings import ModelSettings
 from apive.llm.embedding import EmbeddingIndexMismatch
 from apive.storage.vector_index_errors import (
@@ -125,6 +121,7 @@ from apive.models import (
     SourceExecutionKind,
     UNSORTED_PROJECT_KEY,
     comparison_string,
+    normalize_memory_status,
 )
 from apive.sources.sync_progress import (
     SyncProgressPhase,
@@ -311,6 +308,7 @@ from apive.local_agent.source_contract import (
     source_collection_operation,
     source_runs_on_device,
 )
+from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.protocols import RelationalStore
 from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_DEFAULT_INTERVAL_MINUTES,
@@ -356,37 +354,23 @@ LOCAL_AGENT_SETUP_OPERATION_SOURCE_TYPES = {
 # Source lifecycle is deliberately closed for now. A paused source keeps its
 # configuration and existing memories but cannot accept new sync work.
 SOURCE_STATUSES = {SOURCE_ACTIVE_STATUS, SOURCE_PAUSED_STATUS}
-# What admin reads show unless the caller asks for another lifecycle status.
-ACTIVE_MEMORY_STATUSES = (MemoryStatus.ACTIVE.value,)
-"""The most Reviews one page of the Review queue returns."""
 INCLUDE_PRIVATE_DESCRIPTION = (
     "Include the caller's own private Memories. Other users' private Memories are never returned."
 )
 """What ``include_private`` means on every Memory read that accepts it."""
 
 
-def _workspace_default_scope(
-    request: Request,
-    *,
-    include_private: bool,
-    allowed_statuses: tuple[str, ...] = ACTIVE_MEMORY_STATUSES,
-):
-    """Build the workspace-default scope of an admin-API HTTP Memory read.
+def _workspace_default_scope(request: Request, *, include_private: bool) -> AccessScope:
+    """Build the workspace-default access scope of an admin-API HTTP read.
 
     The caller's identity is server-derived (``resolve_principal(request)``);
-    active Memories are read unless the caller names other statuses; the
-    caller's own private rows surface when ``include_private`` is set, and
-    other users' private rows never do. Per-id
-    and list readers do not receive a request-time `scope_mode`, so the scope
-    mode is fixed at ``project-first``: cross-project rows stay visible and
-    the ranker handles the affinity weighting.
+    the caller's own private rows surface when ``include_private`` is set, and
+    other users' private rows never do. The scope mode is fixed at
+    ``project-first``: cross-project rows stay visible.
     """
-    from apive.storage.adapters.context import MemoryScope
-
-    return MemoryScope(
+    return AccessScope(
         user_id=resolve_request_principal(request),
         include_private=include_private,
-        allowed_statuses=allowed_statuses,
         active_project=None,
         scope_mode="project-first",
     )
@@ -440,25 +424,6 @@ def resolve_request_workspace_role(request: Request) -> str:
 
         resolver = resolve_workspace_role
     return normalize_workspace_role(resolver(request))
-
-
-async def _report_dormant_memories(db: Database) -> None:
-    """Say once at start that the database holds Memories this edition no longer reads (OSS ADR 0062)."""
-
-    from apive.storage.memory_export import EXPORT_COMMAND, count_dormant_memories
-
-    try:
-        count = await count_dormant_memories(db)
-    except Exception:
-        logger.exception("Could not count the Memories the database holds")
-        return
-    if count:
-        logger.warning(
-            "The database holds %d Memories from an earlier release. This edition does not derive, search or "
-            "serve Memories, and leaves them on disk unchanged. Export them with `%s`.",
-            count,
-            EXPORT_COMMAND,
-        )
 
 
 async def _run_embedded_sync_worker(
@@ -767,14 +732,6 @@ class MemoryRelationDetail(BaseModel):
     role: Literal["newer", "older", "peer"]
     counterpart: RelatedMemoryDetail
     decided_by: Literal["classifier", "review"]
-
-
-class CrossSourceReviewLabelsRequest(BaseModel):
-    """Human relabels of decided Cross-Source Conflict Reviews, by Review id."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    label_overrides: dict[str, MemoryRelationLabel] = Field(default_factory=dict)
 
 
 class SourceFacetFilterRequest(BaseModel):
@@ -3306,18 +3263,11 @@ async def _build_project_adapters(
 ):
     """Build the storage adapters for project CRUD requests.
 
-    The relational handle owns project rows; the vector handle is the same
-    one the runtime provider hands the memory store, so the delete handler
-    can update both sides in lockstep.
+    The runtime provider owns the adapters, so a provider with modules hands
+    the project handlers the same storage its modules use.
     """
-    from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
-
     provider = runtime_provider or DefaultRuntimeProvider()
-    return provider.build_adapters(
-        db,
-        config,
-        audit_logger=MemoryAuditLogger(db, default_context=AuditContext(actor_type="admin")),
-    )
+    return provider.build_adapters(db, config)
 
 
 # Allowed character class for derived project keys: ASCII letters and digits
@@ -3551,7 +3501,6 @@ def create_admin_app(
                 raise
             app.state.db = owned_db
             app.state.key_erasure_task = asyncio.create_task(_erase_plaintext_model_keys(owned_db))
-            await _report_dormant_memories(owned_db)
         else:
             app.state.db = db
             app.state.key_erasure_task = None
@@ -3870,8 +3819,6 @@ def create_admin_app(
     )
 
     async def get_search_engine(request: Request, db: Database, config: AppConfig):
-        from apive.storage.memory_records.audit import AuditContext, MemoryAuditLogger
-
         state = request.app.state
         engine = getattr(state, "memory_search_engine", None)
         if (
@@ -3884,11 +3831,7 @@ def create_admin_app(
             engine = None
         if engine is None:
             runtime_provider = state.runtime_provider
-            engine = await runtime_provider.build_search_engine(
-                db,
-                config,
-                audit_logger=MemoryAuditLogger(db, default_context=AuditContext(actor_type="admin")),
-            )
+            engine = await runtime_provider.build_search_engine(db, config)
             state.memory_search_engine = engine
             state.memory_search_engine_built_at = time.monotonic()
         return engine
@@ -4251,7 +4194,6 @@ def create_admin_app(
         proxies call this route.
         """
         from apive.storage.adapters.context import allowed_search_statuses
-        from apive.storage.adapters.context import AccessScope
 
         try:
             engine = await get_search_engine(request, db, config)

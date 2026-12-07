@@ -4,14 +4,14 @@ The base class is parameterized by an ``AdaptersFactory`` and reads against
 ``ContractAdapters.vector`` only. Distance-to-similarity, dedup-threshold,
 and round-trip behavior are uniform across adapters; the suite never
 asserts on absolute ranking quality, only on the conversions the protocol
-itself owns and on the visibility/scope filtering each backend must apply.
+itself owns. A module that queries a vector corpus runs its own contract
+for the filtering its queries apply.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from apive.models import Visibility
 from apive.storage.adapters.protocols import VectorStore
 
 from tests.contracts._support import (
@@ -19,10 +19,9 @@ from tests.contracts._support import (
     ContractAdapters,
     DEFAULT_EMBEDDING,
     FactoryResult,
-    make_memory,
-    make_scope,
-    make_vector_metadata,
 )
+
+METADATA = {"visibility": "workspace", "project_key": "UNSORTED", "status": "active"}
 
 
 class VectorStoreContract:
@@ -90,65 +89,22 @@ class VectorStoreContract:
 
     # -- Round-trip ---------------------------------------------------------
 
+    async def test_get_record_returns_none_for_missing_id(self, adapters: ContractAdapters) -> None:
+        assert await adapters.vector.get_record("does-not-exist") is None
+
+    # -- Visibility filtering on query -------------------------------------
+
     async def test_upsert_then_get_record_round_trips_metadata(self, adapters: ContractAdapters) -> None:
-        memory = make_memory("m1")
-        await adapters.vector.upsert(["m1"], [list(DEFAULT_EMBEDDING)], [make_vector_metadata(memory)])
-        record = await adapters.vector.get_record("m1")
+        await adapters.vector.upsert(["v1"], [list(DEFAULT_EMBEDDING)], [dict(METADATA)])
+        record = await adapters.vector.get_record("v1")
         assert record is not None
         metadata = dict(record["metadata"])
         # Adapters may stamp implementation-private keys (e.g. an embedding
         # hash); the contract only asserts on the keys the caller wrote.
-        for key, expected in make_vector_metadata(memory).items():
+        for key, expected in METADATA.items():
             assert metadata.get(key) == expected
 
-    async def test_get_record_returns_none_for_missing_id(self, adapters: ContractAdapters) -> None:
-        assert await adapters.vector.get_record("does-not-exist") is None
-
     async def test_delete_removes_the_record(self, adapters: ContractAdapters) -> None:
-        memory = make_memory("m1")
-        await adapters.vector.upsert(["m1"], [list(DEFAULT_EMBEDDING)], [make_vector_metadata(memory)])
-        await adapters.vector.delete(["m1"])
-        assert await adapters.vector.get_record("m1") is None
-
-    # -- Visibility filtering on query -------------------------------------
-
-    async def test_query_hides_other_users_private_rows(self, adapters: ContractAdapters) -> None:
-        owner_private = make_memory(
-            "owner-private",
-            visibility=Visibility.PRIVATE.value,
-            owner_user_id="dev",
-        )
-        other_private = make_memory(
-            "other-private",
-            visibility=Visibility.PRIVATE.value,
-            owner_user_id="someone-else",
-        )
-        await adapters.vector.upsert(
-            ["owner-private", "other-private"],
-            [list(DEFAULT_EMBEDDING), list(DEFAULT_EMBEDDING)],
-            [
-                make_vector_metadata(owner_private),
-                make_vector_metadata(other_private),
-            ],
-        )
-        scope = make_scope(include_private=True)
-        hits = await adapters.vector.query(list(DEFAULT_EMBEDDING), scope, None, limit=10)
-        assert {mid for mid, _ in hits} == {"owner-private"}
-
-    async def test_query_drops_private_rows_when_scope_excludes_them(self, adapters: ContractAdapters) -> None:
-        workspace_row = make_memory("workspace1")
-        private_row = make_memory(
-            "private1",
-            visibility=Visibility.PRIVATE.value,
-            owner_user_id="dev",
-        )
-        await adapters.vector.upsert(
-            ["workspace1", "private1"],
-            [list(DEFAULT_EMBEDDING), list(DEFAULT_EMBEDDING)],
-            [
-                make_vector_metadata(workspace_row),
-                make_vector_metadata(private_row),
-            ],
-        )
-        hits = await adapters.vector.query(list(DEFAULT_EMBEDDING), make_scope(), None, limit=10)
-        assert {mid for mid, _ in hits} == {"workspace1"}
+        await adapters.vector.upsert(["v1"], [list(DEFAULT_EMBEDDING)], [dict(METADATA)])
+        await adapters.vector.delete(["v1"])
+        assert await adapters.vector.get_record("v1") is None

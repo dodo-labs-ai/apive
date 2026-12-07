@@ -2,15 +2,10 @@
 from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
-import httpx
 from apive.llm.structured import failure_retryable
 from apive.sources.item_failures import RunItemFailure, SourceItemFailure
 from apive.storage.database import Database
-from tests.storage.test_projected_lifecycle_integration import (
-    db as db,
-)
 from tests.genes.test_stored_input_currency import (
-    JiraProvider,
     SOURCE_ID,
 )
 def _lock_error(path) -> sqlite3.OperationalError:
@@ -42,17 +37,8 @@ def _driver_error(path, statement: str) -> sqlite3.Error:
     raise AssertionError(f"{statement} succeeded")
 
 
-def _http_answer(status_code: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("GET", "https://jira.example.test/rest/api/2/issue/PAY-1")
-    return httpx.HTTPStatusError(
-        f"status {status_code}", request=request, response=httpx.Response(status_code, request=request),
-    )
 
 
-class _ProviderAnswer(Exception):
-    def __init__(self, status_code: int) -> None:
-        super().__init__(f"provider answered {status_code}")
-        self.status_code = status_code
 
 
 def _raised_from(error: BaseException, cause: BaseException) -> BaseException:
@@ -60,9 +46,6 @@ def _raised_from(error: BaseException, cause: BaseException) -> BaseException:
     return error
 
 
-def _raised_while_handling(error: BaseException, handled: BaseException) -> BaseException:
-    error.__context__ = handled
-    return error
 
 
 async def test_a_storage_error_is_retryable_only_when_its_store_classifies_it_transient(tmp_path) -> None:
@@ -119,49 +102,7 @@ def test_the_ledger_counts_a_failure_only_while_it_repeats_in_one_release() -> N
     assert record(third, release="1.0.1").failures_in_release == 1
 
 
-async def test_a_database_before_the_ledger_gains_it_and_the_release_of_each_derivation(tmp_path) -> None:
-    path = tmp_path / "upgrade.db"
-    legacy = Database(str(path))
-    await legacy.connect()
-    try:
-        await legacy.db.execute("DROP TABLE source_item_failures")
-        await legacy.db.execute("ALTER TABLE source_derivation_attempts DROP COLUMN release")
-        await legacy.db.execute("DELETE FROM schema_migrations WHERE version = 116")
-        await legacy.db.commit()
-    finally:
-        await legacy.close()
-
-    upgraded = Database(str(path))
-    await upgraded.connect()
-    try:
-        columns = {
-            str(row[1]) for row in await upgraded.db.execute_fetchall("PRAGMA table_info(source_derivation_attempts)")
-        }
-        assert "release" in columns
-        assert await upgraded.list_source_item_failures() == ()
-    finally:
-        await upgraded.close()
 
 
-class _UnreachableProvider(JiraProvider):
-    """A provider whose issue PAY-1 cannot be fetched while ``failure`` is set."""
-
-    def __init__(self, failure: BaseException) -> None:
-        super().__init__()
-        self.failure: BaseException | None = failure
-        self.unreachable: set[str] = set()
-        self.fetches: list[str] = []
-
-    async def discover(self, since=None):
-        async for item in super().discover(since):
-            if since is None:
-                yield item
-
-    async def fetch(self, item):
-        issue_key = item.extra["issue_key"]
-        self.fetches.append(issue_key)
-        if issue_key in self.unreachable and self.failure is not None:
-            raise self.failure
-        return await super().fetch(item)
 
 

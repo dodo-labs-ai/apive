@@ -17,7 +17,6 @@ from apive.models import (
     SourceUnitInput,
 )
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
-from apive.source_adapters.jira import changelog_semantic_class as jira_changelog_semantic_class
 from apive.sources.item_failures import FailedItemRetry
 from apive.storage.database import Database
 from apive.storage.document_store import StoredDocumentArtifact
@@ -297,46 +296,6 @@ async def test_a_value_that_returns_to_a_stored_revision_reuses_that_row_as_stor
     assert dict(projected.metadata) == {"provider_key": "9001"}
 
 
-@pytest.mark.asyncio
-async def test_the_migration_classifies_stored_changelog_revisions_without_a_class(tmp_path):
-    path = tmp_path / "legacy.db"
-    legacy = Database(str(path))
-    await legacy.connect()
-    try:
-        await legacy.upsert_source(
-            id=SOURCE_ID, type="jira", name="Jira", config_json="{}", access_policy="workspace",
-            owner_user_id="dev",
-        )
-        harness = Harness(legacy)
-        harness.provider.histories["PAY-1"].append(authored(SPRINT_HISTORY, "Ann"))
-        assert (await harness.sync()).last_sync_status == "success"
-        revisions = await harness.current_changelog("PAY-1")
-        classified = {
-            revision_id: {**dict(revision.metadata)}
-            for revision_id, revision in (await legacy.get_source_observation_revisions(revisions.values())).items()
-        }
-        await legacy.db.execute(
-            "UPDATE source_observation_revisions SET metadata_json = json_remove(metadata_json, '$.semantic_class')"
-        )
-        await legacy.db.execute("DELETE FROM schema_migrations WHERE version = 102")
-        await legacy.db.commit()
-    finally:
-        await legacy.close()
-
-    migrated = Database(str(path))
-    await migrated.connect()
-    try:
-        stored = await migrated.get_source_observation_revisions(revisions.values())
-        assert {revision_id: dict(revision.metadata) for revision_id, revision in stored.items()} == classified
-        assert {
-            revision.metadata["provider_key"]: revision.metadata["semantic_class"] for revision in stored.values()
-        } == {
-            "9001": jira_changelog_semantic_class(DOMAIN_HISTORY),
-            "9002": jira_changelog_semantic_class(SPRINT_HISTORY),
-        }
-        assert jira_changelog_semantic_class(SPRINT_HISTORY) == "operational_transition"
-    finally:
-        await migrated.close()
 
 
 def _jira_gene(handler):

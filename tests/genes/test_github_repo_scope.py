@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from apive.genes.toolkit.github_repo import (
@@ -8,7 +6,6 @@ from apive.genes.toolkit.github_repo import (
     github_path_in_scope,
     normalize_github_scope_paths,
 )
-from apive.storage.database import Database
 from apive.source_types.github_repo import DESCRIPTOR as GITHUB_REPO
 
 
@@ -67,35 +64,3 @@ def test_source_config_rejects_local_clone_paths() -> None:
             },
             {},
         )
-
-
-@pytest.mark.asyncio
-async def test_migration_removes_obsolete_repo_path_from_stored_sources(tmp_path) -> None:
-    database = Database(str(tmp_path / "github-scope.db"))
-    await database.connect()
-    try:
-        await database.db.execute(
-            """INSERT INTO sources
-               (id, type, name, config, access_policy, access_state, owner_user_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (
-                "github-source",
-                "github_repo",
-                "Architecture",
-                json.dumps({"repo_url": "https://github.example/org/repo", "repo_path": "/tmp/repo"}),
-                "private",
-                "active",
-                "dev",
-            ),
-        )
-        await database.db.execute("DELETE FROM schema_migrations WHERE version = 41")
-        await database.db.commit()
-
-        await database._run_migrations()
-
-        row = await (
-            await database.db.execute("SELECT config FROM sources WHERE id = ?", ("github-source",))
-        ).fetchone()
-        assert json.loads(row["config"]) == {"repo_url": "https://github.example/org/repo"}
-    finally:
-        await database.close()

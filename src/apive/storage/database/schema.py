@@ -10,103 +10,22 @@ from apive.storage.vector_index_errors import (
 )
 
 
-
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Schema (v1)
 # ---------------------------------------------------------------------------
 
-# Memory relations between two Memories, bound to both contents, and
-# the dismissals people record for them. A pair is stored lower Memory id first.
-# Each side keeps the Evidence time the relation was decided on, as the
-# classifier saw it: a UTC instant, or a UTC date under a contract that read
-# dates. An updates pair is stored only when those times order it. A classifier
-# relation names the discovery work that recorded it, and that work's next
-# completed run replaces it.
-_MEMORY_RELATION_DDL = """
-CREATE TABLE IF NOT EXISTS cross_document_relations (
-    memory_low_id       TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    memory_high_id      TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    label               TEXT NOT NULL CHECK (label IN ('equivalent', 'updates', 'contradicts')),
-    low_content_hash    TEXT NOT NULL,
-    high_content_hash   TEXT NOT NULL,
-    low_evidence_time   TEXT,
-    high_evidence_time  TEXT,
-    classifier_version  TEXT,
-    relation_run_id     TEXT,
-    discovery_work_id   TEXT,
-    decided_by          TEXT NOT NULL CHECK (decided_by IN ('classifier', 'review')),
-    decided_at          TEXT NOT NULL,
-    PRIMARY KEY (memory_low_id, memory_high_id),
-    CHECK (memory_low_id < memory_high_id),
-    CHECK (
-        label <> 'updates'
-        OR (low_evidence_time IS NOT NULL AND high_evidence_time IS NOT NULL
-            AND low_evidence_time <> high_evidence_time)
-    )
-);
-CREATE INDEX IF NOT EXISTS idx_cross_document_relations_high
-    ON cross_document_relations(memory_high_id);
-CREATE INDEX IF NOT EXISTS idx_cross_document_relations_work
-    ON cross_document_relations(discovery_work_id);
-
-CREATE TABLE IF NOT EXISTS cross_document_relation_dismissals (
-    id                  TEXT PRIMARY KEY,
-    memory_low_id       TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    memory_high_id      TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    label               TEXT NOT NULL CHECK (label IN ('equivalent', 'updates', 'contradicts')),
-    low_content_hash    TEXT NOT NULL,
-    high_content_hash   TEXT NOT NULL,
-    dismissed_by        TEXT NOT NULL,
-    dismissed_at        TEXT NOT NULL,
-    note                TEXT,
-    restored_by         TEXT,
-    restored_at         TEXT,
-    CHECK (memory_low_id < memory_high_id)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_cross_document_relation_dismissals_active
-    ON cross_document_relation_dismissals(
-        memory_low_id, memory_high_id, label, low_content_hash, high_content_hash
-    ) WHERE restored_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_cross_document_relation_dismissals_high
-    ON cross_document_relation_dismissals(memory_high_id);
-"""
-
-
-# The columns of a Memory row its vector and the vector's metadata are made from.
-_MEMORY_VECTOR_COLUMNS = (
-    "memory_type",
-    "content",
-    "content_hash",
-    "visibility",
-    "owner_user_id",
-    "project_key",
-    "repo_identifier",
-    "status",
-)
 _VECTOR_REINDEX_RUNNING_SQL = (
     "SELECT 1 FROM vector_indexes "
     "WHERE state = 'building' AND lease_expires_epoch > CAST(strftime('%s', 'now') AS INTEGER)"
 )
 # While a vector index is building under a current lease, a write that would
-# change which Memories or Source Passages are searchable, or what a vector is
-# made from, is refused with the code a caller reports. The triggers are attached each time
-# the database is opened, after its migrations: a migration that rebuilds the
-# memories table drops whatever is attached to it.
+# change which Source Passages are searchable, or what a vector is made from,
+# is refused with the code a caller reports. The triggers are attached each
+# time the database is opened, after its migrations. A module attaches its
+# own for the rows it indexes.
 _REINDEX_WRITE_REFUSAL_TRIGGERS = tuple(
-    f"""CREATE TRIGGER IF NOT EXISTS memories_{name}_refused_during_reindex
-BEFORE {event} ON memories
-WHEN EXISTS ({_VECTOR_REINDEX_RUNNING_SQL})
-BEGIN
-    SELECT RAISE(ABORT, '{REINDEX_IN_PROGRESS}');
-END"""
-    for name, event in (
-        ("insert", "INSERT"),
-        ("delete", "DELETE"),
-        ("update", f"UPDATE OF {', '.join(_MEMORY_VECTOR_COLUMNS)}"),
-    )
-) + tuple(
     f"""CREATE TRIGGER IF NOT EXISTS source_passages_{name}_refused_during_reindex
 BEFORE {event} ON source_passages
 WHEN EXISTS ({_VECTOR_REINDEX_RUNNING_SQL})
@@ -138,7 +57,9 @@ CREATE TABLE IF NOT EXISTS documents (
     token_count         INTEGER,
     last_synced         TEXT NOT NULL,
     created_at          TEXT DEFAULT (datetime('now')),
-    updated_at          TEXT DEFAULT (datetime('now'))
+    updated_at          TEXT DEFAULT (datetime('now')),
+    client              TEXT,
+    item_extra_json     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS changelog (
@@ -154,76 +75,6 @@ CREATE TABLE IF NOT EXISTS changelog (
     source              TEXT
 );
 
--- ---------------------------------------------------------------
--- Entities
--- ---------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS entities (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    canonical_name  TEXT NOT NULL UNIQUE,
-    entity_type     TEXT DEFAULT 'unknown',    -- DEPRECATED: kept for migration compat
-    tags            TEXT NOT NULL DEFAULT '[]', -- JSON array of soft tags
-    display_name    TEXT NOT NULL,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS entity_aliases (
-    alias            TEXT NOT NULL,
-    alias_normalized TEXT NOT NULL,
-    canonical_id     INTEGER NOT NULL REFERENCES entities(id),
-    source           TEXT NOT NULL,
-    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (alias_normalized, canonical_id)
-);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS entity_alias_search_fts USING fts5(
-    entity_id UNINDEXED,
-    canonical_name UNINDEXED,
-    alias_normalized UNINDEXED,
-    search_text,
-    tokenize='porter unicode61'
-);
-
--- ---------------------------------------------------------------
--- Memories
--- ---------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS memories (
-    id                  TEXT PRIMARY KEY,
-    memory_type         TEXT NOT NULL,
-    content             TEXT NOT NULL,
-    content_hash        TEXT NOT NULL,
-    tags                TEXT NOT NULL DEFAULT '[]',
-    visibility          TEXT NOT NULL DEFAULT 'workspace',
-    owner_user_id       TEXT,
-    project_key         TEXT,
-    repo_identifier     TEXT,
-    corroboration_count INTEGER NOT NULL DEFAULT 1,
-    valid_from          TEXT,
-    valid_until         TEXT,
-    superseded_by       TEXT REFERENCES memories(id),
-    status              TEXT NOT NULL DEFAULT 'active',
-    retirement_reason   TEXT,
-    retired_at          TEXT,
-    superseded_at       TEXT,
-    replacement_reason  TEXT,
-    replacement_kind    TEXT,
-    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at          TEXT NOT NULL DEFAULT (datetime('now')),
-    CHECK (visibility IN ('private','workspace')),
-    CHECK ((visibility = 'private') = (owner_user_id IS NOT NULL))
-);
-
-CREATE TABLE IF NOT EXISTS memory_sources (
-    memory_id   TEXT NOT NULL REFERENCES memories(id),
-    doc_id      TEXT NOT NULL REFERENCES documents(doc_id),
-    source_id   TEXT NOT NULL,
-    source_type TEXT NOT NULL,
-    excerpt     TEXT,
-    support_kind TEXT NOT NULL DEFAULT 'extracted',
-    added_at    TEXT NOT NULL DEFAULT (datetime('now')),
-    source_updated_at TEXT,
-    PRIMARY KEY (memory_id, source_id, doc_id)
-);
-
 CREATE TABLE IF NOT EXISTS source_artifact_cleanup_tasks (
     task_id        TEXT PRIMARY KEY,
     source_id      TEXT NOT NULL,
@@ -233,153 +84,6 @@ CREATE TABLE IF NOT EXISTS source_artifact_cleanup_tasks (
     created_at     TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at     TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (source_id, artifact_uri)
-);
-
-CREATE TABLE IF NOT EXISTS evidence_units (
-    id                   TEXT PRIMARY KEY,
-    source_id            TEXT NOT NULL,
-    doc_id               TEXT,
-    doc_revision_id      TEXT,
-    source_type          TEXT NOT NULL,
-    client               TEXT,
-    repo_identifier      TEXT,
-    source_anchor        TEXT,
-    source_lineage_id    TEXT,
-    source_metadata_json TEXT NOT NULL DEFAULT '{}',
-    project_key          TEXT,
-    visibility           TEXT NOT NULL DEFAULT 'workspace',
-    owner_user_id        TEXT,
-    observed_at          TEXT,
-    extractor_run_id     TEXT,
-    access_context_hash  TEXT,
-    content              TEXT NOT NULL,
-    excerpt              TEXT,
-    evidence_provenance  TEXT NOT NULL,
-    part_set_digest      TEXT,
-    created_at           TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at           TEXT NOT NULL DEFAULT (datetime('now')),
-    CHECK (visibility IN ('private','workspace')),
-    CHECK ((visibility = 'private') = (owner_user_id IS NOT NULL))
-);
-
-CREATE TABLE IF NOT EXISTS evidence_relations (
-    evidence_unit_id        TEXT NOT NULL REFERENCES evidence_units(id),
-    memory_id               TEXT NOT NULL REFERENCES memories(id),
-    relation_type           TEXT NOT NULL,
-    relation_direction      TEXT,
-    authority_case          TEXT NOT NULL,
-    is_authoritative_support INTEGER NOT NULL DEFAULT 0,
-    source_lineage_id       TEXT,
-    confidence              REAL,
-    reason                  TEXT,
-    proposed_memory_content TEXT,
-    excerpt                 TEXT,
-    classifier_version      TEXT NOT NULL,
-    relation_run_id         TEXT NOT NULL,
-    created_at              TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (evidence_unit_id, memory_id),
-    CHECK (relation_type IN ('supports','equivalent','refines','contradicts')),
-    CHECK (relation_direction IS NULL OR relation_direction IN ('symmetric','challenger_to_candidate','candidate_to_challenger'))
-);
-
-CREATE TABLE IF NOT EXISTS relation_runs (
-    id                                TEXT PRIMARY KEY,
-    evidence_unit_id                  TEXT NOT NULL REFERENCES evidence_units(id),
-    access_context_hash               TEXT,
-    candidate_count                   INTEGER NOT NULL DEFAULT 0,
-    mandatory_candidate_count         INTEGER NOT NULL DEFAULT 0,
-    checked_candidate_count           INTEGER NOT NULL DEFAULT 0,
-    incomplete_mandatory_buckets_json TEXT NOT NULL DEFAULT '[]',
-    classifier_version                TEXT,
-    lifecycle_action                  TEXT,
-    review_case                       TEXT,
-    status                            TEXT NOT NULL,
-    result_memory_id                  TEXT,
-    audit_json                        TEXT NOT NULL DEFAULT '{}',
-    started_at                        TEXT NOT NULL DEFAULT (datetime('now')),
-    completed_at                      TEXT
-);
-
-CREATE TABLE IF NOT EXISTS relation_run_relations (
-    relation_run_id         TEXT NOT NULL REFERENCES relation_runs(id),
-    evidence_unit_id        TEXT NOT NULL REFERENCES evidence_units(id),
-    memory_id               TEXT NOT NULL REFERENCES memories(id),
-    relation_type           TEXT NOT NULL,
-    relation_direction      TEXT,
-    authority_case          TEXT NOT NULL,
-    is_authoritative_support INTEGER NOT NULL DEFAULT 0,
-    source_lineage_id       TEXT,
-    confidence              REAL,
-    reason                  TEXT,
-    proposed_memory_content TEXT,
-    excerpt                 TEXT,
-    classifier_version      TEXT NOT NULL,
-    created_at              TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (relation_run_id, evidence_unit_id, memory_id),
-    CHECK (relation_type IN ('supports','equivalent','refines','contradicts')),
-    CHECK (relation_direction IS NULL OR relation_direction IN ('symmetric','challenger_to_candidate','candidate_to_challenger'))
-);
-
-CREATE TABLE IF NOT EXISTS relation_candidates (
-    relation_run_id TEXT NOT NULL REFERENCES relation_runs(id),
-    evidence_unit_id TEXT NOT NULL REFERENCES evidence_units(id),
-    memory_id       TEXT NOT NULL REFERENCES memories(id),
-    bucket          TEXT NOT NULL,
-    bucket_rank     INTEGER NOT NULL,
-    candidate_rank  INTEGER NOT NULL,
-    score           REAL,
-    is_mandatory    INTEGER NOT NULL DEFAULT 0,
-    bucket_complete INTEGER NOT NULL DEFAULT 0,
-    was_checked     INTEGER NOT NULL DEFAULT 0,
-    reason          TEXT,
-    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (relation_run_id, bucket, memory_id)
-);
-
-CREATE TABLE IF NOT EXISTS memory_entities (
-    memory_id   TEXT NOT NULL REFERENCES memories(id),
-    entity_id   INTEGER NOT NULL REFERENCES entities(id),
-    PRIMARY KEY (memory_id, entity_id)
-);
-
--- BM25 full-text search
-CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-    memory_id UNINDEXED,
-    content,
-    entities_text,
-    tags_text,
-    tokenize='porter unicode61'
-);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_search_metadata_fts USING fts5(
-    memory_id UNINDEXED,
-    source_id UNINDEXED,
-    doc_id UNINDEXED,
-    source_type UNINDEXED,
-    metadata_title_tokens,
-    metadata_external_id_tokens,
-    metadata_path_tokens,
-    metadata_source_name_tokens,
-    metadata_label_context_tokens,
-    tokenize='porter unicode61'
-);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_search_metadata_alias_fts USING fts5(
-    memory_id UNINDEXED,
-    source_id UNINDEXED,
-    doc_id UNINDEXED,
-    source_type UNINDEXED,
-    metadata_alias_tokens,
-    tokenize='porter unicode61'
-);
-
-CREATE TABLE IF NOT EXISTS memory_search_metadata_trigram (
-    memory_id        TEXT NOT NULL,
-    source_id        TEXT NOT NULL,
-    doc_id           TEXT NOT NULL,
-    source_type      TEXT NOT NULL,
-    metadata_compact TEXT NOT NULL,
-    PRIMARY KEY (memory_id, source_id, doc_id)
 );
 
 -- ---------------------------------------------------------------
@@ -431,15 +135,6 @@ CREATE TABLE IF NOT EXISTS source_access_transitions (
 );
 CREATE INDEX IF NOT EXISTS idx_source_access_transitions_status
     ON source_access_transitions(status, updated_at);
-
-CREATE TABLE IF NOT EXISTS source_access_transition_memory_map (
-    operation_id       TEXT NOT NULL REFERENCES source_access_transitions(operation_id) ON DELETE CASCADE,
-    source_id          TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    original_memory_id TEXT NOT NULL,
-    target_memory_id   TEXT NOT NULL,
-    PRIMARY KEY (operation_id, original_memory_id),
-    UNIQUE (operation_id, target_memory_id)
-);
 
 CREATE TABLE IF NOT EXISTS source_projection_runs (
     id              TEXT PRIMARY KEY,
@@ -610,33 +305,6 @@ CREATE TABLE IF NOT EXISTS source_revision_deltas (
     PRIMARY KEY (projection_run_id, delta_index)
 );
 
-CREATE TABLE IF NOT EXISTS source_derivation_attempts (
-    id                          TEXT PRIMARY KEY,
-    source_id                   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    source_unit_id              TEXT NOT NULL,
-    base_unit_revision_id       TEXT,
-    target_unit_revision_id     TEXT NOT NULL,
-    projection_payload_json     TEXT NOT NULL,
-    projection_payload_hash     TEXT NOT NULL,
-    projection_identity_hash    TEXT NOT NULL,
-    context_payload_json        TEXT NOT NULL,
-    context_payload_hash        TEXT NOT NULL,
-    context_identity_hash       TEXT NOT NULL,
-    extraction_contract_version TEXT NOT NULL,
-    status                      TEXT NOT NULL CHECK (
-        status IN ('pending', 'retryable_failure', 'completed', 'applied', 'superseded')
-    ),
-    terminal_reason_code        TEXT,
-    authority_plan_identity_json TEXT,
-    release                     TEXT,
-    created_at                  TEXT NOT NULL,
-    updated_at                  TEXT NOT NULL,
-    completed_at                TEXT,
-    applied_at                  TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_source_derivation_attempts_source_status
-    ON source_derivation_attempts(source_id, status, updated_at);
-
 CREATE TABLE IF NOT EXISTS source_item_failures (
     source_id           TEXT NOT NULL,
     document_id         TEXT NOT NULL,
@@ -655,196 +323,11 @@ CREATE TABLE IF NOT EXISTS source_item_failures (
     PRIMARY KEY (source_id, document_id)
 );
 
-CREATE TABLE IF NOT EXISTS source_derivation_batches (
-    derivation_id                TEXT NOT NULL
-        REFERENCES source_derivation_attempts(id) ON DELETE CASCADE,
-    batch_id                     TEXT NOT NULL,
-    input_payload_hash           TEXT NOT NULL,
-    primary_observation_ids_json TEXT NOT NULL,
-    status                       TEXT NOT NULL CHECK (
-        status IN ('pending', 'completed', 'retryable_failure')
-    ),
-    output_payload_json          TEXT,
-    output_payload_hash          TEXT,
-    error_type                   TEXT,
-    error_code                   TEXT,
-    error_fields_json            TEXT NOT NULL DEFAULT '[]',
-    attempt_count                INTEGER NOT NULL DEFAULT 0,
-    created_at                   TEXT NOT NULL,
-    updated_at                   TEXT NOT NULL,
-    completed_at                 TEXT,
-    PRIMARY KEY (derivation_id, batch_id)
-);
-CREATE INDEX IF NOT EXISTS idx_source_derivation_batches_status
-    ON source_derivation_batches(derivation_id, status, updated_at);
-
-CREATE TABLE IF NOT EXISTS source_derivation_work (
-    derivation_id TEXT NOT NULL REFERENCES source_derivation_attempts(id) ON DELETE CASCADE,
-    work_id TEXT NOT NULL,
-    payload_json TEXT NOT NULL,
-    PRIMARY KEY (derivation_id, work_id)
-);
-
-CREATE TABLE IF NOT EXISTS evidence_references (
-    id                          TEXT PRIMARY KEY,
-    evidence_unit_id            TEXT REFERENCES evidence_units(id) ON DELETE CASCADE,
-    role                        TEXT NOT NULL CHECK (role IN ('primary', 'required', 'context')),
-    part_kind                   TEXT CHECK (part_kind IS NULL OR part_kind IN ('text', 'artifact')),
-    anchor_kind                 TEXT NOT NULL,
-    observation_id              TEXT NOT NULL REFERENCES source_observations(id) ON DELETE CASCADE,
-    observation_revision_id     TEXT NOT NULL REFERENCES source_observation_revisions(id),
-    fragment_id                 TEXT,
-    range_start                 INTEGER,
-    range_end                   INTEGER,
-    raw_content_sha256          TEXT,
-    presentation_sha256         TEXT,
-    excerpt                     TEXT,
-    artifact_metadata_json      TEXT NOT NULL DEFAULT '{}',
-    text_view_json              TEXT,
-    display_text                TEXT,
-    created_at                  TEXT NOT NULL,
-    CHECK (
-        (role IN ('primary', 'required') AND evidence_unit_id IS NOT NULL)
-        OR (role = 'context' AND evidence_unit_id IS NULL)
-    )
-);
-
-CREATE TABLE IF NOT EXISTS memory_unit_support_assertions (
-    id                  TEXT PRIMARY KEY,
-    memory_id           TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    evidence_unit_id    TEXT NOT NULL REFERENCES evidence_units(id) ON DELETE CASCADE,
-    source_id           TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    access_context_hash TEXT NOT NULL,
-    active              INTEGER NOT NULL DEFAULT 1,
-    created_at          TEXT NOT NULL,
-    removed_at          TEXT,
-    validation_plan_id  TEXT REFERENCES lifecycle_plans(id),
-    UNIQUE (memory_id, evidence_unit_id)
-);
-CREATE INDEX IF NOT EXISTS idx_memory_unit_support_assertions_active
-    ON memory_unit_support_assertions(memory_id, active);
-
-CREATE TABLE IF NOT EXISTS evidence_context_associations (
-    id                    TEXT PRIMARY KEY,
-    evidence_unit_id      TEXT NOT NULL REFERENCES evidence_units(id) ON DELETE CASCADE,
-    evidence_reference_id TEXT NOT NULL REFERENCES evidence_references(id) ON DELETE CASCADE,
-    active                INTEGER NOT NULL DEFAULT 1,
-    created_at            TEXT NOT NULL,
-    updated_at            TEXT NOT NULL,
-    removed_at            TEXT,
-    UNIQUE (evidence_unit_id, evidence_reference_id)
-);
-
 CREATE TABLE IF NOT EXISTS system_contract_markers (
     marker_key TEXT PRIMARY KEY,
     marker_value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS lifecycle_plans (
-    id                TEXT PRIMARY KEY,
-    reconciliation_scope_id TEXT NOT NULL,
-    source_id         TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-    source_unit_id    TEXT NOT NULL,
-    target_unit_revision_id TEXT,
-    status            TEXT NOT NULL CHECK (status IN ('staged', 'applied', 'rejected', 'stale')),
-    payload_json      TEXT NOT NULL,
-    payload_hash      TEXT NOT NULL,
-    created_at        TEXT NOT NULL,
-    applied_at        TEXT,
-    error             TEXT
-);
-
-CREATE TABLE IF NOT EXISTS lifecycle_reviews (
-    id                  TEXT PRIMARY KEY,
-    lifecycle_plan_id   TEXT NOT NULL REFERENCES lifecycle_plans(id) ON DELETE CASCADE,
-    incumbent_memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    status              TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'stale')),
-    staged_evidence_json TEXT NOT NULL DEFAULT '{}',
-    reason              TEXT,
-    review_note         TEXT,
-    reviewer            TEXT,
-    created_at          TEXT NOT NULL,
-    resolved_at         TEXT
-);
-
-CREATE TABLE IF NOT EXISTS lifecycle_vector_outbox (
-    id                TEXT PRIMARY KEY,
-    lifecycle_plan_id TEXT NOT NULL REFERENCES lifecycle_plans(id) ON DELETE CASCADE,
-    memory_id         TEXT NOT NULL,
-    operation         TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
-    status            TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-    attempts          INTEGER NOT NULL DEFAULT 0,
-    error             TEXT,
-    next_attempt_at   TEXT,
-    created_at        TEXT NOT NULL,
-    updated_at        TEXT NOT NULL,
-    UNIQUE (lifecycle_plan_id, memory_id, operation)
-);
-CREATE INDEX IF NOT EXISTS idx_lifecycle_vector_outbox_status
-    ON lifecycle_vector_outbox(status, created_at);
-
-CREATE TABLE IF NOT EXISTS review_vector_outbox (
-    id              TEXT PRIMARY KEY,
-    review_id       TEXT NOT NULL REFERENCES memory_reviews(id) ON DELETE CASCADE,
-    memory_id       TEXT NOT NULL,
-    operation       TEXT NOT NULL CHECK (operation IN ('upsert', 'delete')),
-    status          TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-    attempts        INTEGER NOT NULL DEFAULT 0,
-    error           TEXT,
-    next_attempt_at TEXT,
-    created_at      TEXT NOT NULL,
-    updated_at      TEXT NOT NULL,
-    UNIQUE (review_id, memory_id, operation)
-);
-CREATE INDEX IF NOT EXISTS idx_review_vector_outbox_status
-    ON review_vector_outbox(status, created_at);
-
-CREATE TABLE IF NOT EXISTS relation_discovery_work (
-    id                       TEXT PRIMARY KEY,
-    lifecycle_plan_id        TEXT NOT NULL REFERENCES lifecycle_plans(id) ON DELETE CASCADE,
-    memory_id                TEXT NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    expected_content_hash    TEXT NOT NULL,
-    source_id                TEXT NOT NULL,
-    source_unit_id           TEXT NOT NULL,
-    source_unit_revision_id  TEXT,
-    doc_id                   TEXT NOT NULL,
-    actor_user_id            TEXT,
-    entity_ids_json          TEXT NOT NULL DEFAULT '[]',
-    status                   TEXT NOT NULL CHECK (status IN ('pending','running','completed','failed','obsolete')),
-    attempts                 INTEGER NOT NULL DEFAULT 0,
-    lease_owner              TEXT,
-    lease_token              TEXT,
-    lease_until              TEXT,
-    next_attempt_at          TEXT,
-    error                    TEXT,
-    error_code               TEXT,
-    run_generation           INTEGER NOT NULL DEFAULT 0,
-    classifier_version       TEXT,
-    release                  TEXT,
-    created_at               TEXT NOT NULL,
-    updated_at               TEXT NOT NULL,
-    completed_at             TEXT,
-    UNIQUE (lifecycle_plan_id, memory_id, expected_content_hash)
-);
-CREATE INDEX IF NOT EXISTS idx_relation_discovery_work_status
-    ON relation_discovery_work(status, lease_until, created_at);
-CREATE INDEX IF NOT EXISTS idx_relation_discovery_work_state
-    ON relation_discovery_work(status, updated_at);
-
-CREATE TABLE IF NOT EXISTS source_deletion_vector_outbox (
-    id          TEXT PRIMARY KEY,
-    source_id   TEXT NOT NULL,
-    memory_id   TEXT NOT NULL,
-    status      TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-    attempts    INTEGER NOT NULL DEFAULT 0,
-    error       TEXT,
-    next_attempt_at TEXT,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_source_deletion_vector_outbox_status
-    ON source_deletion_vector_outbox(status, created_at);
 
 CREATE TABLE IF NOT EXISTS source_subscriptions (
     source_id   TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
@@ -873,6 +356,21 @@ CREATE TABLE IF NOT EXISTS source_list_preferences (
 
 CREATE INDEX IF NOT EXISTS idx_sources_sync_schedule_due
     ON sources(sync_schedule_enabled, sync_schedule_next_at);
+CREATE INDEX IF NOT EXISTS idx_sources_access ON sources(access_policy, owner_user_id, access_state);
+
+-- A Source's current activity: a sync, an external collection, an agent
+-- patch or maintenance holds the Source until its lease ends.
+CREATE TABLE IF NOT EXISTS source_activity_leases (
+    id          TEXT PRIMARY KEY,
+    source_id   TEXT NOT NULL,
+    kind        TEXT NOT NULL CHECK (kind IN ('sync', 'external_collection', 'agent_patch', 'maintenance')),
+    capability  TEXT,
+    lease_until TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_source_activity_leases_source ON source_activity_leases(source_id, lease_until);
 
 CREATE TABLE IF NOT EXISTS auth_sessions (
     provider            TEXT NOT NULL,
@@ -1187,6 +685,9 @@ CREATE TABLE IF NOT EXISTS projects (
     is_shared     INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- The two reserved projects every database holds.
+INSERT OR IGNORE INTO projects (id, key, name, is_shared) VALUES ('proj-shared', 'SHARED', 'Shared', 1);
+INSERT OR IGNORE INTO projects (id, key, name, is_shared) VALUES ('proj-unsorted', 'UNSORTED', 'Unsorted', 0);
 
 -- ---------------------------------------------------------------
 -- Schema migrations tracking
@@ -1205,100 +706,14 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 -- Indexes
 -- ---------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_documents_source ON documents(source);
+CREATE INDEX IF NOT EXISTS idx_documents_source_client ON documents(source, client);
 CREATE INDEX IF NOT EXISTS idx_documents_space ON documents(space_or_project);
 CREATE INDEX IF NOT EXISTS idx_changelog_doc ON changelog(doc_id);
 CREATE INDEX IF NOT EXISTS idx_changelog_detected ON changelog(detected_at);
 CREATE INDEX IF NOT EXISTS idx_sync_history_finished ON sync_history(finished_at);
-CREATE INDEX IF NOT EXISTS idx_entities_name ON entities(canonical_name);
-CREATE INDEX IF NOT EXISTS idx_memories_type ON memories(memory_type);
-CREATE INDEX IF NOT EXISTS idx_memories_status ON memories(status);
-CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project_key);
--- Indexes for columns added after the initial schema, including visibility,
--- are created by their migrations. SCHEMA runs before
--- migrations, so upgrading databases may not have those columns here yet.
-CREATE INDEX IF NOT EXISTS idx_memories_hash ON memories(content_hash);
-CREATE INDEX IF NOT EXISTS idx_memory_sources_doc ON memory_sources(doc_id);
-CREATE INDEX IF NOT EXISTS idx_memory_entities_entity ON memory_entities(entity_id);
-CREATE INDEX IF NOT EXISTS idx_entity_aliases_normalized ON entity_aliases(alias_normalized);
-CREATE INDEX IF NOT EXISTS idx_entity_aliases_compact ON entity_aliases(REPLACE(alias_normalized, ' ', ''));
-CREATE INDEX IF NOT EXISTS idx_entities_canonical_compact ON entities(REPLACE(canonical_name, ' ', ''));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_history_run_id ON sync_history(run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_status ON auth_sessions(status);
 CREATE INDEX IF NOT EXISTS idx_source_subscriptions_user ON source_subscriptions(user_id);
-CREATE INDEX IF NOT EXISTS idx_relation_runs_result_memory ON relation_runs(result_memory_id);
--- ---------------------------------------------------------------
--- Memory reviews - human-gated lifecycle decisions
--- ---------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS memory_reviews (
-    id                              TEXT PRIMARY KEY,
-    kind                            TEXT NOT NULL,
-    status                          TEXT NOT NULL,
-    incumbent_memory_id             TEXT NOT NULL REFERENCES memories(id),
-    challenger_memory_id            TEXT NOT NULL REFERENCES memories(id),
-    reason                          TEXT,
-    review_note                     TEXT,
-    reviewer                        TEXT,
-    expected_incumbent_updated_at   TEXT,
-    expected_challenger_updated_at  TEXT,
-    expected_support_set_hash       TEXT,
-    replacement_kind                TEXT NOT NULL DEFAULT 'supersession',
-    created_at                      TEXT NOT NULL,
-    resolved_at                     TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_reviews_status ON memory_reviews(status);
-CREATE INDEX IF NOT EXISTS idx_memory_reviews_incumbent ON memory_reviews(incumbent_memory_id);
-CREATE INDEX IF NOT EXISTS idx_memory_reviews_challenger ON memory_reviews(challenger_memory_id);
-
-CREATE TABLE IF NOT EXISTS memory_review_related_challengers (
-    review_id              TEXT NOT NULL REFERENCES memory_reviews(id),
-    challenger_memory_id   TEXT NOT NULL REFERENCES memories(id),
-    reason                 TEXT,
-    created_at             TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (review_id, challenger_memory_id),
-    UNIQUE (challenger_memory_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_review_related_review
-    ON memory_review_related_challengers(review_id);
-
--- ---------------------------------------------------------------
--- Memory audit ledger - append-only evaluation events
--- ---------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS memory_audit_events (
-    event_id          TEXT PRIMARY KEY,
-    operation_id      TEXT NOT NULL,
-    parent_event_id   TEXT,
-    occurred_at       TEXT NOT NULL,
-    actor_type        TEXT,
-    actor_id          TEXT,
-    run_id            TEXT,
-    trace_id          TEXT,
-    source_id         TEXT,
-    doc_id            TEXT,
-    memory_id         TEXT,
-    candidate_id      TEXT,
-    review_id         TEXT,
-    support_kind      TEXT,
-    event_type        TEXT NOT NULL,
-    decision          TEXT,
-    reason            TEXT,
-    payload_class     TEXT,
-    before_snapshot   TEXT,
-    after_snapshot    TEXT,
-    evidence_refs     TEXT NOT NULL DEFAULT '[]',
-    model             TEXT,
-    prompt_hash       TEXT,
-    config_hash       TEXT,
-    thresholds        TEXT,
-    status            TEXT NOT NULL,
-    payload           TEXT NOT NULL DEFAULT '{}',
-    error             TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_memory_audit_operation ON memory_audit_events(operation_id);
-CREATE INDEX IF NOT EXISTS idx_memory_audit_memory ON memory_audit_events(memory_id);
-CREATE INDEX IF NOT EXISTS idx_memory_audit_doc ON memory_audit_events(doc_id);
-CREATE INDEX IF NOT EXISTS idx_memory_audit_type ON memory_audit_events(event_type);
 
 -- ---------------------------------------------------------------
 -- Agent runtime events - append-only, content-free quality signals
@@ -1538,5 +953,4 @@ CREATE INDEX IF NOT EXISTS idx_agent_assessment_criterion
     ON agent_assessments(criterion, label, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_assessment_input_fingerprint
     ON agent_assessments(input_fingerprint, status, created_at, assessment_id);
-""" + _MEMORY_RELATION_DDL + "".join(f"\n{statement};\n" for statement in SOURCE_PASSAGE_STATEMENTS)
-
+""" + "".join(f"\n{statement};\n" for statement in SOURCE_PASSAGE_STATEMENTS)

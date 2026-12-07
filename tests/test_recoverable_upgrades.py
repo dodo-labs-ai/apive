@@ -33,9 +33,20 @@ from apive.storage.recovery_points import (
     RecoveryPoints,
 )
 
-RELEASED_MIGRATIONS = list(database_module.MIGRATIONS)
-LATEST = latest_schema_version()
-PREVIOUS = LATEST - 1
+# The release under test is one migration newer than the core schema of the
+# cut, so that an installation the release before it left has an upgrade to
+# run. The probe migration changes nothing an earlier start has made.
+PREVIOUS = latest_schema_version()
+LATEST = PREVIOUS + 1
+RELEASED_MIGRATIONS = [
+    *database_module.MIGRATIONS,
+    (LATEST, "Add the upgrade probe table", ["CREATE TABLE IF NOT EXISTS upgrade_probe (id TEXT PRIMARY KEY)"]),
+]
+
+
+@pytest.fixture(autouse=True)
+def _release_with_an_upgrade(monkeypatch) -> None:
+    monkeypatch.setattr(database_module, "MIGRATIONS", list(RELEASED_MIGRATIONS))
 
 
 @pytest.fixture
@@ -193,9 +204,13 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
         from apive.storage.database import Database
         from apive.storage.database import migrations
 
-        probe = migrations.latest_schema_version() + 1
+        release = int(sys.argv[2])
+        probe = release + 1
         migrations.MIGRATIONS = [
             *migrations.MIGRATIONS,
+            (release, "Add the upgrade probe table", [
+                "CREATE TABLE IF NOT EXISTS upgrade_probe (id TEXT PRIMARY KEY)",
+            ]),
             (probe, "Rebuild the probe table", [
                 "CREATE TABLE probe_new (id TEXT PRIMARY KEY)",
                 "INSERT INTO probe_new (id) VALUES ('row-1')",
@@ -217,7 +232,7 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
         """
     )
     stopped = subprocess.run(
-        [sys.executable, "-c", script, str(db_path)],
+        [sys.executable, "-c", script, str(db_path), str(LATEST)],
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         capture_output=True,
         text=True,
@@ -240,23 +255,6 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
     assert _source_ids(db_path) == {"src-kept"}
 
 
-async def test_table_rebuild_runs_without_foreign_keys_and_restores_enforcement(db_path, monkeypatch) -> None:
-    await _add_source(db_path, "src-kept")
-    probe = _with_probe_migration(
-        monkeypatch,
-        ["CREATE TABLE probe_foreign_keys AS SELECT foreign_keys FROM pragma_foreign_keys"],
-    )
-    monkeypatch.setattr(database_module, "_MIGRATIONS_WITHOUT_FOREIGN_KEYS", frozenset({probe}))
-
-    database = Database(str(db_path))
-    await database.connect()
-    try:
-        async with database.db.execute("SELECT foreign_keys FROM probe_foreign_keys") as cursor:
-            assert [tuple(row) for row in await cursor.fetchall()] == [(0,)]
-        async with database.db.execute("PRAGMA foreign_keys") as cursor:
-            assert (await cursor.fetchone())[0] == 1
-    finally:
-        await database.close()
 
 
 # ---------------------------------------------------------------------------

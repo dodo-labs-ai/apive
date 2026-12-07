@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import apive.runtime as runtime
 from apive.config import AppConfig
 from apive.local_agent.runner import CloudJobLeaseLost, _CloudJobLeaseHeartbeat
-from apive.models import ContentItem, SyncState
+from apive.models import SyncState
 from apive.sources.activity import SOURCE_SYNC_CANCELLED_BY_USER, SourceSyncHeartbeat, SourceSyncRunActive
 from apive.sources.projection import ProjectionScopeTransition, ProjectionScopeTransitionStatus
 from apive.storage.database import Database
@@ -19,7 +19,6 @@ from tests.support.device_report_fixture import (
 )
 from tests.pipeline.test_document_absence import (
     JIRA_CONFIG,
-    JiraProject,
 )
 from tests.server.test_source_authority_api import (
     _app,
@@ -232,20 +231,6 @@ async def test_a_source_change_names_the_run_it_waits_for(db: Database):
     assert refused.value.run_id == queued.run_id
 
 
-class _OneIssueHangs(JiraProject):
-    """Fetching issue ``hanging`` waits until the test lets it go; every other issue is fetched at once."""
-
-    def __init__(self, *, hanging: int, **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.hanging = f"jira-{hanging}"
-        self.reached = asyncio.Event()
-        self.released = asyncio.Event()
-
-    async def fetch(self, item: ContentItem):
-        if item.item_id == self.hanging:
-            self.reached.set()
-            await self.released.wait()
-        return await super().fetch(item)
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,6 @@ from apive.models import (
     generate_memory_id,
     slugify,
 )
-from apive.storage.memory_records.extraction import RawMemory
 from datetime import datetime
 
 
@@ -92,13 +91,6 @@ class TestMemoryDataclass:
 class TestMemoryStatus:
     def test_retired_replaces_decayed_as_canonical_hidden_status(self):
         assert MemoryStatus.RETIRED == "retired"
-
-
-class TestRawMemory:
-    def test_minimal(self):
-        rm = RawMemory(content="test", memory_type="fact")
-        assert rm.entity_refs == []
-        assert rm.valid_from is None
 
 
 class TestGeneMetadata:

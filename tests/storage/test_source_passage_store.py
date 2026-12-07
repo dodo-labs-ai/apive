@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
-from contextlib import closing
 
 import pytest
 
@@ -221,39 +218,3 @@ async def test_an_older_compiler_versions_passages_are_compiled_again(db: Databa
     assert set((await outbox_statuses(db)).values()) == {"pending"}
 
 
-async def test_upgrading_to_source_passages_compiles_them_in_the_background(tmp_path) -> None:
-    path = tmp_path / "upgrade.db"
-    database = Database(str(path))
-    await database.connect()
-    await database.upsert_source("src-1", "notion", "Handbook", "{}", "workspace", "alice",
-                                 created_by_user_id="alice")
-    await database.record_source_projection(page_projection("run-1", "rev-1", title="Old name"))
-    await database.record_source_projection(page_projection("run-2", "rev-1", title="New name"))
-    await database.close()
-    with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(
-            """DELETE FROM schema_migrations WHERE version >= 136;
-               DROP TABLE source_passages_fts;
-               DROP TABLE source_passage_ranges;
-               DROP TABLE source_passages;
-               DROP TABLE passage_vector_outbox;
-               ALTER TABLE source_units DROP COLUMN title_json;
-               ALTER TABLE source_observation_revisions DROP COLUMN passage_compiler_version;"""
-        )
-        connection.commit()
-
-    upgraded = Database(str(path))
-    await upgraded.connect()
-    try:
-        rows = await table_rows(upgraded, "SELECT title_json FROM source_units WHERE id = 'unit-1'")
-        assert json.loads(str(rows[0][0])) == {"kind": "Notion page", "fields": [["Title", "New name"]]}
-        assert await _passages(upgraded) == []
-
-        assert (await upgraded.compile_stale_passages()).compiled_revisions == 1
-
-        assert [row[4] for row in await _passages(upgraded)] == ["Payroll runs monthly.", "A7 needs two approvers."]
-        assert {row[0] for row in await table_rows(upgraded, "SELECT title FROM source_passages_fts")} == {
-            "Notion page\nTitle: New name",
-        }
-    finally:
-        await upgraded.close()

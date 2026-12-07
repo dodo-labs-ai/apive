@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from typing import Literal
 
 # The implicit caller for the single local datastore. In a hosted deployment
@@ -33,7 +33,7 @@ class AccessScope:
     The store is bound to one datastore at construction; this object is the
     per-request caller context (who is asking, in which project), not a
     storage-location identity. Which Memory statuses a read shows is not
-    access: a Memory read takes a ``MemoryScope``.
+    access: the Memory module's own scope adds them.
     """
 
     user_id: str
@@ -52,33 +52,12 @@ class AccessScope:
             )
 
 
-@dataclass(frozen=True, kw_only=True)
-class MemoryScope(AccessScope):
-    """The scope of a Memory read: the caller's access, and the Memory statuses the read shows.
-
-    Statuses are Memory lifecycle, not access (OSS ADR 0062): a Source
-    Passage read takes the plain ``AccessScope``, and a Memory read names the
-    statuses it shows.
-    """
-
-    allowed_statuses: tuple[str, ...]
-
-
 ACTIVE_ONLY: tuple[str, ...] = ("active",)
 
 
 def allowed_search_statuses(include_superseded: bool = False) -> tuple[str, ...]:
-    """Memory statuses that ranked retrieval and listing show."""
+    """The Memory statuses ranked retrieval shows, which the search request hands the Memory channel."""
     return ("active", "superseded") if include_superseded else ACTIVE_ONLY
-
-
-def memory_scope(scope: AccessScope, allowed_statuses: tuple[str, ...]) -> MemoryScope:
-    """The Memory read scope of ``scope`` that shows ``allowed_statuses``.
-
-    The statuses replace any that ``scope`` already names.
-    """
-    access = {field.name: getattr(scope, field.name) for field in fields(AccessScope)}
-    return MemoryScope(**access, allowed_statuses=tuple(allowed_statuses))
 
 
 def local_owner_scope() -> AccessScope:

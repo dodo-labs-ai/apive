@@ -1,30 +1,11 @@
-"""build_sqlite_adapters wires a Database plus collection into the three impls."""
+"""build_sqlite_adapters binds a Database into the core adapters."""
 
 from __future__ import annotations
 
 import pytest
 
 from apive.storage.database import Database
-from apive.storage.adapters.protocols import (
-    KeywordSearch,
-    RelationalStore,
-    VectorStore,
-)
 from apive.storage.adapters.sqlite.factory import build_sqlite_adapters
-
-
-class FakeCollection:
-    def query(self, **kwargs):
-        return {"ids": [[]], "distances": [[]]}
-
-    def upsert(self, **kwargs):
-        pass
-
-    def delete(self, **kwargs):
-        pass
-
-    def get(self, **kwargs):
-        return {"ids": []}
 
 
 @pytest.fixture
@@ -36,15 +17,7 @@ async def db(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_build_sqlite_adapters_returns_protocol_conforming_impls(db):
-    adapters = build_sqlite_adapters(db, FakeCollection())
-    assert isinstance(adapters.relational, RelationalStore)
-    assert isinstance(adapters.keyword, KeywordSearch)
-    assert isinstance(adapters.vector, VectorStore)
-
-
-@pytest.mark.asyncio
-async def test_vector_handle_wraps_the_passed_collection(db):
-    collection = FakeCollection()
-    adapters = build_sqlite_adapters(db, collection)
-    assert adapters.vector.collection is collection
+async def test_the_adapters_are_bound_to_the_database(db):
+    adapters = build_sqlite_adapters(db)
+    assert adapters.relational._db is db
+    assert adapters.passages._db is db

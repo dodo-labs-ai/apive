@@ -142,7 +142,6 @@ __all__ = [
 ]
 
 
-
 class SourceSyncMode(str, Enum):
     """What one Source sync run reads.
 
@@ -561,8 +560,6 @@ def _answered_by_acquisition_record(exc: BaseException) -> bool:
         seen.add(id(current))
         current = current.__cause__
     return False
-
-
 
 
 def select_failed_items(
@@ -2939,33 +2936,6 @@ class GeneSyncOrchestrator:
         if self.derivation is not None:
             await self.derivation.delete_document(doc_id, deletion)
             return
-        # Without a consumer the Memories an earlier release derived stay as
-        # dormant rows (ADR 0062 §3), and this Source transaction keeps them
-        # consistent, as Source removal does: a move rebinds their provenance
-        # to the successor, and a removal releases the Unit's Support.
-        if deletion.successor_doc_id is not None:
-            await self.db.rebind_projected_document_support(
-                doc_id,
-                deletion.successor_doc_id,
-                source_id=deletion.source_id,
-                source_activity=deletion.source_activity,
-            )
-        else:
-            # Each step converges when retried: a removal whose deletion failed
-            # finds no Support left to release on the next run.
-            retired = await self.db.release_removed_unit_memory_support(
-                source_id=deletion.source_id,
-                source_unit_id=deletion.source_unit_id,
-                doc_id=doc_id,
-                source_activity=deletion.source_activity,
-            )
-            if retired:
-                logger.info(
-                    "Retired %d dormant Memories that only removed document %s supported: %s",
-                    len(retired),
-                    doc_id,
-                    ", ".join(retired),
-                )
         await self.db.delete_projected_document(
             doc_id,
             source_id=deletion.source_id,

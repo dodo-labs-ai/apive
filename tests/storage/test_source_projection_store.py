@@ -9,12 +9,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytest_asyncio
 
-from apive.storage.memory_records.lifecycle_plan import (
-    CoverageProof,
-    LifecyclePlan,
-    ReconciliationScope,
-    StaleGuard,
-)
 from apive.sources.projection import (
     AnchorKind,
     DeltaAxis,
@@ -36,9 +30,9 @@ from apive.sources.projection import (
     SourceUnitRevision,
     source_projection_to_payload,
 )
-from apive.models import DocumentRecord, Memory, MemorySource
+from apive.models import DocumentRecord
 from apive.sources.activity import SourceActivityConflict, SourceActivityKind
-from apive.storage.database import Database, MIGRATIONS
+from apive.storage.database import Database
 from apive.sources.representation import representation_profile_for_observation_contract
 
 
@@ -239,28 +233,6 @@ def _carried_projection(
     )
 
 
-def test_projection_schema_has_a_forward_migration() -> None:
-    version, description, statements = next(item for item in MIGRATIONS if item[0] == 47)
-
-    assert version == 47
-    assert description == "Add durable Source Projection lineage"
-    assert any("CREATE TABLE IF NOT EXISTS source_projection_runs" in item for item in statements)
-
-    lineage_version, lineage_description, lineage_statements = next(
-        item for item in MIGRATIONS if item[0] == 54
-    )
-    assert lineage_version == 54
-    assert lineage_description == "Track Source Unit document lineage across moves"
-    assert any("source_unit_document_lineage" in item for item in lineage_statements)
-
-    profile_version, profile_description, profile_statements = next(item for item in MIGRATIONS if item[0] == 88)
-    assert profile_version == 88
-    assert profile_description == "Declare Evidence representation profiles on Observation Revisions"
-    assert {statement.rsplit(" ", 2)[-2] for statement in profile_statements} >= {
-        "profile_name",
-        "profile_version",
-        "coordinate_space",
-    }
 
 
 @pytest.mark.asyncio
@@ -318,63 +290,6 @@ async def test_source_projection_rejects_a_superseded_sync_attempt(db: Database)
     assert await db.get_source_projection(projection.run_id) == projection
 
 
-@pytest.mark.asyncio
-async def test_projected_lifecycle_rejects_a_superseded_sync_attempt(
-    db: Database,
-) -> None:
-    now = datetime.now(timezone.utc)
-    enqueued = await db.enqueue_source_sync_run(source_id="src-1")
-    first = await db.lease_next_source_sync_run(
-        worker_id="worker-a",
-        lease_seconds=60,
-        now=now,
-    )
-    assert first is not None
-    assert first.source_activity is not None
-
-    recovered = await db.lease_next_source_sync_run(
-        worker_id="worker-b",
-        lease_seconds=60,
-        now=now.replace(microsecond=0) + timedelta(seconds=61),
-    )
-    assert recovered is not None
-    assert recovered.source_activity is not None
-    assert recovered.run_id == enqueued.run_id
-
-    projection = replace(_projection(), run_id="projection-run-lifecycle-fenced")
-    delta = projection.deltas[0]
-    plan = LifecyclePlan(
-        id="plan-lifecycle-fenced",
-        scope=ReconciliationScope(
-            id="scope-lifecycle-fenced",
-            source_id=projection.source_id,
-            source_unit_id=delta.source_unit_id,
-            base_unit_revision_id=None,
-            target_unit_revision_id=delta.current_unit_revision_id,
-        ),
-        coverage_proof=CoverageProof((), (), (), ()),
-        stale_guard=StaleGuard((), {}),
-        mutations=(),
-    )
-
-    with pytest.raises(SourceActivityConflict, match="fence is not current"):
-        await db.apply_source_projection_lifecycle(
-            projection,
-            plan,
-            source_activity=first.source_activity,
-        )
-
-    assert await db.get_source_projection(projection.run_id) is None
-    assert await db.get_lifecycle_plan_status(plan.id) is None
-
-    await db.apply_source_projection_lifecycle(
-        projection,
-        plan,
-        source_activity=recovered.source_activity,
-    )
-
-    assert await db.get_source_projection(projection.run_id) == projection
-    assert await db.get_lifecycle_plan_status(plan.id) == "applied"
 
 
 @pytest.mark.asyncio
@@ -581,231 +496,10 @@ async def test_historical_projection_retry_treats_missing_profile_as_null(db: Da
     await db.record_source_projection(legacy_projection)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("observation_type,schema_name", (
-    ("issue_core", "jira-issue-core"),
-    ("comment", "jira-comment"),
-    ("changelog", "jira-changelog"),
-))
-async def test_legacy_jira_profile_backfill_keeps_original_format_and_content(db, observation_type, schema_name):
-    await db.upsert_source(id="src-jira", type="jira", name="Jira", config_json="{}",
-                           access_policy="workspace", owner_user_id="owner-1")
-    now = "2026-10-03T00:00:00+00:00"
-    await db.db.execute(
-        "INSERT INTO source_units (id,source_id,unit_type,provider_key,locator_json,updated_at) VALUES (?,?,?,?,?,?)",
-        ("legacy-jira-unit", "src-jira", "jira_issue", "10012", "{}", now),
-    )
-    await db.db.execute(
-        "INSERT INTO source_observations (id,source_id,source_unit_id,observation_type,provider_key,locator_json,current_revision_id,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-        ("legacy-jira-observation", "src-jira", "legacy-jira-unit", observation_type, "10012:part", "{}", "legacy-jira-revision", now),
-    )
-    content = '{"body":"**Authored Markdown** <form>"}'
-    await db.db.execute(
-        "INSERT INTO source_observation_revisions (id,observation_id,semantic_hash,content,metadata_json,created_at) VALUES (?,?,?,?,?,?)",
-        ("legacy-jira-revision", "legacy-jira-observation", "historical-hash", content, "{}", now),
-    )
-    await db.db.commit()
-    report = await db.backfill_evidence_representation_profiles()
-    assert report.backfilled_revision_count == 1
-    revisions = await db.get_current_source_observation_revisions("legacy-jira-unit")
-    revision = revisions["legacy-jira-observation"]
-    assert revision.content == content and revision.semantic_hash == "historical-hash"
-    assert revision.evidence_profile.schema_name == schema_name
-    assert revision.evidence_profile.schema_version == 1
-    assert representation_profile_for_observation_contract(source_type="jira", observation_type=observation_type).schema_version == {"issue_core": 5, "comment": 6, "changelog": 4}[observation_type]
 
 
-@pytest.mark.asyncio
-async def test_legacy_profile_backfill_uses_only_adapter_owned_contracts(db: Database) -> None:
-    await db.upsert_source(
-        id="src-extension",
-        type="extension_unknown",
-        name="Unknown extension",
-        config_json="{}",
-        access_policy="workspace",
-        owner_user_id="owner-1",
-    )
-    now = "2026-08-27T00:00:00+00:00"
-    rows = (
-        ("unit-legacy-page", "src-1", "confluence_page", "page-legacy"),
-        ("unit-legacy-unknown", "src-extension", "unknown", "unknown-legacy"),
-    )
-    await db.db.execute(
-        """INSERT INTO source_units (
-               id, source_id, unit_type, provider_key, locator_json, current_revision_id, updated_at
-           ) VALUES (?, ?, ?, ?, '{}', NULL, ?)""",
-        (*rows[0], now),
-    )
-    await db.db.execute(
-        """INSERT INTO source_units (
-               id, source_id, unit_type, provider_key, locator_json, current_revision_id, updated_at
-           ) VALUES (?, ?, ?, ?, '{}', NULL, ?)""",
-        (*rows[1], now),
-    )
-    await db.db.executemany(
-        """INSERT INTO source_observations (
-               id, source_id, source_unit_id, observation_type, provider_key,
-               locator_json, current_revision_id, updated_at
-           ) VALUES (?, ?, ?, ?, ?, '{}', ?, ?)""",
-        (
-            (
-                "obs-legacy-page",
-                "src-1",
-                "unit-legacy-page",
-                "page_body",
-                "page-legacy:body",
-                "obsrev-legacy-page",
-                now,
-            ),
-            (
-                "obs-legacy-unknown",
-                "src-extension",
-                "unit-legacy-unknown",
-                "unknown_shape",
-                "unknown-legacy:body",
-                "obsrev-legacy-unknown",
-                now,
-            ),
-        ),
-    )
-    await db.db.executemany(
-        """INSERT INTO source_observation_revisions (
-               id, observation_id, semantic_hash, content, metadata_json, observed_at, created_at
-           ) VALUES (?, ?, ?, ?, '{}', NULL, ?)""",
-        (
-            ("obsrev-legacy-page", "obs-legacy-page", "hash-page", "# Legacy", now),
-            ("obsrev-legacy-unknown", "obs-legacy-unknown", "hash-unknown", "opaque", now),
-        ),
-    )
-    await db.db.commit()
-
-    report = await db.backfill_evidence_representation_profiles()
-
-    assert report.scanned_revision_count == 2
-    assert report.backfilled_revision_count == 1
-    assert report.unresolved_revision_ids == ("obsrev-legacy-unknown",)
-    async with db.db.execute(
-        """SELECT semantic_hash, content, profile_name, profile_version, coordinate_space
-             FROM source_observation_revisions WHERE id = 'obsrev-legacy-page'"""
-    ) as cursor:
-        row = await cursor.fetchone()
-    assert tuple(row) == (
-        "hash-page",
-        "# Legacy",
-        "markdown-structural",
-        1,
-        "unicode-scalar",
-    )
-    current = await db.get_current_source_observation_revisions("unit-legacy-page")
-    assert current["obs-legacy-page"].evidence_profile == MARKDOWN_PROFILE
-
-    retry = await db.backfill_evidence_representation_profiles()
-    assert retry.scanned_revision_count == 1
-    assert retry.backfilled_revision_count == 0
-    assert retry.unresolved_revision_ids == ("obsrev-legacy-unknown",)
-
-    unknown_revision = SourceObservationRevision(
-        id="obsrev-legacy-unknown",
-        observation_id="obs-legacy-unknown",
-        semantic_hash="hash-unknown",
-        content="opaque",
-        evidence_profile=None,
-    )
-    unknown_unit = SourceUnit(
-        id="unit-legacy-unknown",
-        source_id="src-extension",
-        unit_type="unknown",
-        provider_key="unknown-legacy",
-    )
-    carried_unknown = SourceProjection(
-        run_id="projection-run-carried-unknown",
-        source_id="src-extension",
-        source_type="extension_unknown",
-        scope={},
-        coverage=ProjectionCoverage.PARTIAL_PROJECTION,
-        observations=(),
-        observation_revisions=(unknown_revision,),
-        source_units=(unknown_unit,),
-        source_unit_revisions=(
-            SourceUnitRevision(
-                id="unitrev-carried-unknown",
-                source_unit_id=unknown_unit.id,
-                semantic_hash="unit-hash-unknown",
-                observation_revision_ids=(unknown_revision.id,),
-            ),
-        ),
-        relations=(),
-        deltas=(),
-        checkpoint={},
-        carried_observation_revision_ids=(unknown_revision.id,),
-    )
-
-    await db.record_source_projection(carried_unknown)
-
-    restored_unknown = await db.get_source_projection(carried_unknown.run_id)
-    assert restored_unknown is not None
-    assert restored_unknown.observation_revisions[0].evidence_profile is None
 
 
-@pytest.mark.asyncio
-async def test_profile_migration_backfills_existing_revision_without_reingestion(tmp_path) -> None:
-    path = tmp_path / "profile-migration.db"
-    legacy = Database(str(path))
-    await legacy.connect()
-    await legacy.upsert_source(
-        id="src-legacy",
-        type="confluence",
-        name="Legacy source",
-        config_json="{}",
-        access_policy="workspace",
-        owner_user_id="owner-1",
-    )
-    now = "2026-08-27T00:00:00+00:00"
-    await legacy.db.execute(
-        """INSERT INTO source_units (
-               id, source_id, unit_type, provider_key, locator_json, current_revision_id, updated_at
-           ) VALUES ('unit-legacy', 'src-legacy', 'confluence_page', 'page-legacy', '{}', NULL, ?)""",
-        (now,),
-    )
-    await legacy.db.execute(
-        """INSERT INTO source_observations (
-               id, source_id, source_unit_id, observation_type, provider_key,
-               locator_json, current_revision_id, updated_at
-           ) VALUES (
-               'obs-legacy', 'src-legacy', 'unit-legacy', 'page_body',
-               'page-legacy:body', '{}', 'obsrev-legacy', ?
-           )""",
-        (now,),
-    )
-    await legacy.db.execute(
-        """INSERT INTO source_observation_revisions (
-               id, observation_id, semantic_hash, content, metadata_json, observed_at, created_at
-           ) VALUES ('obsrev-legacy', 'obs-legacy', 'semantic-before', '# Before', '{}', NULL, ?)""",
-        (now,),
-    )
-    await legacy.db.execute("DELETE FROM schema_migrations WHERE version = 88")
-    await legacy.db.commit()
-    await legacy.close()
-
-    migrated = Database(str(path))
-    await migrated.connect()
-    try:
-        async with migrated.db.execute(
-            """SELECT semantic_hash, content, profile_name, profile_version, coordinate_space
-                 FROM source_observation_revisions WHERE id = 'obsrev-legacy'"""
-        ) as cursor:
-            row = await cursor.fetchone()
-        assert tuple(row) == (
-            "semantic-before",
-            "# Before",
-            "markdown-structural",
-            1,
-            "unicode-scalar",
-        )
-        async with migrated.db.execute("SELECT COUNT(*) FROM schema_migrations WHERE version = 88") as cursor:
-            assert (await cursor.fetchone())[0] == 1
-    finally:
-        await migrated.close()
 
 
 @pytest.mark.asyncio
@@ -1119,77 +813,6 @@ async def test_stable_unit_preserves_document_lineage_across_move(db: Database) 
     assert historical_current is None
 
 
-@pytest.mark.asyncio
-async def test_document_move_rebinds_only_the_moving_sources_support(
-    db: Database,
-) -> None:
-    now = datetime(2026, 7, 15, tzinfo=timezone.utc)
-    for doc_id in ("old-path", "new-path"):
-        await db.upsert_document(
-            DocumentRecord(
-                doc_id=doc_id,
-                source="src-1",
-                source_url=f"https://example.test/{doc_id}",
-                title="Page",
-                space_or_project="ENG",
-                author=None,
-                last_modified=now,
-                labels=[],
-                version="1",
-                content_hash="same-content",
-                token_count=10,
-                last_synced=now,
-            )
-        )
-    memory = Memory(
-        id="mem-moved-page",
-        memory_type="fact",
-        content="The page records a durable fact.",
-        content_hash="hash-moved-page",
-    )
-    await db.insert_memory(memory)
-    await db.add_memory_source(
-        memory.id,
-        "old-path",
-        "confluence",
-        "durable fact",
-        source_updated_at=now,
-    )
-    await db.add_memory_source(
-        memory.id,
-        "new-path",
-        "confluence",
-        "durable fact",
-        source_updated_at=now,
-    )
-    await db.restore_memory_source_snapshot(
-        MemorySource(
-            memory_id=memory.id,
-            doc_id="old-path",
-            source_id="src-overlap",
-            source_type="confluence",
-            excerpt="durable fact",
-            source_updated_at=now,
-        )
-    )
-
-    await db.rebind_projected_document_support("old-path", "new-path", source_id="src-1")
-    await db.delete_projected_document("old-path", source_id="src-1")
-
-    # Another Source that still names the old Document keeps its support and the row.
-    assert sorted(
-        (source.source_id, source.doc_id)
-        for source in await db.get_memory_sources(memory.id)
-    ) == [
-        ("src-1", "new-path"),
-        ("src-overlap", "old-path"),
-    ]
-    assert await db.get_document("old-path") is not None
-    assert await db.get_document("new-path") is not None
-    cleanup_rows = await db.db.execute_fetchall(
-        "SELECT artifact_uri FROM source_artifact_cleanup_tasks"
-    )
-    assert cleanup_rows == []
 
 
 @pytest.mark.asyncio

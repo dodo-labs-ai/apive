@@ -30,7 +30,7 @@ from apive.evals.agent_evaluation import (
     summarize_agent_runtime_events,
 )
 from apive.release import current_deployment_revision
-from apive.storage.database import Database, MIGRATIONS
+from apive.storage.database import Database
 
 
 NOW = datetime(2026, 8, 13, 6, 0, tzinfo=timezone.utc)
@@ -357,88 +357,6 @@ async def test_sqlite_structured_attempt_diagnostics_round_trip(db) -> None:
     assert rows == [event]
 
 
-@pytest.mark.asyncio
-async def test_sqlite_v3_migration_preserves_v2_event_and_assessment(db) -> None:
-    await db.db.execute("DROP TABLE agent_assessments")
-    await db.db.execute("DROP TABLE agent_runtime_events")
-    for version, _description, statements in MIGRATIONS:
-        if version not in {76, 78}:
-            continue
-        for statement in statements:
-            await db.db.execute(statement)
-    await db.db.execute(
-        """INSERT INTO agent_runtime_events (
-               event_id, schema_version, event_name, outcome, reason_code,
-               occurred_at, source_id, source_type, doc_id, source_unit_id,
-               target_unit_revision_id, projection_run_id, derivation_id,
-               batch_id, batch_attempt, extraction_contract_version
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            "are-legacy",
-            "agent-runtime-event-v2",
-            "extraction_batch_outcome",
-            "expected",
-            "zero_candidates",
-            NOW.isoformat(),
-            "src-teams",
-            "teams",
-            "doc-window",
-            "unit-window",
-            "sur-current",
-            "spr-current",
-            "sda-legacy",
-            "batch-legacy",
-            1,
-            "projection-extraction-v8",
-        ),
-    )
-    await db.db.execute(
-        """INSERT INTO agent_assessments (
-               assessment_id, schema_version, target_event_id, criterion,
-               status, label, reason_code, annotator_kind, evaluator_name,
-               evaluator_version, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (
-            "aas-legacy",
-            "agent-assessment-v1",
-            "are-legacy",
-            "extraction_completion",
-            "completed",
-            "pass",
-            "zero_candidates",
-            "code",
-            "apive.deterministic.runtime_contract",
-            "1",
-            NOW.isoformat(),
-        ),
-    )
-    await db.db.execute("DELETE FROM schema_migrations WHERE version IN (79, 82, 85)")
-    await db.db.commit()
-
-    await db._run_migrations()
-
-    [event] = await db.list_agent_runtime_events(
-        AgentRuntimeEventQuery(
-            occurred_from=NOW - timedelta(seconds=1),
-            occurred_to=NOW + timedelta(seconds=1),
-            requesting_user_id="user-1",
-            include_private=True,
-            event_id="are-legacy",
-        )
-    )
-    [assessment] = await db.list_agent_assessments(
-        AgentAssessmentQuery(
-            occurred_from=NOW - timedelta(seconds=1),
-            occurred_to=NOW + timedelta(seconds=1),
-            requesting_user_id="user-1",
-            include_private=True,
-            assessment_id="aas-legacy",
-        )
-    )
-    assert event.schema_version == "agent-runtime-event-v2"
-    assert event.operation_id is None
-    assert event.derivation_id == "sda-legacy"
-    assert assessment.target_event_id == event.event_id
 
 
 @pytest.mark.asyncio

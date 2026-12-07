@@ -6,19 +6,8 @@ from typing import Any
 
 import pytest
 
-from apive.storage.adapters.context import MemoryScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import VectorStore
 from apive.storage.adapters.sqlite.vector import SqliteVectorStore
-
-
-def _scope() -> MemoryScope:
-    return MemoryScope(
-        user_id=LOCAL_DEV_USER_ID,
-        include_private=False,
-        allowed_statuses=("active",),
-        active_project=None,
-        scope_mode="project-first",
-    )
 
 
 class FakeCollection:
@@ -88,31 +77,6 @@ def test_within_dedup_threshold_owns_the_distance_comparison():
     assert store.within_dedup_threshold(0.08, 0.95) is True
     # score 0.90 -> distance 0.10 (>= 0.08) -> not within threshold.
     assert store.within_dedup_threshold(0.08, 0.90) is False
-
-
-@pytest.mark.asyncio
-async def test_query_returns_id_score_pairs_via_similarity():
-    collection = FakeCollection()
-    store = SqliteVectorStore(collection)
-    await store.upsert(["m1", "m2"], [[0.1], [0.2]], [{}, {}])
-    pairs = await store.query([0.1], _scope(), None, limit=10)
-    assert {mid for mid, _ in pairs} == {"m1", "m2"}
-    # distance 0.25 -> similarity 0.75 (the conversion lives here, not in the caller)
-    assert all(score == pytest.approx(0.75) for _, score in pairs)
-
-
-@pytest.mark.asyncio
-async def test_query_propagates_backend_failure_for_fail_closed_dedup():
-    class FailingCollection(FakeCollection):
-        def query(self, **kwargs):
-            raise RuntimeError("chroma query failed")
-
-    store = SqliteVectorStore(FailingCollection())
-    # query never swallows: the dedup write path relies on this raise to
-    # abort and audit (it must not silently treat a backend failure as
-    # "no duplicates found").
-    with pytest.raises(RuntimeError, match="chroma query failed"):
-        await store.query([0.1], _scope(), None, limit=10)
 
 
 @pytest.mark.asyncio

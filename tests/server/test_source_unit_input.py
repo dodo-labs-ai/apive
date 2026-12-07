@@ -13,11 +13,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apive.config import AppConfig
-from apive.pipeline.stored_document import (
-    StoredDocumentUnavailable,
-    StoredDocumentUnavailableReason,
-    load_stored_source_document,
-)
 from apive.pipeline.sync import GeneSyncOrchestrator, SourceSyncMode
 from apive.sources.activity import SourceActivityKind
 from apive.storage.database import Database
@@ -29,12 +24,6 @@ from tests.support.held_document_fixture import hold_document, release_document,
 TEAM = "src-jira-team"
 RELEASE = "src-jira-release"
 ISSUE = "PAY-1"
-LEGACY_STORED_INPUT_COLUMNS = {
-    "raw_content_uri": "TEXT",
-    "raw_content_type": "TEXT",
-    "normalized_content_uri": "TEXT",
-    "pdf_content_uri": "TEXT",
-}
 
 
 class ReadRecordingDocumentStore(LocalDocumentStore):
@@ -245,57 +234,6 @@ async def test_each_units_stored_input_is_served_to_whoever_reads_its_source(wor
     assert document_raw.json() == team_raw.json()
 
 
-@pytest.mark.asyncio
-async def test_the_upgrade_gives_each_unit_the_input_its_own_source_wrote(tmp_path, stored_input_only):
-    path = tmp_path / "upgrade.db"
-    store = ReadRecordingDocumentStore(str(tmp_path / "documents"))
-    database = Database(str(path))
-    await database.connect()
-    workspace = Workspace(db=database, store=store, provider=JiraProvider())
-    try:
-        await overlapping(workspace)
-        release = await unit_input(database, RELEASE, doc_id(ISSUE))
-        document = await database.get_document(doc_id(ISSUE))
-        # The workspace as it was before the upgrade: the Document row holds the
-        # stored input of the Source that wrote it last, and no Unit records any.
-        for column, column_type in LEGACY_STORED_INPUT_COLUMNS.items():
-            await database.db.execute(f"ALTER TABLE documents ADD COLUMN {column} {column_type}")
-        await database.db.execute(
-            """UPDATE documents SET raw_content_uri = ?, raw_content_type = ?, normalized_content_uri = ?
-                WHERE doc_id = ?""",
-            (release.raw_content_uri, release.raw_content_type, release.normalized_content_uri, doc_id(ISSUE)),
-        )
-        await database.db.execute("DELETE FROM source_unit_inputs")
-        await database.db.execute("DELETE FROM schema_migrations WHERE version = 104")
-        await database.db.commit()
-    finally:
-        await database.close()
-
-    for _ in range(2):
-        upgraded = Database(str(path))
-        await upgraded.connect()
-        try:
-            recorded = await unit_input(upgraded, RELEASE, doc_id(ISSUE))
-            release_unit = await upgraded.find_source_unit_by_document_id(RELEASE, doc_id(ISSUE))
-            assert recorded.unit_revision_id == (await upgraded.get_current_source_unit_revision(release_unit.id)).id
-            assert (recorded.raw_content_uri, recorded.normalized_content_uri) == (
-                release.raw_content_uri,
-                release.normalized_content_uri,
-            )
-            assert recorded.raw_content_sha256 is None
-            assert recorded.normalized_content_hash == document.content_hash
-            assert recorded.item.extra == document.item_extra
-            # The team Unit's Document row was overwritten by the release Source, so it gets no input.
-            assert await unit_input(upgraded, TEAM, doc_id(ISSUE)) is None
-            with pytest.raises(StoredDocumentUnavailable) as missing:
-                await load_stored_source_document(
-                    upgraded, store, workspace.provider, source_id=TEAM, document_id=doc_id(ISSUE),
-                )
-            assert missing.value.reason is StoredDocumentUnavailableReason.RAW_CONTENT_MISSING
-            columns = {row[1] for row in await upgraded.db.execute_fetchall("PRAGMA table_info(documents)")}
-            assert columns.isdisjoint(LEGACY_STORED_INPUT_COLUMNS)
-        finally:
-            await upgraded.close()
 
 
 

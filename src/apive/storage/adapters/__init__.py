@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from apive.storage.adapters.context import AccessScope, LOCAL_DEV_USER_ID
 from apive.storage.adapters.protocols import (
-    KeywordSearch,
     RelationalStore,
     VectorStore,
 )
@@ -16,7 +15,6 @@ from apive.storage.adapters.protocols import (
 __all__ = [
     "AccessScope",
     "LOCAL_DEV_USER_ID",
-    "KeywordSearch",
     "RelationalStore",
     "VectorStore",
 ]

@@ -51,6 +51,14 @@ NO_HOLD = DocumentHold()
 class StorageParticipant(Protocol):
     """What one module does inside the core storage transactions that change the rows it derives from."""
 
+    async def opened(self, *, migrate: bool) -> None:
+        """Bring the module's tables to its schema after the core's, or, without ``migrate``, check them.
+
+        The core has applied its own migrations and committed. A module
+        records its migrations in ``schema_migrations`` under its own name,
+        which the core never reads.
+        """
+
     async def document_written(self, doc_id: str) -> None:
         """Follow a Document row the transaction inserted or updated."""
 
