@@ -12,6 +12,31 @@ _LOCAL_OSS_ORIGIN = "http://127.0.0.1:8765"
 CAPABILITY_PATH = "/.well-known/apive"
 CAPABILITY_PROTOCOL = "apive"
 CAPABILITY_PROTOCOL_VERSION = 1
+# Where a MemForge plugin, released before the rename, still looks for the
+# capability document. A server answers it so that plugin fails with
+# ``memforge_capability_version_unsupported`` instead of a parse error.
+LEGACY_CAPABILITY_PATH = "/.well-known/memforge"
+LEGACY_CAPABILITY_PROTOCOL = "memforge"
+UPGRADE_GUIDE_URL = "https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md"
+
+# Readable explanations of the discovery failures a person can fix.
+_TARGET_ERROR_MESSAGES = {
+    "apive_capability_version_unsupported": (
+        "the server speaks a newer Apive protocol than this plugin; upgrade the plugin, "
+        f"as {UPGRADE_GUIDE_URL} describes"
+    ),
+    "apive_capability_protocol_invalid": (
+        "the server at the configured API URL is not an Apive server, or speaks a protocol this plugin does not know"
+    ),
+    "apive_capability_content_type_invalid": (
+        "the server at the configured API URL answered without an Apive capability document; it may still run "
+        f"MemForge, so upgrade the server first as {UPGRADE_GUIDE_URL} describes, or check the URL"
+    ),
+    "apive_capability_unavailable": (
+        "the server at the configured API URL served no Apive capability document; check the URL and that it "
+        f"runs, and upgrade a MemForge server first as {UPGRADE_GUIDE_URL} describes"
+    ),
+}
 
 
 class Edition(str, Enum):
@@ -20,8 +45,11 @@ class Edition(str, Enum):
 
 
 class TargetConfigurationError(ValueError):
+    """A target that cannot be used. ``code`` is stable; the message adds what a person can do."""
+
     def __init__(self, code: str) -> None:
-        super().__init__(code)
+        message = _TARGET_ERROR_MESSAGES.get(code)
+        super().__init__(f"{code}: {message}" if message else code)
         self.code = code
 
 
@@ -103,6 +131,20 @@ def capability_document(edition: Edition) -> dict[str, Any]:
             "scheme": target.authentication_scheme,
         },
     }
+
+
+def legacy_capability_document(edition: Edition) -> dict[str, Any]:
+    """The document a MemForge plugin reads at ``LEGACY_CAPABILITY_PATH``.
+
+    It has the shape that plugin validates, with a protocol version it does not
+    support, so the plugin stops at discovery with
+    ``memforge_capability_version_unsupported``, which says the plugin must be
+    upgraded, and sends no request to the API.
+    """
+    document = capability_document(edition)
+    document["protocol"] = LEGACY_CAPABILITY_PROTOCOL
+    document["protocol_version"] = CAPABILITY_PROTOCOL_VERSION + 1
+    return document
 
 
 def target_from_capability_document(

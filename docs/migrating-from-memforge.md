@@ -23,6 +23,8 @@ From 0.4 the open-source edition no longer writes or searches Memories. Move you
 
 Old and new versions cannot talk to each other. The server's discovery path changes from `/.well-known/memforge` to `/.well-known/apive`, and so do the device credential handshake and the error codes. Upgrade the server first, then every computer's daemon and every agent plugin. Don't update the plugin before the server.
 
+A MemForge plugin still installed against an Apive server stops before it sends anything, with `memforge_capability_version_unsupported`. Against an Apive server that predates this change, it stops with `memforge_capability_content_type_invalid` when the Compose admin UI answers, or `memforge_capability_unavailable` when it reaches the API directly. Any of these errors means the plugin is the old one: replace it as [Agent plugins](#agent-plugins) shows.
+
 Most saved tokens and sign-ins stay where they are. Tokens a computer keeps for its Sources, and Jira and Teams browser sign-ins, live in the operating system's keychain under names that do not change, so you don't enter them again. The one exception is the API token the local daemon uses to reach an authenticated server: `apive setup` asks for it once more.
 
 ## Docker Compose

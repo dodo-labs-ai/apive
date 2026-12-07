@@ -26,6 +26,13 @@
   `refusal_error_code`. A runtime provider builds the client of its
   `structured_llm_client_type`.
 
+- A MemForge plugin still installed against an Apive server now stops with
+  `memforge_capability_version_unsupported`, which says to upgrade it, instead
+  of `memforge_capability_content_type_invalid`: the server answers
+  `/.well-known/memforge` with a document that plugin reads as a newer protocol,
+  and links the upgrade guide. A plugin's discovery error now says what to do
+  next, for example to upgrade the plugin, after its code.
+
 ## 0.4.0b2 - 2026-12-07
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.2.
