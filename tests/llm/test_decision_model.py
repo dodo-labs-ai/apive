@@ -9,7 +9,7 @@ from apive.llm.decision_model import EVALUATED_DECISION_TASKS, DecisionTask, dec
 from apive.llm.structured import StructuredLlmConfig
 from tests.support.memory_schema_fixture import MemoryStructuredClient
 from apive.runtime import DefaultRuntimeProvider, resolve_models
-from tests.sources.test_memory_relation_classifier import (
+from tests.storage.test_memory_relation_classifier import (
     _Client as RelationClient,
 )
 from tests.storage.test_entity_resolver import (
