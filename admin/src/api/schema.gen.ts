@@ -2341,6 +2341,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/memory-generation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source Memory Generation
+         * @description Whether the Memory module derives Memories from this Source.
+         */
+        get: operations["get_source_memory_generation_api_v1_sources__source_id__memory_generation_get"];
+        /**
+         * Set Source Memory Generation
+         * @description Turn Memory generation for this Source on or off; workspace admins only.
+         *
+         *     Turning it off keeps the Memories the Source already supports.
+         *     Turning it on queues a reprocess of the Source's current Documents,
+         *     so they are derived; ``backfill`` reports it.
+         */
+        put: operations["set_source_memory_generation_api_v1_sources__source_id__memory_generation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/memory-lifecycle": {
         parameters: {
             query?: never;
@@ -4758,6 +4786,46 @@ export interface components {
             text_view?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * MemoryGenerationBackfill
+         * @description The derivation of the Source's current Documents that turning generation on queued, or why it did not.
+         */
+        MemoryGenerationBackfill: {
+            /**
+             * Document Count
+             * @default 0
+             */
+            document_count: number;
+            /** Job Id */
+            job_id?: string | null;
+            /** Queued */
+            queued: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+        };
+        /**
+         * MemoryGenerationRequest
+         * @description Turn Memory generation for one Source on or off.
+         */
+        MemoryGenerationRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** MemoryGenerationResponse */
+        MemoryGenerationResponse: {
+            backfill?: components["schemas"]["MemoryGenerationBackfill"] | null;
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Source Id */
+            source_id: string;
         };
         /**
          * MemoryHitDetail
@@ -11338,6 +11406,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceSyncRunReceiptResponse"] | components["schemas"]["LocalCollectionReceiptResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_memory_generation_api_v1_sources__source_id__memory_generation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryGenerationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_source_memory_generation_api_v1_sources__source_id__memory_generation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryGenerationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryGenerationResponse"];
                 };
             };
             /** @description Validation Error */
