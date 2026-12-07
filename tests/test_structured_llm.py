@@ -22,16 +22,7 @@ from apive.evals.agent_evaluation import QualitySignalCollector, quality_signal_
 from apive.llm.capability import CapabilityCheckResponse
 from apive.llm.providers import ResolvedInvocation
 from apive.llm.structured import (
-    CandidateAdmissionDecision,
-    CandidateAdmissionResponse,
-    EntityBatchValidationDecision,
-    EntityBatchValidationResponse,
     LiteLlmStructuredClient,
-    SameUnitPairResponse,
-    OfflineSemanticJudgeResponse,
-    ProjectionFragmentMemoryExtractionResponse,
-    RerankResponse,
-    SupportAssessmentWireResponse,
     StructuredLlmCallTelemetry,
     StructuredLlmConfig,
     StructuredLlmError,
@@ -40,6 +31,18 @@ from apive.llm.structured import (
     StructuredLlmImage,
     StructuredResponseModel,
     litellm_model_name,
+)
+from tests.memory_schema_fixture import (
+    MemoryStructuredClient,
+    CandidateAdmissionDecision,
+    CandidateAdmissionResponse,
+    EntityBatchValidationDecision,
+    EntityBatchValidationResponse,
+    SameUnitPairResponse,
+    OfflineSemanticJudgeResponse,
+    ProjectionFragmentMemoryExtractionResponse,
+    RerankResponse,
+    SupportAssessmentWireResponse,
 )
 
 
@@ -127,7 +130,7 @@ async def test_structured_llm_admission_is_shared_across_client_instances(
         timeout_s=1.0,
         max_concurrent=2,
     )
-    clients = (LiteLlmStructuredClient(config), LiteLlmStructuredClient(config))
+    clients = (MemoryStructuredClient(config), MemoryStructuredClient(config))
     tasks = [asyncio.create_task(clients[index % 2].admit_candidates(f"prompt-{index}")) for index in range(6)]
 
     await asyncio.wait_for(two_admitted.wait(), timeout=0.5)
@@ -219,7 +222,7 @@ async def test_structured_llm_metrics_scope_isolates_concurrent_source_units(
         return response
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -283,7 +286,7 @@ async def test_litellm_structured_client_uses_response_schema_for_source_support
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -319,7 +322,7 @@ async def test_litellm_structured_client_uses_response_schema_for_memory_extract
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -351,7 +354,7 @@ async def test_litellm_structured_client_uses_response_schema_for_semantic_judge
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -383,7 +386,7 @@ async def test_litellm_structured_client_sends_images_in_same_logical_extraction
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -450,7 +453,7 @@ async def test_litellm_structured_client_normalizes_oversized_images_once_per_lo
     )
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -495,7 +498,7 @@ async def test_litellm_structured_client_rejects_invalid_image_before_provider_c
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -538,7 +541,7 @@ async def test_litellm_structured_client_skips_response_schema_without_registry_
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
     caplog.set_level(logging.DEBUG, logger="apive.llm.structured")
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -601,7 +604,7 @@ async def test_what_the_provider_declares_decides_whether_the_schema_is_asked_fo
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, model_map)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="ollama_chat/qwen3:0.6b",
             base_url=None,
@@ -634,7 +637,7 @@ async def test_a_declared_schema_the_provider_rejects_is_asked_for_again_as_json
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(model="ollama_chat/qwen3:0.6b", base_url=None, api_key=None, timeout_s=30.0, native_schema=True)
     )
 
@@ -698,7 +701,7 @@ async def test_litellm_structured_client_supports_prompt_template_transport(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="gateway/templated-model",
             base_url=None,
@@ -735,7 +738,7 @@ async def test_litellm_structured_client_uses_explicit_json_schema_response_form
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="gateway/structured-model",
             base_url=None,
@@ -791,7 +794,7 @@ async def test_explicit_schema_transport_covers_every_public_structured_operatio
         return CompletionResponse(payloads[schema_name])
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="gateway/structured-model",
             base_url=None,
@@ -822,7 +825,7 @@ async def test_explicit_schema_transport_covers_every_public_structured_operatio
     public_async_operations = {
         name
         for name, member in inspect.getmembers(
-            LiteLlmStructuredClient,
+            MemoryStructuredClient,
             inspect.iscoroutinefunction,
         )
         if not name.startswith("_")
@@ -847,7 +850,7 @@ async def test_relation_operations_keep_their_stored_telemetry_names(monkeypatch
         return CompletionResponse('{"decisions":[]}')
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="gateway/structured-model",
             base_url=None,
@@ -874,7 +877,7 @@ async def test_litellm_structured_client_repairs_invalid_json_backslash_escapes(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -906,7 +909,7 @@ async def test_litellm_structured_client_repairs_unescaped_quotes_without_changi
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
     caplog.set_level(logging.WARNING, logger="apive.llm.structured")
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -935,7 +938,7 @@ async def test_litellm_structured_client_does_not_repair_missing_json_delimiter(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -960,7 +963,7 @@ async def test_litellm_structured_client_does_not_guess_ambiguous_terminal_quote
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -988,7 +991,7 @@ async def test_litellm_structured_client_rejects_quote_repair_when_schema_is_inv
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1035,7 +1038,7 @@ async def test_litellm_structured_client_accepts_one_schema_valid_json_object_wi
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1062,7 +1065,7 @@ async def test_litellm_structured_client_rejects_ambiguous_schema_valid_json_obj
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1095,7 +1098,7 @@ async def test_litellm_structured_client_reports_content_free_validation_fields(
         fake_acompletion,
     )
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1139,7 +1142,7 @@ async def test_litellm_structured_client_supports_all_pipeline_schemas(monkeypat
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -1223,7 +1226,7 @@ async def test_litellm_structured_client_falls_back_once_to_json_text(monkeypatc
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
     caplog.set_level(logging.WARNING, logger="apive.llm.structured")
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -1261,7 +1264,7 @@ async def test_litellm_structured_client_fails_closed_after_both_strategies_are_
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -1299,7 +1302,7 @@ async def test_litellm_structured_client_does_not_resend_truncated_output(monkey
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1358,7 +1361,7 @@ async def test_litellm_structured_client_repairs_invalid_json_fallback_with_vali
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1393,14 +1396,14 @@ def test_a_repair_names_only_the_diagnostics_the_correction_reserve_has_room_for
     from apive.llm.structured import _StructuredLlmFailure, _json_text_prompt, _repair_note
 
     model = "anthropic/claude-sonnet-4-6"
-    sizing = LiteLlmStructuredClient(StructuredLlmConfig(
+    sizing = MemoryStructuredClient(StructuredLlmConfig(
         model=model, base_url=None, api_key=None, timeout_s=1.0,
         max_input_tokens=200_000, context_window_tokens=200_000, max_output_tokens=64_000,
     ))
     request = sizing.request_tokens("prompt", response_format=CapabilityCheckResponse, model=model)
     reserve = sizing.request_budget(model).correction_reserve
     # Packed with the correction reserve kept free, as the batch runner packs a first request.
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model=model, base_url=None, api_key=None, timeout_s=1.0, input_budget_fraction=1.0,
         max_input_tokens=request + reserve, context_window_tokens=200_000, max_output_tokens=64_000,
     ))
@@ -1450,7 +1453,7 @@ async def test_litellm_structured_client_repairs_invalid_json_first_response(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="provider/model-without-native-schema",
             base_url=None,
@@ -1506,7 +1509,7 @@ async def test_litellm_structured_client_repair_names_model_level_rule(monkeypat
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="provider/model-without-native-schema",
             base_url=None,
@@ -1551,7 +1554,7 @@ async def test_litellm_structured_client_bounds_schema_repair_diagnostics(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="provider/model-without-native-schema",
             base_url=None,
@@ -1579,7 +1582,7 @@ async def test_litellm_structured_client_logs_each_call_with_its_model(monkeypat
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="openai/gpt-6-luna",
             base_url="https://llm.example.com/v1",
@@ -1602,7 +1605,7 @@ async def test_litellm_structured_client_fails_closed_when_litellm_rejects_schem
         raise Exception("response_format unsupported")
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -1622,7 +1625,7 @@ async def test_litellm_structured_client_fails_closed_on_missing_content(monkeyp
         return CompletionResponse(None)
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1653,7 +1656,7 @@ async def test_litellm_structured_client_bounds_native_and_json_fallback_by_one_
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1714,7 +1717,7 @@ async def test_litellm_structured_client_shares_one_transport_retry_budget_acros
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1756,7 +1759,7 @@ async def test_litellm_structured_client_aggregates_available_usage_without_esti
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1789,7 +1792,7 @@ async def test_litellm_structured_client_does_not_use_schema_fallback_for_provid
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1841,7 +1844,7 @@ async def test_litellm_structured_client_does_not_retain_provider_failure_contex
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1890,7 +1893,7 @@ async def test_litellm_structured_client_classifies_remote_disconnect_without_le
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1944,7 +1947,7 @@ async def test_litellm_structured_client_reports_request_size_rejections_without
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest", base_url=None, api_key=None, timeout_s=1.0, num_retries=0,
         )
@@ -1969,7 +1972,7 @@ async def test_litellm_structured_client_distinguishes_provider_timeout_from_log
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -1994,7 +1997,7 @@ async def test_litellm_structured_client_fails_closed_on_invalid_schema(monkeypa
         return CompletionResponse('[{"memory_id":"mem-1","supported":true}]')
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -2013,7 +2016,7 @@ async def test_litellm_structured_client_fails_closed_when_decisions_missing(mon
         return CompletionResponse("{}")
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url=None,
@@ -2036,7 +2039,7 @@ async def test_litellm_structured_client_disables_nested_litellm_retries(monkeyp
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
 
-    client = LiteLlmStructuredClient(
+    client = MemoryStructuredClient(
         StructuredLlmConfig(
             model="claude-sonnet-latest",
             base_url="http://localhost:4000/anthropic",
@@ -2053,7 +2056,7 @@ async def test_litellm_structured_client_disables_nested_litellm_retries(monkeyp
 
 def test_revision_input_budget_counts_complete_schema_and_the_route_output_capacity(monkeypatch):
     def client(max_output_tokens):
-        return LiteLlmStructuredClient(StructuredLlmConfig(model='openai/test', base_url=None, api_key=None,
+        return MemoryStructuredClient(StructuredLlmConfig(model='openai/test', base_url=None, api_key=None,
             timeout_s=1, max_input_tokens=10000, context_window_tokens=10000, max_output_tokens=max_output_tokens,
             input_budget_fraction=0.8))
     monkeypatch.setattr('apive.llm.structured.litellm.get_model_info', lambda *a, **kw: {})
@@ -2074,10 +2077,10 @@ def test_revision_input_policy_identity_changes_with_budget_or_provider_limits(m
     from dataclasses import replace
     config = StructuredLlmConfig(model='openai/test', base_url=None, api_key=None, timeout_s=1, max_input_tokens=32768, context_window_tokens=65536, max_output_tokens=32768)
     monkeypatch.setattr('apive.llm.structured.litellm.get_model_info', lambda *a, **kw: {})
-    original = LiteLlmStructuredClient(config).input_policy_identity
-    assert LiteLlmStructuredClient(replace(config, input_budget_fraction=0.7)).input_policy_identity != original
+    original = MemoryStructuredClient(config).input_policy_identity
+    assert MemoryStructuredClient(replace(config, input_budget_fraction=0.7)).input_policy_identity != original
     monkeypatch.setattr('apive.llm.structured.litellm.get_model_info', lambda *a, **kw: {'max_input_tokens': 8192})
-    assert LiteLlmStructuredClient(config).input_policy_identity != original
+    assert MemoryStructuredClient(config).input_policy_identity != original
 
 
 def test_request_budget_freezes_capability_per_effective_model(monkeypatch):
@@ -2087,7 +2090,7 @@ def test_request_budget_freezes_capability_per_effective_model(monkeypatch):
         lookups.append(model)
         return {"max_input_tokens": 12000 if model.endswith("small") else 24000, "max_output_tokens": 4000}
     monkeypatch.setattr("apive.llm.structured.litellm.get_model_info", info)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model="openai/small", base_url=None, api_key=None, timeout_s=1))
+    client = MemoryStructuredClient(StructuredLlmConfig(model="openai/small", base_url=None, api_key=None, timeout_s=1))
     first = client.input_policy_identity_for("openai/small")
     assert client.input_policy_identity_for("openai/large") != first
     assert client.input_policy_identity_for("openai/small") == first
@@ -2100,7 +2103,7 @@ def test_request_budget_freezes_capability_per_effective_model(monkeypatch):
 
 
 def test_known_model_uses_sdk_capacity_without_unrequested_app_cap(monkeypatch):
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model='openai/known', base_url=None, api_key=None, timeout_s=1))
+    client = MemoryStructuredClient(StructuredLlmConfig(model='openai/known', base_url=None, api_key=None, timeout_s=1))
     assert client.request_budget().input_limit == 200000
     assert client.request_budget().output_limit == 64000
 
@@ -2127,7 +2130,7 @@ async def test_every_task_asks_for_the_route_output_capacity(monkeypatch, answer
         "max_input_tokens": 16000, "context_window": 16000, "max_output_tokens": 64000,
     })
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model="openai/known", base_url=None, api_key=None, timeout_s=1))
+    client = MemoryStructuredClient(StructuredLlmConfig(model="openai/known", base_url=None, api_key=None, timeout_s=1))
 
     await call(client)
 
@@ -2146,7 +2149,7 @@ async def test_a_route_without_known_limits_leaves_the_output_to_the_provider_de
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     monkeypatch.setattr("apive.llm.structured.litellm.get_model_info", lambda *args, **kwargs: {})
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model="gateway/unknown", base_url=None, api_key=None, timeout_s=1))
+    client = MemoryStructuredClient(StructuredLlmConfig(model="gateway/unknown", base_url=None, api_key=None, timeout_s=1))
 
     response = await client.rerank_memories("prompt")
 
@@ -2158,13 +2161,13 @@ async def test_a_route_without_known_limits_leaves_the_output_to_the_provider_de
 
 def test_unknown_route_requires_explicit_capacity(monkeypatch):
     monkeypatch.setattr('apive.llm.structured.litellm.get_model_info', lambda *args, **kwargs: {})
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model='gateway/unknown', base_url=None, api_key=None, timeout_s=1))
+    client = MemoryStructuredClient(StructuredLlmConfig(model='gateway/unknown', base_url=None, api_key=None, timeout_s=1))
     with pytest.raises(ValueError, match='configure APIVE_LLM_MAX_INPUT_TOKENS'):
         client.request_budget()
 
 
 def test_correction_consumes_its_existing_reserve(monkeypatch):
-    client = LiteLlmStructuredClient(StructuredLlmConfig(model='openai/known', base_url=None, api_key=None, timeout_s=1,
+    client = MemoryStructuredClient(StructuredLlmConfig(model='openai/known', base_url=None, api_key=None, timeout_s=1,
         max_input_tokens=10000, context_window_tokens=20000, max_output_tokens=1000))
     monkeypatch.setattr('apive.llm.structured.litellm.token_counter', lambda **kwargs: 7500)
     assert not client.request_fits('correction', response_format=SupportAssessmentWireResponse)
@@ -2185,7 +2188,7 @@ def test_a_mapped_gateway_route_is_sized_and_counted_as_its_metadata_model(monke
     monkeypatch.setattr("apive.llm.structured.litellm.token_counter", token_counter)
     config = StructuredLlmConfig(model="litellm_proxy/team-claude-sonnet", base_url=None,
         api_key=None, timeout_s=1, max_input_tokens=10000, context_window_tokens=16000, max_output_tokens=1024)
-    client = LiteLlmStructuredClient(config)
+    client = MemoryStructuredClient(config)
     budget = client.request_budget()
     assert seen == ["anthropic/claude-sonnet-4-6"]
     assert (budget.input_limit, budget.context_limit, budget.output_limit) == (10000, 16000, 1024)
@@ -2216,7 +2219,7 @@ async def test_memory_relations_reject_a_refused_empty_reply(
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, True)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model="claude-sonnet-latest", base_url=None, api_key=None,
         timeout_s=1.0, num_retries=1,
     ))
@@ -2237,7 +2240,7 @@ async def test_memory_relations_reject_a_refused_empty_reply(
 def test_memory_relation_schema_accepts_only_the_closed_labels(decision) -> None:
     from pydantic import ValidationError
 
-    from apive.llm.structured import RelationCandidateResponse
+    from tests.memory_schema_fixture import RelationCandidateResponse
 
     with pytest.raises(ValidationError):
         RelationCandidateResponse.model_validate({"decisions": [decision]})
@@ -2298,7 +2301,7 @@ async def test_a_call_without_a_response_to_validate_is_a_request_error_not_an_i
 
     monkeypatch.setattr("apive.llm.structured.litellm.acompletion", fake_acompletion)
     set_native_schema_support(monkeypatch, False)
-    client = LiteLlmStructuredClient(StructuredLlmConfig(
+    client = MemoryStructuredClient(StructuredLlmConfig(
         model="claude-sonnet-latest", base_url=None, api_key=None, timeout_s=120.0,
     ))
 

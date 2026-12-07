@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import pytest
 from apive.evals.agent_evaluation import AgentAssessment
-from apive.llm.structured import OfflineSemanticJudgeResponse
+from tests.memory_schema_fixture import OfflineSemanticJudgeResponse
 from apive.storage.database import Database
 from tests.llm_fixture import (
     FixtureBudgetClient,

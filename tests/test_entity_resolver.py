@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 import pytest
-from apive.llm.structured import EntityBatchValidationDecision, EntityBatchValidationResponse
+from tests.memory_schema_fixture import EntityBatchValidationDecision, EntityBatchValidationResponse
 from apive.models import EntityAlias, canonicalize_entity_name
 from apive.storage.database import Database
 from apive.storage.adapters.protocols import EntityResolutionScope, EntityUpsert

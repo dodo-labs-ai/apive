@@ -185,7 +185,7 @@ async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monk
         def __init__(self, config):
             configs.append(config)
 
-    monkeypatch.setattr(runtime, "LiteLlmStructuredClient", RecordingStructuredClient)
+    monkeypatch.setattr(runtime.DefaultRuntimeProvider, "structured_llm_client_type", RecordingStructuredClient)
     use_collection_as_index(monkeypatch, FakeCollection())
 
     sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))

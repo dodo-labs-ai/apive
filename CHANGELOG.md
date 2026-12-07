@@ -11,6 +11,16 @@
   `GET /api/v1/sources/{source_id}/agent-evaluation` (read
   `GET /api/v1/agent-evaluations/online-overview` with `source_id`).
 
+- Removed: the Memory module's structured-output schemas (extraction,
+  candidate admission, claim revision, relation classification, entity
+  validation, reranking, Support and change-impact assessment, offline judges)
+  and the `LiteLlmStructuredClient` methods that answered them. They live in
+  Apive Cloud with the Memory module. `LiteLlmStructuredClient.answer_schema`
+  answers any schema; a `StructuredResponseModel` names the operation it is
+  traced as in `operation_name`, and the error a refused reply fails with in
+  `refusal_error_code`. A runtime provider builds the client of its
+  `structured_llm_client_type`.
+
 ## 0.4.0b2 - 2026-12-07
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.2.

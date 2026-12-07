@@ -27,10 +27,7 @@ from tests.revision_client_fixture import (
 import pytest
 import pytest_asyncio
 from markdown_it import MarkdownIt
-from apive.llm.structured import (
-    CandidateAdmissionDecision,
-    CandidateAdmissionResponse,
-)
+from tests.memory_schema_fixture import CandidateAdmissionDecision, CandidateAdmissionResponse
 from apive.evidence_role import EvidenceRole
 from apive.storage.memory_records.evidence import (
     EvidenceContentProvenance,
