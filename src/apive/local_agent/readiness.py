@@ -64,11 +64,14 @@ class SourceTokenInUse(TypedDict):
     viewer sees that use the site's token, by name, and ``other_sources``
     counts the rest, such as Sources of other workspaces: for the Source's
     own token too, as the Sources a token stored for the site would change.
-    A Source uses it unless the token was refused for it.
+    A Source uses it unless the token was refused for it; ``refused_status``
+    is then the provider's answer (401, 403 or 404), when the device
+    recorded one.
     """
 
     scope: Literal["site", "source"]
     check: Literal["accepted", "refused", "pending"] | None
+    refused_status: int | None
     shared_with: list[TokenSharingSource]
     other_sources: int
 
@@ -206,6 +209,7 @@ def _token_in_use(
     return {
         "scope": token.scope,
         "check": token.check,
+        "refused_status": token.refused_status,
         "shared_with": shown,
         "other_sources": len(sharing) - len(shown),
     }

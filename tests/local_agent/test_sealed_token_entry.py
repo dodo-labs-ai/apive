@@ -172,7 +172,7 @@ def test_a_sites_token_refused_for_one_source_stays_refused_until_the_site_gets_
 
     assert len(_Gene.opened) == 2  # the entry, then one check for src-b
     assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG) == SourceToken(
-        scope="site", site=JIRA_SITE.key, check="refused"
+        scope="site", site=JIRA_SITE.key, check="refused", refused_status=403
     )
     assert not store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
     assert logged == [

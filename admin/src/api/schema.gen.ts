@@ -7328,6 +7328,11 @@ export interface components {
              */
             other_sources: number;
             /**
+             * Refused Status
+             * @description The provider's answer when it refused the token for this Source: 401, the token is not accepted; 403, it is not allowed; 404, what the Source reads is not visible with it, as GitHub answers for a repository the token cannot see. Null otherwise, or when the device did not record it.
+             */
+            refused_status?: number | null;
+            /**
              * Scope
              * @description site: the token the device holds for the Source's site; source: the Source's own token.
              * @enum {string}

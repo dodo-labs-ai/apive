@@ -51,6 +51,7 @@ from apive.local_agent.device_credentials import (
     DeviceCredentialStore,
     credential_site,
 )
+from apive.local_agent.device_report import REFUSING_STATUSES
 from apive.local_agent.document_acquisition import acquisition_job_config
 from apive.local_agent.setup_results import CredentialCheckResult
 from apive.local_agent.source_contract import source_executor
@@ -88,19 +89,20 @@ the provider's ``principal_changed_code``.
 """
 
 
-REFUSING_STATUSES = frozenset({401, 403, 404})
-"""The answers that refuse a credential for a configuration: not accepted (401), not allowed (403), or the
-resource the configuration names is not visible with it (404, as GitHub answers for a private repository)."""
-
 
 class ProviderRefused(RuntimeError):
     """The provider refused a credential for the configuration: ``health_check`` answered one of :data:`REFUSING_STATUSES`.
 
-    ``credential`` is the device Source's credential the refusal was recorded
+    ``status_code`` is the provider's answer, one of :data:`REFUSING_STATUSES`,
+    and ``credential`` the device Source's credential the refusal was recorded
     against, if any.
     """
 
     credential: CredentialInUse | None = None
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class ProviderUnavailable(RuntimeError):
@@ -142,7 +144,7 @@ async def sign_in_with_provider(gene: Any) -> None:
     # The first line of the provider's answer, as a clause: an HTTP error's further lines point to reference pages.
     detail = (str(health.get("error") or "").strip().splitlines() or [f"HTTP {status}"])[0].rstrip(" .")
     if status in REFUSING_STATUSES:
-        raise ProviderRefused(f"The provider did not accept the credential: {detail}")
+        raise ProviderRefused(f"The provider did not accept the credential: {detail}", status)
     raise ProviderUnavailable(
         f"The provider could not check the credential now: {detail}", status if isinstance(status, int) else None
     )
@@ -326,7 +328,7 @@ async def _sign_in_and_record(
         await sign_in_with_provider(open_gene(source_id, credentials.gene_config(source_id, source_type, config)))
     except ProviderRefused as exc:
         if used is not None:
-            credentials.record_answer(source_id, used, accepted=False)
+            credentials.record_answer(source_id, used, accepted=False, status=exc.status_code)
             exc.credential = used
         raise
     if used is not None:

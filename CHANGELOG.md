@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Added: when a provider refuses a device Source's token, the device keeps the
+  provider's answer (401, 403 or 404) and reports it as
+  `execution.device.token.refused_status`, and Configure says what it means:
+  a 404 is a token that cannot see what the Source reads, such as a GitHub
+  repository outside the token's access or an organization's single sign-on
+  it is not authorized for. A device that has not upgraded reports none, and
+  the step reads as before.
 - Added: `DerivationConsumer.derives(run)`. A consumer that does not derive
   from a run's Source answers `False`, and sync commits that run's revisions
   as it does with no consumer; removals and moves still go through the
