@@ -4,7 +4,8 @@
 
 > **Memory moved to Apive Cloud in 0.4.** The open-source edition now syncs
 > your sources and searches their passages; it no longer writes Memories.
-> Existing Memories stay on disk and can be exported. See
+> Memories an earlier release kept are exported beside the database, then
+> removed, when a release without Memory storage first opens it. See
 > [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md).
 > If you ran MemForge, move your data once with
 > [Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md).
@@ -216,7 +217,7 @@ how to scope it. Need one that is missing?
 - [Quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md): setup, models, plugins, sources, CLI,
   development from source
 - [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md): what changed when Memory
-  moved to Apive Cloud, and how to export your Memories
+  moved to Apive Cloud, and how the Memories an earlier release kept are exported
 - [Docs index](https://github.com/dodo-labs-ai/apive/blob/main/docs/README.md): quickstart, architecture, API and release guides
 - [How Apive compares](https://github.com/dodo-labs-ai/apive/blob/main/docs/comparison.md): when to choose Apive and when
   another tool fits better
