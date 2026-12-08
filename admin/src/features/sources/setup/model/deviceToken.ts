@@ -111,14 +111,15 @@ function plural(count: number, noun: string): string {
  * A refusal's sentence, followed by what the provider's answer (`status`) says about the token and what to do: a 404
  * is a token that cannot see what the Source reads, as GitHub answers for a private repository; a 403 one that is not
  * allowed to read it; a 401 one that is not valid. Without a status, as from a computer that did not report it, the
- * sentence stands alone.
+ * sentence stands alone. A 404 or 403 can change without a new token, once the token's account is given access, so the
+ * computer (`deviceName`) checks it again by itself and the owner types nothing; a 401 needs a new token.
  */
-export function withRefusal(sentence: string, status: number | null | undefined): string {
+export function withRefusal(sentence: string, status: number | null | undefined, deviceName: string): string {
   switch (status) {
     case 404:
-      return `${sentence} It answered 404: the token cannot see what this source reads. Check that the token's account can open it and, for an organization with single sign-on, that the token is authorized for it; then save the token again, or enter another one for this source.`;
+      return `${sentence} It answered 404: the token cannot see what this source reads. Give the token's account access to it and, for an organization with single sign-on, authorize the token for it: ${deviceName} checks the token again by itself and uses it once it can. Or enter another token for this source.`;
     case 403:
-      return `${sentence} It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization; then save the token again, or enter another one.`;
+      return `${sentence} It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization: ${deviceName} checks the token again by itself. Or enter another token for this source.`;
     case 401:
       return `${sentence} It answered 401: the token is not valid, or it expired. Enter a new one.`;
     default:
@@ -217,6 +218,7 @@ function reportedTokenStep(
         summary: withRefusal(
           `${site ?? "The provider"} did not accept the token ${deviceName} keeps for this source.`,
           token.refused_status,
+          deviceName,
         ),
         entry: "source",
         change: null,
@@ -237,6 +239,7 @@ function reportedTokenStep(
       summary: withRefusal(
         `${site ?? "The site"} did not accept ${deviceName}'s ${typeLabel} token for this source.`,
         token.refused_status,
+        deviceName,
       ),
       entry: "source",
       change: null,
