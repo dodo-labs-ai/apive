@@ -26,7 +26,6 @@ from apive.retrieval.vector_index import (
     create_index_collection,
     delete_index_collection,
     index_collections,
-    open_vector_index,
 )
 from apive.runtime import DefaultRuntimeProvider
 from apive.storage.adapters.sqlite import SqliteVectorStore
@@ -399,22 +398,5 @@ async def test_a_store_with_no_index_in_use_reads_nothing_and_refuses_a_vector(d
     await store.delete(["mem-none"])
     with pytest.raises(NoVectorIndex):
         await store.upsert(["mem-none"], [[1.0]], [{}])
-
-
-async def test_a_database_opened_read_only_without_an_index_record_has_no_index_in_use(tmp_path) -> None:
-    earlier = Database(str(tmp_path / "earlier.db"))
-    await earlier.connect()
-    await earlier.db.execute("DROP TABLE vector_indexes")
-    await earlier.db.commit()
-    await earlier.close()
-
-    read_only = Database(str(tmp_path / "earlier.db"))
-    await read_only.connect(run_migrations=False)
-    try:
-        assert await read_only.get_active_vector_index() is None
-        assert await read_only.vector_reindex_running() is False
-        assert await open_vector_index(read_only, str(tmp_path / "chroma"), MEMORY_CORPUS) is None
-    finally:
-        await read_only.close()
 
 

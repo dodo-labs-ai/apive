@@ -710,14 +710,11 @@ async def test_a_validation_is_not_recorded_on_a_binding_saved_again_since(db) -
 
 
 async def _database_with_llm_config(path: Path, row: dict[str, str | None] | None) -> None:
-    """Prepare a database as the version before model bindings left it."""
+    """Prepare a database whose model settings are still in the table an earlier version kept them in."""
     database = Database(str(path))
     await database.connect()
     await database.close()
     with sqlite3.connect(path) as raw:
-        raw.execute("DELETE FROM schema_migrations WHERE version = 113")
-        raw.execute("DROP TABLE model_bindings")
-        raw.execute("DROP TABLE model_secrets")
         raw.execute(
             """CREATE TABLE llm_config (
                 id INTEGER PRIMARY KEY CHECK (id = 1),

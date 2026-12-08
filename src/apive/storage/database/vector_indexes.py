@@ -34,8 +34,6 @@ class VectorIndexesMixin:
 
     async def get_active_vector_index(self) -> dict[str, Any] | None:
         """Return the Memory vector index in use, or ``None`` when there is none."""
-        if not self._records_vector_indexes:
-            return None
         return await self._one_vector_index("state = 'active'")
 
     async def get_vector_index(self, index_id: str) -> dict[str, Any] | None:
@@ -90,8 +88,6 @@ class VectorIndexesMixin:
         return await self._vector_reindex_running_unlocked()
 
     async def _vector_reindex_running_unlocked(self) -> bool:
-        if not self._records_vector_indexes:
-            return False
         async with self.db.execute(
             "SELECT 1 FROM vector_indexes WHERE state = 'building' AND lease_expires_epoch > ?",
             (int(time.time()),),

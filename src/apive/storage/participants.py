@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from apive.storage.adapters.context import AccessScope
+    from apive.storage.schema.runner import SchemaModule
 
 __all__ = ["DocumentHold", "StorageParticipant", "NO_HOLD"]
 
@@ -51,13 +52,9 @@ NO_HOLD = DocumentHold()
 class StorageParticipant(Protocol):
     """What one module does inside the core storage transactions that change the rows it derives from."""
 
-    async def opened(self, *, migrate: bool) -> None:
-        """Bring the module's tables to its schema after the core's, or, without ``migrate``, check them.
-
-        The core has applied its own migrations and committed. A module
-        records its migrations in ``schema_migrations`` under its own name,
-        which the core never reads.
-        """
+    @property
+    def schema_module(self) -> SchemaModule:
+        """The module's tables on this adapter, which the database migrates after the core's (OSS ADR 0063)."""
 
     async def document_written(self, doc_id: str) -> None:
         """Follow a Document row the transaction inserted or updated."""
