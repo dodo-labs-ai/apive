@@ -159,27 +159,30 @@ def test_a_sealed_token_opens_on_the_device_signs_in_and_serves_every_source_of_
     assert not store.holds_credentials("src-d", "confluence", {"base_url": JIRA_SITE.origin, "spaces": ["ENG"]})
 
 
-def test_a_sites_token_refused_for_one_source_stays_refused_until_the_site_gets_a_new_token(tmp_path) -> None:
+def test_a_sites_token_not_accepted_for_one_source_stays_refused_until_the_site_gets_a_new_token(tmp_path) -> None:
     keys, store = EntryKeys(), _store(tmp_path)
     assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
     logged: list[str] = []
     checks = _site_checks(store, log=logged.append)
     other = [{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}]
 
-    _Gene.refuse_with, _Gene.refuse_status = "403 Forbidden", 403
+    _Gene.refuse_with, _Gene.refuse_status = "401 Unauthorized", 401
     checks.check(other)
     checks.check(other)
 
     assert len(_Gene.opened) == 2  # the entry, then one check for src-b
     assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG) == SourceToken(
-        scope="site", site=JIRA_SITE.key, check="refused", refused_status=403
+        scope="site", site=JIRA_SITE.key, check="refused", refused_status=401
     )
     assert not store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
     assert logged == [
         "https://jira.example.test refused this device's jira token for Source src-b: "
-        "The provider did not accept the credential: 403 Forbidden. "
+        "The provider did not accept the credential: 401 Unauthorized. "
         "Enter a token for that Source in its Configure page in Apive."
     ]
+    # A token the provider does not accept is not checked again by itself, not even by a daemon that starts anew.
+    _site_checks(store).check(other)
+    assert len(_Gene.opened) == 2
 
     # A new token for the site is checked again for every other Source.
     _Gene.refuse_with = None
@@ -188,6 +191,61 @@ def test_a_sites_token_refused_for_one_source_stays_refused_until_the_site_gets_
     assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "pending"
     checks.check(other)
     assert store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
+
+
+@pytest.mark.parametrize("status", [404, 403])
+def test_a_sites_token_refused_for_what_a_source_reads_is_checked_again_by_itself(tmp_path, status) -> None:
+    # GitHub answers 404 for a repository the token's account cannot see. Once the owner gives it access, the
+    # Source uses its site's token without the token being entered again.
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    now = [0.0]
+    logged: list[str] = []
+    checks = _site_checks(store, log=logged.append, clock=lambda: now[0])
+    other = [{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}]
+
+    _Gene.refuse_with, _Gene.refuse_status = f"{status} refused", status
+    checks.check(other)
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).refused_status == status
+    assert logged[0].endswith(
+        "Give the token's account access to what the Source reads, and the device checks it again by itself, "
+        "or enter a token for that Source in its Configure page in Apive."
+    )
+
+    # Checked again 15 minutes later, then after twice as long each time it is still refused, up to six hours.
+    opened = len(_Gene.opened)
+    waits = []
+    for _ in range(7):
+        start = now[0]
+        while len(_Gene.opened) == opened:
+            now[0] += 60
+            checks.check(other)
+        opened = len(_Gene.opened)
+        waits.append(now[0] - start)
+    assert waits == [15 * 60, 30 * 60, 60 * 60, 120 * 60, 240 * 60, 360 * 60, 360 * 60]
+    assert len(logged) == 1  # a refusal is logged once
+
+    # The owner gave the token access: the next check accepts it, and the Source runs with the site's token.
+    _Gene.refuse_with = None
+    now[0] += 360 * 60
+    checks.check(other)
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG) == SourceToken(
+        scope="site", site=JIRA_SITE.key, check="accepted"
+    )
+    assert store.holds_credentials("src-b", "jira", JIRA_TOKEN_CONFIG)
+
+
+def test_a_refusal_recorded_without_its_status_is_checked_again_once_the_daemon_starts(tmp_path) -> None:
+    keys, store = EntryKeys(), _store(tmp_path)
+    assert _run(_payload(seal(_key(keys), _binding(), {"pat": TOKEN})), keys, store).authenticated is True
+    use = store.credential_in_use("src-b", "jira", JIRA_TOKEN_CONFIG)
+    store.record_answer("src-b", use, accepted=False)  # as a device recorded it before statuses were kept
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).refused_status is None
+
+    _Gene.refuse_with = None
+    _site_checks(store).check([{"id": "src-b", "type": "jira", "config": JIRA_TOKEN_CONFIG}])
+
+    assert store.token_of("src-b", "jira", JIRA_TOKEN_CONFIG).check == "accepted"
 
 
 @pytest.mark.parametrize("no_answer", ["unreachable", "503"])

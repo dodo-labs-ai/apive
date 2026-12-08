@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Changed: a site's token that the provider refused for one Source with 403
+  or 404 is checked again by the device on its own, 15 minutes later and then
+  twice as long each time, up to six hours, and at each daemon start. Once the
+  token's account is given access, as to a GitHub repository it could not
+  see, the Source uses the site's token without it being entered again. A 401
+  still waits for a new token.
 - Added: when a provider refuses a device Source's token, the device keeps the
   provider's answer (401, 403 or 404) and reports it as
   `execution.device.token.refused_status`, and Configure says what it means:

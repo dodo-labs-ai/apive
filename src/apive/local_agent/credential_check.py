@@ -395,6 +395,16 @@ async def confirm_refusal(
 SITE_TOKEN_RETRY_SECONDS = 60.0
 """How long a check that got no answer waits before it is made again."""
 
+REFUSED_RECHECK_FIRST_SECONDS = 15 * 60.0
+REFUSED_RECHECK_MAX_SECONDS = 6 * 60 * 60.0
+"""How long a site's token refused for a Source with 403 or 404 waits before it is checked again: 15 minutes, then
+twice as long after each refusal, up to six hours. Such an answer can change without a new token, once the token's
+account is given access to what the Source reads."""
+
+RECHECKED_REFUSALS = frozenset({403, 404})
+"""The refusals checked again on their own; a 401 is a token the provider does not accept, which only a new one fixes.
+A refusal recorded before the device kept its status is checked again too."""
+
 
 class SiteTokenChecks:
     """Signs each Source the device executes in with its site's token, until the provider accepts or refuses it.
@@ -406,6 +416,14 @@ class SiteTokenChecks:
     at the earliest, so the checker does not call that provider again and
     again; its first failure for a token is logged once. A refusal is logged
     once, as it is recorded.
+
+    A refusal with 403 or 404 is checked again on its own, after
+    :data:`REFUSED_RECHECK_FIRST_SECONDS` and then twice as long each time it
+    is refused again, up to :data:`REFUSED_RECHECK_MAX_SECONDS`: GitHub
+    answers 404 for a repository the token's account cannot see, and the
+    owner fixes that on GitHub, so the Source then uses its site's token
+    without the token being entered again. A daemon that starts checks such
+    a refusal once at its start.
     """
 
     def __init__(
@@ -421,6 +439,7 @@ class SiteTokenChecks:
         self._log = log
         self._clock = clock
         self._not_before: dict[tuple[str, str], float] = {}
+        self._recheck_after: dict[tuple[str, str], float] = {}
 
     def check(self, sources: Iterable[Mapping[str, Any]]) -> None:
         for source in sources:
@@ -428,9 +447,12 @@ class SiteTokenChecks:
             source_type = str(source.get("type") or "")
             config = source.get("config") if isinstance(source.get("config"), Mapping) else {}
             use = self._credentials.site_token_use(source_id, source_type, config)
-            if use is None or use.check != "pending":
+            if use is None or use.check == "accepted":
                 continue
             attempt = (source_id, use.token_id)
+            rechecking = use.check == "refused"
+            if rechecking and use.refused_status not in RECHECKED_REFUSALS | {None}:
+                continue
             if self._clock() < self._not_before.get(attempt, 0.0):
                 continue
             try:
@@ -444,10 +466,25 @@ class SiteTokenChecks:
                     )
                 )
             except ProviderRefused as exc:
-                self._log(
-                    f"{use.site.origin} refused this device's {source_type} token for Source {source_id}: {exc}. "
-                    "Enter a token for that Source in its Configure page in Apive."
+                previous = self._recheck_after.get(attempt)
+                wait = (
+                    min(previous * 2, REFUSED_RECHECK_MAX_SECONDS)
+                    if previous is not None
+                    else REFUSED_RECHECK_FIRST_SECONDS
                 )
+                if not rechecking:
+                    advice = (
+                        "Give the token's account access to what the Source reads, and the device checks it again by "
+                        "itself, or enter a token for that Source in its Configure page in Apive."
+                        if exc.status_code in RECHECKED_REFUSALS
+                        else "Enter a token for that Source in its Configure page in Apive."
+                    )
+                    self._log(
+                        f"{use.site.origin} refused this device's {source_type} token for Source {source_id}: {exc}. "
+                        f"{advice}"
+                    )
+                self._recheck_after[attempt] = wait
+                self._not_before[attempt] = self._clock() + wait
             except Exception as exc:
                 if attempt not in self._not_before:
                     self._log(

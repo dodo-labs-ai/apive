@@ -96,8 +96,8 @@ describe("deviceTokenStep", () => {
   });
 
   test.each([
-    [404, "It answered 404: the token cannot see what this source reads."],
-    [403, "It answered 403: the token is not allowed to read this source."],
+    [404, "It answered 404: the token cannot see what this source reads. Give the token's account access to it and, for an organization with single sign-on, authorize the token for it: MacBook checks the token again by itself and uses it once it can."],
+    [403, "It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization: MacBook checks the token again by itself."],
     [401, "It answered 401: the token is not valid, or it expired."],
   ])("a refusal the computer reports with %i says what the answer means", (status, meaning) => {
     const refused = { ...site([], 0, "refused")!, refused_status: status };
