@@ -51,6 +51,7 @@ import re
 import shutil
 import sqlite3
 import uuid
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -132,6 +133,8 @@ class RecoveryPoint:
     taken_by_release: str
     database_sha256: str
     includes_vectors: bool
+    upgrade_to: dict[str, int] | None = None
+    """For a point taken before an upgrade, the ledger heads of every module the upgrade brings the data to."""
 
     @property
     def database_path(self) -> Path:
@@ -211,8 +214,12 @@ class RecoveryPoints:
     # Taking and listing
     # ------------------------------------------------------------------
 
-    def create(self, reason: str) -> RecoveryPoint:
+    def create(self, reason: str, *, upgrade_to: Mapping[str, int] | None = None) -> RecoveryPoint:
         """Take a recovery point of the database and vector store as they are now.
+
+        ``upgrade_to`` names the ledger heads of every module the upgrade
+        about to run brings the data to, so a start that finds that upgrade
+        unfinished keeps this point (``upgrade_in_progress``).
 
         The caller holds the data-root lock exclusively, so nothing writes the
         data while it is copied, and no other point is being taken: what an
@@ -242,6 +249,7 @@ class RecoveryPoints:
                 "taken_by_release": release,
                 "database": {"file": _DATABASE_FILE, "sha256": _sha256(database_copy)},
                 "vectors": {"directory": _VECTORS_DIRECTORY} if includes_vectors else None,
+                "upgrade_to": dict(upgrade_to) if upgrade_to is not None else None,
             }
             (staging / _MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             final = self._available_path(reason, created_at, schema_version, release)
@@ -279,14 +287,15 @@ class RecoveryPoints:
         """Return the newest recovery point holding ``schema_version`` or an older schema."""
         return next((point for point in self.list() if point.schema_version <= schema_version), None)
 
-    def upgrade_in_progress(self, schema_version: int, release: str) -> RecoveryPoint | None:
-        """Return the point taken before an upgrade ``release`` began and has not finished.
+    def upgrade_in_progress(self, upgrade_to: Mapping[str, int], release: str) -> RecoveryPoint | None:
+        """Return the point taken before an upgrade ``release`` began to ``upgrade_to`` and has not finished.
 
         That is the newest recovery point when ``release`` took it before an
-        upgrade and the database, at ``schema_version``, has gained
-        migrations since: an earlier start of ``release`` applied some of its
-        migrations and stopped at a later one. The point still holds the data
-        as it was before that upgrade.
+        upgrade to the same ledger heads: an earlier start of ``release``
+        applied some of those migrations, of any module, and stopped at a
+        later one. The point still holds the data as it was before that
+        upgrade. An upgrade to other heads, such as a module's migrations
+        after the core's, takes a point of its own.
         """
         points = self.list()
         if not points:
@@ -295,7 +304,7 @@ class RecoveryPoints:
         if (
             newest.reason == PRE_UPGRADE
             and newest.taken_by_release == release
-            and newest.schema_version < schema_version
+            and newest.upgrade_to == dict(upgrade_to)
         ):
             return newest
         return None
@@ -366,7 +375,9 @@ class RecoveryPoints:
                 _replace_directory(self._chroma_path, point.vectors_path)
                 _copy_database(point.database_path, self._db_path)
             except Exception as exc:
-                kept = "" if replaced is None else f" The data it was replacing is kept as recovery point {replaced.id}."
+                kept = (
+                    "" if replaced is None else f" The data it was replacing is kept as recovery point {replaced.id}."
+                )
                 raise RecoveryPointError(
                     f"The restore of {point.id} stopped part-way ({exc}); run it again.{kept}"
                 ) from exc
@@ -452,6 +463,11 @@ def _read_point(path: Path) -> RecoveryPoint:
             taken_by_release=str(manifest["taken_by_release"]),
             database_sha256=str(manifest["database"]["sha256"]),
             includes_vectors=manifest.get("vectors") is not None,
+            upgrade_to=(
+                None
+                if manifest.get("upgrade_to") is None
+                else {str(module): int(head) for module, head in manifest["upgrade_to"].items()}
+            ),
         )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise RecoveryPointError(f"{path.name} has no readable manifest ({exc})") from exc

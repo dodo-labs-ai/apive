@@ -398,7 +398,7 @@ def test_the_export_never_writes_the_database_and_a_second_run_writes_the_same_f
 
 def test_a_database_this_release_has_not_upgraded_is_refused(upgraded, tmp_path) -> None:
     with sqlite3.connect(upgraded) as connection:
-        connection.execute("DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)")
+        connection.execute("UPDATE schema_migrations SET version = version - 2")
 
     with pytest.raises(MemoryExportError, match="Open it once with an Apive 0.4 release"):
         export_memories(upgraded, tmp_path / "out")
@@ -489,7 +489,7 @@ def test_memory_tables_a_memory_module_owns_are_left_alone(upgraded, tmp_path) -
 
 @pytest.mark.parametrize("recorded", [137, None])
 def test_a_database_below_the_cut_is_refused_unchanged_and_names_the_upgrade_stop(tmp_path, recorded) -> None:
-    from apive.storage.database.migrations import CUT_SCHEMA_VERSION, SchemaBelowUpgradeStop
+    from apive.storage.database import CUT_SCHEMA_VERSION, SchemaBelowUpgradeStop
 
     path = tmp_path / "apive.db"
     with sqlite3.connect(path) as connection:

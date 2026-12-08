@@ -1,4 +1,4 @@
-"""The SQLite schema: tables, indexes, FTS tables and the reindex write-refusal triggers."""
+"""The core's SQLite schema of the cut (schema 138): the baseline its later migrations start from."""
 
 from __future__ import annotations
 
@@ -12,9 +12,6 @@ from apive.storage.vector_index_errors import (
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Schema (v1)
-# ---------------------------------------------------------------------------
 
 _VECTOR_REINDEX_RUNNING_SQL = (
     "SELECT 1 FROM vector_indexes "
@@ -22,8 +19,7 @@ _VECTOR_REINDEX_RUNNING_SQL = (
 )
 # While a vector index is building under a current lease, a write that would
 # change which Source Passages are searchable, or what a vector is made from,
-# is refused with the code a caller reports. The triggers are attached each
-# time the database is opened, after its migrations. A module attaches its
+# is refused with the code a caller reports. A module's baseline creates its
 # own for the rows it indexes.
 _REINDEX_WRITE_REFUSAL_TRIGGERS = tuple(
     f"""CREATE TRIGGER IF NOT EXISTS source_passages_{name}_refused_during_reindex

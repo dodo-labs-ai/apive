@@ -1,0 +1,1139 @@
+{
+  "accepted_ground_truth_revisions": {
+    "columns": [
+      {"default": null, "name": "accepted_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "case_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "ground_truth_revision_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "rubric_hash", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["ground_truth_revision_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["case_id", "accepted_at", "ground_truth_revision_id"], "name": "idx_ground_truth_case", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_assessments": {
+    "columns": [
+      {"default": null, "name": "annotator_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "annotator_kind", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "assessment_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "confidence", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "content_policy_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "criterion", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "evaluator_name", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "evaluator_version", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "input_fingerprint", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "label", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "1", "name": "occurrence_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "reason_code", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "reused_from_assessment_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "schema_version", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_candidate_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_event_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_result_id", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["assessment_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["target_candidate_id", "assessment_id"], "name": "idx_agent_assessment_candidate", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["criterion", "label", "created_at"], "name": "idx_agent_assessment_criterion", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["target_event_id", "assessment_id"], "name": "idx_agent_assessment_event", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["input_fingerprint", "status", "created_at", "assessment_id"], "name": "idx_agent_assessment_input_fingerprint", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["target_result_id", "assessment_id"], "name": "idx_agent_assessment_result", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_candidates": {
+    "columns": [
+      {"default": null, "name": "candidate_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "case_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "output_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provenance_hash", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["candidate_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["case_id", "created_at", "candidate_id"], "name": "idx_agent_evaluation_candidate_case", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_cases": {
+    "columns": [
+      {"default": null, "name": "case_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "case_kind", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "manifest_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["case_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "created_at", "case_id"], "name": "idx_agent_evaluation_case_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_cohorts": {
+    "columns": [
+      {"default": null, "name": "cohort_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "manifest_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["cohort_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_content_policies": {
+    "columns": [
+      {"default": null, "name": "approved_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "content_policy_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "policy_version", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "profile", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["content_policy_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "profile", "policy_version"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["source_id", "profile", "policy_version"], "name": "idx_agent_evaluation_content_policy_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_results": {
+    "columns": [
+      {"default": null, "name": "candidate_output_key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "case_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "ground_truth_revision_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "result_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "run_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["result_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["run_id", "case_id", "candidate_output_key"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["candidate_output_key", "status", "created_at", "result_id"], "name": "idx_agent_evaluation_result_output_key", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["run_id", "case_id", "result_id"], "name": "idx_agent_evaluation_result_run", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_run_executions": {
+    "columns": [
+      {"default": "0", "name": "attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_expires_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_token", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "run_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "state", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "worker_id", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["run_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["state", "lease_expires_at", "created_at", "run_id"], "name": "idx_agent_evaluation_execution_claim", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_evaluation_runs": {
+    "columns": [
+      {"default": null, "name": "candidate_manifest_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "cohort_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "completed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "run_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["run_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["cohort_id", "created_at", "run_id"], "name": "idx_agent_evaluation_run_cohort", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "agent_runtime_events": {
+    "columns": [
+      {"default": null, "name": "attempt_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "attempt_index", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "base_unit_revision_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "batch_attempt", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "batch_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "block_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "candidate_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "candidate_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "completion_tokens", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "contract_version", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "deployment_revision", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "derivation_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "doc_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "duration_ms", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "error_code", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "event_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "event_name", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "execution_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "execution_owner_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "extraction_contract_version", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "fallback_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "finish_reason", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "incumbent_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "json_error_column", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "json_error_line", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "localization_mode", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "model", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "model_call_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "mutation_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "observation_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_revision_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "occurred_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "1", "name": "occurrence_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "operation", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "operation_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "operation_input_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "outcome", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "projection_run_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "prompt_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "prompt_tokens", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "provider", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider_request_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "quote_chars", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "quote_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "range_end", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "range_start", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "reason_code", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "recovered", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "rejected_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "relation_pair_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "requested_max_tokens", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "response_chars", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "response_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "retry_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "review_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "schema_transport", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "schema_version", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "span_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "stop_reason", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "structured_mode", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_unit_revision_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "terminal_category", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "total_tokens", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "trace_flags", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "trace_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validation_location", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validation_rule", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["event_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "occurred_at", "event_id"], "name": "idx_agent_runtime_source_time", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["occurred_at", "event_id"], "name": "idx_agent_runtime_time", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["event_name", "reason_code", "occurred_at"], "name": "idx_agent_runtime_type_reason", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "auth_sessions": {
+    "columns": [
+      {"default": null, "name": "browser", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "captured_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_error", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "origin", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "principal_email", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "principal_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "principal_name", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "secret_encrypted", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validated_at", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["provider", "origin"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["status"], "name": "idx_auth_sessions_status", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "changelog": {
+    "columns": [
+      {"default": null, "name": "ai_change_summary", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "change_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "content_diff", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "current_version", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "detected_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "doc_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "INTEGER"},
+      {"default": null, "name": "previous_version", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "title", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["detected_at"], "name": "idx_changelog_detected", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["doc_id"], "name": "idx_changelog_doc", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "conversation_collection_bodies": {
+    "columns": [
+      {"default": "'[]'", "name": "artifacts_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "collection_attempt_id", "notnull": true, "pk": 3, "type": "TEXT"},
+      {"default": null, "name": "conversation_id", "notnull": true, "pk": 4, "type": "TEXT"},
+      {"default": null, "name": "message_id", "notnull": true, "pk": 5, "type": "TEXT"},
+      {"default": null, "name": "record_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "revision", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["workspace_id", "source_id", "collection_attempt_id", "conversation_id", "message_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "conversation_collection_manifests": {
+    "columns": [
+      {"default": null, "name": "collection_attempt_id", "notnull": true, "pk": 3, "type": "TEXT"},
+      {"default": null, "name": "manifest_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "manifest_sha256", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "received_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["workspace_id", "source_id", "collection_attempt_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["workspace_id", "source_id", "received_at"], "name": "idx_conversation_collection_manifests_received", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "conversation_collection_requests": {
+    "columns": [
+      {"default": null, "name": "collection_attempt_id", "notnull": true, "pk": 3, "type": "TEXT"},
+      {"default": null, "name": "issued_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "request_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["workspace_id", "source_id", "collection_attempt_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "documents": {
+    "columns": [
+      {"default": null, "name": "author", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "client", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "content_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "datetime('now')", "name": "created_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "doc_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "item_extra_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "labels", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_modified", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_synced", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_url", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "space_or_project", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "title", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "token_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": "datetime('now')", "name": "updated_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "version", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["doc_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source"], "name": "idx_documents_source", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["source", "client"], "name": "idx_documents_source_client", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["space_or_project"], "name": "idx_documents_space", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "external_annotation_tasks": {
+    "columns": [
+      {"default": null, "name": "candidate_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "content_policy_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_expires_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_token", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider_project_ref", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider_score_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "queue_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "queue_item_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "result_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "state", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "task_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["task_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["provider", "provider_project_ref", "provider_score_id"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["provider", "provider_project_ref", "queue_id", "observation_id"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["state", "lease_expires_at", "created_at", "task_id"], "name": "idx_external_annotation_task_lease", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "local_agent_devices": {
+    "columns": [
+      {"default": null, "name": "acquisition_contracts_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "device_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "last_seen_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "name", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'{}'", "name": "sources_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "user_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "version", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["user_id", "device_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "local_agent_jobs": {
+    "columns": [
+      {"default": null, "name": "acquisition_contract", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": "0", "name": "attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_by_user_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "device_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "execution_owner_user_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "finished_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "job_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "last_error", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_device_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_owner_user_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "leased_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "leased_until", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "next_attempt_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "operation", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'{}'", "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "result_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "''", "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'queued'", "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "uncounted_attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'default'", "name": "workspace_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["job_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["execution_owner_user_id", "status", "leased_until"], "name": "idx_local_agent_jobs_owner_status", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "model_bindings": {
+    "columns": [
+      {"default": null, "name": "auth_strategy", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "config_source", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "endpoint", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "kind", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "model_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "native_schema", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": "'{}'", "name": "options_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "origin", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'{}'", "name": "parameters_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "route", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "secret_ref", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "slot", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "state", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'{}'", "name": "token_limits_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validated_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validation_digest", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validation_error_code", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "validation_facts_json", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["kind", "slot"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "model_secrets": {
+    "columns": [
+      {"default": null, "name": "ciphertext", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "last4", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "origin", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "passage_vector_outbox": {
+    "columns": [
+      {"default": "0", "name": "attempts", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "next_attempt_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "passage_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["passage_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["status", "created_at"], "name": "idx_passage_vector_outbox_status", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "projection_scope_transition_members": {
+    "columns": [
+      {"default": null, "name": "doc_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "transition_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "unit_revision_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["transition_id", "doc_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "projection_scope_transitions": {
+    "columns": [
+      {"default": null, "name": "completed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "excluded_scopes_due", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "listed_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "predecessor_transition_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "previous_scope_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "run_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_scope_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "created_at"], "name": "idx_projection_scope_transitions_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "projects": {
+    "columns": [
+      {"default": "datetime('now')", "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "0", "name": "is_shared", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "name", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["key"], "name": null, "origin": "u", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "schema_migrations": {
+    "columns": [
+      {"default": null, "name": "applied_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "applied_by", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "description", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'core'", "name": "module", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "version", "notnull": true, "pk": 2, "type": "INTEGER"}
+    ],
+    "indexes": [
+      {"columns": ["module", "version"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_access_transitions": {
+    "columns": [
+      {"default": null, "name": "actor_user_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "completed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error_code", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error_message", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "idempotency_key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "operation_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "previous_policy", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "previous_source_status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "processed_memories", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "target_policy", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "total_memories", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["operation_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "idempotency_key"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["status", "updated_at"], "name": "idx_source_access_transitions_status", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_acquisition_manifests": {
+    "columns": [
+      {"default": null, "name": "acquisition_started_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "answered_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "answers_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "local_agent_attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "local_agent_job_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "manifest_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "manifest_sha256", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "requests_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "snapshot_id", "notnull": true, "pk": 3, "type": "TEXT"},
+      {"default": null, "name": "source_config_revision", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["workspace_id", "source_id", "snapshot_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_activity_leases": {
+    "columns": [
+      {"default": null, "name": "capability", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "kind", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_until", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "lease_until"], "name": "idx_source_activity_leases_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_artifact_cleanup_tasks": {
+    "columns": [
+      {"default": null, "name": "artifact_uri", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": "datetime('now')", "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_error", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "task_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "datetime('now')", "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["task_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "artifact_uri"], "name": null, "origin": "u", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_item_failures": {
+    "columns": [
+      {"default": null, "name": "document_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "error_class", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error_code", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "failures_in_release", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "first_failed_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "item_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_failed_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "message", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "release", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "retryable", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "stage", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "title", "notnull": false, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source_id", "document_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_list_pins": {
+    "columns": [
+      {"default": null, "name": "pinned_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "user_id", "notnull": true, "pk": 2, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source_id", "user_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["user_id", "pinned_at"], "name": "idx_source_list_pins_user", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_list_preferences": {
+    "columns": [
+      {"default": null, "name": "sort_mode", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "user_id", "notnull": false, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["user_id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_observation_revisions": {
+    "columns": [
+      {"default": null, "name": "content", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "coordinate_space", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "'{}'", "name": "metadata_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "passage_compiler_version", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "profile_name", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "profile_version", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "representation_schema_name", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "representation_schema_version", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "semantic_hash", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_observations": {
+    "columns": [
+      {"default": null, "name": "current_revision_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "'{}'", "name": "locator_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider_key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_unit_id", "provider_key"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["source_id", "observation_type", "provider_key"], "name": "idx_source_observations_provider_key", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_passage_ranges": {
+    "columns": [
+      {"default": null, "name": "observation_revision_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "passage_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "range_end", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "range_start", "notnull": true, "pk": 2, "type": "INTEGER"}
+    ],
+    "indexes": [
+      {"columns": ["passage_id", "range_start"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["observation_revision_id", "range_start"], "name": "idx_source_passage_ranges_position", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_passages": {
+    "columns": [
+      {"default": null, "name": "body", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "document_time", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "heading_path_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "observation_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_revision_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "ordinal", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "owner_user_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "project_key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "token_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "visibility", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["observation_revision_id", "ordinal"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["observation_id"], "name": "idx_source_passages_observation", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["source_id", "document_time"], "name": "idx_source_passages_source_time", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["source_unit_id"], "name": "idx_source_passages_unit", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [
+      "source_passages_delete_refused_during_reindex",
+      "source_passages_insert_refused_during_reindex",
+      "source_passages_update_refused_during_reindex"
+    ],
+    "type": "table"
+  },
+  "source_passages_fts": {
+    "columns": [
+      {"default": null, "name": "body", "notnull": false, "pk": 0, "type": ""},
+      {"default": null, "name": "heading_path", "notnull": false, "pk": 0, "type": ""},
+      {"default": null, "name": "passage_id", "notnull": false, "pk": 0, "type": ""},
+      {"default": null, "name": "title", "notnull": false, "pk": 0, "type": ""}
+    ],
+    "indexes": [],
+    "triggers": [],
+    "type": "virtual"
+  },
+  "source_projection_relations": {
+    "columns": [
+      {"default": null, "name": "from_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'{}'", "name": "metadata_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "projection_run_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "provider_relation_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "relation_index", "notnull": true, "pk": 2, "type": "INTEGER"},
+      {"default": null, "name": "relation_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "to_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["projection_run_id", "relation_index"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_projection_runs": {
+    "columns": [
+      {"default": null, "name": "checkpoint_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "coverage", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "payload_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "scope_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_type", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "created_at"], "name": "idx_source_projection_runs_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_revision_deltas": {
+    "columns": [
+      {"default": null, "name": "delta_index", "notnull": true, "pk": 2, "type": "INTEGER"},
+      {"default": null, "name": "payload_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "projection_run_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["projection_run_id", "delta_index"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_subscriptions": {
+    "columns": [
+      {"default": "datetime('now')", "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "1", "name": "enabled", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": "datetime('now')", "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "user_id", "notnull": true, "pk": 2, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source_id", "user_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["user_id"], "name": "idx_source_subscriptions_user", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_sync_inputs": {
+    "columns": [
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "input_generation", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "input_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "'{}'", "name": "metadata_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_content_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_sha256", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_uri", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["input_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["workspace_id", "source_id", "input_generation"], "name": null, "origin": "u", "partial": false, "unique": true},
+      {"columns": ["workspace_id", "source_id", "raw_sha256"], "name": "idx_source_sync_inputs_raw_hash", "origin": "c", "partial": false, "unique": true},
+      {"columns": ["raw_uri"], "name": "idx_source_sync_inputs_raw_uri", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["workspace_id", "source_id", "input_generation"], "name": "idx_source_sync_inputs_source", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_sync_runs": {
+    "columns": [
+      {"default": null, "name": "completed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "error_message", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "force_full_sync", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "input_generation_watermark", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "input_snapshot_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "lease_attempt_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "lease_expires_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "lease_owner", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "next_attempt_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "predecessor_activity_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "progress_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "progress_revision", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "progress_updated_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "recovery_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "reprocess_document_ids_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "rerun_input_generation_watermark", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "rerun_input_snapshot_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "rerun_predecessor_activity_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "rerun_requested", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": "0", "name": "rerun_retry_failed_items", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "rerun_source_config_revision", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "retry_failed_items", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "run_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "source_config_revision", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "started_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "stop_requested_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "trigger", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["run_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["workspace_id", "source_id"], "name": "idx_source_sync_runs_active", "origin": "c", "partial": true, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_sync_snapshot_items": {
+    "columns": [
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "doc_id", "notnull": true, "pk": 4, "type": "TEXT"},
+      {"default": null, "name": "input_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "snapshot_id", "notnull": true, "pk": 3, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "workspace_id", "notnull": true, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["workspace_id", "source_id", "snapshot_id", "doc_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["input_id"], "name": "idx_source_sync_snapshot_items_input", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_unit_document_lineage_history": {
+    "columns": [
+      {"default": null, "name": "document_id", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "first_seen_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "1", "name": "is_current", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "last_seen_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 3, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source_id", "document_id", "source_unit_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_unit_id", "is_current", "last_seen_at"], "name": "idx_source_unit_document_history_unit", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_unit_inputs": {
+    "columns": [
+      {"default": null, "name": "document_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "item_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "normalized_content_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "normalized_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "pdf_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_content_sha256", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_content_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "raw_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "recorded_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "unit_revision_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source_unit_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["document_id", "source_id"], "name": "idx_source_unit_inputs_document", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["normalized_content_uri"], "name": "idx_source_unit_inputs_normalized_uri", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["pdf_content_uri"], "name": "idx_source_unit_inputs_pdf_uri", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["raw_content_uri"], "name": "idx_source_unit_inputs_raw_uri", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_unit_revisions": {
+    "columns": [
+      {"default": null, "name": "access_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "location_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "membership_hash", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observation_revision_ids_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "observed_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "semantic_hash", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_unit_id", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "source_units": {
+    "columns": [
+      {"default": null, "name": "current_revision_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": "'{}'", "name": "locator_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "provider_key", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "title_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "unit_type", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["source_id", "provider_key"], "name": null, "origin": "u", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "sources": {
+    "columns": [
+      {"default": null, "name": "access_policy", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "'active'", "name": "access_state", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "config", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "datetime('now')", "name": "created_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_by_user_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "doc_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "execution_device_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "execution_owner_user_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "'server'", "name": "executor", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "last_sync", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "name", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "owner_user_id", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "project_binding", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "'active'", "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "sync_schedule_enabled", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": "1440", "name": "sync_schedule_interval_minutes", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "sync_schedule_next_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "sync_schedule_updated_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "type", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["access_policy", "owner_user_id", "access_state"], "name": "idx_sources_access", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["sync_schedule_enabled", "sync_schedule_next_at"], "name": "idx_sources_sync_schedule_due", "origin": "c", "partial": false, "unique": false}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "sync_history": {
+    "columns": [
+      {"default": null, "name": "absence_check_skipped_reason", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "docs_failed", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": "0", "name": "docs_processed", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": "0", "name": "docs_updated", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "error_message", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "failed_docs", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "finished_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "INTEGER"},
+      {"default": "0", "name": "memories_extracted", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "run_id", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "skipped_reading_group_count", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "source", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "started_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "status", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "unlisted_present_count", "notnull": false, "pk": 0, "type": "INTEGER"}
+    ],
+    "indexes": [
+      {"columns": ["finished_at"], "name": "idx_sync_history_finished", "origin": "c", "partial": false, "unique": false},
+      {"columns": ["run_id"], "name": "idx_sync_history_run_id", "origin": "c", "partial": true, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "sync_state": {
+    "columns": [
+      {"default": null, "name": "docs_processed", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "docs_updated", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "error_message", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_sync_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "last_sync_status", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "source", "notnull": false, "pk": 1, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["source"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "system_contract_markers": {
+    "columns": [
+      {"default": null, "name": "marker_key", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "marker_value", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "updated_at", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["marker_key"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "vector_index_collections": {
+    "columns": [
+      {"default": null, "name": "collection_name", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "corpus", "notnull": true, "pk": 2, "type": "TEXT"},
+      {"default": null, "name": "index_id", "notnull": true, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "item_count", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": "0", "name": "vector_count", "notnull": true, "pk": 0, "type": "INTEGER"}
+    ],
+    "indexes": [
+      {"columns": ["index_id", "corpus"], "name": null, "origin": "pk", "partial": false, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  },
+  "vector_indexes": {
+    "columns": [
+      {"default": null, "name": "activated_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": "0", "name": "adopted", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "binding_saved_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "binding_slot", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "created_at", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "dimension", "notnull": true, "pk": 0, "type": "INTEGER"},
+      {"default": null, "name": "error_code", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "fingerprint", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "finished_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "id", "notnull": false, "pk": 1, "type": "TEXT"},
+      {"default": null, "name": "lease_expires_epoch", "notnull": false, "pk": 0, "type": "INTEGER"},
+      {"default": "'{}'", "name": "profile_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "runner_json", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "started_at", "notnull": false, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "state", "notnull": true, "pk": 0, "type": "TEXT"}
+    ],
+    "indexes": [
+      {"columns": ["id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["state"], "name": "idx_vector_indexes_one_active", "origin": "c", "partial": true, "unique": true},
+      {"columns": ["state"], "name": "idx_vector_indexes_one_building", "origin": "c", "partial": true, "unique": true}
+    ],
+    "triggers": [],
+    "type": "table"
+  }
+}

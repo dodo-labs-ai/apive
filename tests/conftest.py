@@ -20,9 +20,15 @@ def migrated_database_template(tmp_path_factory):
     Creating a database applies the whole migration history. The session does
     that once, and a test that opens a path holding no file starts from a copy
     of the result. A test that prepares its own file, such as an earlier schema
-    to migrate, opens exactly the file it prepared.
+    to migrate, opens exactly the file it prepared. The template holds none of
+    the objects the core retired, so a use the retired list's scan missed
+    fails as a missing table or column (OSS ADR 0063).
     """
-    from apive.storage.database import Database
+    import sqlite3
+    from contextlib import closing
+
+    from apive.storage.database import CORE, Database
+    from apive.storage.schema.retired import hide
 
     template = tmp_path_factory.mktemp("database-template") / "apive.db"
 
@@ -32,6 +38,8 @@ def migrated_database_template(tmp_path_factory):
         await database.close()
 
     asyncio.run(build())
+    with closing(sqlite3.connect(template)) as connection:
+        hide(connection, [CORE])
     connect = Database.connect
 
     async def connect_from_template(self, *, run_migrations: bool = True) -> None:

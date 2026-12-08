@@ -29,15 +29,15 @@ from apive.storage.database.documents import DocumentsMixin
 from apive.storage.database.evaluation import EvaluationMixin
 from apive.storage.database.item_failures import ItemFailuresMixin
 from apive.storage.database.local_agent import LocalAgentMixin
-from apive.storage.database import migrations as schema_migrations
-from apive.storage.database.migrations import (
-    CUT_SCHEMA_VERSION,
+from apive.storage.database.migrations import CORE, CUT_SCHEMA_VERSION, latest_schema_version
+from apive.storage.schema import runner as schema_runner
+from apive.storage.schema.runner import (
     MigrationFailed,
     SchemaBelowUpgradeStop,
+    SchemaModule,
     SchemaNewerThanRelease,
-    _pending_migration_versions,
-    latest_schema_version,
 )
+from apive.storage.schema.sqlite import SqliteDialect
 from apive.storage.database.model_bindings import ModelBindingsMixin
 from apive.storage.database.projection import ProjectionMixin
 from apive.storage.database.projects import ProjectsMixin
@@ -45,13 +45,8 @@ from apive.storage.database.rows import (
     _BUSY_TIMEOUT_MS,
     _TRANSIENT_SQLITE_MESSAGES,
     _TRANSIENT_SQLITE_RESULT_CODES,
-    _now_iso,
     _open_aiosqlite_connection,
     _truncate_write_ahead_log,
-)
-from apive.storage.database.schema import (
-    _REINDEX_WRITE_REFUSAL_TRIGGERS,
-    SCHEMA,
 )
 from apive.storage.database.source_removal import SourceRemovalMixin
 from apive.storage.database.sources import SourcesMixin
@@ -91,14 +86,14 @@ class Database(
         ``participants`` take part in the core transactions that change rows
         a module derives from (``apive.storage.participants``); left out, the
         database has those of ``_module_participants``. A module that keeps
-        tables of its own in this database brings them to its schema when the
-        database opens (``StorageParticipant.opened``).
+        tables of its own in this database migrates them after the core's
+        (``StorageParticipant.schema_module``).
 
         With ``recovery_points``, the data root is guarded: the open database
-        holds its data-root lock, pending migrations are refused while another
-        Apive process has the data open, an existing database is taken as a
-        recovery point before they apply, and the data is refused while a
-        restore that stopped part-way has not been run again.
+        holds its data-root lock, pending migrations of any module are refused
+        while another Apive process has the data open, an existing database is
+        taken as a recovery point before they apply, and the data is refused
+        while a restore that stopped part-way has not been run again.
         """
         self.db_path = db_path
         self._document_store = document_store
@@ -111,9 +106,6 @@ class Database(
         # keys of that table (see translate_llm_config).
         self._holds_llm_config = False
         self._wal_holds_plaintext_keys = False
-        # A database opened read-only keeps the schema it has, which may have
-        # no record of vector indexes; it then has no index in use.
-        self._records_vector_indexes = True
         self._participants: tuple[StorageParticipant, ...] = (
             self._module_participants() if participants is None else tuple(participants)
         )
@@ -127,11 +119,18 @@ class Database(
     # owns those tables keeps them.
     removes_memory_tables_of_the_cut = True
 
-    async def connect(self, *, run_migrations: bool = True) -> None:
-        """Open the database, optionally in a non-mutating evaluation mode.
+    @property
+    def schema_modules(self) -> tuple[SchemaModule, ...]:
+        """The modules whose tables this database keeps, the core first."""
+        return (CORE, *(participant.schema_module for participant in self._participants))
 
-        A database that records a migration newer than this release knows is
-        refused before anything is written. When opening fails, the
+    async def connect(self, *, run_migrations: bool = True) -> None:
+        """Prepare the database and open it, or, without ``run_migrations``, open it read-only.
+
+        Preparing applies the pending migrations of the core and then of
+        each module (``apive.storage.schema``). Opening issues no DDL: it
+        refuses a database whose migrations differ from the release's, a
+        newer one before anything is written. When opening fails, the
         connection and the data-root lock are released before the error is
         raised.
         """
@@ -159,58 +158,82 @@ class Database(
         self._db.row_factory = aiosqlite.Row
         await self._db.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
         await self._db.execute("PRAGMA foreign_keys = ON")
-        applied = await self._applied_migration_versions_unlocked()
-        self._refuse_newer_schema(applied)
-        await self._refuse_below_upgrade_stop(applied)
-        if not run_migrations:
+        applied = await self._refuse_unknown_schema()
+        if run_migrations:
+            await self._prepare(path, applied)
+            applied = await self._applied_unlocked()
+        else:
             await self._db.execute("PRAGMA query_only = ON")
-            for participant in self._participants:
-                await participant.opened(migrate=False)
-            self._holds_llm_config = await self._table_exists_unlocked("llm_config")
-            self._records_vector_indexes = await self._table_exists_unlocked("vector_indexes")
-            return
+        schema_runner.check_heads(applied, self.schema_modules)
+        self._holds_llm_config = await self._table_exists_unlocked("llm_config")
+
+    async def _prepare(self, path: Path, applied: dict[str, set[int]]) -> None:
+        """Apply the pending migrations of every module, behind a recovery point of the data before them."""
         from apive.storage import dormant_memory
 
         removes_memory = self.removes_memory_tables_of_the_cut and await dormant_memory.holds_memory_tables(self.db)
         recovery_point = None
-        if (_pending_migration_versions(applied) or removes_memory) and self._data_root_lock is not None:
+        if (schema_runner.pending(applied, self.schema_modules) or removes_memory) and self._data_root_lock is not None:
             self._data_root_lock.acquire(exclusive=True)
             # Another process may have upgraded the data before the lock was free.
-            applied = await self._applied_migration_versions_unlocked()
-            self._refuse_newer_schema(applied)
+            applied = await self._refuse_unknown_schema()
             removes_memory = removes_memory and await dormant_memory.holds_memory_tables(self.db)
-            if (_pending_migration_versions(applied) or removes_memory) and await self._holds_tables_unlocked():
+            if (
+                schema_runner.pending(applied, self.schema_modules) or removes_memory
+            ) and await self._holds_tables_unlocked():
                 recovery_point = await self._pre_upgrade_recovery_point(applied)
-        await self._db.execute("PRAGMA journal_mode=WAL")
-        await self._db.executescript(SCHEMA)
-        await self._run_migrations(recovery_point=recovery_point)
-        await self._db.commit()
+        await self._db.execute_fetchall("PRAGMA journal_mode=WAL")
+        if schema_runner.pending(applied, self.schema_modules):
+            try:
+                await asyncio.to_thread(_prepare_file, str(path), self.schema_modules)
+            except Exception as exc:
+                error = type(exc) if isinstance(exc, UpgradeError) else MigrationFailed
+                message = (
+                    str(exc)
+                    if isinstance(exc, UpgradeError)
+                    else (f"Preparing the database failed: {type(exc).__name__}: {exc}.")
+                )
+                if recovery_point is not None:
+                    message += (
+                        f" The data as it was before this upgrade is kept as recovery point "
+                        f"{recovery_point.id}; to go back to it, stop Apive and run "
+                        f"`apive backup restore {recovery_point.id}`."
+                    )
+                raise error(message) from exc
         if removes_memory:
             await dormant_memory.remove_memory_tables(self.db, str(path))
-        for participant in self._participants:
-            await participant.opened(migrate=True)
-        for trigger in _REINDEX_WRITE_REFUSAL_TRIGGERS:
-            await self._db.execute(trigger)
-        await self._db.commit()
         if self._data_root_lock is not None:
             self._data_root_lock.acquire(exclusive=False)
-        self._holds_llm_config = await self._table_exists_unlocked("llm_config")
+
+    async def _refuse_unknown_schema(self) -> dict[str, set[int]]:
+        """Read the ledger and refuse a database a newer release migrated or one below the cut, unchanged."""
+        applied = await self._applied_unlocked()
+        self._refuse_newer_schema(applied.get(CORE.name, set()))
+        await self._refuse_below_upgrade_stop(applied.get(CORE.name, set()))
+        schema_runner.refuse_unknown(applied, self.schema_modules)
+        return applied
 
     def _release_data_root_lock(self) -> None:
         if self._data_root_lock is not None:
             self._data_root_lock.release()
             self._data_root_lock = None
 
-    async def _applied_migration_versions_unlocked(self) -> set[int]:
+    async def _applied_unlocked(self) -> dict[str, set[int]]:
+        """The ledger's versions per module; a database below the cut records no module."""
         if not await self._table_exists_unlocked("schema_migrations"):
-            return set()
+            return {}
         async with self.db.execute("PRAGMA table_info(schema_migrations)") as cursor:
             by_module = "module" in {str(row[1]) async for row in cursor}
-        # A module's entries are its own ledger, which the core neither reads
-        # nor treats as a newer schema (OSS ADR 0062).
-        sql = "SELECT version FROM schema_migrations" + (" WHERE module = 'core'" if by_module else "")
+        sql = (
+            "SELECT module, version FROM schema_migrations"
+            if by_module
+            else "SELECT 'core', version FROM schema_migrations"
+        )
+        applied: dict[str, set[int]] = {}
         async with self.db.execute(sql) as cursor:
-            return {int(row[0]) async for row in cursor}
+            async for module, version in cursor:
+                applied.setdefault(str(module), set()).add(int(version))
+        return applied
 
     async def _holds_tables_unlocked(self) -> bool:
         async with self.db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1") as cursor:
@@ -235,9 +258,7 @@ class Database(
                 "The restore keeps the current data as a recovery point."
             )
         elif self._recovery_points is not None:
-            message += (
-                f". No recovery point in {self._recovery_points.directory} holds schema {readable} or older."
-            )
+            message += f". No recovery point in {self._recovery_points.directory} holds schema {readable} or older."
         else:
             message += "."
         raise SchemaNewerThanRelease(message)
@@ -258,35 +279,29 @@ class Database(
             f"which brings it to schema {CUT_SCHEMA_VERSION}, then start this release again."
         )
 
-    async def _pre_upgrade_recovery_point(self, applied: set[int]) -> RecoveryPoint:
+    async def _pre_upgrade_recovery_point(self, applied: dict[str, set[int]]) -> RecoveryPoint:
         """Return the recovery point of the data as it was before this release upgrades it.
 
-        A start that finds an upgrade this release began and stopped part-way
-        keeps the point taken before it; otherwise the data is taken as a new
-        point.
+        A start that finds an upgrade to the same ledger heads this release
+        began and stopped part-way keeps the point taken before it; otherwise
+        the data is taken as a new point.
         """
         assert self._recovery_points is not None
-        resumed = await asyncio.to_thread(
-            self._recovery_points.upgrade_in_progress,
-            max(applied, default=0),
-            installed_release(),
-        )
+        upgrade_to = {module.name: module.head for module in self.schema_modules}
+        resumed = await asyncio.to_thread(self._recovery_points.upgrade_in_progress, upgrade_to, installed_release())
         if resumed is not None:
             logger.info("Continuing the upgrade begun after recovery point %s", resumed.id)
             return resumed
-        logger.info(
-            "Taking a recovery point of schema %d before upgrading it to schema %d",
-            max(applied, default=0),
-            latest_schema_version(),
-        )
+        core = max(applied.get(CORE.name, set()), default=0)
+        logger.info("Taking a recovery point before upgrading the database to %s", upgrade_to)
         try:
-            point = await asyncio.to_thread(self._recovery_points.create, PRE_UPGRADE)
+            point = await asyncio.to_thread(self._recovery_points.create, PRE_UPGRADE, upgrade_to=upgrade_to)
         except UpgradeError:
             raise
         except Exception as exc:
             raise UpgradeError(
                 f"Apive could not take a recovery point in {self._recovery_points.directory} before "
-                f"upgrading the database, which stays at schema {max(applied, default=0)}: {exc}"
+                f"upgrading the database, which stays at core schema {core}: {exc}"
             ) from exc
         await asyncio.to_thread(self._recovery_points.prune, PRE_UPGRADE)
         return point
@@ -297,51 +312,6 @@ class Database(
             (table,),
         ) as cursor:
             return await cursor.fetchone() is not None
-
-    async def _run_migrations(self, *, recovery_point: RecoveryPoint | None = None) -> None:
-        """Apply the pending schema migrations, each in a transaction of its own.
-
-        A migration that fails is rolled back with everything it wrote, and
-        the error names it and the schema the database stays at. A process
-        stopped part-way through a migration leaves the same state: SQLite
-        discards the uncommitted transaction, and the next start applies the
-        migration again from the beginning. ``recovery_point`` is the point
-        taken before these migrations, which the error names for a restore.
-        """
-        applied = await self._applied_migration_versions_unlocked()
-        for version, description, statements in schema_migrations.MIGRATIONS:
-            if version in applied:
-                continue
-            await self.db.execute("BEGIN IMMEDIATE")
-            try:
-                await self._apply_migration_unlocked(version, statements)
-                await self.db.execute(
-                    "INSERT INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                    (version, description, _now_iso()),
-                )
-                await self.db.commit()
-            except BaseException as exc:
-                await self.db.rollback()
-                if not isinstance(exc, Exception):
-                    raise
-                message = (
-                    f"Migration {version} ({description}) failed and was rolled back; the database "
-                    f"stays at schema {max(applied, default=0)}. {type(exc).__name__}: {exc}."
-                )
-                if recovery_point is not None:
-                    message += (
-                        f" The data as it was before this upgrade is kept as recovery point "
-                        f"{recovery_point.id}; to go back to it, stop Apive and run "
-                        f"`apive backup restore {recovery_point.id}`."
-                    )
-                raise MigrationFailed(message) from exc
-            applied.add(version)
-            logger.info("Applied migration %d: %s", version, description)
-
-    async def _apply_migration_unlocked(self, version: int, statements: Sequence[str]) -> None:
-        """Run one migration's statements inside the transaction the runner holds."""
-        for sql in statements:
-            await self.db.execute(sql)
 
     async def _truncate_wal_unlocked(self, *, wait_for_readers: bool) -> bool:
         """Move the write-ahead log into the database file and empty it.
@@ -424,3 +394,13 @@ class Database(
                 await self.db.rollback()
                 raise
 
+
+def _prepare_file(path: str, modules: Sequence[SchemaModule]) -> None:
+    """Prepare the database at ``path`` on a connection of its own, whose transactions the runner holds."""
+    connection = sqlite3.connect(path, isolation_level=None)
+    try:
+        connection.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+        connection.execute("PRAGMA foreign_keys = ON")
+        schema_runner.prepare(SqliteDialect(connection), modules, release=installed_release())
+    finally:
+        connection.close()

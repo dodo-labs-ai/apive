@@ -10,12 +10,46 @@ import pytest
 
 from apive.storage.adapters.context import local_owner_scope
 from apive.storage.database import Database
+from apive.storage.database import CORE
 from apive.storage.participants import NO_HOLD, DocumentHold
+from apive.storage.schema.__main__ import write_files
+from apive.storage.schema.runner import Baseline, Migration, SchemaModule
 from tests.support.source_passage_fixture import page_projection
+
+
+def recording_module(directory) -> SchemaModule:
+    """A module that keeps one table of its own, with its lock and sum files in ``directory``."""
+    module = SchemaModule(
+        name="recording",
+        baseline=Baseline(
+            1,
+            "The recorded operations",
+            ["CREATE TABLE module_rows (operation TEXT NOT NULL, subject TEXT NOT NULL)"],
+            below="Not reached.",
+        ),
+        migrations=(
+            Migration(2, "Index the subjects", ["CREATE INDEX idx_module_rows_subject ON module_rows(subject)"]),
+        ),
+        directory=directory,
+    )
+    assert write_files([CORE, module]) == []
+    return module
+
+
+@pytest.fixture(autouse=True)
+def _recording_module(tmp_path_factory, monkeypatch) -> None:
+    monkeypatch.setattr(
+        RecordingParticipant,
+        "schema_module",
+        recording_module(tmp_path_factory.mktemp("recording-module")),
+        raising=False,
+    )
 
 
 class RecordingParticipant:
     """A module whose rows live in a table of its own and which records every call."""
+
+    schema_module: SchemaModule
 
     def __init__(self, database: Database, *, fail_on: str | None = None, hold: DocumentHold = NO_HOLD) -> None:
         self._database = database
@@ -23,14 +57,8 @@ class RecordingParticipant:
         self._hold = hold
         self.calls: list[tuple[object, ...]] = []
 
-    async def opened(self, *, migrate: bool) -> None:
-        self.calls.append(("opened", migrate))
-
     async def _write(self, operation: str, *args: object) -> None:
         self.calls.append((operation, *args))
-        await self._database.db.execute(
-            "CREATE TABLE IF NOT EXISTS module_rows (operation TEXT NOT NULL, subject TEXT NOT NULL)"
-        )
         await self._database.db.execute(
             "INSERT INTO module_rows (operation, subject) VALUES (?, ?)", (operation, str(args[0]))
         )
@@ -114,10 +142,7 @@ async def _open(tmp_path, *, participant_factory=None) -> tuple[Database, Record
 
 def _module_rows(database: Database) -> list[tuple[str, str]]:
     with closing(sqlite3.connect(database.db_path)) as connection:
-        try:
-            return connection.execute("SELECT operation, subject FROM module_rows ORDER BY rowid").fetchall()
-        except sqlite3.OperationalError:
-            return []
+        return connection.execute("SELECT operation, subject FROM module_rows ORDER BY rowid").fetchall()
 
 
 async def _source_status(database: Database) -> str:
@@ -340,21 +365,18 @@ async def test_without_participants_the_core_counts_no_items(tmp_path) -> None:
         await database.close()
 
 
-async def test_the_ledger_records_the_module_of_each_migration(tmp_path) -> None:
-    database, _ = await _open(tmp_path)
-    try:
-        await database.db.execute(
-            "INSERT INTO schema_migrations (module, version, description, applied_at) "
-            "VALUES ('memory', 100000, 'A module migration', '2026-12-07T00:00:00Z')"
-        )
-        await database.db.commit()
-    finally:
-        await database.close()
+async def test_a_core_without_the_module_opens_a_database_the_module_migrated(tmp_path) -> None:
+    database, _ = await _open(tmp_path, participant_factory=RecordingParticipant)
+    await database.close()
+
     reopened = Database(str(tmp_path / "participants.db"), participants=())
     await reopened.connect()
     try:
-        async with reopened.db.execute("SELECT DISTINCT module FROM schema_migrations ORDER BY module") as cursor:
-            assert [row[0] async for row in cursor] == ["core", "memory"]
+        async with reopened.db.execute(
+            "SELECT module, MAX(version) FROM schema_migrations GROUP BY module ORDER BY module"
+        ) as cursor:
+            assert [tuple(row) async for row in cursor] == [("core", CORE.head), ("recording", 2)]
+        assert await reopened.get_source("src-1") is not None
     finally:
         await reopened.close()
 

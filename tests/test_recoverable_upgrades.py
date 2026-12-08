@@ -16,6 +16,8 @@ from click.testing import CliRunner
 from rich.console import Console
 
 from apive.main import cli
+from dataclasses import replace
+
 from apive.storage.database import core as database_core
 from apive.storage.database import migrations as database_module
 from apive.storage.database import (
@@ -24,6 +26,8 @@ from apive.storage.database import (
     SchemaNewerThanRelease,
     latest_schema_version,
 )
+from apive.storage.schema.__main__ import write_files
+from apive.storage.schema.runner import Baseline, Migration, SchemaModule
 from apive.storage.recovery_points import (
     PRE_RESTORE,
     PRE_UPGRADE,
@@ -38,15 +42,25 @@ from apive.storage.recovery_points import (
 # run. The probe migration changes nothing an earlier start has made.
 PREVIOUS = latest_schema_version()
 LATEST = PREVIOUS + 1
+RELEASED_CORE = database_module.CORE
 RELEASED_MIGRATIONS = [
-    *database_module.MIGRATIONS,
     (LATEST, "Add the upgrade probe table", ["CREATE TABLE IF NOT EXISTS upgrade_probe (id TEXT PRIMARY KEY)"]),
 ]
 
 
+def _release(monkeypatch, migrations) -> None:
+    """Make the release's core migrate through ``migrations`` after those it has."""
+    core = replace(
+        RELEASED_CORE,
+        migrations=(*RELEASED_CORE.migrations, *(Migration(*migration) for migration in migrations)),
+    )
+    monkeypatch.setattr(database_module, "CORE", core)
+    monkeypatch.setattr(database_core, "CORE", core)
+
+
 @pytest.fixture(autouse=True)
 def _release_with_an_upgrade(monkeypatch) -> None:
-    monkeypatch.setattr(database_module, "MIGRATIONS", list(RELEASED_MIGRATIONS))
+    _release(monkeypatch, RELEASED_MIGRATIONS)
 
 
 @pytest.fixture
@@ -118,11 +132,7 @@ def _table_exists(path: Path, table: str) -> bool:
 def _with_probe_migration(monkeypatch, statements: list[str]) -> int:
     """Make the release one migration newer, applying ``statements``; return its version."""
     version = LATEST + 1
-    monkeypatch.setattr(
-        database_module,
-        "MIGRATIONS",
-        [*RELEASED_MIGRATIONS, (version, "Rebuild the probe table", statements)],
-    )
+    _release(monkeypatch, [*RELEASED_MIGRATIONS, (version, "Rebuild the probe table", statements)])
     return version
 
 
@@ -147,8 +157,8 @@ async def test_failed_migration_rolls_back_whole_and_the_next_start_applies_it(d
         await database.connect()
     await database.close()
 
-    assert f"Migration {LATEST + 1} (Rebuild the probe table) failed and was rolled back" in str(failed.value)
-    assert f"the database stays at schema {LATEST}" in str(failed.value)
+    assert f"core migration {LATEST + 1} (Rebuild the probe table) failed and was rolled back" in str(failed.value)
+    assert f"the database stays at core schema {LATEST}" in str(failed.value)
     assert "UNIQUE constraint failed" in str(failed.value)
     assert not _table_exists(db_path, "probe_new")
     assert _schema(db_path) == LATEST
@@ -169,15 +179,11 @@ async def test_failed_migration_rolls_back_whole_and_the_next_start_applies_it(d
 
 async def test_failed_data_step_rolls_back_the_statements_before_it(db_path, monkeypatch) -> None:
     await _add_source(db_path, "src-kept")
-    probe = _with_probe_migration(monkeypatch, ["ALTER TABLE sources ADD COLUMN probe_marker TEXT"])
-    apply_migration = Database._apply_migration_unlocked
 
-    async def apply_then_fail(self, version, statements):
-        await apply_migration(self, version, statements)
-        if version == probe:
-            raise RuntimeError("data step failed")
+    def fail(connection) -> None:
+        raise RuntimeError("data step failed")
 
-    monkeypatch.setattr(Database, "_apply_migration_unlocked", apply_then_fail)
+    _with_probe_migration(monkeypatch, ["ALTER TABLE sources ADD COLUMN probe_marker TEXT", fail])
 
     database = Database(str(db_path))
     with pytest.raises(MigrationFailed, match="RuntimeError: data step failed"):
@@ -201,29 +207,25 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
         import os
         import sys
 
+        from dataclasses import replace
+
         from apive.storage.database import Database
-        from apive.storage.database import migrations
+        from apive.storage.database import core, migrations
+        from apive.storage.schema.runner import Migration
 
         release = int(sys.argv[2])
         probe = release + 1
-        migrations.MIGRATIONS = [
-            *migrations.MIGRATIONS,
-            (release, "Add the upgrade probe table", [
+        core.CORE = migrations.CORE = replace(migrations.CORE, migrations=(
+            *migrations.CORE.migrations,
+            Migration(release, "Add the upgrade probe table", [
                 "CREATE TABLE IF NOT EXISTS upgrade_probe (id TEXT PRIMARY KEY)",
             ]),
-            (probe, "Rebuild the probe table", [
+            Migration(probe, "Rebuild the probe table", [
                 "CREATE TABLE probe_new (id TEXT PRIMARY KEY)",
                 "INSERT INTO probe_new (id) VALUES ('row-1')",
+                lambda connection: os._exit(3),
             ]),
-        ]
-        apply_migration = Database._apply_migration_unlocked
-
-        async def apply_then_stop(self, version, statements):
-            await apply_migration(self, version, statements)
-            if version == probe:
-                os._exit(3)
-
-        Database._apply_migration_unlocked = apply_then_stop
+        ))
 
         async def main():
             await Database(sys.argv[1]).connect()
@@ -253,8 +255,6 @@ async def test_process_stopped_mid_migration_leaves_the_previous_schema_and_rest
 
     assert _schema(db_path) == probe
     assert _source_ids(db_path) == {"src-kept"}
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +289,61 @@ async def test_upgrade_takes_a_recovery_point_of_database_and_vectors_first(
     await reopened.close()
 
     assert [existing.id for existing in points.list()] == [point.id]
+
+
+class _NotesParticipant:
+    """A module that keeps one table; the database reads only its schema module at open."""
+
+    def __init__(self, directory: Path, *migrations: Migration) -> None:
+        self.schema_module = SchemaModule(
+            name="notes",
+            baseline=Baseline(1, "Notes", ["CREATE TABLE notes (id TEXT PRIMARY KEY)"], below="Not reached."),
+            migrations=migrations,
+            directory=directory,
+        )
+        assert write_files([database_module.CORE, self.schema_module]) == []
+
+
+async def test_a_pending_module_migration_takes_a_recovery_point_first(db_path, points, tmp_path) -> None:
+    first = _NotesParticipant(tmp_path)
+    database = Database(str(db_path), participants=[first])
+    await database.connect()
+    await database.close()
+
+    later = _NotesParticipant(tmp_path, Migration(2, "Index notes", ["CREATE INDEX idx_notes ON notes(id)"]))
+    database = Database(str(db_path), recovery_points=points, participants=[later])
+    await database.connect()
+    await database.close()
+
+    [point] = points.list()
+    assert point.reason == PRE_UPGRADE
+    with closing(sqlite3.connect(point.database_path)) as connection:
+        assert connection.execute("SELECT MAX(version) FROM schema_migrations WHERE module = 'notes'").fetchone() == (
+            1,
+        )
+
+
+async def test_a_module_upgrade_after_a_finished_core_upgrade_takes_its_own_point(
+    db_path, chroma_path, points, tmp_path, monkeypatch
+) -> None:
+    await _previous_release_installation(db_path, chroma_path)
+    database = Database(str(db_path), recovery_points=points)
+    await database.connect()
+    await database.close()
+    [core_point] = points.list()
+
+    later = _NotesParticipant(tmp_path)
+    database = Database(str(db_path), recovery_points=points, participants=[later])
+    await database.connect()
+    await database.close()
+
+    newest = points.list()[0]
+    assert newest.id != core_point.id
+    assert newest.upgrade_to == {"core": LATEST, "notes": 1}
+    with closing(sqlite3.connect(newest.database_path)) as connection:
+        assert connection.execute("SELECT MAX(version) FROM schema_migrations WHERE module = 'core'").fetchone() == (
+            LATEST,
+        )
 
 
 async def test_fresh_installation_takes_no_recovery_point(db_path, points) -> None:
@@ -396,9 +451,8 @@ async def test_retried_upgrade_keeps_the_point_taken_before_it_began(
     monkeypatch,
 ) -> None:
     await _previous_release_installation(db_path, chroma_path)
-    monkeypatch.setattr(
-        database_module,
-        "MIGRATIONS",
+    _release(
+        monkeypatch,
         [
             *RELEASED_MIGRATIONS,
             (LATEST + 1, "Add the probe table", ["CREATE TABLE probe_added (id TEXT)"]),
@@ -428,9 +482,8 @@ async def test_retries_by_another_release_keep_a_point_the_older_release_reads(
     monkeypatch,
 ) -> None:
     await _previous_release_installation(db_path, chroma_path)
-    monkeypatch.setattr(
-        database_module,
-        "MIGRATIONS",
+    _release(
+        monkeypatch,
         [
             *RELEASED_MIGRATIONS,
             (LATEST + 1, "Add the probe table", ["CREATE TABLE probe_added (id TEXT)"]),
