@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added: `DerivationConsumer.derives(run)`. A consumer that does not derive
+  from a run's Source answers `False`, and sync commits that run's revisions
+  as it does with no consumer; removals and moves still go through the
+  consumer.
 - Added: on a server with Memory, the Source detail drawer shows whether
   memories are created from the Source, and a workspace admin turns it on or
   off there (`/api/v1/sources/{source_id}/memory-generation`). Turning it on

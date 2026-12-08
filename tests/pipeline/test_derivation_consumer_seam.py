@@ -73,3 +73,26 @@ async def test_a_removed_unit_goes_through_the_consumer(workspace):
     assert consumer.removed == ["jira-1"]
     assert consumer.deleted == [("jira-1", "source_removal")]
     assert await workspace.held() == {"jira-0"}
+
+
+@pytest.mark.asyncio
+async def test_a_consumer_that_does_not_derive_from_the_source_lets_sync_commit_alone_and_still_removes(workspace):
+    project = JiraProject(existing={0, 1})
+    consumer = RecordingConsumer(workspace.db, derives=False)
+
+    state = await _sync(workspace, consumer, project)
+
+    assert state.last_sync_status == "success"
+    assert consumer.committed == []
+    assert (state.docs_processed, state.memories_extracted) == (2, 0)
+    assert await workspace.held() == {"jira-0", "jira-1"}
+    unit_id = await workspace.unit_id("jira-0")
+    assert await workspace.db.get_current_source_unit_revision(unit_id) is not None
+    assert len(consumer.derives_asked) == 2
+
+    project.move_on(existing={0})
+    state = await _sync(workspace, consumer, project)
+
+    assert state.last_sync_status == "success"
+    assert consumer.removed == ["jira-1"]
+    assert await workspace.held() == {"jira-0"}
