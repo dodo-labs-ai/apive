@@ -18,6 +18,7 @@ import pytest
 from apive.genes.toolkit.http import ConnectorRateLimited, provider_answer
 from apive.local_agent.credential_check import (
     ProviderUnavailable,
+    SiteTokenChecks,
     sign_in_failure,
     sign_in_with_provider,
     _sign_in_and_record,
@@ -296,3 +297,52 @@ def test_a_sign_in_a_rate_limit_ends_asks_to_try_again_later() -> None:
         asyncio.run(sign_in_with_provider(Limited(_Provider())))
 
     assert sign_in_failure(raised.value).endswith("Try again in a few minutes.")
+
+
+@pytest.mark.parametrize("status", [404, 403])
+def test_a_sources_own_token_refused_for_what_it_reads_is_checked_again_by_itself(store, provider, status):
+    # As a site's token: once the token's account can see the repository, the Source runs again without a new token.
+    store.set("src-a", {"pat": "ghp-own-1"}, site=SITE)
+    provider.answer = status
+    assert _confirm(store, provider) is not None
+    now = [0.0]
+    logged: list[str] = []
+    checks = SiteTokenChecks(
+        store,
+        open_gene=lambda source_type, source_id, config: provider.open_gene(source_id, config),
+        log=logged.append,
+        clock=lambda: now[0],
+    )
+    source = [{"id": "src-a", "type": "github_repo", "config": REPO_CONFIG}]
+
+    signed_in = len(provider.signed_in_with)
+    checks.check(source)  # a daemon that starts checks it at once
+    assert len(provider.signed_in_with) == signed_in + 1
+    now[0] += 29 * 60
+    checks.check(source)  # still refused: 15, then 30 minutes later
+    assert len(provider.signed_in_with) == signed_in + 2
+    now[0] += 29 * 60
+    checks.check(source)
+    assert len(provider.signed_in_with) == signed_in + 2
+    assert logged == []  # the run's refusal was reported where it was recorded
+
+    provider.answer = None
+    now[0] += 60
+    checks.check(source)
+    assert provider.signed_in_with[-1] == "ghp-own-1"
+    assert store.token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(scope="source")
+    assert store.holds_credentials("src-a", "github_repo", REPO_CONFIG)
+
+
+def test_a_sources_own_token_not_accepted_is_not_checked_again(store, provider):
+    store.set("src-a", {"pat": "ghp-own-1"}, site=SITE)
+    provider.answer = 401
+    assert _confirm(store, provider) is not None
+    signed_in = len(provider.signed_in_with)
+
+    SiteTokenChecks(
+        store, open_gene=lambda source_type, source_id, config: provider.open_gene(source_id, config), log=print
+    ).check([{"id": "src-a", "type": "github_repo", "config": REPO_CONFIG}])
+
+    assert len(provider.signed_in_with) == signed_in
+    assert store.own_token_refusal("src-a", "github_repo", REPO_CONFIG)[1] == 401

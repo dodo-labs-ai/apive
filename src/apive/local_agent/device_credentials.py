@@ -598,6 +598,19 @@ class DeviceCredentialStore:
 
         return self._site_token_use(source_id, source_type, config, self._held())
 
+    def own_token_refusal(
+        self, source_id: str, source_type: str, config: Mapping[str, Any]
+    ) -> tuple[str, int | None] | None:
+        """The id of the Source's own token and the provider's answer, when the provider refused that token; else ``None``.
+
+        The answer is ``None`` for a refusal recorded before the device kept it.
+        """
+
+        own = self._held().sources.get(source_id, _HeldSource())
+        if not own.own_token_for(credential_site(source_type, config)) or own.refused != f"source:{own.token_id}":
+            return None
+        return own.token_id, own.refused_status
+
     def credential_in_use(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> CredentialInUse | None:
         """The token the Source runs with, or ``None`` when its configuration shows no token field."""
 
