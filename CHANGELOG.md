@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Changed: a Source's own token on a device that the provider refused with 403
+  or 404 is checked again by itself on the same schedule as a site's token,
+  so it recovers once the token's account can see what the Source reads.
 - Changed: a site's token that the provider refused for one Source with 403
   or 404 is checked again by the device on its own, 15 minutes later and then
   twice as long each time, up to six hours, and at each daemon start. Once the

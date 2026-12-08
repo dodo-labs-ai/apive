@@ -409,6 +409,9 @@ A refusal recorded before the device kept its status is checked again too."""
 class SiteTokenChecks:
     """Signs each Source the device executes in with its site's token, until the provider accepts or refuses it.
 
+    It also checks again a Source's own token the provider refused with 403
+    or 404, as below, so either token recovers the same way.
+
     The daemon's token checker runs it on a thread of its own, on the Sources
     the latest applied lease answer named, so no lease waits for a provider
     (ADR 0059). A check that gets no answer, such as from a provider the
@@ -417,7 +420,8 @@ class SiteTokenChecks:
     again; its first failure for a token is logged once. A refusal is logged
     once, as it is recorded.
 
-    A refusal with 403 or 404 is checked again on its own, after
+    A refusal with 403 or 404, of a site's token or of a Source's own, is
+    checked again on its own, after
     :data:`REFUSED_RECHECK_FIRST_SECONDS` and then twice as long each time it
     is refused again, up to :data:`REFUSED_RECHECK_MAX_SECONDS`: GitHub
     answers 404 for a repository the token's account cannot see, and the
@@ -447,11 +451,20 @@ class SiteTokenChecks:
             source_type = str(source.get("type") or "")
             config = source.get("config") if isinstance(source.get("config"), Mapping) else {}
             use = self._credentials.site_token_use(source_id, source_type, config)
-            if use is None or use.check == "accepted":
-                continue
-            attempt = (source_id, use.token_id)
-            rechecking = use.check == "refused"
-            if rechecking and use.refused_status not in RECHECKED_REFUSALS | {None}:
+            if use is not None:
+                if use.check == "accepted":
+                    continue
+                attempt = (source_id, use.token_id)
+                rechecking, status, where = use.check == "refused", use.refused_status, use.site.origin
+            else:
+                # The Source runs with its own token, or none: only its own token's refusal is checked again.
+                refusal = self._credentials.own_token_refusal(source_id, source_type, config)
+                if refusal is None:
+                    continue
+                site = credential_site(source_type, config)
+                attempt = (source_id, f"source:{refusal[0]}")
+                rechecking, status, where = True, refusal[1], site.origin if site is not None else "the provider"
+            if rechecking and status not in RECHECKED_REFUSALS | {None}:
                 continue
             if self._clock() < self._not_before.get(attempt, 0.0):
                 continue
@@ -480,15 +493,14 @@ class SiteTokenChecks:
                         else "Enter a token for that Source in its Configure page in Apive."
                     )
                     self._log(
-                        f"{use.site.origin} refused this device's {source_type} token for Source {source_id}: {exc}. "
-                        f"{advice}"
+                        f"{where} refused this device's {source_type} token for Source {source_id}: {exc}. {advice}"
                     )
                 self._recheck_after[attempt] = wait
                 self._not_before[attempt] = self._clock() + wait
             except Exception as exc:
                 if attempt not in self._not_before:
                     self._log(
-                        f"Could not check this device's {source_type} token for {use.site.origin} with Source "
+                        f"Could not check this device's {source_type} token for {where} with Source "
                         f"{source_id}: {exc}. It is checked again in a minute."
                     )
                 self._not_before[attempt] = self._clock() + SITE_TOKEN_RETRY_SECONDS
