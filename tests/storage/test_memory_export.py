@@ -485,3 +485,29 @@ def test_memory_tables_a_memory_module_owns_are_left_alone(upgraded, tmp_path) -
     with sqlite3.connect(upgraded) as connection:
         assert connection.execute("SELECT COUNT(*) FROM memories").fetchone()[0] > 0
     assert not (upgraded.parent / "memory-export").exists()
+
+
+@pytest.mark.parametrize("recorded", [137, None])
+def test_a_database_below_the_cut_is_refused_unchanged_and_names_the_upgrade_stop(tmp_path, recorded) -> None:
+    from apive.storage.database.migrations import CUT_SCHEMA_VERSION, SchemaBelowUpgradeStop
+
+    path = tmp_path / "apive.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE sources (id TEXT PRIMARY KEY)")
+        if recorded is not None:
+            connection.execute(
+                "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, "
+                "applied_at TEXT NOT NULL)"
+            )
+            connection.execute("INSERT INTO schema_migrations VALUES (?, 'before the cut', '2026-12-01')", (recorded,))
+    before = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    async def open_core() -> None:
+        db = Database(str(path))
+        await db.connect()
+
+    with pytest.raises(
+        SchemaBelowUpgradeStop, match=rf"schema {recorded or 0}\b.*0\.4\.0b3.*schema {CUT_SCHEMA_VERSION}"
+    ):
+        asyncio.run(open_core())
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == before
