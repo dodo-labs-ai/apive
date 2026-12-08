@@ -25,9 +25,12 @@ class DerivationRefused(RuntimeError):
 class RecordingConsumer:
     """Commits each revision with its projection alone, and refuses the Documents it is told to."""
 
-    def __init__(self, db: Database, *, refuse: set[str] = frozenset()) -> None:
+    def __init__(self, db: Database, *, refuse: set[str] = frozenset(), derives: bool = True) -> None:
         self.db = db
         self.refuse = set(refuse)
+        # Whether it derives from the run's Source; sync commits alone when not.
+        self.derives_from_source = derives
+        self.derives_asked: list[str | None] = []
         self.committed: list[str] = []
         # The committed Documents whose content differs from what their Unit
         # stored before: the revisions a consumer would read again.
@@ -40,6 +43,10 @@ class RecordingConsumer:
         self.projections: dict[str, SourceProjection] = {}
         # Commits and removals in the order the run made them.
         self.events: list[tuple[str, str]] = []
+
+    async def derives(self, run: SyncRunContext) -> bool:
+        self.derives_asked.append(run.run_id)
+        return self.derives_from_source
 
     async def resume(self, run: SyncRunContext) -> ResumeOutcome:
         return ResumeOutcome()

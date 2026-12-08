@@ -2705,9 +2705,20 @@ class GeneSyncOrchestrator:
             )
         empty = empty_content and not stored_source_artifacts
 
-        if self.derivation is None:
-            # With no consumer, the projection alone commits the revision:
-            # it becomes current and its Source Passages are replaced.
+        run = (
+            None
+            if self.derivation is None
+            else self._run_context(
+                source_id=source_id,
+                run_id=run_id,
+                source_activity=source_activity,
+                lifecycle_execution_owner_id=lifecycle_execution_owner_id,
+            )
+        )
+        if self.derivation is None or run is None or not await self.derivation.derives(run):
+            # With no consumer, or one that does not derive from this
+            # Source, the projection alone commits the revision: it becomes
+            # current and its Source Passages are replaced.
             await self._record_projection(
                 projection,
                 document=doc_record,
@@ -2719,12 +2730,7 @@ class GeneSyncOrchestrator:
             repo_identifier = normalized.source_semantics.get("repo_identifier")
             outcome = await self.derivation.commit_revision(
                 StagedRevision(
-                    run=self._run_context(
-                        source_id=source_id,
-                        run_id=run_id,
-                        source_activity=source_activity,
-                        lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-                    ),
+                    run=run,
                     projection=projection,
                     document=doc_record,
                     unit_input=unit_input,

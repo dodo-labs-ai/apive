@@ -2,8 +2,9 @@
 
 Sync fetches, normalizes, stores and projects each Source Unit. A
 :class:`DerivationConsumer` derives from the projected revision and commits it
-with its own plan; with no consumer, sync records the projection alone, which
-makes the revision current and replaces its Source Passages. The composition
+with its own plan; with no consumer, or one that does not derive from the
+run's Source, sync records the projection alone, which makes the revision
+current and replaces its Source Passages. The composition
 root decides whether a consumer exists (OSS ADR 0062).
 
 The consumer reports failures with :class:`DerivationError`, and a commit
@@ -351,6 +352,15 @@ class DerivationConsumer(Protocol):
     carries. Failures are :class:`DerivationError`; a commit that waits on
     another Unit raises :class:`DerivationDeferred`.
     """
+
+    async def derives(self, run: SyncRunContext) -> bool:
+        """Whether the consumer derives from the revisions of this run's Source.
+
+        When it does not, sync commits each revision as it does with no
+        consumer, and the consumer's other methods still run, so what it
+        already keeps for the Source follows removals and moves. The answer
+        holds for the whole run.
+        """
 
     async def resume(self, run: SyncRunContext) -> ResumeOutcome:
         """Finish derivations that an earlier run staged and did not commit."""
