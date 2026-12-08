@@ -32,6 +32,7 @@ from apive.storage.database.local_agent import LocalAgentMixin
 from apive.storage.database.migrations import CORE, CUT_SCHEMA_VERSION, latest_schema_version
 from apive.storage.schema import runner as schema_runner
 from apive.storage.schema.runner import (
+    MigrationFailed,
     SchemaBelowUpgradeStop,
     SchemaModule,
     SchemaNewerThanRelease,
@@ -177,20 +178,28 @@ class Database(
             # Another process may have upgraded the data before the lock was free.
             applied = await self._refuse_unknown_schema()
             removes_memory = removes_memory and await dormant_memory.holds_memory_tables(self.db)
-            if (schema_runner.pending(applied, self.schema_modules) or removes_memory) and await self._holds_tables_unlocked():
-                recovery_point = await self._pre_upgrade_recovery_point(applied.get(CORE.name, set()))
+            if (
+                schema_runner.pending(applied, self.schema_modules) or removes_memory
+            ) and await self._holds_tables_unlocked():
+                recovery_point = await self._pre_upgrade_recovery_point(applied)
         await self._db.execute_fetchall("PRAGMA journal_mode=WAL")
         if schema_runner.pending(applied, self.schema_modules):
             try:
                 await asyncio.to_thread(_prepare_file, str(path), self.schema_modules)
-            except UpgradeError as exc:
+            except Exception as exc:
+                error = type(exc) if isinstance(exc, UpgradeError) else MigrationFailed
+                message = (
+                    str(exc)
+                    if isinstance(exc, UpgradeError)
+                    else (f"Preparing the database failed: {type(exc).__name__}: {exc}.")
+                )
                 if recovery_point is not None:
-                    raise type(exc)(
-                        f"{exc} The data as it was before this upgrade is kept as recovery point "
+                    message += (
+                        f" The data as it was before this upgrade is kept as recovery point "
                         f"{recovery_point.id}; to go back to it, stop Apive and run "
                         f"`apive backup restore {recovery_point.id}`."
-                    ) from exc
-                raise
+                    )
+                raise error(message) from exc
         if removes_memory:
             await dormant_memory.remove_memory_tables(self.db, str(path))
         if self._data_root_lock is not None:
@@ -215,7 +224,11 @@ class Database(
             return {}
         async with self.db.execute("PRAGMA table_info(schema_migrations)") as cursor:
             by_module = "module" in {str(row[1]) async for row in cursor}
-        sql = "SELECT module, version FROM schema_migrations" if by_module else "SELECT 'core', version FROM schema_migrations"
+        sql = (
+            "SELECT module, version FROM schema_migrations"
+            if by_module
+            else "SELECT 'core', version FROM schema_migrations"
+        )
         applied: dict[str, set[int]] = {}
         async with self.db.execute(sql) as cursor:
             async for module, version in cursor:
@@ -245,9 +258,7 @@ class Database(
                 "The restore keeps the current data as a recovery point."
             )
         elif self._recovery_points is not None:
-            message += (
-                f". No recovery point in {self._recovery_points.directory} holds schema {readable} or older."
-            )
+            message += f". No recovery point in {self._recovery_points.directory} holds schema {readable} or older."
         else:
             message += "."
         raise SchemaNewerThanRelease(message)
@@ -268,35 +279,29 @@ class Database(
             f"which brings it to schema {CUT_SCHEMA_VERSION}, then start this release again."
         )
 
-    async def _pre_upgrade_recovery_point(self, applied: set[int]) -> RecoveryPoint:
+    async def _pre_upgrade_recovery_point(self, applied: dict[str, set[int]]) -> RecoveryPoint:
         """Return the recovery point of the data as it was before this release upgrades it.
 
-        A start that finds an upgrade this release began and stopped part-way
-        keeps the point taken before it; otherwise the data is taken as a new
-        point.
+        A start that finds an upgrade to the same ledger heads this release
+        began and stopped part-way keeps the point taken before it; otherwise
+        the data is taken as a new point.
         """
         assert self._recovery_points is not None
-        resumed = await asyncio.to_thread(
-            self._recovery_points.upgrade_in_progress,
-            max(applied, default=0),
-            installed_release(),
-        )
+        upgrade_to = {module.name: module.head for module in self.schema_modules}
+        resumed = await asyncio.to_thread(self._recovery_points.upgrade_in_progress, upgrade_to, installed_release())
         if resumed is not None:
             logger.info("Continuing the upgrade begun after recovery point %s", resumed.id)
             return resumed
-        logger.info(
-            "Taking a recovery point of schema %d before upgrading it to schema %d",
-            max(applied, default=0),
-            latest_schema_version(),
-        )
+        core = max(applied.get(CORE.name, set()), default=0)
+        logger.info("Taking a recovery point before upgrading the database to %s", upgrade_to)
         try:
-            point = await asyncio.to_thread(self._recovery_points.create, PRE_UPGRADE)
+            point = await asyncio.to_thread(self._recovery_points.create, PRE_UPGRADE, upgrade_to=upgrade_to)
         except UpgradeError:
             raise
         except Exception as exc:
             raise UpgradeError(
                 f"Apive could not take a recovery point in {self._recovery_points.directory} before "
-                f"upgrading the database, which stays at schema {max(applied, default=0)}: {exc}"
+                f"upgrading the database, which stays at core schema {core}: {exc}"
             ) from exc
         await asyncio.to_thread(self._recovery_points.prune, PRE_UPGRADE)
         return point
@@ -388,7 +393,6 @@ class Database(
             except BaseException:
                 await self.db.rollback()
                 raise
-
 
 
 def _prepare_file(path: str, modules: Sequence[SchemaModule]) -> None:

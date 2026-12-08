@@ -365,21 +365,18 @@ async def test_without_participants_the_core_counts_no_items(tmp_path) -> None:
         await database.close()
 
 
-async def test_the_ledger_records_the_module_of_each_migration(tmp_path) -> None:
-    database, _ = await _open(tmp_path)
-    try:
-        await database.db.execute(
-            "INSERT INTO schema_migrations (module, version, description, applied_at) "
-            "VALUES ('memory', 100000, 'A module migration', '2026-12-07T00:00:00Z')"
-        )
-        await database.db.commit()
-    finally:
-        await database.close()
+async def test_a_core_without_the_module_opens_a_database_the_module_migrated(tmp_path) -> None:
+    database, _ = await _open(tmp_path, participant_factory=RecordingParticipant)
+    await database.close()
+
     reopened = Database(str(tmp_path / "participants.db"), participants=())
     await reopened.connect()
     try:
-        async with reopened.db.execute("SELECT DISTINCT module FROM schema_migrations ORDER BY module") as cursor:
-            assert [row[0] async for row in cursor] == ["core", "memory"]
+        async with reopened.db.execute(
+            "SELECT module, MAX(version) FROM schema_migrations GROUP BY module ORDER BY module"
+        ) as cursor:
+            assert [tuple(row) async for row in cursor] == [("core", CORE.head), ("recording", 2)]
+        assert await reopened.get_source("src-1") is not None
     finally:
         await reopened.close()
 

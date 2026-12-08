@@ -111,6 +111,31 @@ def test_opening_refuses_a_database_behind_or_ahead_of_the_release(tmp_path) -> 
     check_heads(_applied(tmp_path / "db"), [CORE])
 
 
+def test_a_migration_the_release_does_not_know_is_refused_even_below_its_head(tmp_path) -> None:
+    module = _module(tmp_path, ADD_TAGS)
+    _prepare(tmp_path / "db", [CORE])
+    with closing(_connect(tmp_path / "db")) as connection:
+        connection.execute(
+            "INSERT INTO schema_migrations (module, version, description, applied_at) VALUES "
+            "('notes', 1, 'Notes', 'then'), ('notes', 2, 'Another branch', 'then')"
+        )
+    gapped = replace(module, migrations=(replace(ADD_TAGS, version=3),))
+
+    with pytest.raises(SchemaNewerThanRelease, match="notes migration 2, which this release does not know"):
+        _prepare(tmp_path / "db", [CORE, gapped])
+
+
+def test_a_failed_baseline_is_rolled_back_and_says_so(tmp_path) -> None:
+    module = _module(tmp_path)
+    broken = replace(
+        module, baseline=replace(module.baseline, steps=[*module.baseline.steps, "CREATE TABLE notes (x)"])
+    )
+
+    with pytest.raises(MigrationFailed, match="notes baseline 1 failed and was rolled back"):
+        _prepare(tmp_path / "db", [CORE, broken])
+    assert "notes" not in _applied(tmp_path / "db")
+
+
 def test_a_module_migration_needs_the_core_version_it_names(tmp_path) -> None:
     module = _module(tmp_path, replace(ADD_TAGS, requires_core=CORE.head + 1))
 
@@ -281,6 +306,16 @@ def test_a_retired_object_the_code_still_names_is_reported(tmp_path) -> None:
     assert "notes.tags is retired but" in problem and "adapter.py still names it" in problem
 
 
+def test_baseline_and_migration_statements_are_not_uses(tmp_path) -> None:
+    module = _retiring(
+        tmp_path,
+        TAGS,
+        uses='BASELINE = "CREATE TABLE notes (id TEXT, tags TEXT)"\nOTHER = "SELECT tags FROM labels"',
+    )
+
+    assert retired_objects.problems(module, release="0.5.0") == []
+
+
 def test_a_retired_object_is_due_at_its_drop_release(tmp_path) -> None:
     module = _retiring(tmp_path, TAGS)
 
@@ -294,6 +329,11 @@ def test_a_retired_object_is_due_at_its_drop_release(tmp_path) -> None:
 def test_a_drop_must_follow_a_declaration_of_an_earlier_release(tmp_path) -> None:
     early = retired_objects.problems(_retiring(tmp_path, TAGS, DROP_TAGS), release="0.5.0")
     assert early == ["notes.tags is dropped before 0.6.0: ship the drop a release after its code stopped using it"]
+
+    same_release = replace(TAGS, retired_in="0.6.0")
+    assert retired_objects.problems(_retiring(tmp_path, same_release, DROP_TAGS), release="0.6.0") == [
+        "notes.tags is dropped from 0.6.0, not after 0.6.0: drop it a release later"
+    ]
 
     undeclared = _retiring(tmp_path, TAGS, replace(DROP_TAGS, fulfils=()))
     assert any(

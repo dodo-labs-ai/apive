@@ -17,7 +17,7 @@ never issues DDL.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -194,12 +194,13 @@ def refuse_unknown(applied: Mapping[str, Collection[int]], modules: Sequence[Sch
     """Refuse a module whose ledger is ahead of the release or below its baseline. Other modules' entries are not read."""
     for module in modules:
         versions = set(applied.get(module.name, ()))
-        unknown = sorted(version for version in versions if not module.knows(version))
-        if unknown and max(unknown) > module.head:
+        # Entries below the baseline are history a squash folded into it.
+        unknown = sorted(v for v in versions if v > module.baseline.version and not module.knows(v))
+        if unknown:
             raise SchemaNewerThanRelease(
-                f"The database records {module.name} migration {max(unknown)}, written by a newer release. "
-                f"This release migrates {module.name} up to {module.head} and has not changed the database. "
-                "Run the newer release again."
+                f"The database records {module.name} migration {max(unknown)}, which this release does not know: "
+                f"a newer or another release wrote it. This release migrates {module.name} up to {module.head} "
+                "and has not changed the database. Run the release that wrote it again."
             )
         if versions and module.baseline.version not in versions:
             raise SchemaBelowUpgradeStop(
@@ -214,7 +215,9 @@ def check_heads(applied: Mapping[str, Collection[int]], modules: Sequence[Schema
     behind = pending(applied, modules)
     if behind:
         listed = ", ".join(f"{name} {', '.join(map(str, versions))}" for name, versions in behind.items())
-        raise SchemaBehindRelease(f"The database has migrations pending ({listed}). Prepare it before opening it.")
+        raise SchemaBehindRelease(
+            f"The database has migrations pending ({listed}). Prepare it with this release before opening it."
+        )
 
 
 def prepare(dialect: Dialect, modules: Sequence[SchemaModule], *, release: str) -> list[tuple[str, int]]:
@@ -288,7 +291,13 @@ def _baseline(dialect: Dialect, module: SchemaModule, applied: Mapping[str, set[
                 f"{baseline.version}, so it cannot adopt them; nothing was changed: " + "; ".join(problems) + "."
             )
     else:
-        _run(dialect, baseline.steps)
+        try:
+            _run(dialect, baseline.steps)
+        except Exception as exc:
+            raise MigrationFailed(
+                f"The {module.name} baseline {baseline.version} failed and was rolled back; the database holds "
+                f"no {module.name} tables. {type(exc).__name__}: {exc}."
+            ) from exc
     dialect.record(module.name, baseline.version, baseline.name, applied_by=release)
 
 
@@ -326,13 +335,7 @@ def _verify(dialect: Dialect, module: SchemaModule, path: Path) -> None:
     problems = list(compare(dialect.catalog(expected), expected))
     if problems:
         raise SchemaMismatch(
-            f"After its migrations the {module.name} tables differ from {path.name}, so the change was rolled "
-            "back: " + "; ".join(problems) + "."
+            f"After its last migration the {module.name} tables differ from {path.name}, so that migration was "
+            f"rolled back and the database stays at the {module.name} migration before it; it fails the same way "
+            "until a release that corrects it: " + "; ".join(problems) + "."
         )
-
-
-def owned_tables(modules: Sequence[SchemaModule]) -> Iterator[tuple[str, str]]:
-    """Each table the modules' lock files declare, with its module."""
-    for module in modules:
-        for table in read_lock(module.lock_path):
-            yield table, module.name

@@ -12,11 +12,13 @@ ledger or in the database knows about retirement.
 
 from __future__ import annotations
 
+import ast
 import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from apive.storage.schema.runner import CONTRACT, Export
@@ -50,7 +52,11 @@ class Retired:
 
 def problems(module: SchemaModule, *, release: str) -> list[str]:
     """What is wrong with ``module``'s retired list at ``release``, a version or an ISO date."""
-    found = []
+    found = [
+        f"{entry.name} is dropped from {entry.drop_from}, not after {entry.retired_in}: drop it a release later"
+        for entry in module.retired
+        if _key(entry.drop_from) <= _key(entry.retired_in)
+    ]
     entries = {entry.name: entry for entry in module.retired}
     fulfilled: dict[str, Any] = {}
     for migration in module.migrations:
@@ -85,18 +91,33 @@ def problems(module: SchemaModule, *, release: str) -> list[str]:
     return found
 
 
+# A literal that creates objects is a baseline or a migration, which names
+# what it later retires; adapter SQL that reads or writes a table does not.
+_DDL = re.compile(r"\bCREATE\s+(?:UNIQUE\s+|VIRTUAL\s+)?(?:TABLE|INDEX|TRIGGER)\b", re.IGNORECASE)
+
+
 def _uses(module: SchemaModule, entry: Retired) -> list[str]:
+    """The source files with a string literal that names the table, and the column for a column entry."""
     table = re.compile(rf"\b{re.escape(entry.table)}\b", re.IGNORECASE)
     column = re.compile(rf"\b{re.escape(entry.column)}\b", re.IGNORECASE) if entry.column else None
     used = []
     for root in module.sources:
         for path in sorted(root.rglob("*.py")) if root.is_dir() else [root]:
-            if "migrations" in path.name:
-                continue  # Migrations create and drop what they retire.
-            text = path.read_text(encoding="utf-8")
-            if table.search(text) and (column is None or column.search(text)):
-                used.append(str(path))
+            for literal in _literals(path):
+                if _DDL.search(literal) or not table.search(literal):
+                    continue
+                if column is None or column.search(literal):
+                    used.append(str(path))
+                    break
     return used
+
+
+def _literals(path: Path) -> list[str]:
+    return [
+        node.value
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
 
 
 def _key(release: str) -> Any:

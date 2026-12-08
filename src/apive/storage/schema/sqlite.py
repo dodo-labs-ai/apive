@@ -23,7 +23,6 @@ class SqliteDialect:
         if connection.isolation_level is not None:
             raise ValueError("The runner manages the transactions of an autocommit connection.")
         self.connection = connection
-        self._records_applied_by: bool | None = None
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

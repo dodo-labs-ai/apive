@@ -323,6 +323,29 @@ async def test_a_pending_module_migration_takes_a_recovery_point_first(db_path, 
         )
 
 
+async def test_a_module_upgrade_after_a_finished_core_upgrade_takes_its_own_point(
+    db_path, chroma_path, points, tmp_path, monkeypatch
+) -> None:
+    await _previous_release_installation(db_path, chroma_path)
+    database = Database(str(db_path), recovery_points=points)
+    await database.connect()
+    await database.close()
+    [core_point] = points.list()
+
+    later = _NotesParticipant(tmp_path)
+    database = Database(str(db_path), recovery_points=points, participants=[later])
+    await database.connect()
+    await database.close()
+
+    newest = points.list()[0]
+    assert newest.id != core_point.id
+    assert newest.upgrade_to == {"core": LATEST, "notes": 1}
+    with closing(sqlite3.connect(newest.database_path)) as connection:
+        assert connection.execute("SELECT MAX(version) FROM schema_migrations WHERE module = 'core'").fetchone() == (
+            LATEST,
+        )
+
+
 async def test_fresh_installation_takes_no_recovery_point(db_path, points) -> None:
     db_path.parent.mkdir(parents=True)
     db_path.touch()
