@@ -1,11 +1,12 @@
 """Regenerate the lock and sum files of SQLite schema modules.
 
 ``python -m apive.storage.schema package.module:MODULE ...`` names the
-modules a database holds, the core first. Each is prepared in turn on a
-scratch database; a module's lock file holds the tables its migrations
-added, and a module that adopts existing tables also gets the lock file of
-its baseline. The sum file gains a line for each new migration and refuses
-one whose merged migration changed.
+modules a database holds, the core first, and rewrites the files of the
+last one. Each is prepared in turn on a scratch database; the lock file
+holds the tables the last module's migrations added, and a module that
+adopts existing tables also gets the lock file of its baseline. The sum file
+gains a line for each new migration and refuses one whose merged migration
+changed.
 """
 
 from __future__ import annotations
@@ -24,11 +25,6 @@ from apive.storage.schema.sqlite import SqliteDialect, catalog
 def load(spec: str) -> SchemaModule:
     path, _, attribute = spec.partition(":")
     return getattr(importlib.import_module(path), attribute)
-
-
-def update(modules: Sequence[SchemaModule]) -> list[str]:
-    """Rewrite each module's lock files and append its new sums; return the edited migrations it refused."""
-    return [line for index in range(len(modules)) for line in write_files(modules[: index + 1])]
 
 
 def write_files(modules: Sequence[SchemaModule]) -> list[str]:
@@ -60,7 +56,7 @@ def _built(modules: Sequence[SchemaModule], *, baseline_only: bool) -> dict:
 
 
 def main(argv: Sequence[str]) -> int:
-    refused = update([load(spec) for spec in argv])
+    refused = write_files([load(spec) for spec in argv])
     for line in refused:
         print(line, file=sys.stderr)
     return 1 if refused else 0

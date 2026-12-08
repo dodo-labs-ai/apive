@@ -9,7 +9,7 @@ column a migration added compares equal to one a baseline created), its
 indexes and its triggers, in the form the adapter's catalog reader returns.
 
 The sum file holds one hash per migration. A merged migration is never
-edited, so ``update`` only appends: it refuses a hash that changed.
+edited, so regenerating it only appends: it refuses a hash that changed.
 """
 
 from __future__ import annotations
