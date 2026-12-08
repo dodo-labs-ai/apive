@@ -4,7 +4,7 @@ This plugin connects Claude Code to an Apive API through a thin local MCP proxy,
 and adds Apive usage guidance when a session starts. Against an open-source
 server it searches your synced sources and reads their artifacts; against Apive
 Cloud it adds the Memory tools.
-The packaged runtime and plugin version is `0.4.0-beta.2`.
+The packaged runtime and plugin version is `0.4.0-beta.3`.
 
 With no routing variables, the plugin targets local OSS at
 `http://127.0.0.1:8765/api/v1`. Otherwise put the target in the top-level `env`

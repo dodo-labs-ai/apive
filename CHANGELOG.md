@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b3 - 2026-12-08
 
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.3.
+- This release is the upgrade stop before the Memory tables are removed: it
+  brings a database to schema 138, the schema the next release opens. Open an
+  existing database with it once before upgrading further.
 - Changed: the core views that show how many items a Source or project
   holds read the counts from the storage participants, and so do a Source
   access change and project deletion. `Database.count_source_memories` is
