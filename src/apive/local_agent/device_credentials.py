@@ -26,7 +26,10 @@ until a provider asks for one. So a sign-in the provider refuses is recorded
 against the credential the Source ran with (:class:`CredentialInUse`): its
 site's token, as above, its own token, or no token at all. A refused credential
 is not held, so the Source waits for its owner to enter a token, and a new one
-clears the refusal because it is another credential.
+clears the refusal because it is another credential. The index keeps the
+provider's answer with each refusal (401, 403 or 404), which the device report
+carries, so the owner reads why, as a 404 says the token cannot see what the
+Source reads.
 
 A device can serve more than one Apive server, each with its own Sources,
 so everything it holds belongs to the server it holds it for: the index keeps
@@ -94,6 +97,18 @@ DEVICE_CREDENTIALS_VERSION = 1
 # What the owner does for a device Source whose credential the device lacks, as `apive daemon status` says it.
 SIGN_IN_INSTRUCTION = "Sign in from the Source's Configure page in Apive"
 TOKEN_INSTRUCTION = "Enter the token in the Source's Configure page in Apive"
+
+
+def _status(value: object) -> int | None:
+    """A refusal's recorded HTTP status, or ``None`` for an index written before statuses were kept."""
+
+    return value if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 599 else None
+
+
+def _statuses(value: object) -> dict[str, int]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(source_id): status for source_id, raw in value.items() if (status := _status(raw)) is not None}
 
 
 def device_credentials_path() -> Path:
@@ -214,7 +229,8 @@ class _HeldSource:
 
     That is its own token's fields, site and id, the browser session it
     signs in with, and ``refused``, the :attr:`CredentialInUse.refusal` of its
-    own token or of no token once the provider refused it.
+    own token or of no token once the provider refused it, with
+    ``refused_status``, the provider's answer.
     """
 
     fields: tuple[str, ...] = ()
@@ -222,6 +238,7 @@ class _HeldSource:
     session: str | None = None
     token_id: str = ""
     refused: str | None = None
+    refused_status: int | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"fields": sorted(self.fields)}
@@ -233,6 +250,8 @@ class _HeldSource:
             payload["token_id"] = self.token_id
         if self.refused is not None:
             payload["refused"] = self.refused
+        if self.refused_status is not None:
+            payload["refused_status"] = self.refused_status
         return payload
 
     @property
@@ -251,21 +270,29 @@ SiteTokenCheck = Literal["accepted", "refused", "pending"]
 
 @dataclass(frozen=True, slots=True)
 class SiteTokenUse:
-    """A Source's use of its site's token: the site, the stored token's id, and the token's check for the Source."""
+    """A Source's use of its site's token: the site, the stored token's id, and the token's check for the Source.
+
+    ``refused_status`` is the provider's answer to a refused check, when the device recorded it.
+    """
 
     site: CredentialSite
     token_id: str
     check: SiteTokenCheck
+    refused_status: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _HeldSite:
-    """What the index records for one site's token: its fields, its id, and its checks by Source."""
+    """What the index records for one site's token: its fields, its id, and its checks by Source.
+
+    ``refused_statuses`` keeps the provider's answer to each refused check, by Source.
+    """
 
     fields: tuple[str, ...]
     token_id: str
     serves: frozenset[str] = frozenset()
     refused: frozenset[str] = frozenset()
+    refused_statuses: Mapping[str, int] = field(default_factory=dict)
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -273,6 +300,7 @@ class _HeldSite:
             "token_id": self.token_id,
             "serves": sorted(self.serves),
             "refused": sorted(self.refused),
+            "refused_statuses": dict(sorted(self.refused_statuses.items())),
         }
 
     def check_of(self, source_id: str) -> SiteTokenCheck:
@@ -280,16 +308,24 @@ class _HeldSite:
             return "accepted"
         return "refused" if source_id in self.refused else "pending"
 
-    def checked(self, source_id: str, *, accepted: bool) -> _HeldSite:
+    def checked(self, source_id: str, *, accepted: bool, status: int | None = None) -> _HeldSite:
         serves, refused = self.serves - {source_id}, self.refused - {source_id}
+        statuses = {key: value for key, value in self.refused_statuses.items() if key != source_id}
         if accepted:
             serves |= {source_id}
         else:
             refused |= {source_id}
-        return replace(self, serves=serves, refused=refused)
+            if status is not None:
+                statuses[source_id] = status
+        return replace(self, serves=serves, refused=refused, refused_statuses=statuses)
 
     def only_for(self, source_ids: frozenset[str]) -> _HeldSite:
-        return replace(self, serves=self.serves & source_ids, refused=self.refused & source_ids)
+        return replace(
+            self,
+            serves=self.serves & source_ids,
+            refused=self.refused & source_ids,
+            refused_statuses={key: value for key, value in self.refused_statuses.items() if key in source_ids},
+        )
 
 
 @dataclass(slots=True)
@@ -429,12 +465,14 @@ class DeviceCredentialStore:
                 session = recorded.get("session")
                 site = recorded.get("site")
                 refused = recorded.get("refused")
+                refused_status = recorded.get("refused_status")
                 held.sources[str(source_id)] = _HeldSource(
                     fields=tuple(str(name) for name in recorded["fields"]),
                     site=CredentialSite.from_key(str(site)).key if site is not None else None,
                     session=str(session) if session is not None else None,
                     token_id=str(recorded.get("token_id") or ""),
                     refused=str(refused) if refused is not None else None,
+                    refused_status=_status(refused_status),
                 )
             for key, recorded in sites.items():
                 if (
@@ -448,6 +486,7 @@ class DeviceCredentialStore:
                     token_id=recorded["token_id"],
                     serves=frozenset(str(source_id) for source_id in recorded["serves"]),
                     refused=frozenset(str(source_id) for source_id in recorded["refused"]),
+                    refused_statuses=_statuses(recorded.get("refused_statuses")),
                 )
             index[str(server)] = held
         return index
@@ -583,8 +622,10 @@ class DeviceCredentialStore:
             return CredentialInUse(scope="site", token_id=recorded.token_id, site=site)
         return CredentialInUse(scope="none", token_id="", site=site)
 
-    def record_answer(self, source_id: str, used: CredentialInUse, *, accepted: bool) -> None:
-        """Record whether the provider accepted ``used`` for the Source's configuration.
+    def record_answer(
+        self, source_id: str, used: CredentialInUse, *, accepted: bool, status: int | None = None
+    ) -> None:
+        """Record whether the provider accepted ``used`` for the Source's configuration; ``status`` its refusing answer.
 
         A site's token keeps its answer in the site's lists. A Source's own
         token, or no token, keeps a refusal in the Source's entry, and an
@@ -597,7 +638,7 @@ class DeviceCredentialStore:
             if used.scope == "site":
                 recorded = held.sites.get(used.site.key) if used.site is not None else None
                 if recorded is not None and recorded.token_id == used.token_id and not own.own_token_for(used.site):
-                    held.sites[used.site.key] = recorded.checked(source_id, accepted=accepted)
+                    held.sites[used.site.key] = recorded.checked(source_id, accepted=accepted, status=status)
                 return
             if used.scope == "source":
                 current = own.own_token_for(used.site) and own.token_id == used.token_id
@@ -605,7 +646,11 @@ class DeviceCredentialStore:
                 current = not own.own_token_for(used.site) and (used.site is None or used.site.key not in held.sites)
             if not current:
                 return
-            entry = replace(own, refused=None if accepted else used.refusal)
+            entry = replace(
+                own,
+                refused=None if accepted else used.refusal,
+                refused_status=None if accepted else status,
+            )
             if entry.empty:
                 held.sources.pop(source_id, None)
             else:
@@ -615,10 +660,14 @@ class DeviceCredentialStore:
         """The token this device runs the Source with, and for a site's token its check; ``None`` when it holds none."""
 
         held = self._held()
-        if held.sources.get(source_id, _HeldSource()).own_token_for(credential_site(source_type, config)):
-            return SourceToken(scope="source")
+        own = held.sources.get(source_id, _HeldSource())
+        if own.own_token_for(credential_site(source_type, config)):
+            refused = own.refused is not None and own.refused == f"source:{own.token_id}"
+            return SourceToken(scope="source", refused_status=own.refused_status if refused else None)
         use = self._site_token_use(source_id, source_type, config, held)
-        return None if use is None else SourceToken(scope="site", site=use.site.key, check=use.check)
+        if use is None:
+            return None
+        return SourceToken(scope="site", site=use.site.key, check=use.check, refused_status=use.refused_status)
 
     def _site_token_use(
         self, source_id: str, source_type: str, config: Mapping[str, Any], held: _Held
@@ -627,7 +676,9 @@ class DeviceCredentialStore:
         recorded = held.sites.get(site.key) if site is not None else None
         if site is None or recorded is None:
             return None
-        return SiteTokenUse(site=site, token_id=recorded.token_id, check=recorded.check_of(source_id))
+        check = recorded.check_of(source_id)
+        status = recorded.refused_statuses.get(source_id) if check == "refused" else None
+        return SiteTokenUse(site=site, token_id=recorded.token_id, check=check, refused_status=status)
 
     def secrets(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> dict[str, str]:
         """The token the Source runs with: its own whole, when it has one for its site, else its site's.

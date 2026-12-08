@@ -107,6 +107,25 @@ function plural(count: number, noun: string): string {
   return count === 1 ? noun : `${noun}s`;
 }
 
+/**
+ * A refusal's sentence, followed by what the provider's answer (`status`) says about the token and what to do: a 404
+ * is a token that cannot see what the Source reads, as GitHub answers for a private repository; a 403 one that is not
+ * allowed to read it; a 401 one that is not valid. Without a status, as from a computer that did not report it, the
+ * sentence stands alone.
+ */
+export function withRefusal(sentence: string, status: number | null | undefined): string {
+  switch (status) {
+    case 404:
+      return `${sentence} It answered 404: the token cannot see what this source reads. Check that the token's account can open it and, for an organization with single sign-on, that the token is authorized for it; then save the token again, or enter another one for this source.`;
+    case 403:
+      return `${sentence} It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization; then save the token again, or enter another one.`;
+    case 401:
+      return `${sentence} It answered 401: the token is not valid, or it expired. Enter a new one.`;
+    default:
+      return sentence;
+  }
+}
+
 /** "1 source uses" or "3 sources use", after `which`; `other` counts Sources besides this one. */
 function usersClause(count: number, other = false): string {
   return `${count} ${other ? "other " : ""}${count === 1 ? "source uses" : "sources use"}`;
@@ -195,7 +214,10 @@ function reportedTokenStep(
         title: "Token not accepted",
         tone: "warn",
         settled: false,
-        summary: `${site ?? "The provider"} did not accept the token ${deviceName} keeps for this source.`,
+        summary: withRefusal(
+          `${site ?? "The provider"} did not accept the token ${deviceName} keeps for this source.`,
+          token.refused_status,
+        ),
         entry: "source",
         change: null,
       };
@@ -212,7 +234,10 @@ function reportedTokenStep(
       title: "Token not accepted",
       tone: "warn",
       settled: false,
-      summary: `${site ?? "The site"} did not accept ${deviceName}'s ${typeLabel} token for this source.`,
+      summary: withRefusal(
+        `${site ?? "The site"} did not accept ${deviceName}'s ${typeLabel} token for this source.`,
+        token.refused_status,
+      ),
       entry: "source",
       change: null,
     };

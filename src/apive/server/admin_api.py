@@ -1432,6 +1432,14 @@ class SourceTokenInUseResponse(BaseModel):
             "pending until the device has the provider's answer; null for the Source's own token."
         ),
     )
+    refused_status: int | None = Field(
+        default=None,
+        description=(
+            "The provider's answer when it refused the token for this Source: 401, the token is not accepted; "
+            "403, it is not allowed; 404, what the Source reads is not visible with it, as GitHub answers for a "
+            "repository the token cannot see. Null otherwise, or when the device did not record it."
+        ),
+    )
     shared_with: list[TokenSharingSourceResponse] = Field(
         description=(
             "The other Sources the viewer sees that use the site's token on the device, by name: every one whose "

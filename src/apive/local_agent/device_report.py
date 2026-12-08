@@ -32,6 +32,7 @@ __all__ = [
     "NOT_READY_CREDENTIAL",
     "NOT_READY_LOCATION",
     "READY",
+    "REFUSING_STATUSES",
     "NotReadyReason",
     "SourceToken",
     "declared_acquisition_contracts",
@@ -49,6 +50,9 @@ NOT_READY_CREDENTIAL = "credential"
 NOT_READY_LOCATION = "location"
 TOKEN_SCOPES = ("site", "source")
 SITE_TOKEN_CHECKS = ("accepted", "refused", "pending")
+REFUSING_STATUSES = frozenset({401, 403, 404})
+"""The answers that refuse a credential for a configuration: not accepted (401), not allowed (403), or the
+resource the configuration names is not visible with it (404, as GitHub answers for a private repository)."""
 
 
 def declared_acquisition_contracts() -> dict[str, int]:
@@ -112,12 +116,16 @@ class SourceToken:
     For a site's token, ``site`` is the site's key (the type and origin, as
     ``jira https://jira.example.com``) and ``check`` whether the token has
     signed in with this Source's configuration: ``accepted``, ``refused``,
-    or ``pending`` until the device has an answer.
+    or ``pending`` until the device has an answer. ``refused_status`` is the
+    provider's answer when it refused the token for this Source: 401 (not
+    accepted), 403 (not allowed) or 404 (what the Source reads is not visible
+    with it), or ``None`` when the device did not record one.
     """
 
     scope: Literal["site", "source"]
     site: str | None = None
     check: Literal["accepted", "refused", "pending"] | None = None
+    refused_status: int | None = None
 
     def __post_init__(self) -> None:
         if self.scope == "source":
@@ -133,17 +141,33 @@ class SourceToken:
                 raise ValueError(f"a site's token check is one of {', '.join(SITE_TOKEN_CHECKS)}")
         else:
             raise ValueError(f"a token's scope is one of {', '.join(TOKEN_SCOPES)}")
+        if self.refused_status is not None:
+            if self.refused_status not in REFUSING_STATUSES:
+                raise ValueError(f"a refusal's status is one of {', '.join(map(str, sorted(REFUSING_STATUSES)))}")
+            if self.scope == "site" and self.check != "refused":
+                raise ValueError("a site's token names a refusal's status only when refused")
 
     def to_payload(self) -> dict[str, Any]:
-        if self.scope == "source":
-            return {"scope": self.scope}
-        return {"scope": self.scope, "site": self.site, "check": self.check}
+        payload: dict[str, Any] = (
+            {"scope": self.scope}
+            if self.scope == "source"
+            else {"scope": self.scope, "site": self.site, "check": self.check}
+        )
+        if self.refused_status is not None:
+            payload["refused_status"] = self.refused_status
+        return payload
 
     @classmethod
     def from_payload(cls, payload: object) -> SourceToken:
         if not isinstance(payload, Mapping):
             raise ValueError("a Source's token is an object")
-        return cls(scope=payload.get("scope"), site=payload.get("site"), check=payload.get("check"))  # type: ignore[arg-type]
+        status = payload.get("refused_status")
+        return cls(
+            scope=payload.get("scope"),  # type: ignore[arg-type]
+            site=payload.get("site"),
+            check=payload.get("check"),  # type: ignore[arg-type]
+            refused_status=status if status in REFUSING_STATUSES and not isinstance(status, bool) else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)

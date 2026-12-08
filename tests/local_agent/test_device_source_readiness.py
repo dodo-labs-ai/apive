@@ -182,6 +182,7 @@ def test_the_owner_sees_the_token_the_device_uses_and_the_sources_that_share_it(
     assert owner_row["execution"]["device"]["token"] == {
         "scope": "site",
         "check": "accepted",
+        "refused_status": None,
         "shared_with": [{"id": release, "name": "Release notes"}],
         "other_sources": 1,
     }
@@ -196,17 +197,24 @@ def test_a_sources_own_token_and_a_refused_site_token_are_told_apart(client, dat
     assert _row(client, device_source)["execution"]["device"]["token"] == {
         "scope": "source",
         "check": None,
+        "refused_status": None,
         "shared_with": [],
         "other_sources": 1,
     }
 
     refused = DeviceSourceReadiness(
         reasons=(NotReadyReason(kind="credential"),),
-        token=SourceToken(scope="site", site="confluence https://wiki.example.com", check="refused"),
+        token=SourceToken(
+            scope="site", site="confluence https://wiki.example.com", check="refused", refused_status=404
+        ),
     )
     _report(database, device_report(not_ready={device_source: refused}))
     row = _row(client, device_source)
-    assert row["execution"]["device"]["token"]["check"] == "refused"
+    # The provider's answer reaches the owner, who reads why: a 404 is a token that cannot see the Source.
+    assert (row["execution"]["device"]["token"]["check"], row["execution"]["device"]["token"]["refused_status"]) == (
+        "refused",
+        404,
+    )
     assert row["connection_status"] == {"state": "action_required", "reason": "authentication"}
 
 
@@ -458,3 +466,24 @@ def test_a_stored_device_source_without_an_executor_is_checked_on_its_device(cli
     [issue] = _check_stored(client, device_source, CONFLUENCE)
     assert issue["key"] == "pat"
     assert "on the device" in issue["message"]
+
+
+def test_a_refusals_status_travels_in_the_report_and_a_report_without_one_still_reads():
+    refused = SourceToken(scope="site", site="github_repo https://github.example.com", check="refused", refused_status=404)
+
+    assert refused.to_payload() == {
+        "scope": "site",
+        "site": "github_repo https://github.example.com",
+        "check": "refused",
+        "refused_status": 404,
+    }
+    assert SourceToken.from_payload(refused.to_payload()) == refused
+    # A daemon released before the status was reported, or one naming an answer that refuses nothing, reads as none.
+    assert SourceToken.from_payload({**refused.to_payload(), "refused_status": None}).refused_status is None
+    assert SourceToken.from_payload({**refused.to_payload(), "refused_status": 500}).refused_status is None
+    assert SourceToken.from_payload({"scope": "source"}) == SourceToken(scope="source")
+
+    with pytest.raises(ValueError, match="only when refused"):
+        SourceToken(scope="site", site="github_repo https://github.example.com", check="accepted", refused_status=401)
+    with pytest.raises(ValueError, match="refusal's status"):
+        SourceToken(scope="source", refused_status=500)

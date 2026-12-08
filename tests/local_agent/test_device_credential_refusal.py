@@ -129,8 +129,17 @@ def test_a_site_token_that_stopped_working_is_refused_for_the_source_it_failed_f
         "Enter another token in the Source's Configure page in Apive."
     )
     assert provider.signed_in_with == [TOKEN]
-    assert store.token_of("src-a", "github_repo", REPO_CONFIG).check == "refused"
+    assert _reopened(store).token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(
+        scope="site", site=SITE.key, check="refused", refused_status=401
+    )
     assert not store.holds_credentials("src-a", "github_repo", REPO_CONFIG)
+
+    # The token signs in again with the Source: the refusal and its answer go.
+    provider.answer = None
+    assert _confirm(store, provider) is None
+    assert store.token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(
+        scope="site", site=SITE.key, check="accepted"
+    )
 
 
 def test_a_sources_own_token_that_stopped_working_waits_for_a_new_one(store, provider):
@@ -139,10 +148,14 @@ def test_a_sources_own_token_that_stopped_working_waits_for_a_new_one(store, pro
 
     assert _confirm(store, provider) is not None
 
-    assert store.token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(scope="source")
+    # The provider's answer is kept with the refusal, so the owner reads why.
+    assert _reopened(store).token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(
+        scope="source", refused_status=403
+    )
     assert not _reopened(store).holds_credentials("src-a", "github_repo", REPO_CONFIG)
     store.set("src-a", {"pat": "ghp-own-2"}, site=SITE)
     assert store.holds_credentials("src-a", "github_repo", REPO_CONFIG)
+    assert store.token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(scope="source")
 
 
 @pytest.mark.parametrize("answer", [None, 429, 503, httpx.ConnectError("unreachable"), "rate_limited"])

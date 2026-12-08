@@ -95,6 +95,19 @@ describe("deviceTokenStep", () => {
     expect(deviceTokenStep(device(own), JIRA, "ready", "Jira", "MacBook").change).toEqual({ label: "Replace token", scope: "source" });
   });
 
+  test.each([
+    [404, "It answered 404: the token cannot see what this source reads."],
+    [403, "It answered 403: the token is not allowed to read this source."],
+    [401, "It answered 401: the token is not valid, or it expired."],
+  ])("a refusal the computer reports with %i says what the answer means", (status, meaning) => {
+    const refused = { ...site([], 0, "refused")!, refused_status: status };
+    const step = deviceTokenStep(device(refused), JIRA, "needs_credential", "Jira", "MacBook");
+    expect(step.summary.startsWith("jira.example.com:8443 did not accept MacBook's Jira token for this source. ")).toBe(true);
+    expect(step.summary).toContain(meaning);
+    const own = { scope: "source" as const, check: null, refused_status: status, shared_with: [], other_sources: 0 };
+    expect(deviceTokenStep(device(own), JIRA, "needs_credential", "Jira", "MacBook").summary).toContain(meaning);
+  });
+
   test("a source that is not ready yet waits for its computer, whatever token it has", () => {
     expect(deviceTokenStep(device(site([], 0)), JIRA, "waiting", "Jira", "MacBook")).toMatchObject({
       title: "Waiting for MacBook",
