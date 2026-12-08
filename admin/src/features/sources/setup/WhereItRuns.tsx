@@ -11,7 +11,7 @@ import { DAEMON_START_COMMAND, DEVICE_SETUP_COMMAND, DEVICE_UPGRADE_COMMAND } fr
 import type { SourceExecutor } from "../model/localAgentSources";
 import { canSealTokens } from "../model/sealedEntry";
 import type { Source, SourceExecutionDevice } from "../model/types";
-import { useCredentialCheck } from "../useCredentialCheck";
+import { TOKEN_CHECK, useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
 import type { ConfigField } from "./model/configForm";
 import {
@@ -336,6 +336,7 @@ export function DeviceSetupStep({
   onChangeComputer?: () => void;
 }) {
   const signIn = useCredentialCheck();
+  const recheck = useCredentialCheck(TOKEN_CHECK);
   const status = useRef<HTMLDivElement>(null);
   // The fields a change opened, for the token in use then: a report of another token, or another check, closes them.
   const [changing, setChanging] = useState<{ scope: TokenScope; token: string } | null>(() =>
@@ -428,6 +429,25 @@ export function DeviceSetupStep({
         <>
           {/* Changing a settled token opens the fields in its status's place. */}
           {token.settled && showsFields ? null : <StatusLine title={token.title} summary={token.summary} tone={token.tone} />}
+          {token.recheck ? (
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={recheck.isPending || device.state !== "online"}
+                onClick={() => recheck.mutate({ id: source.id, type: source.type, deviceId: device.id })}
+              >
+                {recheck.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+                {recheck.isPending ? "Checking…" : "Check again"}
+              </Button>
+              {recheck.error ? (
+                <p role="alert" className="text-xs text-tone-danger-foreground">
+                  {errorMessage(recheck.error)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           {fields ??
             (token.change && !canSealTokens() ? (
               <HttpsHint />

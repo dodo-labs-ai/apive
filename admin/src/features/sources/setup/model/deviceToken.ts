@@ -25,6 +25,10 @@ export type DeviceSourceState = "ready" | "needs_credential" | "waiting";
  * - `entry`: the scope of fields opened at once, for a Source that needs a
  *   token; null when the fields open only through `change`.
  * - `change`: the one action that opens the fields, or null.
+ * - `recheck`: the provider refused the token the device keeps, so the step
+ *   also offers Check again, which signs in with that token once more: after
+ *   the owner gave its account access, the token serves without being typed
+ *   again.
  *
  * The fields offer both scopes when the Source has a site (`tokenScopes`),
  * starting with the one `entry` or `change` names.
@@ -36,6 +40,7 @@ export interface TokenStep {
   summary: string;
   entry: TokenScope | null;
   change: TokenChange | null;
+  recheck?: boolean;
 }
 
 /**
@@ -116,9 +121,9 @@ function plural(count: number, noun: string): string {
 export function withRefusal(sentence: string, status: number | null | undefined): string {
   switch (status) {
     case 404:
-      return `${sentence} It answered 404: the token cannot see what this source reads. Check that the token's account can open it and, for an organization with single sign-on, that the token is authorized for it; then save the token again, or enter another one for this source.`;
+      return `${sentence} It answered 404: the token cannot see what this source reads. Check that the token's account can open it and, for an organization with single sign-on, that the token is authorized for it; then check again, or enter another token for this source.`;
     case 403:
-      return `${sentence} It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization; then save the token again, or enter another one.`;
+      return `${sentence} It answered 403: the token is not allowed to read this source. Check the token's scopes and, for an organization with single sign-on, its authorization; then check again, or enter another token.`;
     case 401:
       return `${sentence} It answered 401: the token is not valid, or it expired. Enter a new one.`;
     default:
@@ -220,6 +225,7 @@ function reportedTokenStep(
         ),
         entry: "source",
         change: null,
+        recheck: true,
       };
     }
     return {
@@ -240,6 +246,7 @@ function reportedTokenStep(
       ),
       entry: "source",
       change: null,
+      recheck: true,
     };
   }
   if (token.check === "pending") {

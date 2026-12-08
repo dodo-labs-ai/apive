@@ -23,6 +23,7 @@ from apive.local_agent.credential_check import (
     _sign_in_and_record,
     confirm_refusal,
     refused_by_provider,
+    run_credential_check,
 )
 from apive.local_agent.device_credentials import CredentialSite, DeviceCredentialStore
 from apive.local_agent.device_report import NOT_READY_CREDENTIAL, SourceToken
@@ -296,3 +297,30 @@ def test_a_sign_in_a_rate_limit_ends_asks_to_try_again_later() -> None:
         asyncio.run(sign_in_with_provider(Limited(_Provider())))
 
     assert sign_in_failure(raised.value).endswith("Try again in a few minutes.")
+
+
+def test_check_again_lets_a_refused_site_token_serve_once_the_provider_accepts_it(store, provider):
+    # A site's token that one repository refused (404) serves it after the owner gives the token's account access:
+    # Check again is a credential_check, which signs in with the token the device keeps, without typing it again.
+    store.set_site(SITE, {"pat": TOKEN}, source_id="src-b")
+    provider.answer = 404
+    assert _confirm(store, provider) is not None
+    assert store.token_of("src-a", "github_repo", REPO_CONFIG).refused_status == 404
+
+    provider.answer = None
+    result = asyncio.run(
+        run_credential_check(
+            {"source_id": "src-a", "source_type": "github_repo", "executor": "device", "config": REPO_CONFIG},
+            credentials=store,
+            open_gene=provider.open_gene,
+            upload_session=lambda provider, captured: {},
+            browser=None,
+        )
+    )
+
+    assert result.authenticated is True
+    assert provider.signed_in_with[-1] == TOKEN
+    assert store.token_of("src-a", "github_repo", REPO_CONFIG) == SourceToken(
+        scope="site", site=SITE.key, check="accepted"
+    )
+    assert store.holds_credentials("src-a", "github_repo", REPO_CONFIG)

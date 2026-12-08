@@ -27,6 +27,17 @@ const SIGN_IN: LocalSetupJobOptions = {
       : undefined,
 };
 
+/** What a check of a device Source's stored token says when it does not end, as Check again starts it. */
+export const TOKEN_CHECK: LocalSetupJobOptions = {
+  messages: {
+    offline: "Start local sync on that computer, then check again.",
+    timeout: "That computer did not answer in time. Check local sync there, then check again.",
+    forbidden: "Only the person whose computer runs this source can check its token.",
+    busy: "The previous check is still running. Try again once it finishes.",
+    failed: "That computer could not check the token. Check again.",
+  },
+};
+
 /**
  * Checks a Source's credential on the person's computer with a
  * `credential_check` job, which the server builds from the Source. A
@@ -35,9 +46,9 @@ const SIGN_IN: LocalSetupJobOptions = {
  * device's keyring. A device Source's stored token is checked against the
  * provider. Every list that shows the Source's readiness reads again after.
  */
-export function useCredentialCheck() {
+export function useCredentialCheck(options: LocalSetupJobOptions = SIGN_IN) {
   const queryClient = useQueryClient();
-  const check = useLocalSetupJob("credential_check", SIGN_IN);
+  const check = useLocalSetupJob("credential_check", options);
   return useMutation({
     mutationFn: (source: CredentialCheckTarget) =>
       check({ sourceId: source.id, sourceType: source.type, deviceId: source.deviceId, payload: {} }),

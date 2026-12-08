@@ -105,7 +105,10 @@ describe("deviceTokenStep", () => {
     expect(step.summary.startsWith("jira.example.com:8443 did not accept MacBook's Jira token for this source. ")).toBe(true);
     expect(step.summary).toContain(meaning);
     const own = { scope: "source" as const, check: null, refused_status: status, shared_with: [], other_sources: 0 };
-    expect(deviceTokenStep(device(own), JIRA, "needs_credential", "Jira", "MacBook").summary).toContain(meaning);
+    const ownStep = deviceTokenStep(device(own), JIRA, "needs_credential", "Jira", "MacBook");
+    expect(ownStep.summary).toContain(meaning);
+    // Either refusal offers to check the kept token again.
+    expect([step.recheck, ownStep.recheck]).toEqual([true, true]);
   });
 
   test("a source that is not ready yet waits for its computer, whatever token it has", () => {

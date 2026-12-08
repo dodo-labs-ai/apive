@@ -2034,6 +2034,41 @@ test("a site's token refused for this source opens the fields for a token of its
   expect(created[1]).toMatchObject({ payload: { scope: "site" } });
 });
 
+test("a refused token is checked again on the computer, without typing it, and a refusal says why", async () => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const refused: DeviceToken = { scope: "site", check: "refused", refused_status: 404, shared_with: [], other_sources: 0 };
+  let checks = 0;
+  renderSetup("/sources/src-wiki/settings?step=connection", {
+    sources: [deviceSource("secret", undefined, WIKI, refused)],
+    routes: setupJobRoutes(
+      {
+        credential_check: () =>
+          ++checks === 1
+            ? {
+                status: "failed",
+                result: {
+                  operation: "credential_check",
+                  authenticated: false,
+                  error: "The provider did not accept the credential: 404 Not Found. Enter another token.",
+                  error_type: "ProviderRefused",
+                },
+              }
+            : { status: "succeeded", result: { operation: "credential_check", authenticated: true } },
+      },
+      created,
+    ),
+  });
+
+  const step = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(step).getByText(/It answered 404: the token cannot see what this source reads\./)).toBeInTheDocument();
+  await userEvent.click(within(step).getByRole("button", { name: "Check again" }));
+
+  expect(await within(step).findByRole("alert")).toHaveTextContent("404 Not Found");
+  expect(created).toEqual([expect.objectContaining({ operation: "credential_check", source_id: "src-wiki", payload: {} })]);
+  // The fields stay for another token, and nothing typed was sent.
+  expect(within(step).getByLabelText("Personal Access Token")).toHaveValue("");
+});
+
 test("a site's token the computer is still checking with this source can be replaced meanwhile", async () => {
   const pending: DeviceToken = { scope: "site", check: "pending", shared_with: [{ id: "src-release", name: "Release notes" }], other_sources: 0 };
   renderSetup("/sources/src-wiki/settings?step=connection", { sources: [deviceSource("secret", undefined, WIKI, pending)] });

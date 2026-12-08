@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added: a refused device Source token offers **Check again** in Configure,
+  which signs in once more with the token the device keeps (a
+  `credential_check`). A site's token one repository refused, say for a 404
+  before the token's account could see it, then serves that Source without
+  being typed again.
 - Added: when a provider refuses a device Source's token, the device keeps the
   provider's answer (401, 403 or 404) and reports it as
   `execution.device.token.refused_status`, and Configure says what it means:
