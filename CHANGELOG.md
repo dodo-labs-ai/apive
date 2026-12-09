@@ -69,6 +69,12 @@
   core calls after its own migrations so a module brings its tables to its
   schema.
 
+## 0.4.0b3 - 2026-12-08
+
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.3.
+- This release is the upgrade stop before the Memory tables are removed: it
+  brings a database to schema 138, the schema the next release opens. Open an
+  existing database with it once before upgrading further.
 - Changed: the core views that show how many items a Source or project
   holds read the counts from the storage participants, and so do a Source
   access change and project deletion. `Database.count_source_memories` is
@@ -82,10 +88,13 @@
   read it. The runtime health report of the open-source edition no longer
   reports `audit_failures`, which counted failed Memory audit events
   (`recent_audit_failure_health` and the `AUDIT_HEALTH_*` constants go too).
+  The start-up notice about dormant Memories counts them with plain SQL.
 
 - Added: `apive.storage.participants.StorageParticipant`, a module's part in
   the core storage transactions that change rows it derives from. `Database`
-  takes `participants=` and calls them on its connection before it commits.
+  takes `participants=` and calls them on its connection before it commits;
+  while the Memory tables are in the core it has the Memory participant by
+  default.
 - Changed: migration 138 records the module of each migration in
   `schema_migrations` (primary key `(module, version)`), and the core reads
   only its own entries. It also lets `vector_index_collections.corpus` hold
