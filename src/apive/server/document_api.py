@@ -99,7 +99,7 @@ class DocumentReadResponse(BaseModel):
     url: str | None = None
     document_time: str | None = None
     source_id: str
-    text: str | None = Field(default=None, description="The window's passages; null for a stored object.")
+    text: str | None = Field(default=None, description="The window's passages; null for a stored object and for a document without passages.")
     next_offset: int | None = Field(default=None, description="Where the document goes on; null at its end.")
     resource_url: str | None = Field(
         default=None, description="Serves the stored bytes: the named object's, else the document's content."
@@ -166,18 +166,22 @@ def build_document_read_router(
         if object_url is not None:
             answer.resource_url = object_url
             return document_read_response(answer)
+        answer.resource_url = source_unit_content_url(
+            await db.get_source_unit_input(document.source_unit_id), config, artifact_store,
+        )
+        passages = await store.document_passages(document.source_unit_id, scope)
+        if not passages and answer.resource_url is not None:
+            # Stored, but with nothing indexed to show: the client reads the stored content.
+            return document_read_response(answer)
         window = document_window(
             document.source_type,
             document.title,
-            await store.document_passages(document.source_unit_id, scope),
+            passages,
             offset=req.offset,
             limit=req.limit,
             around=around,
         )
         answer.text, answer.next_offset = window.text, window.next_offset
-        answer.resource_url = source_unit_content_url(
-            await db.get_source_unit_input(document.source_unit_id), config, artifact_store,
-        )
         return document_read_response(answer)
 
     return router

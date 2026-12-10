@@ -17,6 +17,9 @@ from apive.server.admin_api import create_admin_app
 from apive.source_structure.source_passages import passage_id
 from apive.storage.adapters.context import LOCAL_DEV_USER_ID
 from apive.storage.database import Database
+from apive.pipeline.source_projection_adapters import project_source_unit_tombstone
+from apive.server import document_api
+from apive.sources.projection import SourceUnit
 from tests.support.source_passage_fixture import page_projection
 
 PAGE_ID = "0123456789abcdef0123456789abcdef"
@@ -168,6 +171,32 @@ async def test_a_reference_that_opens_nothing_says_the_document_changed(db, tmp_
 
     assert {answer.status_code for answer in answers} == {410}
     assert {answer.text for answer in answers} == {'{"detail":"the document changed"}'}
+
+
+async def test_a_document_removed_at_its_provider_opens_by_no_reference(db, tmp_path) -> None:
+    await db.record_source_projection(project_source_unit_tombstone(
+        source_type="notion",
+        run_id="run-removal",
+        source_unit=SourceUnit(id="unit-1", source_id="src-1", unit_type="notion_page", provider_key="unit-1"),
+        prior_unit_revision=await db.get_current_source_unit_revision("unit-1"),
+        prior_observation_revisions=await db.get_current_source_observation_revisions("unit-1"),
+        reason="not_returned_by_authoritative_snapshot",
+    ))
+
+    answers = [await _read(db, tmp_path, id=reference) for reference in ("doc_unit-1", "art_pdf:unit-1", f"psg_{MONTHLY}")]
+
+    assert [answer.status_code for answer in answers] == [410] * 3
+    assert (await _read(db, tmp_path, url=ADDRESS)).status_code == 404
+
+
+async def test_a_document_with_nothing_indexed_answers_with_its_stored_content(db, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(document_api, "source_unit_content_url", lambda *_args: "/api/v1/source-units/unit-1/content")
+    await db.db.execute("DELETE FROM source_passages")
+    await db.db.commit()
+
+    answer = (await _read(db, tmp_path, id="doc_unit-1")).json()
+
+    assert (answer["text"], answer["resource_url"]) == (None, "/api/v1/source-units/unit-1/content")
 
 
 async def test_an_artifact_reference_names_the_route_of_its_bytes(db, tmp_path) -> None:

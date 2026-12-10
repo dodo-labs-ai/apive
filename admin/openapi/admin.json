@@ -2554,7 +2554,7 @@
                 "type": "null"
               }
             ],
-            "description": "The window's passages; null for a stored object.",
+            "description": "The window's passages; null for a stored object and for a document without passages.",
             "title": "Text"
           },
           "title": {

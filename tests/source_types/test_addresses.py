@@ -16,21 +16,29 @@ SAME = {
         "https://ACME.atlassian.net/wiki/spaces/PAY/pages/123",
         "http://acme.atlassian.net/wiki/spaces/OTHER/pages/123/Renamed?focusedCommentId=9#comment-9",
         "https://acme.atlassian.net/wiki/pages/viewpage.action?pageId=123",
+        # As Confluence reports it, without the path it is served under.
+        "https://acme.atlassian.net/spaces/PAY/pages/123/Payroll+guide",
     ],
     "jira": [
         "https://jira.example.com/browse/PAYR-123",
         "https://jira.example.com/browse/payr-123?focusedCommentId=77&page=x#comment-77",
         "https://jira.example.com:443/browse/PAYR-123/",
+        "https://jira.example.com/projects/PAYR/issues/PAYR-123?filter=allopenissues",
+        "https://jira.example.com/jira/software/projects/PAYR/boards/1?selectedIssue=PAYR-123",
+        "https://jira.example.com/secure/RapidBoard.jspa?rapidView=1&selectedIssue=PAYR-123",
     ],
     "github_repo": [
         "https://github.example.com/acme/Handbook/blob/main/docs/Guide.md",
         "https://github.example.com/Acme/handbook/blob/main/docs/Guide.md?plain=1#L10-L20",
         "https://github.example.com/acme/handbook/blob/main/docs/%47uide.md",
+        "https://github.example.com/acme/handbook/blame/main/docs/Guide.md",
+        "https://github.example.com/acme/handbook/raw/main/docs/Guide.md",
     ],
     "notion": [
         f"https://www.notion.so/acme/Payroll-guide-{NOTION_ID}",
         f"https://notion.so/{NOTION_ID}?pvs=4",
         f"https://acme.notion.site/{NOTION_DASHED}",
+        f"https://acme.notion.site/Payroll-guide-{NOTION_DASHED}",
         f"https://www.notion.so/acme/{'f' * 32}?v={'e' * 32}&p={NOTION_ID}",
     ],
     "documentation_website": [
@@ -46,6 +54,8 @@ DIFFERENT = {
         "https://acme.atlassian.net/wiki/spaces/PAY/pages/124",
         "https://other.atlassian.net/wiki/spaces/PAY/pages/123",
         "https://acme.atlassian.net/wiki/display/PAY/Guide",
+        "https://acme.atlassian.net/wiki/display/PAY/A+B",
+        "https://acme.atlassian.net/wiki/display/PAY/A%2BB",
     ],
     "jira": ["https://jira.example.com/browse/PAYR-123", "https://jira.example.com/browse/PAYR-1234"],
     "github_repo": [

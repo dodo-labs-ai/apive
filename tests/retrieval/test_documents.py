@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from apive.retrieval import documents
 from apive.retrieval.documents import document_order, document_window, reader_headings
 from apive.storage.adapters.protocols import DocumentPassage, PassageRecord
 
@@ -33,10 +34,43 @@ def test_an_issue_reads_as_the_issue_then_its_comments_then_its_changes() -> Non
     ]
 
 
-def test_a_records_framing_is_no_heading_and_a_sender_is() -> None:
+def test_a_record_edited_later_keeps_its_place() -> None:
+    question = _passage("question", "message", "2026-01-01T10:30:00Z", headings=(
+        "Reported sender: Ann", "Message created: 2026-01-01T10:00:00Z", "Message edited: 2026-01-01T10:30:00Z",
+    ))
+    answer = _passage("answer", "message", "2026-01-01T10:05:00Z", headings=(
+        "Reported sender: Bob", "Message created: 2026-01-01T10:05:00Z",
+    ))
+
+    assert document_order("teams", [answer, question]) == [question, answer]
+
+
+def test_each_record_reads_under_its_author_and_time() -> None:
+    def comment(identifier: str, author: str, created: str) -> DocumentPassage:
+        return _passage(identifier, "comment", created, headings=(
+            "Issue: PAYR-1", f"Comment author: {author}", f"Comment created: {created}",
+        ))
+
+    passages = [
+        _passage("core", "issue_core", "2026-04-01T00:00:00Z", headings=("Issue: PAYR-1", "Description")),
+        comment("c1", "Ann", "2026-01-01T10:00:00.000+0200"),
+        comment("c2", "Ann", "2026-01-02T10:00:00.000+0000"),
+        # A comment stored before its author was recorded with it.
+        _passage("c3", "comment", "2026-01-03T10:00:00Z"),
+    ]
+
+    assert document_window("jira", "PAYR-1: Close payroll", passages).text == (
+        "# Description\n\nBody core.\n\n"
+        "# Comment by Ann (2026-01-01 08:00 UTC)\n\nBody c1.\n\n"
+        "# Comment by Ann (2026-01-02 10:00 UTC)\n\nBody c2.\n\n"
+        "# Comment\n\nBody c3."
+    )
+
+
+def test_a_records_framing_is_no_heading_and_its_author_is() -> None:
     assert reader_headings("jira", "PAYR-1: Close payroll", (
         "Issue: PAYR-1", "Comment author: Sam", "Comment created: 2026-01-01", "Plan",
-    )) == ("Plan",)
+    )) == ("Comment by Sam", "Plan")
     assert reader_headings("teams", "Payroll chat", (
         "Reported sender: Sam", "Message created: 2026-01-01", "Conversation: Payroll chat",
     )) == ("Sam",)
@@ -56,6 +90,23 @@ def test_a_window_around_a_passage_stays_inside_the_document() -> None:
     assert around("0") == (bodies(0, 1, 2, 3), 4)
     assert around("5") == (bodies(3, 4, 5, 6), 7)
     assert around("9") == (bodies(6, 7, 8, 9), None)
+
+
+def test_a_window_holds_no_more_than_an_agent_takes_in(monkeypatch) -> None:
+    monkeypatch.setattr(documents, "MAX_DOCUMENT_TOKENS", 8)
+    monkeypatch.setattr(documents, "count_tokens", lambda body: 20 if body == "Body 4." else 2)
+    passages = [_passage(str(index), "page_body", None, ordinal=index, key="body") for index in range(7)]
+
+    def window(**place) -> tuple[list[str], int | None]:
+        found = document_window("notion", "Guide", passages, limit=6, **place)
+        return [block.removeprefix("Body ").removesuffix(".") for block in found.text.split("\n\n")], found.next_offset
+
+    assert window() == (["0", "1", "2", "3"], 4)
+    # A passage larger than the whole window is shown alone, so reading on never stops at it.
+    assert window(offset=4) == (["4"], 5)
+    assert window(offset=5) == (["5", "6"], None)
+    assert window(around="3") == (["1", "2", "3"], 4)
+    assert window(around="6") == (["5", "6"], None)
 
 
 def test_a_heading_is_written_once_for_the_passages_under_it() -> None:

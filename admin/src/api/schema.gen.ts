@@ -3737,7 +3737,7 @@ export interface components {
             source_id: string;
             /**
              * Text
-             * @description The window's passages; null for a stored object.
+             * @description The window's passages; null for a stored object and for a document without passages.
              */
             text?: string | null;
             /** Title */

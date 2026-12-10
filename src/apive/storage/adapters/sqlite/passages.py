@@ -146,24 +146,31 @@ class SqlitePassageStore:
 
     async def documents(self, source_unit_ids: Sequence[str], scope: AccessScope) -> dict[str, StoredDocument]:
         records = await self._documents(
-            "u.id IN (SELECT value FROM json_each(?))", json.dumps(list(source_unit_ids)), scope,
+            "LEFT JOIN", "u.id IN (SELECT value FROM json_each(?))", json.dumps(list(source_unit_ids)), scope,
         )
         return {record.source_unit_id: record for record in records}
 
     async def documents_by_address(self, address_keys: Sequence[str], scope: AccessScope) -> list[StoredDocument]:
         return await self._documents(
-            "i.address_key IN (SELECT value FROM json_each(?))", json.dumps(list(address_keys)), scope,
+            "JOIN", "i.address_key IN (SELECT value FROM json_each(?))", json.dumps(list(address_keys)), scope,
         )
 
-    async def _documents(self, condition: str, values: str, scope: AccessScope) -> list[StoredDocument]:
+    async def _documents(self, join: str, condition: str, values: str, scope: AccessScope) -> list[StoredDocument]:
+        """The documents ``condition`` selects, newest stored first.
+
+        A Unit whose current revision holds neither a stored input nor a
+        passage, such as one removed at its provider, is no document.
+        """
         readable, readable_params = readable_source_sql(scope, "s")
         async with self._db.db.execute(
             f"""SELECT u.id AS source_unit_id, u.source_id, u.title_json, s.type AS source_type, i.item_json
                   FROM source_units u
                   JOIN sources s ON s.id = u.source_id
-                  LEFT JOIN source_unit_inputs i
+                  {join} source_unit_inputs i
                     ON i.source_unit_id = u.id AND i.unit_revision_id = u.current_revision_id
-                 WHERE {condition} AND u.current_revision_id IS NOT NULL
+                 WHERE {condition}
+                   AND (i.source_unit_id IS NOT NULL
+                        OR EXISTS (SELECT 1 FROM source_passages p WHERE p.source_unit_id = u.id))
                    AND s.status <> 'retired' AND {readable}
                  ORDER BY i.recorded_at DESC, u.source_id, u.id""",
             (values, *readable_params),

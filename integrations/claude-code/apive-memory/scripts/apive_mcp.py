@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -129,6 +130,10 @@ READ_DOCUMENT_ALLOWED_KEYS = frozenset({"id", "url", "offset", "limit", "mode"})
 READ_DOCUMENT_MODES = ("text", "file", "base64")
 # The references the Memory module issues; every other reference is the core's.
 EVIDENCE_REFERENCE_PREFIX = "evd_"
+# Why a server refuses a change of a Memory until its vector index is there.
+VECTOR_INDEX_CODES = frozenset({"reindex_in_progress", "vector_index_missing"})
+# What the server answers for a page address it does not hold or the caller may not read.
+NOT_READABLE_ERROR = "not indexed or not readable"
 # The largest stored object returned inline; a larger one is read in file mode.
 INLINE_MAX_BYTES = 2_000_000
 INLINE_TEXT_MAX_CHARS = 120_000
@@ -1077,7 +1082,9 @@ def _call_tool(name: str, args: dict[str, Any], *, request_meta: Any = None) -> 
     except ToolError as exc:
         return exc.payload()
     except ValueError as exc:
-        return {"error": str(exc), "next_step": f"Correct the arguments and call {name} again."}
+        # A server or binding that cannot be used names its own next step; any other value is an argument's.
+        next_step = getattr(exc, "next_step", None) or f"Correct the arguments and call {name} again."
+        return {"error": str(exc), "next_step": next_step}
 
 
 class ToolError(Exception):
@@ -1933,7 +1940,7 @@ def _http_json(
             return read_json_response(response)
     except HTTPError as exc:
         raise http_tool_error(exc) from exc
-    except (OSError, URLError, json.JSONDecodeError) as exc:
+    except (OSError, URLError, HTTPException, json.JSONDecodeError) as exc:
         raise unavailable_error(exc) from exc
 
 
@@ -1977,6 +1984,10 @@ def http_tool_error(exc: HTTPError) -> ToolError:
         )
     if error == "unknown_or_unavailable_source_id":
         return ToolError("unknown or unavailable source_ids", "Call list_sources and pass its exact source_id values.")
+    if code == "workspace_not_found_or_inaccessible":
+        return ToolError(error, "Call list_workspaces and pass one of its workspace_id values.")
+    if code in VECTOR_INDEX_CODES:
+        return ToolError(error, "Tell the user; call again once the vector index is rebuilt.")
     if exc.code == 401:
         return ToolError(error, "Ask the user to check the Apive API token.")
     if exc.code == 409:
@@ -2002,13 +2013,13 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
         document = api.json("POST", "/memories/evidence/read" if evidence else "/documents/read", body)
     except ToolError as exc:
         status = exc.__cause__.code if isinstance(exc.__cause__, HTTPError) else None
-        if status == 404 and url is not None:
+        if status == 404 and exc.error == NOT_READABLE_ERROR:
             raise ToolError(
-                "not indexed or not readable",
+                NOT_READABLE_ERROR,
                 "Call search with the page's title or topic. read_document reads only what Apive has stored "
                 "and never fetches a web page.",
             ) from exc
-        if status in {404, 410}:
+        if status == 410:
             raise ToolError("the document changed", "Call search again and use the id of a new result.") from exc
         raise
     answer = _without_unset({
@@ -2032,8 +2043,10 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
                 _inline_object(response, mode)
             )
     except HTTPError as exc:
-        raise http_tool_error(exc) from exc
-    except (OSError, URLError) as exc:
+        raise ToolError(
+            http_tool_error(exc).error, "Call read_document with mode text, or search again.",
+        ) from exc
+    except (OSError, URLError, HTTPException) as exc:
         raise unavailable_error(exc) from exc
     return {**answer, **stored}
 

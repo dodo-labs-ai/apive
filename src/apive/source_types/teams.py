@@ -75,5 +75,6 @@ DESCRIPTOR = SourceTypeDescriptor(
         factory="apive.genes.teams_provider:open_teams_provider",
     ),
     normalize_address=page_address,
-    speaker_label="Reported sender",
+    author_headings={"Reported sender": "{}"},
+    created_labels=frozenset({"Message created"}),
 )

@@ -13,7 +13,7 @@ Normalisation reads the address alone and never requests it.
 from __future__ import annotations
 
 import re
-from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, unquote_plus, urlencode, urlsplit
 
 __all__ = [
     "ADDRESS_KEY_MAX_LENGTH",
@@ -31,10 +31,13 @@ ADDRESS_KEY_MAX_LENGTH = 2000
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _FOLDER_INDEX = re.compile(r"/index\.html?$", re.IGNORECASE)
-_CONFLUENCE_PAGE = re.compile(r"^(?P<site>.*?)/spaces/[^/]+/pages/(?P<page>\d+)(?:/.*)?$")
-_CONFLUENCE_VIEW = re.compile(r"^(?P<site>.*?)/pages/viewpage\.action$")
-_JIRA_ISSUE = re.compile(r"^(?P<site>.*?)/browse/(?P<key>[A-Za-z][A-Za-z0-9_]*-\d+)$")
-_NOTION_ID = re.compile(r"(?:^|[-/])([0-9a-f]{32})$", re.IGNORECASE)
+_CONFLUENCE_PAGE = re.compile(r"/spaces/[^/]+/pages/(?P<page>\d+)(?:/.*)?$")
+_CONFLUENCE_VIEW = re.compile(r"/pages/viewpage\.action$")
+_CONFLUENCE_TITLE = re.compile(r"/display/[^/]+/.+$")
+_JIRA_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*-\d+")
+_JIRA_ISSUE = re.compile(rf"/(?:browse|issues)/(?P<key>{_JIRA_KEY.pattern})$")
+_GITHUB_FILE_VIEWS = frozenset({"blame", "edit", "raw"})
+_NOTION_ID = re.compile(r"(?:^|[-/])([0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12})$", re.IGNORECASE)
 
 
 def provider_address(url: object) -> str | None:
@@ -66,37 +69,52 @@ def page_address(url: str) -> str | None:
 
 
 def github_address(url: str) -> str | None:
-    """A repository file: owner and repository in any case, without view options or line fragments."""
+    """A repository file: owner and repository in any case, whichever view of it the link opens."""
 
     parts = _web_parts(url)
     if parts is None:
         return None
     site, path, _query = parts
     segments = path.split("/")
+    if len(segments) > 4 and segments[3] in _GITHUB_FILE_VIEWS:
+        segments[3] = "blob"
     return site + "/".join((*(segment.lower() for segment in segments[:3]), *segments[3:]))
 
 
 def jira_address(url: str) -> str | None:
-    """An issue: its key under the site, whichever comment or tab the link opens."""
+    """An issue: its key on its host, from its own page, its project's issue list or a board that has it open.
 
-    parts = _web_parts(url)
-    match = _JIRA_ISSUE.match(parts[1]) if parts is not None else None
-    return f"{parts[0]}{match['site']}/browse/{match['key'].upper()}" if parts is not None and match else None
-
-
-def confluence_address(url: str) -> str | None:
-    """A page by its id where the link holds one, else by its space and title."""
+    The path Jira is served under is left out, because a board's address does
+    not show where it ends.
+    """
 
     parts = _web_parts(url)
     if parts is None:
         return None
     site, path, query = parts
-    if match := _CONFLUENCE_PAGE.match(path):
-        return f"{site}{match['site']}/pages/{match['page']}"
-    if match := _CONFLUENCE_VIEW.match(path):
+    match = _JIRA_ISSUE.search(path)
+    key = match["key"] if match else parse_qs(query).get("selectedIssue", [""])[0]
+    return f"{site}/browse/{key.upper()}" if _JIRA_KEY.fullmatch(key) else None
+
+
+def confluence_address(url: str) -> str | None:
+    """A page by its id where the link holds one, else by its space and title.
+
+    The path Confluence is served under, such as ``/wiki``, is left out:
+    Confluence reports a page's address without it, and a browser shows it.
+    """
+
+    parts = _web_parts(url, plus_is_space=True)
+    if parts is None:
+        return None
+    site, path, query = parts
+    if match := _CONFLUENCE_PAGE.search(path):
+        return f"{site}/pages/{match['page']}"
+    if _CONFLUENCE_VIEW.search(path):
         page = parse_qs(query).get("pageId", [""])[0]
-        return f"{site}{match['site']}/pages/{page}" if page.isdecimal() else None
-    return site + path.replace("+", " ")
+        return f"{site}/pages/{page}" if page.isdecimal() else None
+    match = _CONFLUENCE_TITLE.search(path)
+    return site + (match[0] if match else path)
 
 
 def notion_address(url: str) -> str | None:
@@ -108,11 +126,11 @@ def notion_address(url: str) -> str | None:
     _site, path, query = parts
     # A page opened over a database view is named by ``p``.
     opened = parse_qs(query).get("p", [""])[0]
-    match = _NOTION_ID.search(opened) or _NOTION_ID.search(path.replace("-", "")) or _NOTION_ID.search(path)
-    return f"notion/{match[1].lower()}" if match else None
+    match = _NOTION_ID.search(opened) or _NOTION_ID.search(path)
+    return f"notion/{match[1].replace('-', '').lower()}" if match else None
 
 
-def _web_parts(url: str) -> tuple[str, str, str] | None:
+def _web_parts(url: str, *, plus_is_space: bool = False) -> tuple[str, str, str] | None:
     """``(site, path, query)`` of a web address: https, lowercase host, decoded path without empty segments."""
 
     try:
@@ -124,4 +142,5 @@ def _web_parts(url: str) -> tuple[str, str, str] | None:
     if scheme not in _DEFAULT_PORTS or not host:
         return None
     site = f"https://{host}" + ("" if port in (None, _DEFAULT_PORTS[scheme]) else f":{port}")
-    return site, re.sub(r"/{2,}", "/", unquote(parts.path)).rstrip("/"), parts.query
+    path = unquote_plus(parts.path) if plus_is_space else unquote(parts.path)
+    return site, re.sub(r"/{2,}", "/", path).rstrip("/"), parts.query

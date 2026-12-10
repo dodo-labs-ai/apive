@@ -127,4 +127,6 @@ DESCRIPTOR = SourceTypeDescriptor(
         suggested_name=_suggested_name,
     ),
     normalize_address=jira_address,
+    author_headings={"Comment author": "Comment by {}", "Change author": "Change by {}"},
+    created_labels=frozenset({"Comment created", "Change recorded"}),
 )

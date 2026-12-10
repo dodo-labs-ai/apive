@@ -6,6 +6,7 @@ import base64
 from collections.abc import Mapping
 import json
 from typing import Any
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -715,7 +716,7 @@ class _DocumentApi:
                 return read_json_response(response)
         except HTTPError as exc:
             raise http_tool_error(exc) from exc
-        except (OSError, URLError, json.JSONDecodeError) as exc:
+        except (OSError, URLError, HTTPException, json.JSONDecodeError) as exc:
             raise unavailable_error(exc) from exc
 
     def open(self, path: str) -> Any:

@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 from typing import Any
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -383,15 +384,24 @@ def test_read_document_opens_only_a_plain_path_of_this_server(server, read, reso
 
 
 @pytest.mark.parametrize(
-    ("arguments", "status", "error", "next_tool"),
+    ("arguments", "status", "body", "error", "next_tool"),
     [
-        ({"url": "https://wiki.example.com/x"}, 404, "not indexed or not readable", "Call search with the page's title"),
-        ({"id": "psg_old"}, 410, "the document changed", "Call search again"),
-        ({"id": "evd_mem-1:eu-1"}, 404, "the document changed", "Call search again"),
+        (
+            {"url": "https://wiki.example.com/x"}, 404, {"error": "not indexed or not readable", "status_code": 404},
+            "not indexed or not readable", "Call search with the page's title",
+        ),
+        ({"id": "psg_old"}, 410, {"detail": "the document changed"}, "the document changed", "Call search again"),
+        ({"id": "evd_m:e"}, 410, {"detail": "the document changed"}, "the document changed", "Call search again"),
+        (
+            {"id": "psg_1"}, 404, {"code": "workspace_not_found_or_inaccessible", "detail": "Workspace not found."},
+            "Workspace not found.", "Call list_workspaces",
+        ),
     ],
 )
-def test_read_document_says_what_to_do_when_nothing_answers(server, read, arguments, status, error, next_tool) -> None:
-    server.refuse(status, {"error": "internal words", "status_code": status})
+def test_read_document_says_what_to_do_when_nothing_answers(
+    server, read, arguments, status, body, error, next_tool
+) -> None:
+    server.refuse(status, body)
 
     result = read(**arguments)
 
@@ -636,6 +646,10 @@ def test_list_workspaces_names_the_organisation_only_when_there_are_several(serv
             "error": "Invalid token", "next_step": "Ask the user to check the Apive API token.",
         }),
         (422, {"detail": [{"msg": "query is too long", "loc": ["body"]}]}, {"error": "query is too long"}),
+        (409, {"detail": {"error": "reindex_in_progress", "message": "The index is being rebuilt."}}, {
+            "error": "The index is being rebuilt.",
+            "next_step": "Tell the user; call again once the vector index is rebuilt.",
+        }),
         (500, {}, {"error": "Apive answered HTTP 500"}),
     ],
 )
@@ -645,15 +659,27 @@ def test_a_refused_call_has_one_shape(server, status, body, expected) -> None:
     assert proxy._call_tool("search", {"query": "payroll"}) == expected
 
 
-def test_an_unreachable_server_is_an_error_the_agent_can_retry(server) -> None:
-    server.answer(URLError("connection refused"))
+def test_a_server_or_binding_that_cannot_be_used_is_no_wrong_argument(server, monkeypatch, tmp_path) -> None:
+    (tmp_path / "bindings.json").write_text("not json")
+    unbound = proxy._call_tool("search", {"query": "payroll"})
+    monkeypatch.setenv("APIVE_EDITION", "unknown")
+    misconfigured = proxy._call_tool("search", {"query": "payroll"})
+
+    assert unbound["next_step"].startswith("Ask the user to check which Apive workspace")
+    assert misconfigured["next_step"].startswith("Ask the user to check that the Apive server")
+    assert server.requests == []
+
+
+@pytest.mark.parametrize("failure", [URLError("connection refused"), IncompleteRead(b"connection refused")])
+def test_an_unreachable_server_is_an_error_the_agent_can_retry(server, failure) -> None:
+    server.answer(failure)
 
     response = proxy._tool_call_response(1, "search", {"query": "payroll"})
 
     assert response["result"]["isError"] is True
     payload = json.loads(response["result"]["content"][0]["text"])
     assert set(payload) == {"error", "next_step"}
-    assert "connection refused" in payload["error"]
+    assert payload["error"].startswith("Apive did not answer")
 
 
 def test_result_text_is_compact_and_keeps_every_script_readable() -> None:

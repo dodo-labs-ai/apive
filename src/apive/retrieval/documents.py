@@ -1,16 +1,19 @@
 """A stored document as a reader sees it: its passages in order, with their headings.
 
 A document is a Source Unit. Its passages come from its Observations, in the
-order its source type declares their kinds, then by source time: a Jira issue
-reads as the issue, its comments, then its changes, and a conversation as its
-messages. ``offset`` and ``limit`` of a window count passages.
+order its source type declares their kinds, then by when each was created: a
+Jira issue reads as the issue, its comments, then its changes, and a
+conversation as its messages, whichever of them was edited later. ``offset``
+and ``limit`` of a window count passages.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
+from apive.source_structure.source_passages import count_tokens
 from apive.source_types import source_type_descriptor
 from apive.sources.time import parse_source_time
 from apive.storage.adapters.protocols import DocumentPassage
@@ -18,6 +21,7 @@ from apive.storage.adapters.protocols import DocumentPassage
 __all__ = [
     "DEFAULT_DOCUMENT_PASSAGES",
     "MAX_DOCUMENT_PASSAGES",
+    "MAX_DOCUMENT_TOKENS",
     "DocumentWindow",
     "document_order",
     "document_window",
@@ -28,6 +32,13 @@ DEFAULT_DOCUMENT_PASSAGES = 40
 """Passages in a window by default: most documents whole, at about 400 tokens a passage."""
 
 MAX_DOCUMENT_PASSAGES = 200
+
+MAX_DOCUMENT_TOKENS = 16_000
+"""The most a window holds whatever its limit: what an agent takes in from one call.
+
+A window of the default limit and average passages fits. One passage is always
+shown, however long.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,17 +52,27 @@ class DocumentWindow:
     next_offset: int | None
 
 
-def reader_headings(source_type: str, title: str, heading_path: Sequence[str]) -> tuple[str, ...]:
-    """The headings of ``heading_path`` a reader sees above a passage, outermost first.
+@dataclass(frozen=True, slots=True)
+class _ReaderPath:
+    """A heading path as a reader takes it: the record's creation time, and the headings."""
 
-    A record's heading path starts with its framing fields, such as its ids
-    and times, which are no headings: the document's title and time carry
-    them. A conversation's sender is kept, as the name alone.
-    """
+    created: datetime | None
+    headings: tuple[str, ...]
 
+
+def _instant(value: str | None) -> datetime | None:
+    """A stored source time, or ``None`` when it names no instant; what is stored is still readable."""
+
+    try:
+        return parse_source_time(value)
+    except ValueError:
+        return None
+
+
+def _reader_path(source_type: str, title: str, heading_path: Sequence[str]) -> _ReaderPath:
     descriptor = source_type_descriptor(source_type)
     if descriptor is None or not descriptor.record_schemas:
-        return tuple(heading_path)
+        return _ReaderPath(None, tuple(heading_path))
     labels = {
         label
         for schema in descriptor.record_schemas.values()
@@ -61,16 +82,31 @@ def reader_headings(source_type: str, title: str, heading_path: Sequence[str]) -
         )
     }
     headings = list(heading_path)
-    speakers: list[str] = []
+    authors: list[str] = []
+    created: datetime | None = None
     while headings:
         label, separator, value = headings[0].partition(": ")
+        value = value.strip()
         if separator and label in labels:
-            if label == descriptor.speaker_label and value.strip():
-                speakers.append(value.strip())
+            if value and label in descriptor.author_headings:
+                authors.append(descriptor.author_headings[label].format(value))
+            elif label in descriptor.created_labels:
+                created = _instant(value)
         elif " ".join(headings[0].split()) != title:
             break
         headings.pop(0)
-    return (*speakers, *headings)
+    return _ReaderPath(created, (*authors, *headings))
+
+
+def reader_headings(source_type: str, title: str, heading_path: Sequence[str]) -> tuple[str, ...]:
+    """The headings of ``heading_path`` a reader sees above a passage, outermost first.
+
+    A record's heading path starts with its framing fields, such as its ids
+    and times, which are no headings. Its author is kept, as the heading its
+    source type declares.
+    """
+
+    return _reader_path(source_type, title, heading_path).headings
 
 
 def document_order(source_type: str, passages: Sequence[DocumentPassage]) -> list[DocumentPassage]:
@@ -81,7 +117,8 @@ def document_order(source_type: str, passages: Sequence[DocumentPassage]) -> lis
 
     def position(passage: DocumentPassage) -> tuple[int, float, str, str, int]:
         kind = passage.observation_type
-        instant = parse_source_time(passage.record.document_time)
+        created = _reader_path(source_type, "", passage.record.heading_path).created
+        instant = created or _instant(passage.record.document_time)
         return (
             kinds.index(kind) if kind in kinds else len(kinds),
             instant.timestamp() if instant is not None else 0.0,
@@ -102,7 +139,7 @@ def document_window(
     limit: int = DEFAULT_DOCUMENT_PASSAGES,
     around: str | None = None,
 ) -> DocumentWindow:
-    """``limit`` passages of one document from ``offset``.
+    """Up to ``limit`` passages of one document from ``offset``, within ``MAX_DOCUMENT_TOKENS``.
 
     Without an offset the window starts at the document's start, or, with
     ``around``, holds that passage in its middle as far as the document's ends
@@ -110,20 +147,60 @@ def document_window(
     """
 
     ordered = document_order(source_type, passages)
+    sizes: dict[int, int] = {}
+
+    def size(index: int) -> int:
+        if index not in sizes:
+            sizes[index] = count_tokens(ordered[index].record.body)
+        return sizes[index]
+
     if offset is None:
         offset = 0
         if around is not None:
             index = next((i for i, passage in enumerate(ordered) if passage.record.id == around), 0)
             offset = max(0, min(index - limit // 2, len(ordered) - limit))
-    end = offset + limit
+            # What precedes the passage takes at most half of the window.
+            before = sum(size(i) for i in range(offset, index))
+            while offset < index and before > MAX_DOCUMENT_TOKENS // 2:
+                before -= size(offset)
+                offset += 1
+    end, tokens = offset, 0
+    while end < min(offset + limit, len(ordered)):
+        tokens += size(end)
+        if end > offset and tokens > MAX_DOCUMENT_TOKENS:
+            break
+        end += 1
+    return DocumentWindow(
+        text=_window_text(source_type, title, ordered[offset:end]),
+        next_offset=end if end < len(ordered) else None,
+    )
+
+
+def _window_text(source_type: str, title: str, passages: Sequence[DocumentPassage]) -> str:
+    """The passages under their headings; each comment, change or message starts under its own, with its time."""
+
+    descriptor = source_type_descriptor(source_type)
+    authored = descriptor is not None and bool(descriptor.author_headings)
     blocks: list[str] = []
     shown: tuple[str, ...] = ()
-    for passage in ordered[offset:end]:
-        headings = reader_headings(source_type, title, passage.record.heading_path)
+    observation: str | None = None
+    for passage in passages:
+        path = _reader_path(source_type, title, passage.record.heading_path)
+        headings = path.headings
+        starts = passage.record.observation_id != observation
+        if not headings and (authored or (starts and shown)):
+            # Without a heading of its own it would read as part of what precedes it.
+            headings = (passage.observation_type.replace("_", " ").capitalize(),)
+        if path.created is not None and headings:
+            created = path.created.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            headings = (f"{headings[0]} ({created})", *headings[1:])
+        if starts:
+            shown = ()
+        observation = passage.record.observation_id
         common = 0
         while common < min(len(shown), len(headings)) and shown[common] == headings[common]:
             common += 1
         blocks.extend(f"{'#' * min(level + 1, 6)} {headings[level]}" for level in range(common, len(headings)))
         blocks.append(passage.record.body.strip("\n"))
         shown = headings
-    return DocumentWindow(text="\n\n".join(blocks), next_offset=end if end < len(ordered) else None)
+    return "\n\n".join(blocks)
