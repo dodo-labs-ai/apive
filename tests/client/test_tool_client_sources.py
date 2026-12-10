@@ -427,6 +427,7 @@ def test_tool_client_forwards_structured_memory_search_facets():
 
     client.search(
         query="scheduler fixes last week",
+        entities=("scheduler",),
         source_filter={
             "source_ids": ["src-codex-session"],
             "clients": ["codex"],
@@ -443,6 +444,7 @@ def test_tool_client_forwards_structured_memory_search_facets():
             "/api/v1/memories/search",
             {
                 "query": "scheduler fixes last week",
+                "entities": ["scheduler"],
                 "top_k": 10,
                 "include_superseded": False,
                 "source_filter": {

@@ -663,7 +663,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "restore_memory_relation",
         "description": (
             "Undo the dismissals of the relation between two Memories so it shows again; "
-            "get_memory lists them in dismissed_relations[]. Get explicit user confirmation first."
+            "get_memory lists them in dismissed_relations[]. Get explicit confirmation first, "
+            "via request_user_input if available, else a concise text question."
         ),
         "inputSchema": {
             "type": "object",
@@ -690,8 +691,8 @@ TOOLS: list[dict[str, Any]] = [
             "when the current principal owns the Memory or can manage its complete active Source "
             "Support Set; otherwise it creates a Review for an authorized Source manager. Users "
             "need not name this tool; 'not X, actually Y' is enough. First find the Memory with "
-            "search_memories and read it with get_memory for its hash and provenance, show a readable preview with old claim, new "
-            "claim, provenance/evidence, effective scope, direct-apply-or-Review consequence, "
+            "search_memories and read it with get_memory for its hash and provenance, show a readable "
+            "preview with old claim, new claim, provenance/evidence, effective scope, direct-apply-or-Review consequence, "
             "and correction reason, then get explicit "
             "confirmation via request_user_input if available, else a concise text question. "
             "Generate replacement_content from the confirmed preview without unapproved semantic "
@@ -785,8 +786,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "resolve_memory_review",
         "description": (
-            "Resolve one Review after explicit user confirmation using the exact action shown "
-            "in presentation.actions. A decision may change Memory state. "
+            "Resolve one Review after explicit user confirmation, via request_user_input if available, else a "
+            "concise text question, using the exact action shown in presentation.actions. A decision may change Memory state. "
             "Never resolve silently and never reuse a stale decision_fingerprint."
         ),
         "inputSchema": {

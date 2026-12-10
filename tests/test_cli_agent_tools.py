@@ -177,6 +177,8 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
             "3",
             "--type",
             "fact",
+            "--entity",
+            "docker",
             "--include-superseded",
         ],
         env={
@@ -197,6 +199,7 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
                 "query": "docker artifact provenance",
                 "limit": 3,
                 "memory_types": ["fact"],
+                "entities": ["docker"],
                 "include_private": True,
                 "include_superseded": True,
             },
