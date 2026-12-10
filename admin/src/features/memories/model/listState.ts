@@ -150,6 +150,8 @@ export interface MemorySearchBody {
   include_private: true;
   /** The status filter decides which lifecycle states appear. */
   include_superseded: false;
+  /** A ranked search shows passages beside Memories. */
+  memories_only: false;
   top_k: number;
   offset: 0;
   memory_types?: string[];
@@ -176,6 +178,7 @@ export function memoryListRequest(state: MemoriesPageState): MemoryListRequest {
         scope_mode: filters.projectScope,
         include_private: true,
         include_superseded: false,
+        memories_only: false,
         top_k: SEARCH_RESULT_LIMIT,
         offset: 0,
         ...(filters.type !== null ? { memory_types: [filters.type] } : {}),
