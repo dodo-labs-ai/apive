@@ -16,6 +16,7 @@ from apive.models import (
     SourceUnitInput,
     source_artifact_cleanup_task_id,
 )
+from apive.source_types import address_key
 from apive.sources.activity import (
     SourceActivityConflict,
     SourceActivityKind,
@@ -1123,8 +1124,8 @@ class ProjectionMixin:
             """INSERT INTO source_unit_inputs (
                    source_unit_id, source_id, document_id, unit_revision_id, item_json,
                    raw_content_uri, raw_content_type, raw_content_sha256,
-                   normalized_content_uri, normalized_content_hash, pdf_content_uri, recorded_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   normalized_content_uri, normalized_content_hash, pdf_content_uri, address_key, recorded_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(source_unit_id) DO UPDATE SET
                    document_id = excluded.document_id,
                    unit_revision_id = excluded.unit_revision_id,
@@ -1135,6 +1136,7 @@ class ProjectionMixin:
                    normalized_content_uri = excluded.normalized_content_uri,
                    normalized_content_hash = excluded.normalized_content_hash,
                    pdf_content_uri = excluded.pdf_content_uri,
+                   address_key = excluded.address_key,
                    recorded_at = excluded.recorded_at""",
             (
                 unit_input.source_unit_id,
@@ -1148,6 +1150,7 @@ class ProjectionMixin:
                 unit_input.normalized_content_uri,
                 unit_input.normalized_content_hash,
                 unit_input.pdf_content_uri,
+                address_key(projection.source_type, unit_input.item.source_url),
                 now,
             ),
         )

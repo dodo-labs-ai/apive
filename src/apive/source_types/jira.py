@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from apive.source_adapters import jira as adapter
+from apive.source_types.addresses import jira_address
 from apive.source_types.config import SourceConfigPolicy, secret_replaced
 from apive.source_types.descriptor import SourceTypeDescriptor
 
@@ -125,4 +126,5 @@ DESCRIPTOR = SourceTypeDescriptor(
         facts=_facts,
         suggested_name=_suggested_name,
     ),
+    normalize_address=jira_address,
 )

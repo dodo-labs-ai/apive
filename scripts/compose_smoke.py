@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 # The tools an agent has from the packaged MCP proxy against an open-source server.
-EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "list_sources", "get_resource"})
+EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "read_document", "list_sources"})
 # Environment variables that would send the MCP proxy's loopback requests to a proxy.
 PROXY_VARIABLES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy")
 LOOPBACK = "127.0.0.1"
@@ -302,20 +302,20 @@ def _open_mcp(session: McpSession) -> str:
 
 
 def _find_source_passage(session: McpSession) -> str:
-    """Find a passage of the synced source and read it through ``get_resource``, as an agent does."""
+    """Find a passage of the synced source and read it through ``read_document``, as an agent does."""
     found = session.tool("search", {"query": SOURCE_QUERY})
     passage = next((result for result in found.get("results", []) if result.get("kind") == "passage"), None)
     if passage is None:
         raise CheckFailed(f"MCP search for {SOURCE_QUERY!r} returned no source passage")
-    read = session.tool("get_resource", {"url": passage.get("resource_url", "")})
-    if "error" in read or json.loads(read.get("text", "{}")).get("passage", {}).get("text") != passage.get("text"):
-        raise CheckFailed(f"get_resource does not read the passage {passage.get('resource_url')}: {read}")
-    return f"{passage.get('resource_url')}, and reads it"
+    read = session.tool("read_document", {"id": passage.get("id", "")})
+    if str(passage.get("text") or "").strip() not in read.get("text", "") or read.get("title") != passage.get("title"):
+        raise CheckFailed(f"read_document does not read the passage {passage.get('id')}: {read}")
+    return f"{passage.get('id')} of {passage.get('title')!r}, and reads it"
 
 
 def _list_source(session: McpSession, source_id: str) -> None:
-    listed = session.tool("list_sources").get("data", [])
-    if source_id not in [str(row.get("id") or row.get("source_id")) for row in listed]:
+    listed = session.tool("list_sources").get("sources", [])
+    if source_id not in [str(row.get("source_id")) for row in listed]:
         raise CheckFailed(f"list_sources does not list source {source_id}")
 
 

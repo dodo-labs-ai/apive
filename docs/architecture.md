@@ -32,9 +32,11 @@ routers); the open-source edition wires none of them.
    A changed document's passages are replaced, and a removed document's are
    deleted. With an embedding model, each passage also gets a vector.
 3. **Recall.** An agent calls `search` for source passages, best first, and
-   `get_resource` for the backing document, or for a passage with links to the
-   passages before and after it. `list_sources` names the Sources a search can
-   be limited to.
+   `read_document` with a result's `id` to read the document around it.
+   `read_document` also takes a page's own address, such as a wiki page or an
+   issue: each source type normalises its addresses, so a link copied from a
+   browser finds the stored copy. It never fetches the page. `list_sources`
+   names the Sources a search can be limited to.
 
 ## Deployment
 

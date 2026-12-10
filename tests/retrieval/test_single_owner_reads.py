@@ -53,9 +53,7 @@ PASSAGE_TEXTS = {
 }
 OWNER_READABLE_PASSAGES = {PASSAGE_TEXTS["src-owner-notes"], PASSAGE_TEXTS["src-team-wiki"]}
 # Each Source's passage is the first of its one revision, named as _seed_passages stores it.
-PASSAGE_RESOURCES = [
-    f"/api/v1/passages/{passage_id(f'rev-{index}', 0)}/resource" for index in range(len(PASSAGE_TEXTS))
-]
+PASSAGE_REFERENCES = [f"psg_{passage_id(f'rev-{index}', 0)}" for index in range(len(PASSAGE_TEXTS))]
 
 
 def _config(tmp_path: Path) -> AppConfig:
@@ -245,7 +243,7 @@ def _passage_texts(payload: dict[str, Any]) -> set[str]:
 
 
 def _cli_search(*args: str) -> dict[str, Any]:
-    result = CliRunner().invoke(cli, [*args, QUERY, "--top-k", "10"])
+    result = CliRunner().invoke(cli, [*args, QUERY, "--limit", "10"])
     assert result.exit_code == 0, result.output
     return json.loads(result.stdout)
 
@@ -258,7 +256,7 @@ async def _search_api_passages(deployment: _OwnerDeployment) -> set[str]:
 
 async def _tool_client_search_passages(_deployment: _OwnerDeployment) -> set[str]:
     return _passage_texts(
-        tool_client.ToolClient(target=build_target(origin=None), api_token=None).search(query=QUERY, top_k=10)
+        tool_client.ToolClient(target=build_target(origin=None), api_token=None).search(query=QUERY, limit=10)
     )
 
 
@@ -267,7 +265,7 @@ async def _cli_search_command_passages(_deployment: _OwnerDeployment) -> set[str
 
 
 async def _mcp_search_tool_passages(_deployment: _OwnerDeployment) -> set[str]:
-    return _passage_texts(plugin_mcp_proxy._call_tool("search", {"query": QUERY, "top_k": 10}))
+    return _passage_texts(plugin_mcp_proxy._call_tool("search", {"query": QUERY, "limit": 10}))
 
 
 async def _search_engine_without_request_scope_passages(deployment: _OwnerDeployment) -> set[str]:
@@ -275,24 +273,24 @@ async def _search_engine_without_request_scope_passages(deployment: _OwnerDeploy
     return {hit.passage.text for hit in hits if isinstance(hit, PassageHit)}
 
 
-async def _passage_resource_route_passages(deployment: _OwnerDeployment) -> set[str]:
+async def _document_read_route_passages(deployment: _OwnerDeployment) -> set[str]:
     texts = set()
-    for url in PASSAGE_RESOURCES:
-        response = deployment.client.get(url)
-        if response.status_code == 404:
+    for reference in PASSAGE_REFERENCES:
+        response = deployment.client.post("/api/v1/documents/read", json={"id": reference})
+        if response.status_code == 410:
             continue
-        texts.add(_ok(response)["passage"]["text"])
+        texts.add(_ok(response)["text"].removeprefix("# Release\n\n"))
     return texts
 
 
-async def _mcp_get_resource_passages(_deployment: _OwnerDeployment) -> set[str]:
+async def _mcp_read_document_passages(_deployment: _OwnerDeployment) -> set[str]:
     texts = set()
-    for url in PASSAGE_RESOURCES:
-        read = plugin_mcp_proxy._call_tool("get_resource", {"url": url})
-        if read.get("status_code") == 404:
+    for reference in PASSAGE_REFERENCES:
+        read = plugin_mcp_proxy._call_tool("read_document", {"id": reference})
+        if read.get("error") == "the document changed":
             continue
         assert "error" not in read, read
-        texts.add(json.loads(read["text"])["passage"]["text"])
+        texts.add(read["text"].removeprefix("# Release\n\n"))
     return texts
 
 
@@ -302,8 +300,8 @@ PASSAGE_SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] 
     _cli_search_command_passages,
     _mcp_search_tool_passages,
     _search_engine_without_request_scope_passages,
-    _passage_resource_route_passages,
-    _mcp_get_resource_passages,
+    _document_read_route_passages,
+    _mcp_read_document_passages,
 )
 
 
@@ -311,3 +309,23 @@ PASSAGE_SURFACES: tuple[Callable[[_OwnerDeployment], Awaitable[set[str]]], ...] 
 @pytest.mark.parametrize("read_surface", PASSAGE_SURFACES, ids=lambda surface: surface.__name__.lstrip("_"))
 async def test_read_surface_returns_every_owner_passage_and_no_other_users_private(owner_deployment, read_surface):
     assert await read_surface(owner_deployment) == OWNER_READABLE_PASSAGES
+
+
+@pytest.mark.asyncio
+async def test_a_search_result_opens_its_document_and_names_its_source(owner_deployment):
+    page = plugin_mcp_proxy._call_tool("search", {"query": QUERY})
+
+    assert sorted(source["name"] for source in page["sources"]) == ["Owner notes", "Team wiki"]
+    for card in page["results"]:
+        assert set(card) == {"kind", "id", "title", "section", "text", "document_time", "source_id"}
+        assert (card["title"], card["section"]) == ("Payroll guide", "Release")
+        read = plugin_mcp_proxy._call_tool("read_document", {"id": card["id"]})
+        assert card["text"] in read["text"]
+        assert (read["title"], read["source_id"]) == (card["title"], card["source_id"])
+
+
+@pytest.mark.asyncio
+async def test_a_search_for_memories_alone_returns_no_passage(owner_deployment):
+    response = owner_deployment.client.post("/api/v1/memories/search", json={"query": QUERY, "memories_only": True})
+
+    assert (_ok(response)["results"], response.json()["sources"]) == ([], [])

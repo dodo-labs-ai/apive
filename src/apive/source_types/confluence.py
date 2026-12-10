@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from apive.source_adapters import confluence as adapter
+from apive.source_types.addresses import confluence_address
 from apive.source_types.config import SourceConfigPolicy
 from apive.source_types.descriptor import SourceTypeDescriptor
 
@@ -79,4 +80,5 @@ DESCRIPTOR = SourceTypeDescriptor(
     acquisition_contract=2,
     credential_site_field="base_url",
     config=SourceConfigPolicy(facts=_facts, suggested_name=_suggested_name),
+    normalize_address=confluence_address,
 )

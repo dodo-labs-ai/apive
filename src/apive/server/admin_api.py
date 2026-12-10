@@ -44,7 +44,7 @@ from apive.client.api_target import (
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import models_json_schema
 
-from apive.config import DEFAULT_SEARCH_TOP_K, AppConfig
+from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig
 from apive.auth import browser_session
 from apive.auth.jira_auth import (
     JiraAuthSessionError,
@@ -225,7 +225,7 @@ from apive.storage.recovery_points import RecoveryPoints, UpgradeError
 from apive.storage.source_cleanup import SourceArtifactCleanupService
 from apive.server.extensions import AdminRouterDeps, AdminRouterFactory
 from apive.modules.hooks import module_hooks
-from apive.server.passage_api import PassageCardDetail, build_passage_router, passage_card_detail
+from apive.server.document_api import PassageCardDetail, build_document_read_router, passage_card_detail
 from apive.server.source_admin_service import (
     ScopeChangeRemoval,
     can_manage_source,
@@ -806,10 +806,11 @@ class MemorySearchRequest(BaseModel):
     query: str = ""
     intent: RankedRetrievalIntent | None = None
     memory_types: list[str] | None = None
+    memories_only: bool = Field(default=False, description="Rank Memories alone, without Source Passages.")
     time_range: MemoryTimeRangeRequest | None = None
     entities: list[str] | None = None
     include_superseded: bool = False
-    top_k: int = Field(default=DEFAULT_SEARCH_TOP_K, ge=1, le=50)
+    top_k: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1, le=50)
     offset: int = Field(default=0, ge=0)
     active_project: str | None = None
     active_repo_identifier: str | None = None
@@ -943,6 +944,14 @@ def _search_hit_detail(hit: SearchHit) -> MemoryHitDetail | PassageHitDetail:
     })
 
 
+class SearchSourceDetail(BaseModel):
+    """A Source that a passage of the result page comes from."""
+
+    source_id: str
+    name: str
+    type: str
+
+
 class MemorySearchResponse(BaseModel):
     """The search engine's result page: one row per item, best first.
 
@@ -957,6 +966,7 @@ class MemorySearchResponse(BaseModel):
     query_analysis: dict[str, Any]
     retrieval_intent: dict[str, str | None] | None = None
     results: list[SearchHitDetail]
+    sources: list[SearchSourceDetail]
     total_candidates: int
     total_count: int | None = None
     candidate_count_kind: Literal["exact", "windowed"]
@@ -3803,7 +3813,9 @@ def create_admin_app(
     document_router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
     source_artifact_router = APIRouter(prefix="/api/v1/source-artifacts", tags=["source-artifacts"])
     source_unit_router = APIRouter(prefix="/api/v1/source-units", tags=["source-units"])
-    passage_router = build_passage_router(get_db=get_db, get_config=get_config)
+    document_read_router = build_document_read_router(
+        get_db=get_db, get_config=get_config, get_document_store=get_document_store,
+    )
     # Search reads every corpus the app's engine holds; its path predates passages.
     search_router = APIRouter(prefix="/api/v1/memories", tags=["memories"])
     gene_router = APIRouter(prefix="/api/v1/genes", tags=["genes"])
@@ -4186,6 +4198,16 @@ def create_admin_app(
     # 2. Search (Memories and Source Passages)
     # ===================================================================
 
+    async def _passage_sources(db: Database, hits: Sequence[SearchHit]) -> list[SearchSourceDetail]:
+        """Each Source whose passages ``hits`` show, once, in order of appearance."""
+        source_ids = dict.fromkeys(hit.passage.source_id for hit in hits if isinstance(hit, PassageHit))
+        rows = [await db.get_source(source_id) for source_id in source_ids]
+        return [
+            SearchSourceDetail(source_id=str(row["id"]), name=str(row["name"]), type=str(row["type"]))
+            for row in rows
+            if row is not None
+        ]
+
     @search_router.post("/search", response_model=MemorySearchResponse, response_model_exclude_unset=True)
     async def search_memories(
         req: MemorySearchRequest,
@@ -4237,6 +4259,7 @@ def create_admin_app(
                     entities=tuple(req.entities or ()),
                     intent=req.intent,
                     allowed_statuses=allowed_statuses,
+                    memories_only=req.memories_only,
                 ),
                 time_range=req.time_range.to_time_range() if req.time_range is not None else None,
                 top_k=req.top_k,
@@ -4246,6 +4269,7 @@ def create_admin_app(
             return {
                 **_json_ready({key: value for key, value in result.items() if key != "results"}),
                 "results": [_search_hit_detail(hit) for hit in result["results"]],
+                "sources": await _passage_sources(db, result["results"]),
             }
         except HTTPException:
             raise
@@ -7009,7 +7033,7 @@ def create_admin_app(
     app.include_router(document_router)
     app.include_router(source_artifact_router)
     app.include_router(source_unit_router)
-    app.include_router(passage_router)
+    app.include_router(document_read_router)
     app.include_router(search_router)
     app.include_router(gene_router)
     app.include_router(source_router)

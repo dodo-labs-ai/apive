@@ -505,6 +505,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Document
+         * @description Read a window of a stored document by reference or by its provider address.
+         *
+         *     The address is looked up among stored documents and never requested.
+         *     When several Sources the caller may read hold it, the newest copy
+         *     answers. An unknown address and one the caller may not read both
+         *     answer 404, and a reference that opens nothing for the caller answers
+         *     410, so neither reveals what is stored.
+         */
+        post: operations["read_document_api_v1_documents_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{doc_id}/artifacts": {
         parameters: {
             query?: never;
@@ -1578,32 +1604,6 @@ export interface paths {
          * @description List the models an endpoint offers, for choosing a candidate's model.
          */
         post: operations["discover_models_api_v1_model_settings__kind__discover_models_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passages/{passage_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Passage Resource
-         * @description Read one Source Passage the caller may read, with links to the passages before and after it.
-         *
-         *     The neighbours are the passages next to it in its Observation revision.
-         *     A revision still stored by an older passage compiler has no neighbours
-         *     to link until it is compiled again. A passage the caller cannot read,
-         *     or a datastore that keeps no passages, is indistinguishable from a
-         *     missing passage.
-         */
-        get: operations["get_passage_resource_api_v1_passages__passage_id__resource_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3709,6 +3709,60 @@ export interface components {
             note?: string | null;
         };
         /**
+         * DocumentReadRequest
+         * @description What to read: a reference Apive issued, or the document's own address at its provider.
+         */
+        DocumentReadRequest: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Limit
+             * @default 40
+             */
+            limit: number;
+            /**
+             * Offset
+             * @description First passage of the window.
+             */
+            offset?: number | null;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * DocumentReadResponse
+         * @description A window of a stored document, or the stored object a reference names.
+         */
+        DocumentReadResponse: {
+            /** Document Time */
+            document_time?: string | null;
+            /**
+             * Id
+             * @description The document's reference, whichever reference or address opened it.
+             */
+            id: string;
+            /**
+             * Next Offset
+             * @description Where the document goes on; null at its end.
+             */
+            next_offset?: number | null;
+            /**
+             * Resource Url
+             * @description Serves the stored bytes: the named object's, else the document's content.
+             */
+            resource_url?: string | null;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Text
+             * @description The window's passages; null for a stored object.
+             */
+            text?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
+        };
+        /**
          * DocumentationSiteCheckRequest
          * @description A documentation site's URL, as the person pasted it: any page of the site.
          */
@@ -5330,6 +5384,12 @@ export interface components {
             include_superseded: boolean;
             /** Intent */
             intent?: ("general_hybrid" | "known_item" | "relationship") | null;
+            /**
+             * Memories Only
+             * @description Rank Memories alone, without Source Passages.
+             * @default false
+             */
+            memories_only: boolean;
             /** Memory Types */
             memory_types?: string[] | null;
             /**
@@ -5354,7 +5414,7 @@ export interface components {
             time_range?: components["schemas"]["MemoryTimeRangeRequest"] | null;
             /**
              * Top K
-             * @default 20
+             * @default 10
              */
             top_k: number;
         };
@@ -5395,6 +5455,8 @@ export interface components {
             } | null;
             /** Retrieval Time Ms */
             retrieval_time_ms: number;
+            /** Sources */
+            sources: components["schemas"]["SearchSourceDetail"][];
             /** Total Candidates */
             total_candidates: number;
             /** Total Count */
@@ -5876,21 +5938,42 @@ export interface components {
         PassageCardDetail: {
             /** Document Time */
             document_time?: string | null;
-            /** Heading Path */
+            /**
+             * Document Title
+             * @description The document's one-line title.
+             */
+            document_title: string;
+            /**
+             * Heading Path
+             * @description The heading path the passage is indexed under.
+             */
             heading_path: string[];
             /** Id */
             id: string;
             /**
-             * Resource Url
-             * @description Reads this passage with links to the passages before and after it.
+             * Reference
+             * @description Reads the passage's document around it (POST /api/v1/documents/read).
              */
-            resource_url: string;
+            reference: string;
+            /**
+             * Section
+             * @description The headings a reader sees above the passage, outermost first.
+             */
+            section: string[];
             /** Source Id */
             source_id: string;
             /** Text */
             text: string;
-            /** Title */
+            /**
+             * Title
+             * @description The Unit Title the passage is indexed under.
+             */
             title: string;
+            /**
+             * Url
+             * @description The document's own address at its provider.
+             */
+            url?: string | null;
         };
         /**
          * PassageHitDetail
@@ -6366,6 +6449,18 @@ export interface components {
             technical_reason?: string | null;
             /** Why Human */
             why_human: string;
+        };
+        /**
+         * SearchSourceDetail
+         * @description A Source that a passage of the result page comes from.
+         */
+        SearchSourceDetail: {
+            /** Name */
+            name: string;
+            /** Source Id */
+            source_id: string;
+            /** Type */
+            type: string;
         };
         /** SourceAccessTransitionOperationResponse */
         SourceAccessTransitionOperationResponse: {
@@ -8518,6 +8613,39 @@ export interface operations {
             };
         };
     };
+    read_document_api_v1_documents_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_document_artifact_manifest_api_v1_documents__doc_id__artifacts_get: {
         parameters: {
             query?: never;
@@ -10186,37 +10314,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelDiscoveryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_passage_resource_api_v1_passages__passage_id__resource_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

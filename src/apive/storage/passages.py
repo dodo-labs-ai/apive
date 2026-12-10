@@ -20,8 +20,9 @@ Source, change a Source's access and delete a project.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import aiosqlite
 
@@ -33,6 +34,7 @@ from apive.source_structure.source_passages import (
     compile_source_passages,
     passage_id,
 )
+from apive.storage.adapters.protocols import StoredDocument
 from apive.storage.passage_terms import PASSAGE_TOKENIZER
 from apive.storage.revision_rows import revision_from_row
 
@@ -125,6 +127,24 @@ def unit_title_text(title_json: object) -> str:
 
     title = _unit_title_from_json(title_json)
     return render_unit_title(title) if title is not None else ""
+
+
+def stored_document(row: Mapping[str, Any]) -> StoredDocument:
+    """The document of one row of a Source Unit, its Source's type and its current stored input, if it has one."""
+
+    item = json.loads(row["item_json"]) if row["item_json"] else {}
+    title = " ".join(str(item.get("title") or "").split())
+    if not title:
+        unit_title = _unit_title_from_json(row["title_json"])
+        title = " ".join(value for _name, value in unit_title.fields) if unit_title is not None else ""
+    return StoredDocument(
+        source_unit_id=str(row["source_unit_id"]),
+        source_id=str(row["source_id"]),
+        source_type=str(row["source_type"]),
+        title=title,
+        source_url=str(item.get("source_url") or ""),
+        modified_at=str(item["last_modified"]) if item.get("last_modified") else None,
+    )
 
 
 def unit_title_json(title: UnitTitle) -> str:

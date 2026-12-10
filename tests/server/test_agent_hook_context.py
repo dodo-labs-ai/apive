@@ -115,6 +115,7 @@ async def test_hook_context_caps_the_memories_that_passage_items_hold(tmp_path):
     passage = PassageCard(
         id="p-1", source_id="src-1", title="Payroll guide", heading_path=("Payroll",),
         text="Payroll runs monthly.", document_time=None,
+        document_title="Payroll guide", url=None, section=("Payroll",),
     )
 
     class ItemEngine:

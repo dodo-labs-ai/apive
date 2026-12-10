@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from apive.source_types.addresses import web_address
 from apive.source_types.config import SourceConfigPolicy
 
 if TYPE_CHECKING:
@@ -130,7 +131,12 @@ class SourceTypeDescriptor:
     token on a device, and a type without it holds each token per Source.
     ``config`` checks and prepares the
     Source's configuration. ``conversation_provider`` opens a conversation
-    type's provider on the device.
+    type's provider on the device. ``normalize_address`` gives the one form
+    that spellings of a document's provider address share, or ``None`` for an
+    address that names no document of the type
+    (:mod:`apive.source_types.addresses`). ``speaker_label`` is the framing
+    label of a conversation record's sender, which heads its passages for a
+    reader.
     """
 
     source_type: str
@@ -153,6 +159,8 @@ class SourceTypeDescriptor:
     credential_site_field: str | None = None
     config: SourceConfigPolicy = field(default_factory=SourceConfigPolicy)
     conversation_provider: ConversationProviderReference | None = None
+    normalize_address: Callable[[str], str | None] = web_address
+    speaker_label: str | None = None
 
     def __post_init__(self) -> None:
         if self.credential_site_field is not None and self.credential_site_field not in self.namespace_fields:

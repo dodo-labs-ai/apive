@@ -34,7 +34,7 @@ from rich.table import Table
 from apive.client.api_target import Edition, ApiveTarget, build_target
 from apive.auth import browser_session
 from apive.client.capability_discovery import discover_target
-from apive.config import DEFAULT_SEARCH_TOP_K, AppConfig, load_config
+from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig, load_config
 from apive.local_agent.folder_picker import FolderPickerCancelled, FolderPickerUnavailable, pick_folder
 from apive.local_agent.setup_results import (
     CredentialCheckResult,
@@ -1869,7 +1869,7 @@ def sync(ctx, source: str | None):
 
 @cli.command("search")
 @click.argument("query", required=False, default="")
-@click.option("--top-k", default=DEFAULT_SEARCH_TOP_K, show_default=True, type=int, help="Maximum number of results.")
+@click.option("--limit", default=DEFAULT_SEARCH_LIMIT, show_default=True, type=int, help="Maximum number of results.")
 @click.option(
     "--intent",
     type=click.Choice(RANKED_RETRIEVAL_INTENTS),
@@ -1900,12 +1900,13 @@ def sync(ctx, source: str | None):
     help="Date field to filter when --start-date or --end-date is provided.",
 )
 @click.option("--include-superseded", is_flag=True, help="Include superseded memories.")
+@click.option("--memories-only", is_flag=True, help="Return memories alone, without source passages (Apive Cloud).")
 @_workspace_id_option
 @click.pass_context
 def search(
     ctx,
     query: str,
-    top_k: int,
+    limit: int,
     intent: str | None,
     memory_types: tuple[str, ...],
     source_ids: tuple[str, ...],
@@ -1914,6 +1915,7 @@ def search(
     end_date: str | None,
     date_type: str,
     include_superseded: bool,
+    memories_only: bool,
     workspace_id: str | None,
 ):
     """Search Apive using the same service path as the MCP search tool."""
@@ -1924,12 +1926,14 @@ def search(
     )
     kwargs: dict = {
         "query": query,
-        "top_k": top_k,
+        "limit": limit,
         "include_private": True,
         "include_superseded": include_superseded,
     }
     if intent is not None:
         kwargs["intent"] = intent
+    if memories_only:
+        kwargs["memories_only"] = True
     if memory_types:
         kwargs["memory_types"] = list(memory_types)
     if source_ids:
@@ -1952,33 +1956,31 @@ def get_memory(ctx, memory_id: str, workspace_id: str | None):
     _emit_tool_payload(ctx, payload)
 
 
-@cli.command("get-resource")
-@click.argument("url")
+@cli.command("read-document")
+@click.argument("document")
+@click.option("--offset", default=None, type=int, help="First passage to read, counted from 0.")
+@click.option("--limit", default=None, type=int, help="How many passages to read.")
 @click.option("--mode", default="text", show_default=True, type=click.Choice(["text", "file", "base64"]))
-@click.option("--max-chars", default=120_000, show_default=True, type=int, help="Maximum text characters to print.")
-@click.option("--max-bytes", default=2_000_000, show_default=True, type=int, help="Maximum bytes for inline modes.")
 @_workspace_id_option
 @click.pass_context
-def get_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by search."""
-    payload = _project_tool_client(ctx, workspace_id).get_resource(
-        url=url,
-        mode=mode,
-        max_chars=max_chars,
-        max_bytes=max_bytes,
+def read_document(ctx, document: str, offset: int | None, limit: int | None, mode: str, workspace_id: str | None):
+    """Read a stored document by the id a result gave, or by the page's own web address."""
+    target = "url" if document.startswith(("http://", "https://")) else "id"
+    payload = _project_tool_client(ctx, workspace_id).read_document(
+        **{target: document}, offset=offset, limit=limit, mode=mode,
     )
     _emit_tool_payload(ctx, payload)
 
 
 @cli.group("memory")
 def memory():
-    """Search and fetch source artifacts; Memory reads need Apive Cloud."""
+    """Search source passages; Memory reads need Apive Cloud."""
     pass
 
 
 @memory.command("search")
 @click.argument("query", required=False, default="")
-@click.option("--top-k", default=DEFAULT_SEARCH_TOP_K, show_default=True, type=int, help="Maximum number of results.")
+@click.option("--limit", default=DEFAULT_SEARCH_LIMIT, show_default=True, type=int, help="Maximum number of results.")
 @click.option(
     "--type",
     "memory_types",
@@ -2003,12 +2005,13 @@ def memory():
     help="Date field to filter when --start-date or --end-date is provided.",
 )
 @click.option("--include-superseded", is_flag=True, help="Include superseded memories.")
+@click.option("--memories-only", is_flag=True, help="Return memories alone, without source passages (Apive Cloud).")
 @_workspace_id_option
 @click.pass_context
 def memory_search(
     ctx,
     query: str,
-    top_k: int,
+    limit: int,
     memory_types: tuple[str, ...],
     source_ids: tuple[str, ...],
     entities: tuple[str, ...],
@@ -2016,6 +2019,7 @@ def memory_search(
     end_date: str | None,
     date_type: str,
     include_superseded: bool,
+    memories_only: bool,
     workspace_id: str | None,
 ):
     """Search Apive source passages, and on Apive Cloud also memories."""
@@ -2026,10 +2030,12 @@ def memory_search(
     )
     kwargs: dict = {
         "query": query,
-        "top_k": top_k,
+        "limit": limit,
         "include_private": True,
         "include_superseded": include_superseded,
     }
+    if memories_only:
+        kwargs["memories_only"] = True
     if memory_types:
         kwargs["memory_types"] = list(memory_types)
     if source_ids:
@@ -2049,24 +2055,6 @@ def memory_search(
 def memory_get(ctx, memory_id: str, workspace_id: str | None):
     """Fetch memory detail and provenance (Apive Cloud)."""
     payload = _project_tool_client(ctx, workspace_id).get_memory(memory_id)
-    _emit_tool_payload(ctx, payload)
-
-
-@memory.command("resource")
-@click.argument("url")
-@click.option("--mode", default="text", show_default=True, type=click.Choice(["text", "file", "base64"]))
-@click.option("--max-chars", default=120_000, show_default=True, type=int, help="Maximum text characters to print.")
-@click.option("--max-bytes", default=2_000_000, show_default=True, type=int, help="Maximum bytes for inline modes.")
-@_workspace_id_option
-@click.pass_context
-def memory_resource(ctx, url: str, mode: str, max_chars: int, max_bytes: int, workspace_id: str | None):
-    """Fetch a source artifact URL returned by search."""
-    payload = _project_tool_client(ctx, workspace_id).get_resource(
-        url=url,
-        mode=mode,
-        max_chars=max_chars,
-        max_bytes=max_bytes,
-    )
     _emit_tool_payload(ctx, payload)
 
 

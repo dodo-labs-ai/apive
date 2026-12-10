@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import ast
-import base64
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import importlib.util
 import io
 import json
@@ -150,7 +148,7 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert "source_types" not in context
     assert "`clients`" not in context
     assert "get_memory" in context
-    assert "get_resource" in context
+    assert "read_document" in context
     assert "confirmed content must be the durable memory only" in context
     assert "why-the-tool-was-called out of content" in context
     general, memories = context.split("### Memories")
@@ -170,7 +168,7 @@ def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys
     assert "Use it agentically" in guidance
     assert "Treat results as context, not current truth" in guidance
     assert "Never mutate memory silently" in guidance
-    assert "or when a close Memory lacks a detail the task needs" in guidance
+    assert "never fetches the web" in guidance
     assert "search again with the task's own identifiers" in guidance
     assert "before falling back to general knowledge" in guidance
     assert "If nothing relevant is found, continue normally" in guidance
@@ -776,7 +774,7 @@ def test_codex_sandbox_cwd_routes_each_tool_call_to_repository_workspace(monkeyp
     local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured: list[tuple[str, str | None]] = []
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured.append((target.resource_url(path), (body or {}).get("active_repo_identifier")))
         return {"results": []}
 
@@ -838,7 +836,7 @@ def test_explicit_repository_context_beats_codex_sandbox_cwd(monkeypatch, tmp_pa
         local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
@@ -886,7 +884,7 @@ def test_codex_sandbox_cwd_beats_settled_roots(monkeypatch, tmp_path):
         local_config.write_text(f'[apive]\nworkspace_id = "{workspace_id}"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
@@ -901,7 +899,7 @@ def test_codex_sandbox_cwd_beats_settled_roots(monkeypatch, tmp_path):
         request_meta={"codex/sandbox-state-meta": {"sandboxCwd": sandbox_repository.as_uri()}},
     )
 
-    assert result == {"data": []}
+    assert result == {"sources": []}
     assert captured_urls == ["https://cloud.example.com/api/v1/sources/searchable"]
 
 
@@ -915,7 +913,7 @@ def test_codex_sandbox_cwd_bypasses_pending_roots(monkeypatch, tmp_path):
     local_config.write_text('[apive]\nworkspace_id = "repository_workspace"\n', encoding="utf-8")
     captured_urls: list[str] = []
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured_urls.append(target.resource_url(path))
         return {"data": []}
 
@@ -1158,7 +1156,7 @@ def test_concurrent_repository_contexts_keep_workspace_and_attribution_request_l
         repositories.append((repository, name, workspace_id))
     captured: dict[str, tuple[str, str | None]] = {}
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured[body["query"]] = (
             target.resource_url(path),
             body.get("active_repo_identifier"),
@@ -1202,7 +1200,7 @@ def test_concurrent_codex_sandbox_cwds_keep_workspace_and_attribution_request_lo
         repositories.append((repository, name, workspace_id))
     captured: dict[str, tuple[str, str | None]] = {}
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured[body["query"]] = (
             target.resource_url(path),
             body.get("active_repo_identifier"),
@@ -1561,6 +1559,8 @@ def test_mcp_proxy_forwards_search_to_service_with_token(monkeypatch):
     assert captured["content_type"] == "application/json"
     assert json.loads(captured["body"].decode()) == {
         "query": "artifact cache",
+        "top_k": 10,
+        "offset": 0,
         "include_private": True,
         "include_superseded": False,
     }
@@ -1604,6 +1604,8 @@ def test_mcp_proxy_forwards_explicit_search_entities(monkeypatch):
     assert json.loads(captured["body"].decode()) == {
         "query": "deployment owner",
         "entities": ["payroll control center", "deployment owner"],
+        "top_k": 10,
+        "offset": 0,
         "include_private": True,
         "include_superseded": False,
     }
@@ -1681,6 +1683,8 @@ def test_mcp_proxy_omits_empty_explicit_search_entities(monkeypatch):
     assert result == {"results": []}
     assert json.loads(captured["body"].decode()) == {
         "query": "deployment owner",
+        "top_k": 10,
+        "offset": 0,
         "include_private": True,
         "include_superseded": False,
     }
@@ -1703,7 +1707,7 @@ def test_mcp_proxy_rejects_invalid_explicit_search_entities(monkeypatch, entitie
 
     result = proxy._call_tool("search", {"query": "deployment owner", "entities": entities})
 
-    assert result == {"error": "entities must be an array of 1-8 strings, each 1-128 characters after trimming"}
+    assert result["error"] == ("entities must be an array of 1-8 strings, each 1-128 characters after trimming")
 
 
 def test_mcp_proxy_forwards_list_sources_to_searchable_sources(monkeypatch):
@@ -1739,7 +1743,16 @@ def test_mcp_proxy_forwards_list_sources_to_searchable_sources(monkeypatch):
 
     result = proxy._call_tool("list_sources", {})
 
-    assert result["data"][0]["source_id"] == "src-alpha"
+    assert result == {
+        "sources": [
+            {
+                "source_id": "src-alpha",
+                "name": "Alpha Defects",
+                "type": "jira",
+                "last_synced_at": "2026-06-27T00:00:00Z",
+            }
+        ]
+    }
     assert captured["url"] == "https://apive.example.com/api/v1/sources/searchable"
     assert captured["authorization"] == "Bearer token-123"
 
@@ -1864,126 +1877,6 @@ def test_mcp_proxy_explicit_repository_context_selects_one_repo_from_multiple_ro
     assert "repository_context" not in body
 
 
-def test_mcp_proxy_rejects_current_repo_filter_when_repo_context_is_unavailable(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setenv("APIVE_ACTIVE_REPO_IDENTIFIER", "github.example.com/acme/apive-cloud")
-
-    class FakeOpener:
-        def open(self, *_args, **_kwargs):
-            raise AssertionError("current_repo_only should fail before posting")
-
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "current_repo_only": True,
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-        )
-    }
-
-
-def test_mcp_proxy_rejects_current_repo_filter_even_when_client_roots_are_available(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    repo_root = tmp_path / "apive-cloud"
-    repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
-    plugin_root = tmp_path / "plugin"
-    plugin_root.mkdir()
-    monkeypatch.chdir(plugin_root)
-
-    class FakeOpener:
-        def open(self, *_args, **_kwargs):
-            raise AssertionError("current_repo_only should fail before posting")
-
-    initialize = proxy._handle_rpc_message(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-03-26",
-                "capabilities": {"roots": {"listChanged": True}},
-                "clientInfo": {"name": "test"},
-            },
-        }
-    )
-    assert initialize["result"]["serverInfo"]["name"] == "apive"
-    roots_request = proxy._handle_rpc_message(
-        {
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        }
-    )
-    assert roots_request["method"] == "roots/list"
-
-    assert (
-        proxy._handle_rpc_message(
-            {
-                "jsonrpc": "2.0",
-                "id": roots_request["id"],
-                "result": {"roots": [{"uri": repo_root.as_uri(), "name": "apive-cloud"}]},
-            }
-        )
-        is None
-    )
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "current_repo_only": True,
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-        )
-    }
-
-
-def test_mcp_proxy_rejects_current_repo_filter_when_cwd_is_git_repo_but_roots_are_missing(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    repo_root = tmp_path / "apive-cloud"
-    repo_root.mkdir()
-    _init_git_repo_with_origin(repo_root, "https://github.com/acme/apive-cloud.git")
-    monkeypatch.chdir(repo_root)
-
-    class FakeOpener:
-        def open(self, *_args, **_kwargs):
-            raise AssertionError("current_repo_only should fail before posting")
-
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "current_repo_only": True,
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-        )
-    }
-
-
 def test_mcp_proxy_ignores_codex_workspace_root_when_roots_are_not_advertised(monkeypatch, tmp_path):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
@@ -2026,98 +1919,6 @@ def test_mcp_proxy_ignores_codex_workspace_root_when_roots_are_not_advertised(mo
     assert "source_filter" not in body
 
 
-def test_mcp_proxy_rejects_current_repo_filter_when_root_has_no_git_remote(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    repo_root = tmp_path / "local-only"
-    repo_root.mkdir()
-    subprocess.run(["git", "init"], cwd=repo_root, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    _provide_mcp_roots(proxy, repo_root)
-
-    class FakeOpener:
-        def open(self, *_args, **_kwargs):
-            raise AssertionError("current_repo_only should fail before posting")
-
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "current_repo_only": True,
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-        )
-    }
-
-
-def test_mcp_proxy_rejects_current_repo_filter_when_roots_have_multiple_git_remotes(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    first_root = tmp_path / "apive-cloud"
-    second_root = tmp_path / "apive"
-    first_root.mkdir()
-    second_root.mkdir()
-    _init_git_repo_with_origin(first_root, "https://github.com/acme/apive-cloud.git")
-    _init_git_repo_with_origin(second_root, "https://github.com/dodo-labs-ai/apive.git")
-    _provide_mcp_roots(proxy, first_root, second_root)
-
-    class FakeOpener:
-        def open(self, *_args, **_kwargs):
-            raise AssertionError("current_repo_only should fail before posting")
-
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "current_repo_only": True,
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-        )
-    }
-
-
-def test_mcp_proxy_rejects_unadvertised_search_source_ids(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {"query": "scheduler fix", "sources": ["src-hidden"]},
-    )
-
-    assert result == {"error": ("Unsupported search parameter(s): sources. Omit unknown filters instead of guessing.")}
-
-
-def test_mcp_proxy_rejects_explicit_repo_hint(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "active_repo_identifier": "github.example.com/acme/other",
-        },
-    )
-
-    assert result == {
-        "error": ("Unsupported search parameter(s): active_repo_identifier. Omit unknown filters instead of guessing.")
-    }
-
-
 def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
     proxy = _load_plugin_mcp_proxy()
 
@@ -2158,68 +1959,41 @@ def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
         "consequence",
     }
 
-    search_schema = tools["search"]["inputSchema"]
-    properties = search_schema["properties"]
-    assert "source_types" not in properties["source_filter"]["properties"]
-    assert properties["source_filter"]["properties"]["source_ids"]["items"]["type"] == "string"
-    assert "list_sources" in properties["source_filter"]["properties"]["source_ids"]["description"]
-    assert set(properties["source_filter"]["properties"]) == {"source_ids"}
-    assert "current_repo_only" not in properties["source_filter"]["properties"]
-    assert "repo_identifiers" not in properties["source_filter"]["properties"]
-    assert "source_instance_ids" not in properties["source_filter"]["properties"]
-    assert "sources" not in properties
+    properties = tools["search"]["inputSchema"]["properties"]
     assert set(properties) == {
         "query",
         "intent",
         "repository_context",
-        "source_filter",
+        "source_ids",
         "time_range",
-        "top_k",
+        "limit",
         "offset",
         "entities",
+        "memories_only",
         "workspace_id",
     }
+    assert tools["search"]["inputSchema"]["required"] == ["query"]
     repository_context = properties["repository_context"]
     assert repository_context["additionalProperties"] is False
     assert set(repository_context["properties"]) == {"working_directory"}
-    assert repository_context["properties"]["working_directory"]["type"] == "string"
-    assert "current working directory" in repository_context["properties"]["working_directory"]["description"]
     assert "Do not guess" in repository_context["properties"]["working_directory"]["description"]
-    assert properties["entities"]["type"] == "array"
-    assert properties["entities"]["maxItems"] == 8
-    assert properties["entities"]["items"]["type"] == "string"
-    assert properties["entities"]["items"]["minLength"] == 1
-    assert properties["entities"]["items"]["maxLength"] == 128
-    assert "agent-selected entity hints" in properties["entities"]["description"]
-    assert "keeping query unchanged" in properties["entities"]["description"]
-    assert "not filters or authority" in properties["entities"]["description"]
-    assert "backlog" not in tools["search"]["description"].lower()
-    assert "bounded ranked window" in properties["top_k"]["description"]
-    assert "up to 50" in properties["top_k"]["description"]
-    assert "does not make ranked retrieval exhaustive" in properties["top_k"]["description"]
-    assert "list_recent_memories" in properties["top_k"]["description"]
-    assert "backlog" not in properties["top_k"]["description"].lower()
-    assert properties["top_k"]["default"] == 20
-    assert properties["top_k"]["minimum"] == 1
-    assert properties["top_k"]["maximum"] == 50
-    assert properties["offset"]["default"] == 0
-    assert properties["offset"]["minimum"] == 0
-    assert "ranked window" in properties["offset"]["description"]
-    assert search_schema["required"] == ["query"]
+    assert (properties["limit"]["default"], properties["limit"]["maximum"]) == (10, 50)
     time_range_schema = properties["time_range"]
-    assert "Omit time_range" in time_range_schema["description"]
-    assert "start_date and end_date are individually optional" in time_range_schema["description"]
     assert time_range_schema["anyOf"] == [{"required": ["start_date"]}, {"required": ["end_date"]}]
     assert set(time_range_schema["properties"]) == {"date_type", "start_date", "end_date"}
-    assert "include_private" not in properties
-    assert "include_superseded" not in properties
-    assert "status" not in properties
-    assert "memory_types" not in properties
-    assert "active_repo_identifier" not in properties
-    assert "search -> get_memory -> get_resource" in tools["get_resource"]["description"]
-    get_resource_url = tools["get_resource"]["inputSchema"]["properties"]["url"]["description"]
-    assert "get_memory.evidence[].document" in get_resource_url
-    assert "/api/v1/source-artifacts/{observation_revision_id}" in get_resource_url
+
+    listing = tools["list_memories"]["inputSchema"]
+    assert set(listing["properties"]) == {
+        "source_ids", "time_range", "memory_types", "limit", "cursor", "repository_context", "workspace_id",
+    }
+    assert "required" not in listing
+    assert listing["properties"]["time_range"]["required"] == ["start_at", "end_at"]
+
+    document = tools["read_document"]["inputSchema"]
+    assert set(document["properties"]) == {
+        "id", "url", "offset", "limit", "mode", "repository_context", "workspace_id",
+    }
+    assert "never fetches the web" in tools["read_document"]["description"]
 
     create_schema = tools["create_memory"]["inputSchema"]
     assert create_schema["required"] == ["content", "provenance"]
@@ -2235,9 +2009,6 @@ def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
     assert "provenance" in tools["create_memory"]["description"]
     assert "one self-contained" in create_schema["properties"]["content"]["description"].lower()
     assert "get_memory.evidence[].items[].text" in create_schema["properties"]["provenance"]["description"]
-    assert "canonical content" in tools["get_memory"]["description"]
-    assert "grouped Evidence" in tools["get_memory"]["description"]
-    assert "sources[]" not in tools["get_memory"]["description"]
     assert "Do not put confirmation details" in create_schema["properties"]["content"]["description"]
 
     retire_schema = tools["retire_memory"]["inputSchema"]
@@ -2282,208 +2053,14 @@ def test_mcp_proxy_source_selection_descriptions_guide_scoped_and_global_search(
 
     assert "call list_sources first" in search_description
     assert "exact source_ids" in search_description
-    assert "omit source_filter" in search_description
     assert "time_range only when explicitly requested" in search_description
-    assert "deterministic source/time listings" in search_description
-    assert "total_candidates and offset" in search_description
-    assert "ranked queries are not exhaustive" in search_description
-    assert "Call get_memory for provenance" in search_description
-    assert "freshness outdated marks the older one: where they differ, prefer the newer" in search_description
+    assert "cite its title and url" in search_description
+    assert "read_document with its id" in search_description
+    assert "where they differ, prefer the newer" in search_description
     assert "self-contained query in the user's language" in search_description
-    assert "preserve identifiers and domain terms" in search_description
-    assert "translation or keyword stuffing" in search_description
-    assert "source passages with the Memories they support, or Memories alone" in search_description
-    assert len(search_description) <= 700
-
-    search_schema = tools["search"]["inputSchema"]
-    assert search_schema["required"] == ["query"]
-    assert search_schema["properties"]["query"]["minLength"] == 1
-    assert search_schema["properties"]["intent"]["enum"] == [
-        "general_hybrid",
-        "known_item",
-        "relationship",
-    ]
-    intent_description = search_schema["properties"]["intent"]["description"]
-    assert "conversation context" in intent_description
-    assert "quote the exact title, name, or path" in intent_description
-    assert "self-contained" in intent_description
-    date_type_description = search_schema["properties"]["time_range"]["properties"]["date_type"]["description"]
-    assert "memory_updated_at" in date_type_description
-    assert "no passages" in date_type_description
-
+    assert "Ranked results are not exhaustive" in search_description
     assert "Use before source-specific search" in list_sources_description
-    assert "exact source_ids" in list_sources_description
     assert "skip for broad or cross-source requests" in list_sources_description
-    assert "Returns source_id, name, type, status, counts, and last_synced_at" in list_sources_description
-    assert len(list_sources_description) <= 260
-
-
-def test_mcp_proxy_exposes_recent_current_memory_listing_without_a_query():
-    proxy = _load_plugin_mcp_proxy()
-    tools = {tool["name"]: tool for tool in proxy.TOOLS}
-
-    tool = tools["list_recent_memories"]
-    schema = tool["inputSchema"]
-
-    assert "current Memories" in tool["description"]
-    assert "not a source changelog" in tool["description"]
-    assert "Do not supply or invent a query" in tool["description"]
-    assert "query" not in schema["properties"]
-    assert schema["required"] == ["time_range"]
-    assert schema["properties"]["time_range"]["required"] == ["start_at", "end_at"]
-    assert schema["properties"]["time_range"]["properties"]["date_type"]["enum"] == [
-        "source_updated_at",
-        "memory_updated_at",
-    ]
-    assert schema["properties"]["memory_types"]["items"]["enum"] == [
-        "fact",
-        "decision",
-        "convention",
-        "procedure",
-    ]
-    assert schema["properties"]["cursor"]["description"].startswith("Opaque continuation cursor")
-
-
-def test_mcp_proxy_forwards_recent_memory_listing_and_preserves_pagination_contract(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return json.dumps(
-                {
-                    "results": [
-                        {
-                            "memory_id": "mem-1",
-                            "memory_type": "decision",
-                            "summary": "Use stable recent-memory cursors.",
-                            "matched_at": "2026-07-25T00:00:00+00:00",
-                            "relevance_score": 42.0,
-                            "status": "active",
-                            "retrieval_evidence": {"large": "internal"},
-                        }
-                    ],
-                    "result_kind": "current_memories",
-                    "is_changelog": False,
-                    "time_field": "source_updated_at",
-                    "resolved_window": {
-                        "start_at": "2026-07-20T16:00:00+00:00",
-                        "end_at": "2026-07-27T16:00:00+00:00",
-                    },
-                    "listing_watermark": "2026-07-31T04:00:00+00:00",
-                    "cursor_kind": "keyset",
-                    "consistency": "request_bound_watermark_not_mvcc_snapshot",
-                    "total_candidates": 2,
-                    "candidate_count_kind": "exact",
-                    "count_scope": "current_page_read",
-                    "limit": 1,
-                    "has_more": True,
-                    "next_cursor": "opaque-next-page",
-                }
-            ).encode()
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["url"] = request.full_url
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "list_recent_memories",
-        {
-            "source_ids": ["src-jira"],
-            "time_range": {
-                "date_type": "source_updated_at",
-                "start_at": "2026-07-21T00:00:00+08:00",
-                "end_at": "2026-07-28T00:00:00+08:00",
-            },
-            "memory_types": ["decision"],
-            "page_size": 1,
-        },
-    )
-
-    assert captured["url"].endswith("/api/v1/memories/recent")
-    assert json.loads(captured["body"].decode()) == {
-        "source_ids": ["src-jira"],
-        "time_range": {
-            "date_type": "source_updated_at",
-            "start_at": "2026-07-21T00:00:00+08:00",
-            "end_at": "2026-07-28T00:00:00+08:00",
-        },
-        "memory_types": ["decision"],
-        "page_size": 1,
-        "include_private": True,
-    }
-    assert result == {
-        "results": [
-            {
-                "memory_id": "mem-1",
-                "memory_type": "decision",
-                "summary": "Use stable recent-memory cursors.",
-                "matched_at": "2026-07-25T00:00:00+00:00",
-                "status": "active",
-            }
-        ],
-        "result_kind": "current_memories",
-        "is_changelog": False,
-        "time_field": "source_updated_at",
-        "resolved_window": {
-            "start_at": "2026-07-20T16:00:00+00:00",
-            "end_at": "2026-07-27T16:00:00+00:00",
-        },
-        "listing_watermark": "2026-07-31T04:00:00+00:00",
-        "cursor_kind": "keyset",
-        "consistency": "request_bound_watermark_not_mvcc_snapshot",
-        "total_candidates": 2,
-        "candidate_count_kind": "exact",
-        "count_scope": "current_page_read",
-        "limit": 1,
-        "has_more": True,
-        "next_cursor": "opaque-next-page",
-    }
-
-
-@pytest.mark.parametrize(
-    ("arguments", "message"),
-    [
-        (
-            {
-                "query": "updates",
-                "time_range": {
-                    "start_at": "2026-07-21T00:00:00+08:00",
-                    "end_at": "2026-07-28T00:00:00+08:00",
-                },
-            },
-            "Unsupported list_recent_memories parameter(s): query",
-        ),
-        (
-            {
-                "time_range": {
-                    "start_at": "2026-07-21T00:00:00",
-                    "end_at": "2026-07-28T00:00:00+08:00",
-                },
-            },
-            "time_range.start_at must include an explicit UTC offset",
-        ),
-    ],
-)
-def test_mcp_proxy_rejects_recent_memory_filler_query_or_ambiguous_timezone(arguments, message):
-    proxy = _load_plugin_mcp_proxy()
-
-    assert proxy._call_tool("list_recent_memories", arguments) == {"error": message}
 
 
 def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
@@ -2526,6 +2103,8 @@ def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
     assert json.loads(captured["body"].decode()) == {
         "query": "artifact cache",
         "intent": "known_item",
+        "top_k": 10,
+        "offset": 0,
         "include_private": True,
         "include_superseded": False,
     }
@@ -2568,7 +2147,7 @@ def test_mcp_proxy_forwards_retire_memory_to_lifecycle_endpoint(monkeypatch):
         },
     )
 
-    assert result == {"status": "retired", "memory_id": "mem-123"}
+    assert result == {"outcome": "retired", "memory_id": "mem-123"}
     assert captured["method"] == "POST"
     assert captured["url"] == "https://apive.example.com/api/v1/memories/mem-123/retire"
     assert json.loads(captured["body"].decode()) == {
@@ -2615,7 +2194,7 @@ def test_mcp_proxy_forwards_create_memory_with_plugin_client_context(monkeypatch
         },
     )
 
-    assert result == {"status": "inserted", "memory_id": "mem-new"}
+    assert result == {"outcome": "inserted", "memory_id": "mem-new"}
     assert captured["method"] == "POST"
     assert captured["url"] == "https://apive.example.com/api/v1/memories/create"
     assert json.loads(captured["body"].decode()) == {
@@ -2676,7 +2255,7 @@ def test_mcp_proxy_create_memory_uses_explicit_repository_context(monkeypatch, t
         },
     )
 
-    assert result == {"status": "inserted", "memory_id": "mem-new"}
+    assert result == {"outcome": "inserted", "memory_id": "mem-new"}
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
         "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
@@ -2746,7 +2325,7 @@ def test_packaged_mcp_proxy_forwards_create_memory_without_repo_roots(monkeypatc
     )
 
     assert json.loads(response["result"]["content"][0]["text"]) == {
-        "status": "inserted",
+        "outcome": "inserted",
         "memory_id": "mem-new",
     }
     assert json.loads(captured["body"].decode()) == {
@@ -2805,7 +2384,7 @@ def test_packaged_mcp_proxy_resolves_explicit_repository_context_locally(monkeyp
     )
 
     assert json.loads(response["result"]["content"][0]["text"]) == {
-        "status": "inserted",
+        "outcome": "inserted",
         "memory_id": "mem-new",
     }
     assert json.loads(captured["body"].decode()) == {
@@ -2875,7 +2454,7 @@ def test_mcp_proxy_forwards_create_memory_when_client_roots_request_fails(monkey
         },
     )
 
-    assert result == {"status": "inserted", "memory_id": "mem-new"}
+    assert result == {"outcome": "inserted", "memory_id": "mem-new"}
     assert json.loads(captured["body"].decode()) == {
         "content": "Use readable confirmation previews before memory mutations.",
         "provenance": "User confirmed this convention after reviewing the Apive MCP UX.",
@@ -2902,7 +2481,7 @@ def test_mcp_proxy_rejects_create_memory_without_provenance(monkeypatch):
         },
     )
 
-    assert result == {"error": "provenance is required"}
+    assert result["error"] == "provenance is required"
 
 
 def test_mcp_proxy_forwards_propose_memory_correction_to_lifecycle_endpoint(monkeypatch):
@@ -2976,71 +2555,7 @@ def test_mcp_proxy_rejects_propose_memory_correction_without_provenance(monkeypa
         },
     )
 
-    assert result == {"error": "provenance is required"}
-
-
-def test_mcp_proxy_forwards_memory_review_tools(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    calls = []
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __init__(self, body: bytes = b'{"ok":true}'):
-            self.body = body
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return self.body
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            calls.append(
-                {
-                    "url": request.full_url,
-                    "method": request.get_method(),
-                    "body": request.data,
-                }
-            )
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    assert proxy._call_tool("list_memory_reviews", {"status": "open", "limit": 5}) == {"ok": True}
-    assert proxy._call_tool("get_memory_review", {"review_id": "rev-1"}) == {"ok": True}
-    assert proxy._call_tool(
-        "refresh_memory_review",
-        {
-            "review_id": "review-stale-1",
-            "expected_fingerprint": "review-decision-v1:stale",
-        },
-    ) == {"error": "Unknown tool: refresh_memory_review"}
-    assert proxy._call_tool(
-        "resolve_memory_review",
-        {
-            "review_id": "rev-1",
-            "decision": "reject",
-            "expected_fingerprint": "review-decision-v1:abc",
-            "note": "Not durable enough.",
-        },
-    ) == {"ok": True}
-
-    assert calls[0]["method"] == "GET"
-    assert calls[0]["url"] == "https://self.example/api/v1/memory-reviews?status=open&limit=5&offset=0"
-    assert calls[1]["method"] == "GET"
-    assert calls[1]["url"] == "https://self.example/api/v1/memory-reviews/rev-1"
-    assert calls[2]["method"] == "POST"
-    assert calls[2]["url"] == "https://self.example/api/v1/memory-reviews/rev-1/reject"
-    assert json.loads(calls[2]["body"].decode()) == {
-        "expected_fingerprint": "review-decision-v1:abc",
-        "note": "Not durable enough.",
-    }
+    assert result["error"] == "provenance is required"
 
 
 def test_mcp_proxy_requires_note_before_rejecting_memory_review(monkeypatch):
@@ -3060,7 +2575,7 @@ def test_mcp_proxy_requires_note_before_rejecting_memory_review(monkeypatch):
             "decision": "reject",
             "expected_fingerprint": "review-decision-v1:abc",
         },
-    ) == {"error": "note is required when decision is reject"}
+    )["error"] == "note is required when decision is reject"
 
 
 def test_mcp_proxy_validates_and_applies_bounded_review_manifests(monkeypatch):
@@ -3119,10 +2634,10 @@ def test_mcp_proxy_validates_and_applies_bounded_review_manifests(monkeypatch):
     ]
 
     duplicate = {"decisions": [decisions[0], decisions[0]]}
-    assert proxy._call_tool("validate_memory_review_decisions", duplicate) == {"error": "duplicate review_id: rev-1"}
-    assert proxy._call_tool("apply_memory_review_decisions", {"decisions": decisions}) == {
-        "error": "validation_receipt is required before apply"
-    }
+    assert proxy._call_tool("validate_memory_review_decisions", duplicate)["error"] == "duplicate review_id: rev-1"
+    assert proxy._call_tool("apply_memory_review_decisions", {"decisions": decisions})["error"] == (
+        "validation_receipt is required before apply"
+    )
 
 
 def test_mcp_proxy_returns_review_manifest_as_structured_content(monkeypatch):
@@ -3163,380 +2678,12 @@ def test_mcp_proxy_returns_review_manifest_as_structured_content(monkeypatch):
 def test_mcp_proxy_rejects_invalid_memory_review_pagination():
     proxy = _load_plugin_mcp_proxy()
 
-    assert proxy._call_tool("list_memory_reviews", {"limit": "ten"}) == {"error": "limit must be an integer"}
-    assert proxy._call_tool("list_memory_reviews", {"offset": "soon"}) == {"error": "offset must be an integer"}
-
-
-def test_mcp_proxy_rejects_queryless_source_id_time_range(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[]}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "source_filter": {"source_ids": ["src-alpha"]},
-            "time_range": {
-                "date_type": "source_updated_at",
-                "start_date": "2026-06-20",
-                "end_date": "2026-06-26",
-            },
-        },
+    assert proxy._call_tool("list_memory_reviews", {"limit": "ten"})["error"] == (
+        "limit must be an integer from 1 to 500"
     )
-
-    assert result == {
-        "error": "search.query is required; use list_recent_memories for deterministic listings",
-    }
-    assert "body" not in captured
-
-
-def test_mcp_proxy_rejects_queryless_offset_compatibility(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[],"total_candidates":52,"candidate_count_kind":"exact","limit":10,"offset":10}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "source_filter": {"source_ids": ["src-backlog"]},
-            "time_range": {"date_type": "source_updated_at", "start_date": "2026-06-29"},
-            "top_k": 10,
-            "offset": 10,
-        },
+    assert proxy._call_tool("list_memory_reviews", {"offset": "soon"})["error"] == (
+        "offset must be an integer of at least 0"
     )
-
-    assert result == {
-        "error": "search.query is required; use list_recent_memories for deterministic listings",
-    }
-    assert "body" not in captured
-
-
-def test_mcp_proxy_does_not_guess_has_more_for_windowed_legacy_response(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[],"total_candidates":61,"candidate_count_kind":"windowed","limit":10,"offset":0}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool("search", {"query": "create blocker hint"})
-
-    assert result == {
-        "results": [],
-        "total_candidates": 61,
-        "candidate_count_kind": "windowed",
-        "limit": 10,
-        "offset": 0,
-    }
-
-
-def test_mcp_proxy_compacts_search_response_for_agent_context(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return json.dumps(
-                {
-                    "query_analysis": {
-                        "detected_entities": ["periodcutoffblockerhint"],
-                        "entity_linking": [{"entity_id": 95, "matched_alias": "blocker hint"}],
-                        "strategies_used": ["vector", "bm25_metadata_tokens", "graph"],
-                    },
-                    "retrieval_intent": {
-                        "requested_intent": "relationship",
-                        "resolved_intent": "general_hybrid",
-                        "intent_source": "fallback",
-                        "fallback_reason": "no_traversable_entity",
-                        "internal": "omit",
-                    },
-                    "results": [
-                        {
-                            "kind": "memory",
-                            "memory_id": "mem-1",
-                            "memory_type": "fact",
-                            "summary": "Create blocker hint task details",
-                            "relevance_score": 0.99,
-                            "freshness": "current",
-                            "status": "active",
-                            "retrieval_evidence": {"metadata_lexical": {"matched_text": ["large debug text"]}},
-                            "repo_identifier": "repo",
-                        }
-                    ],
-                    "total_candidates": 61,
-                    "candidate_count_kind": "windowed",
-                    "ranking_window_size": 50,
-                    "limit": 10,
-                    "offset": 0,
-                    "has_more": True,
-                    "retrieval_time_ms": 123,
-                }
-            ).encode()
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool("search", {"query": "create blocker hint"})
-
-    assert result == {
-        "results": [
-            {
-                "kind": "memory",
-                "memory_id": "mem-1",
-                "memory_type": "fact",
-                "summary": "Create blocker hint task details",
-                "relevance_score": 0.99,
-                "freshness": "current",
-                "status": "active",
-            }
-        ],
-        "retrieval_intent": {
-            "requested_intent": "relationship",
-            "resolved_intent": "general_hybrid",
-            "intent_source": "fallback",
-            "fallback_reason": "no_traversable_entity",
-        },
-        "total_candidates": 61,
-        "candidate_count_kind": "windowed",
-        "ranking_window_size": 50,
-        "limit": 10,
-        "offset": 0,
-        "has_more": True,
-    }
-
-
-def test_mcp_proxy_compacts_get_memory_response_for_agent_context(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return json.dumps(
-                {
-                    "id": "mem-1",
-                    "memory_type": "procedure",
-                    "content": "Persist blocker hints.",
-                    "content_hash": "sha256-secret",
-                    "visibility": "workspace",
-                    "owner_user_id": "user-1",
-                    "project_key": "PAY",
-                    "corroboration_count": 1,
-                    "status": "active",
-                    "retirement_reason": None,
-                    "replacement_reason": None,
-                    "entity_refs": ["periodcutoffblockerhint"],
-                    "evidence": [
-                        {
-                            "kind": "document",
-                            "evidence_unit_id": None,
-                            "support_ids": [],
-                            "source_id": "src-jira",
-                            "source_type": "jira",
-                            "doc_id": "jira-PAYR-179397",
-                            "current": True,
-                            "document": {
-                                "doc_id": "jira-PAYR-179397",
-                                "title": "PAYR-179397: Create Blocker Hint",
-                                "source_url": "https://jira.example/browse/PAYR-179397",
-                                "content_url": "/api/v1/documents/jira-PAYR-179397/content",
-                                "pdf_url": None,
-                                "source_updated_at": "2026-07-02T03:50:32+00:00",
-                            },
-                            "items": [
-                                {
-                                    "authority": "application_document",
-                                    "role": "primary",
-                                    "kind": "text",
-                                    "support_contribution": True,
-                                    "excerpt": "large excerpt",
-                                    "current": True,
-                                }
-                            ],
-                        }
-                    ],
-                }
-            ).encode()
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool("get_memory", {"memory_id": "mem-1"})
-
-    assert result == {
-        "id": "mem-1",
-        "memory_type": "procedure",
-        "content": "Persist blocker hints.",
-        "content_hash": "sha256-secret",
-        "status": "active",
-        "entity_refs": ["periodcutoffblockerhint"],
-        "evidence": [
-            {
-                "source_id": "src-jira",
-                "source_type": "jira",
-                "current": True,
-                "document": {
-                    "title": "PAYR-179397: Create Blocker Hint",
-                    "source_url": "https://jira.example/browse/PAYR-179397",
-                    "content_url": "/api/v1/documents/jira-PAYR-179397/content",
-                    "pdf_url": None,
-                    "source_updated_at": "2026-07-02T03:50:32+00:00",
-                },
-                "items": [{"role": "primary", "kind": "text", "current": True, "text": "large excerpt"}],
-            }
-        ],
-    }
-
-
-@pytest.mark.parametrize("offset", [-1, "10", True])
-def test_mcp_proxy_rejects_invalid_search_offset(monkeypatch, offset):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "source_filter": {"source_ids": ["src-backlog"]},
-            "offset": offset,
-        },
-    )
-
-    assert result == {"error": "offset must be a non-negative integer"}
-
-
-@pytest.mark.parametrize("top_k", [0, 51, "10", True])
-def test_mcp_proxy_rejects_invalid_search_top_k(monkeypatch, top_k):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "payroll",
-            "top_k": top_k,
-        },
-    )
-
-    assert result == {"error": "top_k must be an integer from 1 to 50"}
-
-
-def test_mcp_proxy_rejects_queryless_search_even_with_deterministic_filter(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    missing = proxy._call_tool("search", {})
-    filtered = proxy._call_tool(
-        "search",
-        {"source_filter": {"source_ids": ["src-backlog"]}},
-    )
-
-    assert missing == {"error": "search.query is required"}
-    assert filtered == {
-        "error": "search.query is required; use list_recent_memories for deterministic listings",
-    }
-
-
-def test_mcp_proxy_rejects_unknown_search_intent_before_http(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-    monkeypatch.setattr(
-        proxy,
-        "_http_json",
-        lambda *args, **kwargs: pytest.fail("HTTP must not run"),
-    )
-
-    result = proxy._call_tool(
-        "search",
-        {"query": "payroll lock", "intent": "semantic_lookup"},
-    )
-
-    assert result == {
-        "error": "intent must be general_hybrid, known_item, or relationship",
-    }
 
 
 def test_mcp_proxy_forwards_explicit_optional_date_bounds(monkeypatch):
@@ -3602,344 +2749,6 @@ def test_mcp_proxy_rejects_invalid_time_range_shapes(monkeypatch, time_range):
 
     assert "error" in result
     assert "time_range" in result["error"]
-
-
-def test_mcp_proxy_rejects_empty_source_ids(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "source_filter": {"source_ids": []},
-            "time_range": {"start_date": "2026-06-20"},
-        },
-    )
-
-    assert result == {"error": "source_filter.source_ids must be a non-empty array of source IDs from list_sources"}
-
-
-def test_mcp_proxy_rejects_removed_backend_search_knobs(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "private memories",
-            "include_private": True,
-            "status": "active",
-            "memory_types": ["decision"],
-        },
-    )
-
-    assert result == {
-        "error": (
-            "Unsupported search parameter(s): include_private, memory_types, status. "
-            "Omit unknown filters instead of guessing."
-        )
-    }
-
-
-def test_mcp_proxy_rejects_unadvertised_source_filter_facets(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "scheduler fix",
-            "source_filter": {
-                "source_types": ["agent_session"],
-                "repo_identifiers": ["github.example.com/acme/other"],
-            },
-        },
-    )
-
-    assert result == {
-        "error": (
-            "Unsupported source_filter parameter(s): repo_identifiers, source_types. "
-            "Omit repo-scoped facets instead of guessing."
-        )
-    }
-
-
-def test_mcp_proxy_fetches_resource_through_hosted_workspace(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "text/markdown"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b"# Source"
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["url"] = request.full_url
-            captured["authorization"] = request.get_header("Authorization")
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://apive.example.com")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setenv("APIVE_WORKSPACE_ID", "team_alpha")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._call_tool(
-        "get_resource",
-        {"url": "/api/v1/documents/doc-1/content", "mode": "text"},
-    )
-
-    assert result["text"] == "# Source"
-    assert result["url"] == "/api/v1/documents/doc-1/content"
-    assert captured["url"] == "https://apive.example.com/api/v1/documents/doc-1/content"
-    assert captured["authorization"] == "Bearer token-123"
-
-
-def test_mcp_proxy_keeps_what_an_agent_reads_of_artifact_evidence_on_get_memory(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    artifact = {
-        "artifact_id": "artifact-1",
-        "parent_observation_id": "obs-parent",
-        "filename": "diagram.png",
-        "content_type": "image/png",
-        "size_bytes": 3,
-        "url": "/api/v1/source-artifacts/obsrev-1",
-    }
-    monkeypatch.setattr(
-        proxy,
-        "_http_json",
-        lambda *_args, **_kwargs: {
-            "id": "mem-1",
-            "memory_type": "fact",
-            "content": "A visual claim",
-            "evidence": [
-                {
-                    "kind": "evidence_unit",
-                    "evidence_unit_id": "evidence-1",
-                    "source_id": "src-github",
-                    "source_type": "github",
-                    "doc_id": "doc-1",
-                    "current": True,
-                    "document": {
-                        "doc_id": "doc-1",
-                        "title": "Architecture",
-                        "content_url": "/api/v1/documents/doc-1/content",
-                    },
-                    "items": [
-                        {
-                            "authority": "revision_pinned",
-                            "role": "primary",
-                            "kind": "artifact",
-                            "support_contribution": True,
-                            "current": True,
-                            "artifact": artifact,
-                        }
-                    ],
-                }
-            ],
-        },
-    )
-
-    result = proxy._call_tool("get_memory", {"memory_id": "mem-1"})
-
-    [group] = result["evidence"]
-    assert group["document"]["content_url"] == "/api/v1/documents/doc-1/content"
-    assert group["items"][0] == {
-        "role": "primary",
-        "kind": "artifact",
-        "current": True,
-        "artifact": {
-            "filename": "diagram.png",
-            "content_type": "image/png",
-            "size_bytes": 3,
-            "url": "/api/v1/source-artifacts/obsrev-1",
-        },
-    }
-
-
-def test_mcp_proxy_returns_source_artifact_as_native_image_content(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    body = b"\x89PNG"
-
-    class FakeResponse:
-        headers = {
-            "content-type": "image/png",
-            "content-disposition": 'inline; filename="diagram.png"',
-            "content-length": str(len(body)),
-            "x-content-sha256": "0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543",
-        }
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return body
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            assert request.full_url == "http://apive.test/api/v1/source-artifacts/obsrev-1"
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    response = proxy._handle_rpc_message(
-        {
-            "jsonrpc": "2.0",
-            "id": 7,
-            "method": "tools/call",
-            "params": {
-                "name": "get_resource",
-                "arguments": {
-                    "url": "/api/v1/source-artifacts/obsrev-1",
-                    "mode": "base64",
-                },
-            },
-        }
-    )
-
-    assert response["result"]["content"][1] == {
-        "type": "image",
-        "data": base64.b64encode(body).decode("ascii"),
-        "mimeType": "image/png",
-    }
-    metadata = json.loads(response["result"]["content"][0]["text"])
-    assert metadata["url"] == "/api/v1/source-artifacts/obsrev-1"
-    assert metadata["sha256"] == "0f4636c78f65d3639ece5a064b5ae753e3408614a14fb18ab4d7540d2c248543"
-    assert "data_base64" not in metadata
-
-
-def test_mcp_proxy_downloads_resource_to_local_cache(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-    body = b"%PDF-1.4\n%local-cache\n"
-
-    class FakeResponse:
-        headers = {
-            "content-type": "application/pdf",
-            "content-disposition": 'attachment; filename="source.pdf"',
-            "content-length": str(len(body)),
-            "x-content-sha256": hashlib.sha256(body).hexdigest(),
-        }
-
-        def __init__(self):
-            self._offset = 0
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, size=-1):
-            if size is None or size < 0:
-                size = len(body) - self._offset
-            chunk = body[self._offset : self._offset + size]
-            self._offset += len(chunk)
-            return chunk
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["url"] = request.full_url
-            captured["timeout"] = timeout
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
-    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._handle_get_resource(
-        {
-            "url": "/api/v1/documents/doc-123/pdf",
-            "mode": "file",
-        }
-    )
-
-    local_path = Path(result["local_path"])
-    assert captured["url"] == "http://apive.test/api/v1/documents/doc-123/pdf"
-    assert result["mode"] == "file"
-    assert result["content_type"] == "application/pdf"
-    assert result["size_bytes"] == len(body)
-    assert local_path.parent == tmp_path
-    assert local_path.read_bytes() == body
-
-
-def test_mcp_proxy_file_mode_rejects_truncated_resource(monkeypatch, tmp_path):
-    proxy = _load_plugin_mcp_proxy()
-    body = b"truncated"
-
-    class FakeResponse:
-        headers = {
-            "content-type": "image/png",
-            "content-length": str(len(body) + 1),
-            "x-content-sha256": hashlib.sha256(body).hexdigest(),
-        }
-
-        def __init__(self):
-            self._offset = 0
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, size=-1):
-            if size is None or size < 0:
-                size = len(body) - self._offset
-            chunk = body[self._offset : self._offset + size]
-            self._offset += len(chunk)
-            return chunk
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "http://apive.test")
-    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-
-    result = proxy._handle_get_resource(
-        {
-            "url": "/api/v1/source-artifacts/obsrev-1",
-            "mode": "file",
-        }
-    )
-
-    assert result["error"] == "resource fetch failed"
-    assert result["detail"] == "resource byte count does not match Content-Length"
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_mcp_proxy_rejects_foreign_and_ambiguous_resource_urls(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-
-    foreign = proxy._handle_get_resource(
-        {
-            "url": "https://evil.example/api/documents/doc-123/pdf",
-            "mode": "file",
-        }
-    )
-    encoded_slash = proxy._handle_get_resource(
-        {
-            "url": "/api/v1/documents/doc%2F123/pdf",
-            "mode": "file",
-        }
-    )
-
-    assert foreign["error"] == "unsupported resource URL"
-    assert encoded_slash["error"] == "unsupported resource URL"
 
 
 def _load_plugin_mcp_proxy():
@@ -4026,9 +2835,9 @@ def test_mcp_proxy_lists_only_the_passage_tools_for_an_open_source_server(monkey
 
     tools = _listed_tools(proxy)
 
-    assert list(tools) == ["list_workspaces", "search", "list_sources", "get_resource"]
+    assert list(tools) == ["list_workspaces", "search", "read_document", "list_sources"]
     search = tools["search"]
-    assert "entities" not in search["inputSchema"]["properties"]
+    assert not {"entities", "memories_only"} & set(search["inputSchema"]["properties"])
     assert search["inputSchema"]["properties"]["time_range"]["properties"]["date_type"]["enum"] == [
         "source_updated_at"
     ]
@@ -4058,8 +2867,8 @@ def test_mcp_proxy_answers_a_memory_tool_for_an_open_source_server_without_a_req
     assert proxy.MEMORY_TOOL_NAMES == {tool["name"] for tool in proxy.TOOLS} - {
         "list_workspaces",
         "search",
+        "read_document",
         "list_sources",
-        "get_resource",
     }
 
 
@@ -4073,8 +2882,8 @@ def test_mcp_proxy_refuses_memory_search_arguments_for_an_open_source_server(mon
         "search", {"query": "queue", "time_range": {"date_type": "memory_updated_at", "start_date": "2026-01-01"}}
     )
 
-    assert "entities" in entities["error"]
-    assert "time_range.date_type" in memory_window["error"]
+    assert entities == {"error": proxy.MEMORY_UNAVAILABLE_ERROR, "next_step": "Call search without entities."}
+    assert memory_window["next_step"] == "Call search without time_range.date_type."
 
 
 @pytest.mark.parametrize("configuration", ["local default", "discovered"])
@@ -4098,6 +2907,6 @@ def test_mcp_proxy_learns_an_open_source_edition_without_one_configured(monkeypa
 
         monkeypatch.setattr(plugin_config, "discover_target", discover)
 
-    assert list(_listed_tools(proxy)) == ["list_workspaces", "search", "list_sources", "get_resource"]
+    assert list(_listed_tools(proxy)) == ["list_workspaces", "search", "read_document", "list_sources"]
     if configuration == "discovered":
         assert timeouts == [proxy.TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS]

@@ -385,6 +385,34 @@ class PassageRecord:
     project_key: str
 
 
+@dataclass(frozen=True, slots=True)
+class StoredDocument:
+    """One stored document: a Source Unit as its Source last stored it.
+
+    ``title`` is the document's one-line title and ``source_url`` the address
+    its Source recorded, empty when the provider gives none. ``modified_at``
+    is when the provider last changed it. A Unit whose current revision holds
+    no stored input has its Unit Title's values as title, and neither an
+    address nor a time.
+    """
+
+    source_unit_id: str
+    source_id: str
+    source_type: str
+    title: str
+    source_url: str
+    modified_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentPassage:
+    """A passage with what places it in its document: the Observation it was read from."""
+
+    record: PassageRecord
+    observation_type: str
+    provider_key: str
+
+
 @runtime_checkable
 class PassageStore(Protocol):
     """The reads of Source Passages that search makes, each under the caller's scope.
@@ -439,6 +467,21 @@ class PassageStore(Protocol):
         with no range maps to the first passage. A revision with no stored
         passages, because it is not current, maps nothing.
         """
+        ...
+
+    async def documents(self, source_unit_ids: Sequence[str], scope: AccessScope) -> dict[str, StoredDocument]:
+        """The documents of ``source_unit_ids`` whose Source the caller may read, by Source Unit id."""
+        ...
+
+    async def documents_by_address(self, address_keys: Sequence[str], scope: AccessScope) -> list[StoredDocument]:
+        """The documents stored under one of ``address_keys`` whose Source the caller may read, newest copy first.
+
+        Keys are those of ``apive.source_types.address_keys``.
+        """
+        ...
+
+    async def document_passages(self, source_unit_id: str, scope: AccessScope) -> list[DocumentPassage]:
+        """Every passage of one document the caller may read, in no set order."""
         ...
 
 

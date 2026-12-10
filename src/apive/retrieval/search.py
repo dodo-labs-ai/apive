@@ -7,9 +7,9 @@ Passage corpus through :class:`~apive.retrieval.passage_ranking.PassageRanking`.
 Item fusion (``apive.retrieval.items``) makes one list of items from both,
 and the engine pages it.
 
-Passages carry no Memory type or status. A search narrowed to Memory types,
-or one that admits no active Memory, ranks Memories alone, as does a Source or
-time facet passages do not carry. Entity hints only steer the Memory ranking.
+Passages carry no Memory type or status. A search that asks for Memories only,
+is narrowed to Memory types or admits no active Memory ranks Memories alone, as
+does a Source or time facet passages do not carry. Entity hints only steer the Memory ranking.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
-from apive.config import DEFAULT_SEARCH_TOP_K, RetrievalConfig
+from apive.config import DEFAULT_SEARCH_LIMIT, RetrievalConfig
 from apive.models import SearchResult
 from apive.retrieval.contracts import MemoryQuery, MemoryRanking, RankedMemories, RetrievalQuery
 from apive.retrieval.hits import MemoryHit, PassageHit, SearchHit, passage_card
@@ -77,7 +77,7 @@ class SearchEngine:
         memory: MemoryQuery = MemoryQuery(),
         source_filter: SourceFilter | None = None,
         time_range: SearchTimeRange | None = None,
-        top_k: int = DEFAULT_SEARCH_TOP_K,
+        top_k: int = DEFAULT_SEARCH_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
         """Rank what the caller may see for ``query`` and return one page of items.
@@ -123,7 +123,7 @@ class SearchEngine:
         page = ranked[offset : offset + top_k]
         return {
             **_diagnostics(ranking, passages=passages is not None),
-            "results": await self._hits(page, ranking, memory_ids, records, scope),
+            "results": await self._hits(page, ranking, memory_ids, passages, records, scope),
             "total_candidates": len(items),
             "candidate_count_kind": "windowed",
             "ranking_window_size": window,
@@ -192,6 +192,7 @@ class SearchEngine:
         page: Sequence[Item],
         ranking: RankedMemories | None,
         memory_ids: Sequence[str],
+        passages: PassageRanking | None,
         records: dict[str, PassageRecord],
         scope: AccessScope,
     ) -> list[SearchHit]:
@@ -200,6 +201,8 @@ class SearchEngine:
         cards: dict[str, SearchResult] = {}
         if ranking is not None and self.memories is not None and wanted:
             cards = {card.memory_id: card for card in await self.memories.cards(ranking, wanted, scope)}
+        units = {records[item.passage_id].source_unit_id for item in page if item.passage_id is not None}
+        documents = await passages.documents(sorted(units), scope) if passages is not None and units else {}
         hits: list[SearchHit] = []
         for item in page:
             memories = tuple(cards[m] for m in sorted(item.memory_ids, key=rank_of.__getitem__) if m in cards)
@@ -207,8 +210,13 @@ class SearchEngine:
                 if memories:
                     hits.append(MemoryHit(memory=memories[0], score=item.score, contributions=item.contributions))
                 continue
+            record = records[item.passage_id]
+            document = documents.get(record.source_unit_id)
+            if document is None:
+                # Its Source stopped being readable after the ranking read the passage.
+                continue
             hits.append(PassageHit(
-                passage=passage_card(records[item.passage_id]),
+                passage=passage_card(record, document),
                 memories=memories,
                 score=item.score,
                 contributions=item.contributions,
@@ -217,8 +225,8 @@ class SearchEngine:
 
 
 def _admits_passages(memory: MemoryQuery) -> bool:
-    """Whether passages take part: no Memory type narrows the search, and it shows active Memories."""
-    return not memory.memory_types and "active" in memory.allowed_statuses
+    """Whether passages take part: the search is not for Memories alone, and it shows active Memories of every type."""
+    return not memory.memories_only and not memory.memory_types and "active" in memory.allowed_statuses
 
 
 async def _passage_channels(

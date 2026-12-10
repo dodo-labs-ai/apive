@@ -2446,6 +2446,141 @@
         "title": "DismissedRelationDetail",
         "type": "object"
       },
+      "DocumentReadRequest": {
+        "additionalProperties": false,
+        "description": "What to read: a reference Apive issued, or the document's own address at its provider.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "limit": {
+            "default": 40,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First passage of the window.",
+            "title": "Offset"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "DocumentReadRequest",
+        "type": "object"
+      },
+      "DocumentReadResponse": {
+        "description": "A window of a stored document, or the stored object a reference names.",
+        "properties": {
+          "document_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Time"
+          },
+          "id": {
+            "description": "The document's reference, whichever reference or address opened it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the document goes on; null at its end.",
+            "title": "Next Offset"
+          },
+          "resource_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Serves the stored bytes: the named object's, else the document's content.",
+            "title": "Resource Url"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The window's passages; null for a stored object.",
+            "title": "Text"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "source_id"
+        ],
+        "title": "DocumentReadResponse",
+        "type": "object"
+      },
       "DocumentationSiteCheckRequest": {
         "description": "A documentation site's URL, as the person pasted it: any page of the site.",
         "properties": {
@@ -6804,6 +6939,12 @@
             ],
             "title": "Intent"
           },
+          "memories_only": {
+            "default": false,
+            "description": "Rank Memories alone, without Source Passages.",
+            "title": "Memories Only",
+            "type": "boolean"
+          },
           "memory_types": {
             "anyOf": [
               {
@@ -6871,7 +7012,7 @@
             ]
           },
           "top_k": {
-            "default": 20,
+            "default": 10,
             "maximum": 50.0,
             "minimum": 1.0,
             "title": "Top K",
@@ -6959,6 +7100,13 @@
             "title": "Retrieval Time Ms",
             "type": "integer"
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSourceDetail"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "total_candidates": {
             "title": "Total Candidates",
             "type": "integer"
@@ -6978,6 +7126,7 @@
         "required": [
           "query_analysis",
           "results",
+          "sources",
           "total_candidates",
           "candidate_count_kind",
           "ranking_window_size",
@@ -8130,7 +8279,13 @@
             ],
             "title": "Document Time"
           },
+          "document_title": {
+            "description": "The document's one-line title.",
+            "title": "Document Title",
+            "type": "string"
+          },
           "heading_path": {
+            "description": "The heading path the passage is indexed under.",
             "items": {
               "type": "string"
             },
@@ -8141,10 +8296,18 @@
             "title": "Id",
             "type": "string"
           },
-          "resource_url": {
-            "description": "Reads this passage with links to the passages before and after it.",
-            "title": "Resource Url",
+          "reference": {
+            "description": "Reads the passage's document around it (POST /api/v1/documents/read).",
+            "title": "Reference",
             "type": "string"
+          },
+          "section": {
+            "description": "The headings a reader sees above the passage, outermost first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Section",
+            "type": "array"
           },
           "source_id": {
             "title": "Source Id",
@@ -8155,17 +8318,32 @@
             "type": "string"
           },
           "title": {
+            "description": "The Unit Title the passage is indexed under.",
             "title": "Title",
             "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document's own address at its provider.",
+            "title": "Url"
           }
         },
         "required": [
           "id",
           "source_id",
+          "reference",
+          "document_title",
+          "section",
           "title",
           "heading_path",
-          "text",
-          "resource_url"
+          "text"
         ],
         "title": "PassageCardDetail",
         "type": "object"
@@ -9428,6 +9606,30 @@
           "actions"
         ],
         "title": "ReviewPresentationResponse",
+        "type": "object"
+      },
+      "SearchSourceDetail": {
+        "description": "A Source that a passage of the result page comes from.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "name",
+          "type"
+        ],
+        "title": "SearchSourceDetail",
         "type": "object"
       },
       "SourceAccessTransitionOperationResponse": {
@@ -13718,6 +13920,48 @@
         ]
       }
     },
+    "/api/v1/documents/read": {
+      "post": {
+        "description": "Read a window of a stored document by reference or by its provider address.\n\nThe address is looked up among stored documents and never requested.\nWhen several Sources the caller may read hold it, the newest copy\nanswers. An unknown address and one the caller may not read both\nanswer 404, and a reference that opens nothing for the caller answers\n410, so neither reveals what is stored.",
+        "operationId": "read_document_api_v1_documents_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/documents/{doc_id}/artifacts": {
       "get": {
         "description": "List service-readable artifacts of the newest readable copy of a Document that still has any.",
@@ -16258,47 +16502,6 @@
         "summary": "Discover Models",
         "tags": [
           "model-settings"
-        ]
-      }
-    },
-    "/api/v1/passages/{passage_id}/resource": {
-      "get": {
-        "description": "Read one Source Passage the caller may read, with links to the passages before and after it.\n\nThe neighbours are the passages next to it in its Observation revision.\nA revision still stored by an older passage compiler has no neighbours\nto link until it is compiled again. A passage the caller cannot read,\nor a datastore that keeps no passages, is indistinguishable from a\nmissing passage.",
-        "operationId": "get_passage_resource_api_v1_passages__passage_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "passage_id",
-            "required": true,
-            "schema": {
-              "title": "Passage Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Passage Resource",
-        "tags": [
-          "passages"
         ]
       }
     },
