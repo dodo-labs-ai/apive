@@ -20,7 +20,6 @@ from apive.client.plugin_mcp_proxy import (
     unavailable_error,
 )
 from apive.config import DEFAULT_SEARCH_LIMIT
-from apive.retrieval.intents import RankedRetrievalIntent
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
 
@@ -83,7 +82,6 @@ class ToolClient:
         self,
         *,
         query: str = "",
-        intent: RankedRetrievalIntent | None = None,
         limit: int = DEFAULT_SEARCH_LIMIT,
         memories_only: bool = False,
         memory_types: list[str] | tuple[str, ...] | None = None,
@@ -102,8 +100,6 @@ class ToolClient:
         }
         if query:
             body["query"] = query
-        if intent is not None:
-            body["intent"] = intent
         if memories_only:
             body["memories_only"] = True
         if memory_types:

@@ -6961,22 +6961,6 @@
             "title": "Include Superseded",
             "type": "boolean"
           },
-          "intent": {
-            "anyOf": [
-              {
-                "enum": [
-                  "general_hybrid",
-                  "known_item",
-                  "relationship"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Intent"
-          },
           "memories_only": {
             "default": false,
             "description": "Rank Memories alone, without Source Passages.",
@@ -7117,14 +7101,7 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
+                  "type": "string"
                 },
                 "type": "object"
               },

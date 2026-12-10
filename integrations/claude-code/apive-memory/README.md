@@ -106,7 +106,7 @@ The bundled MCP proxy lists the tools the server answers. Against an
 open-source server, which has no Memory, it lists `search`, `read_document`,
 `list_sources` and `list_workspaces`, and search returns source passages.
 Against Apive Cloud it also lists the Memory tools, such as
-`list_memories`, `get_memory` and `create_memory`. The examples above
+`search_memories`, `get_memory` and `create_memory`. The examples above
 that name a Memory tool need Apive Cloud. A plugin from an earlier release lists
 the Memory tools against any server; update it.
 `read_document` reads the text Apive stored, through `APIVE_API_URL`, and never

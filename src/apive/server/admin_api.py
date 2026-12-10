@@ -145,7 +145,6 @@ from apive.release import installed_version
 from apive.retrieval.contracts import MemoryQuery
 from apive.retrieval.hits import PassageHit, SearchHit
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.retrieval.intents import RankedRetrievalIntent
 from apive.runtime import (
     DefaultRuntimeProvider,
     GenerationModelUnavailable,
@@ -804,7 +803,6 @@ class MemorySearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str = ""
-    intent: RankedRetrievalIntent | None = None
     memory_types: list[str] | None = None
     memories_only: bool = Field(default=False, description="Rank Memories alone, without Source Passages.")
     time_range: MemoryTimeRangeRequest | None = None
@@ -847,8 +845,6 @@ class MemorySearchRequest(BaseModel):
     def _validate_query_or_deterministic_filter(self) -> "MemorySearchRequest":
         if self.query.strip():
             return self
-        if self.intent is not None:
-            raise ValueError("intent requires a ranked query")
         has_source_filter = self.source_filter is not None and bool(
             (self.source_filter.source_ids or [])
             or (self.source_filter.repo_identifiers or [])
@@ -964,7 +960,7 @@ class MemorySearchResponse(BaseModel):
     """
 
     query_analysis: dict[str, Any]
-    retrieval_intent: dict[str, str | None] | None = None
+    retrieval_intent: dict[str, str] | None = None
     results: list[SearchHitDetail]
     sources: list[SearchSourceDetail]
     total_candidates: int
@@ -4257,7 +4253,6 @@ def create_admin_app(
                 memory=MemoryQuery(
                     memory_types=tuple(req.memory_types or ()),
                     entities=tuple(req.entities or ()),
-                    intent=req.intent,
                     allowed_statuses=allowed_statuses,
                     memories_only=req.memories_only,
                 ),

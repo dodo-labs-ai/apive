@@ -47,7 +47,6 @@ from apive.local_agent.setup_results import (
 from apive.local_agent.source_contract import (
     source_processing_receipt,
 )
-from apive.retrieval.intents import RANKED_RETRIEVAL_INTENTS
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
 from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
@@ -1871,12 +1870,6 @@ def sync(ctx, source: str | None):
 @click.argument("query", required=False, default="")
 @click.option("--limit", default=DEFAULT_SEARCH_LIMIT, show_default=True, type=int, help="Maximum number of results.")
 @click.option(
-    "--intent",
-    type=click.Choice(RANKED_RETRIEVAL_INTENTS),
-    default=None,
-    help="Optional ranked retrieval goal hint.",
-)
-@click.option(
     "--type",
     "memory_types",
     multiple=True,
@@ -1907,7 +1900,6 @@ def search(
     ctx,
     query: str,
     limit: int,
-    intent: str | None,
     memory_types: tuple[str, ...],
     source_ids: tuple[str, ...],
     entities: tuple[str, ...],
@@ -1930,8 +1922,6 @@ def search(
         "include_private": True,
         "include_superseded": include_superseded,
     }
-    if intent is not None:
-        kwargs["intent"] = intent
     if memories_only:
         kwargs["memories_only"] = True
     if memory_types:

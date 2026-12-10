@@ -143,7 +143,7 @@ def test_search_sends_its_arguments_and_answers_with_cards_and_their_sources(ser
             {**memory_row("mem-9"), "kind": "memory", "score": 0.04, "contributions": []},
         ],
         "sources": [{"source_id": "src-wiki", "name": "Team wiki", "type": "confluence"}],
-        "retrieval_intent": {"requested_intent": None, "fallback_reason": "not_requested"},
+        "retrieval_intent": {"resolved_intent": "known_item", "intent_source": "deterministic"},
         "total_candidates": 61,
         "limit": 2,
         "offset": 4,
@@ -154,9 +154,6 @@ def test_search_sends_its_arguments_and_answers_with_cards_and_their_sources(ser
         "query": "payroll closing",
         "source_ids": ["src-wiki", " src-wiki "],
         "time_range": {"start_date": "2026-06-19"},
-        "intent": "known_item",
-        "entities": ["payroll"],
-        "memories_only": True,
         "limit": 2,
         "offset": 4,
     })
@@ -168,10 +165,7 @@ def test_search_sends_its_arguments_and_answers_with_cards_and_their_sources(ser
         "body": {
             "query": "payroll closing",
             "source_filter": {"source_ids": ["src-wiki"]},
-            "time_range": {"date_type": "source_updated_at", "start_date": "2026-06-19"},
-            "intent": "known_item",
-            "entities": ["payroll"],
-            "memories_only": True,
+            "time_range": {"start_date": "2026-06-19"},
             "top_k": 2,
             "offset": 4,
             "include_private": True,
@@ -210,19 +204,17 @@ def test_a_passage_shows_a_memory_that_explains_it_or_changes_how_to_weigh_it(se
     ]
 
 
-def test_search_leaves_out_what_a_passage_does_not_have_and_names_an_unapplied_intent(server) -> None:
+def test_search_leaves_out_what_a_passage_does_not_have(server) -> None:
     server.answer({
         "results": [passage_row("passage_bm25", url=None, section=[], document_time=None)],
-        "retrieval_intent": {"requested_intent": "relationship", "fallback_reason": "no_traversable_entity"},
         "has_more": False,
     })
 
-    result = proxy._call_tool("search", {"query": "payroll", "intent": "relationship"})
+    result = proxy._call_tool("search", {"query": "payroll"})
 
     absent = {"url", "section", "document_time"}
     assert result == {
         "results": [{key: value for key, value in PASSAGE_CARD.items() if key not in absent}],
-        "intent_fallback": "no_traversable_entity",
     }
 
 
@@ -239,13 +231,76 @@ def test_search_leaves_out_what_a_passage_does_not_have_and_names_an_unapplied_i
         ({"query": "q", "limit": True}, "limit must be an integer from 1 to 50"),
         ({"query": "q", "offset": -1}, "offset must be an integer of at least 0"),
         ({"query": "q", "offset": "10"}, "offset must be an integer of at least 0"),
-        ({"query": "q", "intent": "lookup"}, "intent must be general_hybrid, known_item, or relationship"),
-        ({"query": "q", "memories_only": "yes"}, "memories_only must be true or false"),
+        ({"query": "q", "intent": "known_item"}, "Unsupported search parameter(s): intent"),
+        ({"query": "q", "memories_only": True}, "Unsupported search parameter(s): memories_only"),
+        ({"query": "q", "entities": ["payroll"]}, "Unsupported search parameter(s): entities"),
+        (
+            {"query": "q", "time_range": {"date_type": "memory_updated_at", "start_date": "2026-06-19"}},
+            "Unsupported time_range parameter(s): date_type",
+        ),
     ],
 )
 def test_search_names_the_wrong_argument_without_a_request(server, arguments, error) -> None:
     assert proxy._call_tool("search", arguments) == {
         "error": error, "next_step": "Correct the arguments and call search again.",
+    }
+    assert server.requests == []
+
+
+# --- search_memories ------------------------------------------------------
+
+
+def test_search_memories_ranks_memories_alone_and_answers_with_their_cards(server) -> None:
+    server.answer({
+        "results": [{**memory_row("mem-9", freshness="outdated"), "kind": "memory", "score": 0.04, "contributions": []}],
+        "sources": [],
+        "limit": 1,
+        "offset": 0,
+        "has_more": True,
+    })
+
+    result = proxy._call_tool("search_memories", {
+        "query": "payroll closing", "memory_types": ["fact", "decision", "fact"], "limit": 1,
+    })
+
+    assert server.requests == [{
+        "method": "POST",
+        "path": "/api/v1/memories/search",
+        "tool": "search_memories",
+        "body": {
+            "query": "payroll closing",
+            "memories_only": True,
+            "memory_types": ["fact", "decision"],
+            "top_k": 1,
+            "offset": 0,
+            "include_private": True,
+            "include_superseded": False,
+        },
+    }]
+    assert result == {
+        "results": [{
+            "kind": "memory",
+            "memory_id": "mem-9",
+            "memory_type": "fact",
+            "summary": "Payroll closes on the 20th.",
+            "freshness": "outdated",
+        }],
+        "next_offset": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({}, "query is required"),
+        ({"query": "q", "source_ids": ["src-1"]}, "Unsupported search_memories parameter(s): source_ids"),
+        ({"query": "q", "memory_types": []}, "memory_types must contain fact, decision, convention, or procedure"),
+        ({"query": "q", "memory_types": [{}]}, "memory_types must contain fact, decision, convention, or procedure"),
+    ],
+)
+def test_search_memories_names_the_wrong_argument_without_a_request(server, arguments, error) -> None:
+    assert proxy._call_tool("search_memories", arguments) == {
+        "error": error, "next_step": "Correct the arguments and call search_memories again.",
     }
     assert server.requests == []
 

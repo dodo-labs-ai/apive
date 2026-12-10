@@ -325,7 +325,5 @@ async def test_a_search_result_opens_its_document_and_names_its_source(owner_dep
 
 
 @pytest.mark.asyncio
-async def test_a_search_for_memories_alone_returns_no_passage(owner_deployment):
-    response = owner_deployment.client.post("/api/v1/memories/search", json={"query": QUERY, "memories_only": True})
-
-    assert (_ok(response)["results"], response.json()["sources"]) == ([], [])
+async def test_a_memory_search_over_sources_without_memories_is_empty(owner_deployment):
+    assert plugin_mcp_proxy._call_tool("search_memories", {"query": QUERY}) == {"results": []}

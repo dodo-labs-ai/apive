@@ -5396,8 +5396,6 @@ export interface components {
              * @default false
              */
             include_superseded: boolean;
-            /** Intent */
-            intent?: ("general_hybrid" | "known_item" | "relationship") | null;
             /**
              * Memories Only
              * @description Rank Memories alone, without Source Passages.
@@ -5465,7 +5463,7 @@ export interface components {
             results: (components["schemas"]["MemoryHitDetail"] | components["schemas"]["PassageHitDetail"])[];
             /** Retrieval Intent */
             retrieval_intent?: {
-                [key: string]: string | null;
+                [key: string]: string;
             } | null;
             /** Retrieval Time Ms */
             retrieval_time_ms: number;
