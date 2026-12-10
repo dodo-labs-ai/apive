@@ -44,7 +44,7 @@ session each Source signs in with, so the session is deleted together with
 the last Source that uses it. The device's Gene reads a Source's secrets and
 session from here (:meth:`DeviceCredentialStore.gene_config`), and the
 session is checked against the provider before each run
-(:func:`check_browser_session`), on the device, never on the server.
+(:meth:`DeviceCredentialStore.check_browser_session`), on the device, never on the server.
 
 The owner enters a token in the admin UI, sealed to the device
 (:mod:`apive.local_agent.sealed_entry`); the daemon stores it only once
@@ -83,7 +83,6 @@ __all__ = [
     "SiteTokenCheck",
     "SiteTokenUse",
     "DeviceCredentialsMissing",
-    "check_browser_session",
     "credential_site",
     "device_credentials",
     "device_credentials_path",
@@ -799,6 +798,36 @@ class DeviceCredentialStore:
 
         return self.keyring.get_password(DEVICE_SESSIONS_KEYRING_SERVICE, self._session_account(provider, origin))
 
+    async def check_browser_session(self, source_type: str, gene_config: Mapping[str, Any]) -> None:
+        """Check the browser session a device Gene configuration carries against its provider.
+
+        Does nothing for a configuration that signs in otherwise. A session the
+        provider fails to confirm raises :class:`DeviceCredentialsMissing`,
+        because only a new sign-in renews it. One the provider refuses is also
+        deleted from the device, so the device reports every Source of that
+        origin as lacking its credential and their owner is offered Sign in.
+        """
+
+        from apive.auth.browser_session import (
+            BrowserSessionMissingError,
+            ensure_builtin_providers,
+            provider_for_source_type,
+        )
+
+        ensure_builtin_providers()
+        provider = provider_for_source_type(source_type)
+        if provider is None or not provider.uses_browser_session(dict(gene_config)):
+            return
+        origin = provider.canonical_origin(str(gene_config.get("base_url") or ""))
+        try:
+            await provider.validate_session(origin, str(gene_config[provider.cookie_config_key]), dict(gene_config))
+        except Exception as exc:
+            if isinstance(exc, BrowserSessionMissingError):
+                self._delete_secret(DEVICE_SESSIONS_KEYRING_SERVICE, self._session_account(provider.provider, origin))
+            raise DeviceCredentialsMissing(
+                f"The {provider.label} session for {origin} has expired; sign in to the Source again ({exc})"
+            ) from exc
+
     def holds_credentials(self, source_id: str, source_type: str, config: Mapping[str, Any]) -> bool:
         """Whether this device holds every credential the Source's configuration needs on it.
 
@@ -877,26 +906,3 @@ class DeviceCredentialStore:
         if provider is None or not provider.uses_browser_session(dict(config)):
             return None
         return provider.provider, provider.canonical_origin(str(config.get("base_url") or ""))
-
-
-async def check_browser_session(source_type: str, gene_config: Mapping[str, Any]) -> None:
-    """Check the browser session a device Gene configuration carries against its provider.
-
-    Does nothing for a configuration that signs in otherwise. A session the
-    provider refuses raises :class:`DeviceCredentialsMissing`, because only a
-    new sign-in renews it.
-    """
-
-    from apive.auth.browser_session import ensure_builtin_providers, provider_for_source_type
-
-    ensure_builtin_providers()
-    provider = provider_for_source_type(source_type)
-    if provider is None or not provider.uses_browser_session(dict(gene_config)):
-        return
-    origin = provider.canonical_origin(str(gene_config.get("base_url") or ""))
-    try:
-        await provider.validate_session(origin, str(gene_config[provider.cookie_config_key]), dict(gene_config))
-    except Exception as exc:
-        raise DeviceCredentialsMissing(
-            f"The {provider.label} session for {origin} has expired; sign in to the Source again ({exc})"
-        ) from exc
