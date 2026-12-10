@@ -4532,6 +4532,18 @@
       },
       "MemoryCorrectionProposalResponse": {
         "properties": {
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -4638,6 +4650,18 @@
       },
       "MemoryCreateResponse": {
         "properties": {
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -4937,6 +4961,11 @@
             "title": "Parent Observation Id",
             "type": "string"
           },
+          "reference": {
+            "description": "Names these bytes (POST /api/v1/documents/read).",
+            "title": "Reference",
+            "type": "string"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
@@ -4952,7 +4981,8 @@
           "filename",
           "content_type",
           "size_bytes",
-          "url"
+          "url",
+          "reference"
         ],
         "title": "MemoryEvidenceArtifactDetail",
         "type": "object"
@@ -4974,6 +5004,18 @@
             "title": "Doc Id",
             "type": "string"
           },
+          "pdf_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Names the document's stored PDF.",
+            "title": "Pdf Reference"
+          },
           "pdf_url": {
             "anyOf": [
               {
@@ -4984,6 +5026,18 @@
               }
             ],
             "title": "Pdf Url"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reads the current document (POST /api/v1/documents/read).",
+            "title": "Reference"
           },
           "source_updated_at": {
             "anyOf": [
@@ -5078,7 +5132,7 @@
             "title": "Kind",
             "type": "string"
           },
-          "resource_url": {
+          "reference": {
             "anyOf": [
               {
                 "type": "string"
@@ -5087,7 +5141,8 @@
                 "type": "null"
               }
             ],
-            "title": "Resource Url"
+            "description": "Reads the Evidence as its revision stored it (POST /api/v1/memories/evidence/read).",
+            "title": "Reference"
           },
           "source_id": {
             "title": "Source Id",
@@ -5277,17 +5332,6 @@
               }
             ],
             "title": "Raw Content Sha256"
-          },
-          "resource_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resource Url"
           },
           "role": {
             "enum": [
@@ -5557,6 +5601,18 @@
       },
       "MemoryLifecycleResponse": {
         "properties": {
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -8636,12 +8692,17 @@
             "title": "Source Ids"
           },
           "time_range": {
-            "$ref": "#/components/schemas/RecentMemoryTimeRangeRequest"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentMemoryTimeRangeRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit it to list every current Memory, by when the Memory itself last changed."
           }
         },
-        "required": [
-          "time_range"
-        ],
         "title": "RecentMemoryListRequest",
         "type": "object"
       },
@@ -15131,6 +15192,48 @@
         ]
       }
     },
+    "/api/v1/memories/evidence/read": {
+      "post": {
+        "description": "Read a window of the document a Memory's Evidence cites, as the cited Unit revision stored it.\n\nA reference that names nothing the caller may read, and one whose\nrevision is no longer stored whole, both answer 410.",
+        "operationId": "read_memory_evidence_api_v1_memories_evidence_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Memory Evidence",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
     "/api/v1/memories/maintenance-closures/apply": {
       "post": {
         "operationId": "apply_memory_maintenance_closures_api_v1_memories_maintenance_closures_apply_post",
@@ -15215,7 +15318,7 @@
     },
     "/api/v1/memories/recent": {
       "post": {
-        "description": "List current Memories in one resolved half-open time window.",
+        "description": "List current Memories, newest first, optionally in one half-open time window.",
         "operationId": "list_recent_memories_api_v1_memories_recent_post",
         "requestBody": {
           "content": {
@@ -15485,138 +15588,6 @@
           }
         },
         "summary": "Propose Memory Correction Route",
-        "tags": [
-          "memories"
-        ]
-      }
-    },
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/references/{reference_id}/resource": {
-      "get": {
-        "description": "Read verified stored citations and the complete immutable Unit source material.",
-        "operationId": "get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "evidence_unit_id",
-            "required": true,
-            "schema": {
-              "title": "Evidence Unit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reference_id",
-            "required": true,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Reference Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Memory Evidence Resource",
-        "tags": [
-          "memories"
-        ]
-      }
-    },
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource": {
-      "get": {
-        "description": "Read verified stored citations and the complete immutable Unit source material.",
-        "operationId": "get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "evidence_unit_id",
-            "required": true,
-            "schema": {
-              "title": "Evidence Unit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "reference_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Reference Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Memory Evidence Resource",
         "tags": [
           "memories"
         ]

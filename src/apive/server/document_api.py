@@ -31,6 +31,7 @@ from apive.storage.adapters.context import AccessScope
 from apive.storage.adapters.protocols import StoredDocument, PassageStore
 
 __all__ = [
+    "DOCUMENT_CHANGED",
     "DocumentReadRequest",
     "DocumentReadResponse",
     "PassageCardDetail",

@@ -1062,6 +1062,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memories/evidence/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Memory Evidence
+         * @description Read a window of the document a Memory's Evidence cites, as the cited Unit revision stored it.
+         *
+         *     A reference that names nothing the caller may read, and one whose
+         *     revision is no longer stored whole, both answer 410.
+         */
+        post: operations["read_memory_evidence_api_v1_memories_evidence_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memories/maintenance-closures/apply": {
         parameters: {
             query?: never;
@@ -1107,7 +1130,7 @@ export interface paths {
         put?: never;
         /**
          * List Recent Memories
-         * @description List current Memories in one resolved half-open time window.
+         * @description List current Memories, newest first, optionally in one half-open time window.
          */
         post: operations["list_recent_memories_api_v1_memories_recent_post"];
         delete?: never;
@@ -1217,46 +1240,6 @@ export interface paths {
         put?: never;
         /** Propose Memory Correction Route */
         post: operations["propose_memory_correction_route_api_v1_memories__memory_id__corrections_propose_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/references/{reference_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Memory Evidence Resource
-         * @description Read verified stored citations and the complete immutable Unit source material.
-         */
-        get: operations["get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Memory Evidence Resource
-         * @description Read verified stored citations and the complete immutable Unit source material.
-         */
-        get: operations["get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4598,6 +4581,11 @@ export interface components {
         };
         /** MemoryCorrectionProposalResponse */
         MemoryCorrectionProposalResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash?: string | null;
             /** Memory Id */
             memory_id: string;
             /**
@@ -4639,6 +4627,11 @@ export interface components {
         };
         /** MemoryCreateResponse */
         MemoryCreateResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash?: string | null;
             /** Memory Id */
             memory_id: string;
             /** Status */
@@ -4736,6 +4729,11 @@ export interface components {
             filename: string;
             /** Parent Observation Id */
             parent_observation_id: string;
+            /**
+             * Reference
+             * @description Names these bytes (POST /api/v1/documents/read).
+             */
+            reference: string;
             /** Size Bytes */
             size_bytes: number;
             /** Url */
@@ -4747,8 +4745,18 @@ export interface components {
             content_url?: string | null;
             /** Doc Id */
             doc_id: string;
+            /**
+             * Pdf Reference
+             * @description Names the document's stored PDF.
+             */
+            pdf_reference?: string | null;
             /** Pdf Url */
             pdf_url?: string | null;
+            /**
+             * Reference
+             * @description Reads the current document (POST /api/v1/documents/read).
+             */
+            reference?: string | null;
             /** Source Updated At */
             source_updated_at?: string | null;
             /** Source Url */
@@ -4772,8 +4780,11 @@ export interface components {
              * @enum {string}
              */
             kind: "evidence_unit" | "document";
-            /** Resource Url */
-            resource_url?: string | null;
+            /**
+             * Reference
+             * @description Reads the Evidence as its revision stored it (POST /api/v1/memories/evidence/read).
+             */
+            reference?: string | null;
             /** Source Id */
             source_id: string;
             /** Source Type */
@@ -4825,8 +4836,6 @@ export interface components {
             range_start?: number | null;
             /** Raw Content Sha256 */
             raw_content_sha256?: string | null;
-            /** Resource Url */
-            resource_url?: string | null;
             /**
              * Role
              * @enum {string}
@@ -4933,6 +4942,11 @@ export interface components {
         };
         /** MemoryLifecycleResponse */
         MemoryLifecycleResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash?: string | null;
             /** Memory Id */
             memory_id: string;
             /** Status */
@@ -6097,7 +6111,8 @@ export interface components {
             page_size: number;
             /** Source Ids */
             source_ids?: string[] | null;
-            time_range: components["schemas"]["RecentMemoryTimeRangeRequest"];
+            /** @description Omit it to list every current Memory, by when the Memory itself last changed. */
+            time_range?: components["schemas"]["RecentMemoryTimeRangeRequest"] | null;
         };
         /** RecentMemoryTimeRangeRequest */
         RecentMemoryTimeRangeRequest: {
@@ -9430,6 +9445,39 @@ export interface operations {
             };
         };
     };
+    read_memory_evidence_api_v1_memories_evidence_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     apply_memory_maintenance_closures_api_v1_memories_maintenance_closures_apply_post: {
         parameters: {
             query?: never;
@@ -9668,73 +9716,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryCorrectionProposalResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                memory_id: string;
-                evidence_unit_id: string;
-                reference_id: string | null;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get: {
-        parameters: {
-            query?: {
-                reference_id?: string | null;
-            };
-            header?: never;
-            path: {
-                memory_id: string;
-                evidence_unit_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

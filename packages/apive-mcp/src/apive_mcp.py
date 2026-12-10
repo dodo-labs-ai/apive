@@ -1097,7 +1097,7 @@ class ToolError(Exception):
 
 
 class ToolRequests:
-    """The HTTP requests of one tool call: to one server and workspace, named after the tool."""
+    """The HTTP requests of one tool call: to one server and workspace; its API request names the tool."""
 
     def __init__(self, tool: str, target: Any, workspace_id: str | None) -> None:
         self.tool = tool
@@ -1110,10 +1110,10 @@ class ToolRequests:
         )
 
     def open(self, path: str) -> Any:
-        """Open a stored object's route for reading its bytes."""
+        """Open a stored object's route for reading its bytes, which the API request that named it already counts."""
         request = Request(
             _resource_url(path, target=self.target, workspace_id=self.workspace_id),
-            headers=_api_headers(tool=self.tool),
+            headers=_api_headers(),
             method="GET",
         )
         return build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS)

@@ -332,6 +332,8 @@ def test_read_document_returns_an_image_as_native_content(server) -> None:
     text, image = response["result"]["content"]
     assert json.loads(text["text"]) == {**READ, "content_type": "image/png"}
     assert image == {"type": "image", "data": base64.b64encode(b"\x89PNG").decode(), "mimeType": "image/png"}
+    # One call counts once: only the request to the API names the tool.
+    assert [request["tool"] for request in server.requests] == ["read_document", None]
 
 
 def test_read_document_text_mode_reads_a_text_object_and_sends_a_binary_one_to_file_mode(server, read) -> None:
