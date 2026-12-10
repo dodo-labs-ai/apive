@@ -83,6 +83,12 @@ def test_two_documents_keep_two_keys(source_type) -> None:
     assert len({address_key(source_type, url) for url in urls}) == len(urls)
 
 
+def test_a_confluence_space_overview_is_found_with_and_without_the_served_path() -> None:
+    reported, shown = "https://acme.atlassian.net/spaces/PAY/overview", "https://acme.atlassian.net/wiki/spaces/PAY/overview"
+
+    assert address_key("confluence", reported) == address_key("confluence", shown)
+
+
 def test_any_other_web_page_is_its_query_in_any_order_without_its_fragment() -> None:
     page = web_address("https://example.com/page?b=2&a=1")
 

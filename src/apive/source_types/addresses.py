@@ -33,7 +33,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _FOLDER_INDEX = re.compile(r"/index\.html?$", re.IGNORECASE)
 _CONFLUENCE_PAGE = re.compile(r"/spaces/[^/]+/pages/(?P<page>\d+)(?:/.*)?$")
 _CONFLUENCE_VIEW = re.compile(r"/pages/viewpage\.action$")
-_CONFLUENCE_TITLE = re.compile(r"/display/[^/]+/.+$")
+_CONFLUENCE_OTHER = re.compile(r"/(?:display|spaces)/.+$")
 _JIRA_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*-\d+")
 _JIRA_ISSUE = re.compile(rf"/(?:browse|issues)/(?P<key>{_JIRA_KEY.pattern})$")
 _GITHUB_FILE_VIEWS = frozenset({"blame", "edit", "raw"})
@@ -98,7 +98,7 @@ def jira_address(url: str) -> str | None:
 
 
 def confluence_address(url: str) -> str | None:
-    """A page by its id where the link holds one, else by its space and title.
+    """A page by its id where the link holds one, else by its space and title, or as its space's overview.
 
     The path Confluence is served under, such as ``/wiki``, is left out:
     Confluence reports a page's address without it, and a browser shows it.
@@ -113,7 +113,7 @@ def confluence_address(url: str) -> str | None:
     if _CONFLUENCE_VIEW.search(path):
         page = parse_qs(query).get("pageId", [""])[0]
         return f"{site}/pages/{page}" if page.isdecimal() else None
-    match = _CONFLUENCE_TITLE.search(path)
+    match = _CONFLUENCE_OTHER.search(path)
     return site + (match[0] if match else path)
 
 

@@ -55,15 +55,17 @@ def test_each_record_reads_under_its_author_and_time() -> None:
         _passage("core", "issue_core", "2026-04-01T00:00:00Z", headings=("Issue: PAYR-1", "Description")),
         comment("c1", "Ann", "2026-01-01T10:00:00.000+0200"),
         comment("c2", "Ann", "2026-01-02T10:00:00.000+0000"),
-        # A comment stored before its author was recorded with it.
-        _passage("c3", "comment", "2026-01-03T10:00:00Z"),
+        # Comments stored before their author was recorded with them, or with the provider's author object.
+        _passage("c3", "comment", "2026-01-03T10:00:00Z", headings=("Plan",)),
+        comment("c4", '{"displayName":"Bob","key":"b1"}', "2026-01-04T10:00:00.000+0000"),
     ]
 
     assert document_window("jira", "PAYR-1: Close payroll", passages).text == (
         "# Description\n\nBody core.\n\n"
         "# Comment by Ann (2026-01-01 08:00 UTC)\n\nBody c1.\n\n"
         "# Comment by Ann (2026-01-02 10:00 UTC)\n\nBody c2.\n\n"
-        "# Comment\n\nBody c3."
+        "# Comment\n\n## Plan\n\nBody c3.\n\n"
+        "# Comment by Bob (2026-01-04 10:00 UTC)\n\nBody c4."
     )
 
 
@@ -106,6 +108,7 @@ def test_a_window_holds_no_more_than_an_agent_takes_in(monkeypatch) -> None:
     assert window(offset=4) == (["4"], 5)
     assert window(offset=5) == (["5", "6"], None)
     assert window(around="3") == (["1", "2", "3"], 4)
+    assert window(around="4") == (["4"], 5)
     assert window(around="6") == (["5", "6"], None)
 
 
