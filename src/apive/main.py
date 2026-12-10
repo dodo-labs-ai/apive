@@ -2796,7 +2796,7 @@ def _run_cloud_document_acquisition_job(
     from apive.llm.structured import failure_retryable
     from apive.local_agent.acquisition_daemon import acquire_document_source
     from apive.local_agent.credential_check import ProviderRefused, confirm_refusal, refused_by_provider
-    from apive.local_agent.device_credentials import check_browser_session, device_credentials
+    from apive.local_agent.device_credentials import device_credentials
     from apive.local_agent.document_acquisition import CONFIG_PAYLOAD_FIELD
     from apive.local_agent.runner import CloudJobLeaseLost
     from apive.source_types import source_type_descriptor
@@ -2827,7 +2827,7 @@ def _run_cloud_document_acquisition_job(
     transport = _ClientAcquisitionTransport(client, source_id=source_id, job_id=job_id, attempt_count=attempt_count)
 
     async def acquire() -> Any:
-        await check_browser_session(
+        await credentials.check_browser_session(
             source_type,
             credentials.gene_config(source_id, source_type, payload.get(CONFIG_PAYLOAD_FIELD) or {}),
         )

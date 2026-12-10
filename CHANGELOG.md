@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: a browser session the provider refuses, such as an expired Jira
+  sign-in, is deleted from the device when a sync finds it refused. The device
+  then reports every Source of that site as needing a sign-in, so their owner
+  is offered Sign in instead of only Retry.
 - Changed: every schema change goes through versioned migrations its module
   owns (`apive.storage.schema`). The core migrates first, then each module;
   each migration commits with its ledger entry, which now records the release

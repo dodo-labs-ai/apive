@@ -16,7 +16,6 @@ from apive.local_agent.device_credentials import (
     CredentialSite,
     DeviceCredentialsMissing,
     DeviceCredentialStore,
-    check_browser_session,
 )
 from apive.local_agent.device_lease import DeviceLeaseAnswers
 from apive.local_agent.device_identity import DeviceIdentityStore
@@ -223,29 +222,78 @@ def test_the_device_gene_runs_with_the_sources_secrets_and_its_origins_browser_s
         store.gene_config("src-cookie", "jira", JIRA_COOKIE_CONFIG)
 
 
-def test_the_browser_session_is_checked_against_the_provider_on_the_device(monkeypatch) -> None:
+def test_the_browser_session_is_checked_against_the_provider_on_the_device(keyring, monkeypatch) -> None:
     from apive.auth import browser_session
 
+    store = _store()
     checked: list[tuple] = []
 
     async def accept(origin, cookie_header, tls_config):
         checked.append((origin, cookie_header))
         return {"name": "ada"}
 
-    async def refuse(origin, cookie_header, tls_config):
-        raise RuntimeError("401 from the provider")
+    async def unreachable(origin, cookie_header, tls_config):
+        raise RuntimeError("the provider did not answer")
 
     provider = browser_session.get_provider("jira")
+    store.hold_session("src-cookie", "jira", JIRA_ORIGIN, "SESSION=device")
     config = {**JIRA_COOKIE_CONFIG, "jira_cookie": "SESSION=device"}
     monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=accept))
-    asyncio.run(check_browser_session("jira", config))
-    asyncio.run(check_browser_session("jira", JIRA_TOKEN_CONFIG))
-    monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=refuse))
+    asyncio.run(store.check_browser_session("jira", config))
+    asyncio.run(store.check_browser_session("jira", JIRA_TOKEN_CONFIG))
+    monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=unreachable))
 
     assert checked == [(JIRA_ORIGIN, "SESSION=device")]
-    with pytest.raises(DeviceCredentialsMissing, match="has expired") as refused:
-        asyncio.run(check_browser_session("jira", config))
-    assert refused.value.retryable is False
+    with pytest.raises(DeviceCredentialsMissing, match="has expired") as unconfirmed:
+        asyncio.run(store.check_browser_session("jira", config))
+    assert unconfirmed.value.retryable is False
+    # A session the provider did not answer for is kept.
+    assert store.session("jira", JIRA_ORIGIN) == "SESSION=device"
+
+
+def test_a_session_the_provider_refuses_is_deleted_so_its_sources_ask_for_a_sign_in(keyring, monkeypatch) -> None:
+    from apive.auth import browser_session
+    from apive.auth.jira_auth import JiraAuthSessionMissingError
+
+    store = _store()
+
+    async def refuse(origin, cookie_header, tls_config):
+        raise JiraAuthSessionMissingError("Jira browser session is expired or not accepted")
+
+    provider = browser_session.get_provider("jira")
+    monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=refuse))
+    store.hold_session("src-issues", "jira", JIRA_ORIGIN, "SESSION=expired")
+    store.hold_session("src-bugs", "jira", JIRA_ORIGIN, "SESSION=expired")
+    assert store.holds_credentials("src-bugs", "jira", JIRA_COOKIE_CONFIG)
+
+    with pytest.raises(DeviceCredentialsMissing, match="has expired"):
+        asyncio.run(store.check_browser_session("jira", {**JIRA_COOKIE_CONFIG, "jira_cookie": "SESSION=expired"}))
+
+    assert store.session("jira", JIRA_ORIGIN) is None
+    assert not store.holds_credentials("src-issues", "jira", JIRA_COOKIE_CONFIG)
+    assert not store.holds_credentials("src-bugs", "jira", JIRA_COOKIE_CONFIG)
+
+
+def test_a_sign_in_during_the_check_keeps_its_new_session(keyring, monkeypatch) -> None:
+    from apive.auth import browser_session
+    from apive.auth.jira_auth import JiraAuthSessionMissingError
+
+    store = _store()
+
+    async def refuse_after_a_new_sign_in(origin, cookie_header, tls_config):
+        store.hold_session("src-issues", "jira", JIRA_ORIGIN, "SESSION=new")
+        raise JiraAuthSessionMissingError("Jira browser session is expired or not accepted")
+
+    provider = browser_session.get_provider("jira")
+    monkeypatch.setitem(
+        browser_session._PROVIDERS, "jira", replace(provider, validate_session=refuse_after_a_new_sign_in)
+    )
+    store.hold_session("src-issues", "jira", JIRA_ORIGIN, "SESSION=expired")
+
+    with pytest.raises(DeviceCredentialsMissing):
+        asyncio.run(store.check_browser_session("jira", {**JIRA_COOKIE_CONFIG, "jira_cookie": "SESSION=expired"}))
+
+    assert store.session("jira", JIRA_ORIGIN) == "SESSION=new"
 
 
 # -- The lease answer --
