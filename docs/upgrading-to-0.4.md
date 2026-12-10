@@ -30,7 +30,7 @@ over them, projects, the local daemon, recovery points and
 the embedding model settings work as before. The agent plugins keep their
 names (`memory@apive`), so an installed plugin keeps working; update it to
 the 0.4 release. The tools `get_resource` and `list_recent_memories` are now
-`read_document` and `list_memories`: if your agent's permission settings allow
+`read_document` and `list_memories`, and `search_memories` is new: if your agent's permission settings allow
 Apive's tools by name, change the names there.
 
 ## Your data

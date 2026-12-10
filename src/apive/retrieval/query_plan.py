@@ -226,7 +226,6 @@ class QueryIdentity:
 class LexicalQueryPlan:
     """One normalized lexical plan constructed for a user query."""
 
-    raw_query: str
     metadata: MetadataLexicalQueryPlan
     identity: QueryIdentity
 
@@ -247,7 +246,6 @@ def build_lexical_query_plan(query: str) -> LexicalQueryPlan:
         term_count if term_count <= 2 else math.ceil(0.60 * term_count)
     )
     return LexicalQueryPlan(
-        raw_query=query,
         metadata=MetadataLexicalQueryPlan(
             ordinary_terms=terms,
             minimum_should_match=minimum_should_match,

@@ -705,6 +705,11 @@ def test_list_workspaces_names_the_organisation_only_when_there_are_several(serv
             "error": "The index is being rebuilt.",
             "next_step": "Tell the user; call again once the vector index is rebuilt.",
         }),
+        (404, {"detail": "Not Found"}, {
+            "error": "this server does not support this call",
+            "next_step": "Tell the user; calling again will not help.",
+        }),
+        (404, {"detail": "Memory not found"}, {"error": "Memory not found"}),
         (500, {}, {"error": "Apive answered HTTP 500"}),
     ],
 )

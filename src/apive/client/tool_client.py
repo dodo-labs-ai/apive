@@ -697,7 +697,6 @@ class _DocumentApi:
 
     def __init__(self, client: ToolClient) -> None:
         self._client = client
-        self.target = client.target
 
     def json(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = None if body is None else json.dumps(body).encode("utf-8")

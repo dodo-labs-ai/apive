@@ -327,3 +327,12 @@ async def test_a_search_result_opens_its_document_and_names_its_source(owner_dep
 @pytest.mark.asyncio
 async def test_a_memory_search_over_sources_without_memories_is_empty(owner_deployment):
     assert plugin_mcp_proxy._call_tool("search_memories", {"query": QUERY}) == {"results": []}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("get_memory", {"memory_id": "mem-1"}), ("list_memories", {}), ("read_document", {"id": "evd_a:b"})],
+)
+async def test_a_memory_route_this_server_lacks_is_no_missing_record(owner_deployment, tool, arguments):
+    assert plugin_mcp_proxy._call_tool(tool, arguments)["error"] == "this server does not support this call"

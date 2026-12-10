@@ -119,6 +119,8 @@ READ_DOCUMENT_MODES = ("text", "file", "base64")
 EVIDENCE_REFERENCE_PREFIX = "evd_"
 # Why a server refuses a change of a Memory until its vector index is there.
 VECTOR_INDEX_CODES = frozenset({"reindex_in_progress", "vector_index_missing"})
+# What a server answers for a path it has no route for, such as a Memory route of a server without Memory.
+NO_ROUTE_ERROR = "Not Found"
 # What the server answers for a page address it does not hold or the caller may not read.
 NOT_READABLE_ERROR = "not indexed or not readable"
 # The largest stored object returned inline; a larger one is read in file mode.
@@ -1898,6 +1900,8 @@ def http_tool_error(exc: HTTPError) -> ToolError:
         return ToolError(error, "Call list_workspaces and pass one of its workspace_id values.")
     if code in VECTOR_INDEX_CODES:
         return ToolError(error, "Tell the user; call again once the vector index is rebuilt.")
+    if exc.code == 404 and error == NO_ROUTE_ERROR:
+        return ToolError("this server does not support this call", "Tell the user; calling again will not help.")
     if exc.code == 401:
         return ToolError(error, "Ask the user to check the Apive API token.")
     if exc.code == 409:
