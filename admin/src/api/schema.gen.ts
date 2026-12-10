@@ -4585,7 +4585,7 @@ export interface components {
              * Content Hash
              * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
              */
-            content_hash?: string | null;
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /**
@@ -4631,7 +4631,7 @@ export interface components {
              * Content Hash
              * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
              */
-            content_hash?: string | null;
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /** Status */
@@ -4946,7 +4946,7 @@ export interface components {
              * Content Hash
              * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
              */
-            content_hash?: string | null;
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /** Status */

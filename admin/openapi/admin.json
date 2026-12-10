@@ -4533,16 +4533,9 @@
       "MemoryCorrectionProposalResponse": {
         "properties": {
           "content_hash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
-            "title": "Content Hash"
+            "title": "Content Hash",
+            "type": "string"
           },
           "memory_id": {
             "title": "Memory Id",
@@ -4579,7 +4572,8 @@
           "outcome",
           "status",
           "replacement_kind",
-          "review_id"
+          "review_id",
+          "content_hash"
         ],
         "title": "MemoryCorrectionProposalResponse",
         "type": "object"
@@ -4651,16 +4645,9 @@
       "MemoryCreateResponse": {
         "properties": {
           "content_hash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
-            "title": "Content Hash"
+            "title": "Content Hash",
+            "type": "string"
           },
           "memory_id": {
             "title": "Memory Id",
@@ -4673,7 +4660,8 @@
         },
         "required": [
           "memory_id",
-          "status"
+          "status",
+          "content_hash"
         ],
         "title": "MemoryCreateResponse",
         "type": "object"
@@ -5602,16 +5590,9 @@
       "MemoryLifecycleResponse": {
         "properties": {
           "content_hash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
-            "title": "Content Hash"
+            "title": "Content Hash",
+            "type": "string"
           },
           "memory_id": {
             "title": "Memory Id",
@@ -5624,7 +5605,8 @@
         },
         "required": [
           "memory_id",
-          "status"
+          "status",
+          "content_hash"
         ],
         "title": "MemoryLifecycleResponse",
         "type": "object"
