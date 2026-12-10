@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b4 - 2026-12-10
 
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.4.
 - Changed: the agent tools read sources through `search` and `read_document`.
   `read_document` replaces `get_resource`, and `list_memories` (Apive Cloud)
   replaces `list_recent_memories` and no longer needs a time window. If your
