@@ -798,6 +798,13 @@ class DeviceCredentialStore:
 
         return self.keyring.get_password(DEVICE_SESSIONS_KEYRING_SERVICE, self._session_account(provider, origin))
 
+    def _forget_refused_session(self, provider: str, origin: str, cookie_header: str) -> None:
+        """Delete the origin's session if it is still the one refused: a sign-in during the check keeps its own."""
+
+        with self._locked():
+            if self.session(provider, origin) == cookie_header:
+                self._delete_secret(DEVICE_SESSIONS_KEYRING_SERVICE, self._session_account(provider, origin))
+
     async def check_browser_session(self, source_type: str, gene_config: Mapping[str, Any]) -> None:
         """Check the browser session a device Gene configuration carries against its provider.
 
@@ -819,11 +826,12 @@ class DeviceCredentialStore:
         if provider is None or not provider.uses_browser_session(dict(gene_config)):
             return
         origin = provider.canonical_origin(str(gene_config.get("base_url") or ""))
+        cookie_header = str(gene_config[provider.cookie_config_key])
         try:
-            await provider.validate_session(origin, str(gene_config[provider.cookie_config_key]), dict(gene_config))
+            await provider.validate_session(origin, cookie_header, dict(gene_config))
         except Exception as exc:
             if isinstance(exc, BrowserSessionMissingError):
-                self._delete_secret(DEVICE_SESSIONS_KEYRING_SERVICE, self._session_account(provider.provider, origin))
+                self._forget_refused_session(provider.provider, origin, cookie_header)
             raise DeviceCredentialsMissing(
                 f"The {provider.label} session for {origin} has expired; sign in to the Source again ({exc})"
             ) from exc
