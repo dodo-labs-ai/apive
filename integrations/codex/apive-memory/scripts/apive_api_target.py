@@ -47,6 +47,9 @@ class Edition(str, Enum):
 class TargetConfigurationError(ValueError):
     """A target that cannot be used. ``code`` is stable; the message adds what a person can do."""
 
+    # What an agent that meets it does next.
+    next_step = "Ask the user to check that the Apive server is running and that its address is right."
+
     def __init__(self, code: str) -> None:
         message = _TARGET_ERROR_MESSAGES.get(code)
         super().__init__(f"{code}: {message}" if message else code)

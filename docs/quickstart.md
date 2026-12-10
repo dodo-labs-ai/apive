@@ -341,12 +341,12 @@ Each plugin does two things:
   stores nothing.
 - **Search tools.** A plugin-local MCP proxy speaks stdio to the agent and
   calls the Apive API over HTTP(S). Search and provenance logic stay in the
-  service, while `get_resource(mode="file")` writes a real file on the agent
+  service, while `read_document` with `mode="file"` writes a real file on the agent
   machine under `~/.apive-agent/artifacts`. The proxy does not need the
   `apive` CLI.
 
 The plugins capture nothing on their own. Against an open-source server they
-offer `search`, `get_resource`, `list_sources` and `list_workspaces`; against
+offer `search`, `read_document`, `list_sources` and `list_workspaces`; against
 Apive Cloud they also offer the Memory tools. The plugin reads which one it
 talks to from the server.
 
@@ -522,19 +522,24 @@ Search Apive for the decisions, conventions and documents that matter, and
 open the source of any passage that could change your recommendation.
 ```
 
-Search returns source passages, best first. Each names its document and
-Source and carries a `resource_url`. Agents call `get_resource` on it to read
-the passage with links to the passages before and after it, or on a
-document's `content_url` or `pdf_url` for the whole stored document:
+Search returns source passages, best first. Each has its text, the title and
+`url` of its document, and an `id`. Agents call `read_document` with the `id`
+to read the document around the passage. They can also pass the address of a
+page as `url`, for example when you paste a link:
 
 ```text
-Search Apive for "<topic>". Call get_resource with mode="file" on the
-resource_url of the passage you rely on and show the local_path.
+Read https://github.example.com/acme/handbook/blob/main/docs/release.md
+with Apive and summarise the release steps.
 ```
 
-These URLs are served by the API, so they work even when service storage lives
-inside a Docker volume. `local_path` is written by the local plugin under
-`~/.apive-agent/artifacts`, not by the Docker container.
+`read_document` reads what Apive stored and never fetches the web, so a link
+answers only when one of your Sources holds that page. With `mode="file"` it
+saves the stored file under `~/.apive-agent/artifacts` on the agent's machine,
+not in the Docker container, and returns its `local_path`.
+
+If you allow Apive's tools by name in your agent's permission settings, list
+`read_document`, and on Apive Cloud `list_memories`. They replace
+`get_resource` and `list_recent_memories`.
 
 ## 6. Install The Host CLI
 
@@ -586,7 +591,7 @@ calls the Apive API instead of reading SQLite directly.
 ```bash
 apive
 apive search "docker artifact provenance"
-apive get-resource /api/v1/documents/doc-456/pdf --mode file
+apive read-document https://github.example.com/acme/handbook/blob/main/docs/release.md
 ```
 
 Running `apive` with no subcommand opens the interactive Clack menu. Keep
@@ -594,8 +599,9 @@ Node.js available on `PATH`; Apive installs the packaged menu dependencies
 into `~/.cache/apive/interactive-cli` on first use, so no manual
 `npm install` step is required.
 
-`get-resource --mode file` writes to the same client-local artifact cache used
-by the MCP proxy: `~/.apive-agent/artifacts`.
+`read-document` takes a page's address or an `id`. With `--mode file` it writes
+to the same client-local artifact cache as the MCP proxy:
+`~/.apive-agent/artifacts`.
 
 The CLI uses `APIVE_API_URL` and optional `APIVE_API_TOKEN` when set;
 otherwise it targets the local Admin API port from config.

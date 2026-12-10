@@ -75,7 +75,10 @@ describe("passage rows", () => {
         heading_path: ["Payroll", "Approvals"],
         text: "A7 needs two approvers.",
         document_time: "2026-11-28T09:12:00Z",
-        resource_url: "/api/v1/passages/psg-approvals/resource",
+        reference: "psg_psg-approvals",
+        document_title: "Payroll guide",
+        url: null,
+        section: [],
       },
       memories: [
         {

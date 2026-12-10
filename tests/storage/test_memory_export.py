@@ -398,7 +398,7 @@ def test_the_export_never_writes_the_database_and_a_second_run_writes_the_same_f
 
 def test_a_database_this_release_has_not_upgraded_is_refused(upgraded, tmp_path) -> None:
     with sqlite3.connect(upgraded) as connection:
-        connection.execute("UPDATE schema_migrations SET version = version - 2")
+        connection.execute("DELETE FROM schema_migrations WHERE version >= 138")
 
     with pytest.raises(MemoryExportError, match="Open it once with an Apive 0.4 release"):
         export_memories(upgraded, tmp_path / "out")

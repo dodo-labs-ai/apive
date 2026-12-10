@@ -39,6 +39,9 @@ class RetrievalQuery:
 class MemoryQuery:
     """Search options that only Memories have.
 
+    ``memories_only`` ranks Memories without passages, so each result is a
+    Memory alone.
+
     ``allowed_statuses`` are the Memory statuses the search shows; passages
     take part only in a search that shows active Memories.
     """
@@ -47,6 +50,7 @@ class MemoryQuery:
     entities: tuple[str, ...] = ()
     intent: RankedRetrievalIntent | None = None
     allowed_statuses: tuple[str, ...] = ACTIVE_ONLY
+    memories_only: bool = False
 
 
 class RankedMemories(Protocol):

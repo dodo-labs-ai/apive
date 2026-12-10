@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Changed: the agent tools read sources through `search` and `read_document`.
+  `read_document` replaces `get_resource`, and `list_memories` (Apive Cloud)
+  replaces `list_recent_memories` and no longer needs a time window. If your
+  agent's permission settings allow Apive's tools by name, change the names
+  there, and update the plugin and the server together.
+- Added: `read_document` opens a document by a search result's `id` or by the
+  page's own address, as copied from a browser. It reads what Apive stored and
+  never fetches the web. Core schema 140 indexes each stored document by its
+  normalised address. `POST /api/v1/documents/read` replaces
+  `GET /api/v1/passages/{passage_id}/resource`.
+- Changed: a `search` result shows the passage's text with its document's
+  title, section, `url` and time; `sources` names the Sources of the page. The
+  arguments are `source_ids` and `limit` (10 by default) in place of
+  `source_filter` and `top_k`, and `memories_only` (Apive Cloud) returns
+  Memories alone. REST search keeps its argument names, defaults to 10 results
+  and takes `memories_only`.
+- Changed: every failed tool call answers with `error` and, when another call
+  is likely to work, `next_step`.
+- Changed: `apive read-document` replaces `apive get-resource` and
+  `apive memory resource`, and `apive search` takes `--limit` in place of
+  `--top-k`.
 - Fixed: a browser session the provider refuses, such as an expired Jira
   sign-in, is deleted from the device when a sync finds it refused. The device
   then reports every Source of that site as needing a sign-in, so their owner

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from contextlib import closing
@@ -85,8 +86,8 @@ def test_a_new_database_gets_each_baseline_and_migration_the_core_first(tmp_path
 
     applied = _prepare(tmp_path / "db", [CORE, module])
 
-    assert applied == [("core", 138), ("core", 139), ("notes", 1), ("notes", 2)]
-    assert _applied(tmp_path / "db") == {"core": {138, 139}, "notes": {1, 2}}
+    assert applied == [("core", 138), ("core", 139), ("core", 140), ("notes", 1), ("notes", 2)]
+    assert _applied(tmp_path / "db") == {"core": {138, 139, 140}, "notes": {1, 2}}
     with closing(_connect(tmp_path / "db")) as connection:
         recorded = connection.execute("SELECT DISTINCT applied_by FROM schema_migrations WHERE module = 'notes'")
         assert recorded.fetchall() == [("test",)]
@@ -232,6 +233,7 @@ def test_two_processes_preparing_at_once_apply_each_migration_once(tmp_path) -> 
     assert sorted(step for result in results for step in result) == [
         ("core", 138),
         ("core", 139),
+        ("core", 140),
         ("notes", 1),
         ("notes", 2),
     ]
@@ -265,13 +267,44 @@ def test_a_database_of_the_cut_migrates_to_the_structure_of_a_new_one(tmp_path) 
             "INSERT INTO sources (id, type, name, config, owner_user_id, access_policy) VALUES ('src-1', 'notion', 'Handbook', '{}', 'alice', 'workspace')"
         )
 
-    assert _prepare(path, [CORE]) == [("core", 139)]
+    assert _prepare(path, [CORE]) == [("core", 139), ("core", 140)]
     with closing(_connect(path)) as connection:
         assert catalog(connection, read_lock(CORE.lock_path).keys()) == read_lock(CORE.lock_path)
         assert connection.execute("SELECT id FROM sources").fetchall() == [("src-1",)]
         assert connection.execute("SELECT applied_by FROM schema_migrations WHERE version = 139").fetchall() == [
             ("test",)
         ]
+
+
+def test_migration_140_indexes_the_addresses_a_database_already_stores(tmp_path) -> None:
+    path = tmp_path / "cut.db"
+    stored = {
+        "unit-page": json.dumps({"source_url": "https://www.notion.so/Guide-0123456789abcdef0123456789abcdef"}),
+        "unit-file": json.dumps({"source_url": ""}),
+    }
+    with closing(_connect(path)) as connection:
+        connection.executescript((FIXTURES / "core_schema_of_the_cut.sql").read_text())
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute(
+            "INSERT INTO schema_migrations (module, version, description, applied_at) VALUES ('core', 138, 'cut', 'then')"
+        )
+        connection.execute(
+            "INSERT INTO sources (id, type, name, config, owner_user_id, access_policy) VALUES ('src-1', 'notion', 'Handbook', '{}', 'alice', 'workspace')"
+        )
+        for unit_id, item in stored.items():
+            connection.execute(
+                "INSERT INTO source_unit_inputs (source_unit_id, source_id, document_id, unit_revision_id, item_json,"
+                " raw_content_type, recorded_at) VALUES (?, 'src-1', ?, 'rev', ?, 'text/markdown', 'then')",
+                (unit_id, unit_id, item),
+            )
+
+    _prepare(path, [CORE])
+
+    with closing(_connect(path)) as connection:
+        assert dict(connection.execute("SELECT source_unit_id, address_key FROM source_unit_inputs")) == {
+            "unit-page": "notion:notion/0123456789abcdef0123456789abcdef",
+            "unit-file": None,
+        }
 
 
 def test_the_core_retired_list_has_no_problems() -> None:

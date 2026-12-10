@@ -8,7 +8,6 @@ the parts most likely to drift from the admin API. The transport itself
 from __future__ import annotations
 
 
-import hashlib
 import json
 from typing import Any
 from urllib.error import URLError
@@ -416,7 +415,7 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
     assert captured["url"] == "https://apive.example.com/api/v1/memories/search?workspace_id=team_alpha"
     assert captured["authorization"] == "Bearer tok"
     assert json.loads(captured["body"].decode()) == {
-        "top_k": 20,
+        "top_k": 10,
         "include_private": True,
         "include_superseded": False,
         "query": "artifact cache",
@@ -445,7 +444,7 @@ def test_tool_client_forwards_structured_memory_search_facets():
             "/api/v1/memories/search",
             {
                 "query": "scheduler fixes last week",
-                "top_k": 20,
+                "top_k": 10,
                 "include_superseded": False,
                 "source_filter": {
                     "source_ids": ["src-codex-session"],
@@ -471,7 +470,7 @@ def test_tool_client_search_can_leave_out_the_callers_private_memories():
             "/api/v1/memories/search",
             {
                 "query": "release process",
-                "top_k": 20,
+                "top_k": 10,
                 "include_private": False,
                 "include_superseded": False,
             },
@@ -518,7 +517,7 @@ def test_tool_client_searches_the_passages_of_an_open_source_server():
             "POST",
             "/api/v1/memories/search",
             {
-                "top_k": 20,
+                "top_k": 10,
                 "include_private": True,
                 "include_superseded": False,
                 "query": "queue",
@@ -526,162 +525,6 @@ def test_tool_client_searches_the_passages_of_an_open_source_server():
             },
         )
     ]
-
-
-def test_tool_client_fetches_resource_through_hosted_workspace(monkeypatch):
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "text/markdown"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b"# Source"
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["url"] = request.full_url
-            captured["authorization"] = request.get_header("Authorization")
-            return FakeResponse()
-
-    monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
-    client = ToolClient(
-        target=build_target(origin="https://apive.example.com", edition="cloud"),
-        api_token="tok",
-        workspace_id="team_alpha",
-    )
-
-    result = client.get_resource(url="/api/v1/documents/doc-1/content")
-
-    assert result["text"] == "# Source"
-    assert (
-        captured["url"]
-        == "https://apive.example.com/api/v1/documents/doc-1/content?workspace_id=team_alpha"
-    )
-    assert captured["authorization"] == "Bearer tok"
-
-
-def test_tool_client_fetches_source_artifact_through_hosted_workspace(monkeypatch):
-    captured = {}
-    body = b"\x89PNG\r\n\x1a\n"
-
-    class FakeResponse:
-        headers = {
-            "content-type": "image/png",
-            "content-disposition": 'inline; filename="diagram.png"',
-            "content-length": str(len(body)),
-            "x-content-sha256": "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
-        }
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return body
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["url"] = request.full_url
-            captured["authorization"] = request.get_header("Authorization")
-            return FakeResponse()
-
-    monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
-    client = ToolClient(
-        target=build_target(origin="https://apive.example.com", edition="cloud"),
-        api_token="tok",
-        workspace_id="team_alpha",
-    )
-
-    result = client.get_resource(
-        url="/api/v1/source-artifacts/obsrev-1",
-        mode="base64",
-    )
-
-    assert result["observation_revision_id"] == "obsrev-1"
-    assert "doc_id" not in result
-    assert result["content_type"] == "image/png"
-    assert result["sha256"] == "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6"
-    assert (
-        captured["url"]
-        == "https://apive.example.com"
-        "/api/v1/source-artifacts/obsrev-1?workspace_id=team_alpha"
-    )
-    assert captured["authorization"] == "Bearer tok"
-
-
-@pytest.mark.parametrize(
-    ("size_delta", "sha256", "expected_error"),
-    [
-        (0, "actual", None),
-        (1, "actual", "resource byte count does not match Content-Length"),
-        (0, "wrong", "resource SHA-256 does not match X-Content-SHA256"),
-    ],
-)
-def test_tool_client_file_mode_verifies_resource_integrity(
-    monkeypatch,
-    tmp_path,
-    size_delta: int,
-    sha256: str,
-    expected_error: str | None,
-) -> None:
-    body = b"streamed-source-artifact"
-    actual_sha256 = hashlib.sha256(body).hexdigest()
-
-    class FakeResponse:
-        headers = {
-            "content-type": "image/png",
-            "content-disposition": 'inline; filename="diagram.png"',
-            "content-length": str(len(body) + size_delta),
-            "x-content-sha256": actual_sha256 if sha256 == "actual" else "0" * 64,
-        }
-
-        def __init__(self):
-            self._offset = 0
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, size=-1):
-            if size is None or size < 0:
-                size = len(body) - self._offset
-            chunk = body[self._offset : self._offset + size]
-            self._offset += len(chunk)
-            return chunk
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_ARTIFACT_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: FakeOpener())
-    client = ToolClient(
-        target=build_target(origin="https://apive.example.com", edition="cloud"),
-        api_token="tok",
-        workspace_id="team_alpha",
-    )
-
-    result = client.get_resource(
-        url="/api/v1/source-artifacts/obsrev-1",
-        mode="file",
-    )
-
-    if expected_error is None:
-        assert result["sha256"] == actual_sha256
-        assert result["size_bytes"] == len(body)
-    else:
-        assert result["error"] == "resource fetch failed"
-        assert result["detail"] == expected_error
 
 
 def _http_error(status_code: int, body: bytes):
@@ -758,7 +601,7 @@ def test_http_error_keeps_plain_detail_without_code(monkeypatch, body, expected_
     assert result["detail"] == expected_detail
 
 
-def test_push_source_artifact_and_resource_fetch_share_error_parsing(monkeypatch):
+def test_push_source_artifact_carries_the_error_code(monkeypatch):
     body = json.dumps({"code": "workspace_not_found_or_inaccessible", "detail": "Workspace not found."}).encode()
     client, _urls = _failing_client(monkeypatch, _http_error(404, body), workspace_id="team_alpha")
 
@@ -773,12 +616,8 @@ def test_push_source_artifact_and_resource_fetch_share_error_parsing(monkeypatch
         media_type="image/png",
         content=b"x",
     )
-    client, _urls = _failing_client(monkeypatch, _http_error(404, body), workspace_id="team_alpha")
-    resource = client.get_resource(url="/api/v1/source-artifacts/obsrev-1")
 
-    assert artifact["code"] == resource["code"] == "workspace_not_found_or_inaccessible"
-    assert resource["error"] == "resource fetch failed"
-    assert resource["url"] == "/api/v1/source-artifacts/obsrev-1"
+    assert artifact["code"] == "workspace_not_found_or_inaccessible"
 
 
 def test_list_workspaces_never_carries_a_workspace_selector():

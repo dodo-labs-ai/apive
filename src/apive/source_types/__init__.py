@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib
 
+from apive.source_types.addresses import ADDRESS_KEY_MAX_LENGTH
 from apive.source_types.config import SourceConfigPolicy
 from apive.source_types.descriptor import (
     SOURCE_EXECUTOR_DEVICE,
@@ -32,6 +33,8 @@ __all__ = [
     "LocalAgentCollection",
     "SourceConfigPolicy",
     "SourceTypeDescriptor",
+    "address_key",
+    "address_keys",
     "load_reference",
     "register_source_type",
     "registered_source_types",
@@ -82,6 +85,26 @@ def registered_source_types() -> tuple[SourceTypeDescriptor, ...]:
     """Every registered descriptor, ordered by source type."""
 
     return tuple(_DESCRIPTORS[key] for key in sorted(_DESCRIPTORS))
+
+
+def address_key(source_type: str, url: str) -> str | None:
+    """What a store indexes ``url``, the provider address of a ``source_type`` document, under.
+
+    The type is part of the key, so an address normalised by one type's rule
+    never meets a document of another.
+    """
+
+    descriptor = source_type_descriptor(source_type)
+    address = descriptor.normalize_address(url) if descriptor is not None else None
+    key = f"{source_type}:{address}" if address else None
+    return key if key is not None and len(key) <= ADDRESS_KEY_MAX_LENGTH else None
+
+
+def address_keys(url: str) -> tuple[str, ...]:
+    """Every key a document at ``url`` can be indexed under, one per source type that reads the address."""
+
+    keys = (address_key(descriptor.source_type, url) for descriptor in registered_source_types())
+    return tuple(key for key in keys if key is not None)
 
 
 for _name in _BUILTIN_SOURCE_TYPES:

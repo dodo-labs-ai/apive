@@ -37,12 +37,13 @@ stale plugin cache path after upgrades.
 
 The bundled MCP proxy does not need a local Apive CLI or local-DB MCP
 process. It forwards each tool call, and on Apive Cloud the Memory and Review calls,
-through the configured immutable target. `get_resource(mode="file")` is
-handled locally so returned `local_path` values point to the agent machine.
+through the configured immutable target. `read_document` with
+`mode="file"` is handled locally so returned `local_path` values point to the
+agent machine.
 
 ```text
 Codex MCP stdio -> plugin-local proxy -> HTTP(S) Apive API
-get_resource(mode=file) -> ~/.apive-agent/artifacts -> local_path
+read_document(mode=file) -> ~/.apive-agent/artifacts -> local_path
 ```
 
 The proxy negotiates Codex's request-scoped `codex/sandbox-state-meta`
@@ -76,25 +77,30 @@ codex mcp get apive --json
 Try a search:
 
 ```text
-Use Apive to search for "<topic>". If source evidence matters, call
-get_resource on the best result's content_url before citing source details.
+Use Apive to search for "<topic>". Call read_document with the best result's
+id before relying on details, and cite the document's title and url.
+```
+
+Or give it a link to a page one of your Sources holds:
+
+```text
+Use Apive read_document to read <link>, then summarise it.
 ```
 
 On Apive Cloud, list current Memories observed from active sources during a resolved time
 window without inventing a topic query:
 
 ```text
-Use Apive list_recent_memories for 2026-07-21T00:00:00+08:00 through
+Use Apive list_memories for 2026-07-21T00:00:00+08:00 through
 2026-07-28T00:00:00+08:00. This is a current-Memory view, not a source
-changelog. Follow next_cursor with the same filters until has_more is false.
+changelog. Follow next_cursor with the same filters until there is none.
 ```
 
 On Apive Cloud, fetch a Memory's backing evidence:
 
 ```text
 Search Apive for "<topic>". Call get_memory for the relevant memory, then
-call get_resource with mode="file" on the best content_url or pdf_url and show
-the local_path.
+call read_document with the id of its best Evidence.
 ```
 
 The plugin registers one hook, `SessionStart`. It adds static Apive usage
@@ -103,15 +109,19 @@ and writes no local state. Per-prompt memory retrieval is left to the MCP
 `search` tool, which fetches query-aware context on demand.
 
 The bundled MCP proxy lists the tools the server answers. Against an
-open-source server, which has no Memory, it lists `search`, `get_resource`,
+open-source server, which has no Memory, it lists `search`, `read_document`,
 `list_sources` and `list_workspaces`, and search returns source passages.
 Against Apive Cloud it also lists the Memory tools, such as
-`list_recent_memories`, `get_memory` and `create_memory`. The examples above
+`list_memories`, `get_memory` and `create_memory`. The examples above
 that name a Memory tool need Apive Cloud. A plugin from an earlier release lists
 the Memory tools against any server; update it.
-`get_resource` fetches `content_url` / `pdf_url` artifacts through
-`APIVE_API_URL`; in `file` mode it writes the artifact to
+`read_document` reads the text Apive stored, through `APIVE_API_URL`, and never
+fetches the web; in `file` mode it writes the stored file to
 `~/.apive-agent/artifacts`.
+
+`read_document` and `list_memories` replace `get_resource` and
+`list_recent_memories`. If your permission settings allow Apive's tools by
+name, change the names there.
 
 The plugin captures nothing on its own. On Apive Cloud, to keep something,
 ask Codex to remember it: the agent shows a preview, and after you confirm
@@ -139,7 +149,7 @@ After the update:
 
 - You can delete `queue.sqlite`, `queue.sqlite-wal`, `queue.sqlite-shm` and
   `worker.lock` in `~/.apive-agent`; nothing reads them. Keep `~/.apive-agent/artifacts` if you use
-  `get_resource(mode="file")`.
+  `read_document` with `mode="file"`.
 - A `hook_workspace_id` entry in `~/.apive/workspace-bindings.json` is
   ignored. The `apive-setup` skill reports it and can remove it.
 - Memories captured from earlier sessions belong to the Codex Session

@@ -2446,6 +2446,141 @@
         "title": "DismissedRelationDetail",
         "type": "object"
       },
+      "DocumentReadRequest": {
+        "additionalProperties": false,
+        "description": "What to read: a reference Apive issued, or the document's own address at its provider.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "limit": {
+            "default": 40,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First passage of the window.",
+            "title": "Offset"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "title": "DocumentReadRequest",
+        "type": "object"
+      },
+      "DocumentReadResponse": {
+        "description": "A window of a stored document, or the stored object a reference names.",
+        "properties": {
+          "document_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Time"
+          },
+          "id": {
+            "description": "The document's reference, whichever reference or address opened it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the document goes on; null at its end.",
+            "title": "Next Offset"
+          },
+          "resource_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Serves the stored bytes: the named object's, else the document's content.",
+            "title": "Resource Url"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The window's passages; null for a stored object and for a document without passages.",
+            "title": "Text"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "source_id"
+        ],
+        "title": "DocumentReadResponse",
+        "type": "object"
+      },
       "DocumentationSiteCheckRequest": {
         "description": "A documentation site's URL, as the person pasted it: any page of the site.",
         "properties": {
@@ -4397,6 +4532,11 @@
       },
       "MemoryCorrectionProposalResponse": {
         "properties": {
+          "content_hash": {
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash",
+            "type": "string"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -4432,7 +4572,8 @@
           "outcome",
           "status",
           "replacement_kind",
-          "review_id"
+          "review_id",
+          "content_hash"
         ],
         "title": "MemoryCorrectionProposalResponse",
         "type": "object"
@@ -4503,6 +4644,11 @@
       },
       "MemoryCreateResponse": {
         "properties": {
+          "content_hash": {
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash",
+            "type": "string"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -4514,7 +4660,8 @@
         },
         "required": [
           "memory_id",
-          "status"
+          "status",
+          "content_hash"
         ],
         "title": "MemoryCreateResponse",
         "type": "object"
@@ -4802,6 +4949,11 @@
             "title": "Parent Observation Id",
             "type": "string"
           },
+          "reference": {
+            "description": "Names these bytes (POST /api/v1/documents/read).",
+            "title": "Reference",
+            "type": "string"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
@@ -4817,7 +4969,8 @@
           "filename",
           "content_type",
           "size_bytes",
-          "url"
+          "url",
+          "reference"
         ],
         "title": "MemoryEvidenceArtifactDetail",
         "type": "object"
@@ -4839,6 +4992,18 @@
             "title": "Doc Id",
             "type": "string"
           },
+          "pdf_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Names the document's stored PDF.",
+            "title": "Pdf Reference"
+          },
           "pdf_url": {
             "anyOf": [
               {
@@ -4849,6 +5014,18 @@
               }
             ],
             "title": "Pdf Url"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reads the current document (POST /api/v1/documents/read).",
+            "title": "Reference"
           },
           "source_updated_at": {
             "anyOf": [
@@ -4943,7 +5120,7 @@
             "title": "Kind",
             "type": "string"
           },
-          "resource_url": {
+          "reference": {
             "anyOf": [
               {
                 "type": "string"
@@ -4952,7 +5129,8 @@
                 "type": "null"
               }
             ],
-            "title": "Resource Url"
+            "description": "Reads the Evidence as its revision stored it (POST /api/v1/memories/evidence/read).",
+            "title": "Reference"
           },
           "source_id": {
             "title": "Source Id",
@@ -5142,17 +5320,6 @@
               }
             ],
             "title": "Raw Content Sha256"
-          },
-          "resource_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resource Url"
           },
           "role": {
             "enum": [
@@ -5422,6 +5589,11 @@
       },
       "MemoryLifecycleResponse": {
         "properties": {
+          "content_hash": {
+            "description": "The hash the next change has to name: the replacement's once a correction applied, else the Memory's.",
+            "title": "Content Hash",
+            "type": "string"
+          },
           "memory_id": {
             "title": "Memory Id",
             "type": "string"
@@ -5433,7 +5605,8 @@
         },
         "required": [
           "memory_id",
-          "status"
+          "status",
+          "content_hash"
         ],
         "title": "MemoryLifecycleResponse",
         "type": "object"
@@ -6804,6 +6977,12 @@
             ],
             "title": "Intent"
           },
+          "memories_only": {
+            "default": false,
+            "description": "Rank Memories alone, without Source Passages.",
+            "title": "Memories Only",
+            "type": "boolean"
+          },
           "memory_types": {
             "anyOf": [
               {
@@ -6871,7 +7050,7 @@
             ]
           },
           "top_k": {
-            "default": 20,
+            "default": 10,
             "maximum": 50.0,
             "minimum": 1.0,
             "title": "Top K",
@@ -6959,6 +7138,13 @@
             "title": "Retrieval Time Ms",
             "type": "integer"
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSourceDetail"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "total_candidates": {
             "title": "Total Candidates",
             "type": "integer"
@@ -6978,6 +7164,7 @@
         "required": [
           "query_analysis",
           "results",
+          "sources",
           "total_candidates",
           "candidate_count_kind",
           "ranking_window_size",
@@ -8130,7 +8317,13 @@
             ],
             "title": "Document Time"
           },
+          "document_title": {
+            "description": "The document's one-line title.",
+            "title": "Document Title",
+            "type": "string"
+          },
           "heading_path": {
+            "description": "The heading path the passage is indexed under.",
             "items": {
               "type": "string"
             },
@@ -8141,10 +8334,18 @@
             "title": "Id",
             "type": "string"
           },
-          "resource_url": {
-            "description": "Reads this passage with links to the passages before and after it.",
-            "title": "Resource Url",
+          "reference": {
+            "description": "Reads the passage's document around it (POST /api/v1/documents/read).",
+            "title": "Reference",
             "type": "string"
+          },
+          "section": {
+            "description": "The headings a reader sees above the passage, outermost first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Section",
+            "type": "array"
           },
           "source_id": {
             "title": "Source Id",
@@ -8155,17 +8356,32 @@
             "type": "string"
           },
           "title": {
+            "description": "The Unit Title the passage is indexed under.",
             "title": "Title",
             "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document's own address at its provider.",
+            "title": "Url"
           }
         },
         "required": [
           "id",
           "source_id",
+          "reference",
+          "document_title",
+          "section",
           "title",
           "heading_path",
-          "text",
-          "resource_url"
+          "text"
         ],
         "title": "PassageCardDetail",
         "type": "object"
@@ -8458,12 +8674,17 @@
             "title": "Source Ids"
           },
           "time_range": {
-            "$ref": "#/components/schemas/RecentMemoryTimeRangeRequest"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentMemoryTimeRangeRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit it to list every current Memory, by when the Memory itself last changed."
           }
         },
-        "required": [
-          "time_range"
-        ],
         "title": "RecentMemoryListRequest",
         "type": "object"
       },
@@ -9428,6 +9649,30 @@
           "actions"
         ],
         "title": "ReviewPresentationResponse",
+        "type": "object"
+      },
+      "SearchSourceDetail": {
+        "description": "A Source that a passage of the result page comes from.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "name",
+          "type"
+        ],
+        "title": "SearchSourceDetail",
         "type": "object"
       },
       "SourceAccessTransitionOperationResponse": {
@@ -13718,6 +13963,48 @@
         ]
       }
     },
+    "/api/v1/documents/read": {
+      "post": {
+        "description": "Read a window of a stored document by reference or by its provider address.\n\nThe address is looked up among stored documents and never requested.\nWhen several Sources the caller may read hold it, the newest copy\nanswers. An unknown address and one the caller may not read both\nanswer 404, and a reference that opens nothing for the caller answers\n410, so neither reveals what is stored.",
+        "operationId": "read_document_api_v1_documents_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Document",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/documents/{doc_id}/artifacts": {
       "get": {
         "description": "List service-readable artifacts of the newest readable copy of a Document that still has any.",
@@ -14887,6 +15174,48 @@
         ]
       }
     },
+    "/api/v1/memories/evidence/read": {
+      "post": {
+        "description": "Read a window of the document a Memory's Evidence cites, as the cited Unit revision stored it.\n\nA reference that names nothing the caller may read, and one whose\nrevision is no longer stored whole, both answer 410.",
+        "operationId": "read_memory_evidence_api_v1_memories_evidence_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Memory Evidence",
+        "tags": [
+          "memories"
+        ]
+      }
+    },
     "/api/v1/memories/maintenance-closures/apply": {
       "post": {
         "operationId": "apply_memory_maintenance_closures_api_v1_memories_maintenance_closures_apply_post",
@@ -14971,7 +15300,7 @@
     },
     "/api/v1/memories/recent": {
       "post": {
-        "description": "List current Memories in one resolved half-open time window.",
+        "description": "List current Memories, newest first, optionally in one half-open time window.",
         "operationId": "list_recent_memories_api_v1_memories_recent_post",
         "requestBody": {
           "content": {
@@ -15241,138 +15570,6 @@
           }
         },
         "summary": "Propose Memory Correction Route",
-        "tags": [
-          "memories"
-        ]
-      }
-    },
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/references/{reference_id}/resource": {
-      "get": {
-        "description": "Read verified stored citations and the complete immutable Unit source material.",
-        "operationId": "get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "evidence_unit_id",
-            "required": true,
-            "schema": {
-              "title": "Evidence Unit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reference_id",
-            "required": true,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Reference Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Memory Evidence Resource",
-        "tags": [
-          "memories"
-        ]
-      }
-    },
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource": {
-      "get": {
-        "description": "Read verified stored citations and the complete immutable Unit source material.",
-        "operationId": "get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "memory_id",
-            "required": true,
-            "schema": {
-              "title": "Memory Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "evidence_unit_id",
-            "required": true,
-            "schema": {
-              "title": "Evidence Unit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "reference_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Reference Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Memory Evidence Resource",
         "tags": [
           "memories"
         ]
@@ -16258,47 +16455,6 @@
         "summary": "Discover Models",
         "tags": [
           "model-settings"
-        ]
-      }
-    },
-    "/api/v1/passages/{passage_id}/resource": {
-      "get": {
-        "description": "Read one Source Passage the caller may read, with links to the passages before and after it.\n\nThe neighbours are the passages next to it in its Observation revision.\nA revision still stored by an older passage compiler has no neighbours\nto link until it is compiled again. A passage the caller cannot read,\nor a datastore that keeps no passages, is indistinguishable from a\nmissing passage.",
-        "operationId": "get_passage_resource_api_v1_passages__passage_id__resource_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "passage_id",
-            "required": true,
-            "schema": {
-              "title": "Passage Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Passage Resource",
-        "tags": [
-          "passages"
         ]
       }
     },

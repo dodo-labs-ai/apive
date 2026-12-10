@@ -371,14 +371,14 @@ async function actionSearch() {
   const answers = await group(
     {
       query: () => text({ message: "Search query", validate: required }),
-      topK: () => text({ message: "Top K", placeholder: "20" }),
+      limit: () => text({ message: "Maximum number of results", placeholder: "10" }),
       includeSuperseded: () => confirm({ message: "Include superseded memories?", initialValue: false }),
     },
     { onCancel: goBack },
   );
 
   const args = ["memory", "search", answers.query.trim()];
-  if (answers.topK && /^\d+$/.test(answers.topK.trim())) args.push("--top-k", answers.topK.trim());
+  if (answers.limit && /^\d+$/.test(answers.limit.trim())) args.push("--limit", answers.limit.trim());
   if (answers.includeSuperseded) args.push("--include-superseded");
 
   const payload = await runStep("Searching", args);

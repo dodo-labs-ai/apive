@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from apive.retrieval.contracts import RetrievalQuery
 from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.storage.adapters.context import AccessScope
-from apive.storage.adapters.protocols import PassageRecord, PassageStore, PassageVectorStore, RangeRef
+from apive.storage.adapters.protocols import StoredDocument, PassageRecord, PassageStore, PassageVectorStore, RangeRef
 
 __all__ = ["PASSAGE_BM25_CHANNEL", "PASSAGE_VECTOR_CHANNEL", "PassageRanking"]
 
@@ -51,6 +51,10 @@ class PassageRanking:
     async def records(self, passage_ids: Sequence[str], scope: AccessScope) -> dict[str, PassageRecord]:
         """The passages of ``passage_ids`` the caller may read now."""
         return await self._store.get_many(passage_ids, scope)
+
+    async def documents(self, source_unit_ids: Sequence[str], scope: AccessScope) -> dict[str, StoredDocument]:
+        """The documents of ``source_unit_ids`` the caller may read now, by Source Unit id."""
+        return await self._store.documents(source_unit_ids, scope)
 
     async def passages_for_ranges(
         self, refs: Sequence[RangeRef], query: RetrievalQuery, scope: AccessScope

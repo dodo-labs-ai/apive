@@ -505,6 +505,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Document
+         * @description Read a window of a stored document by reference or by its provider address.
+         *
+         *     The address is looked up among stored documents and never requested.
+         *     When several Sources the caller may read hold it, the newest copy
+         *     answers. An unknown address and one the caller may not read both
+         *     answer 404, and a reference that opens nothing for the caller answers
+         *     410, so neither reveals what is stored.
+         */
+        post: operations["read_document_api_v1_documents_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{doc_id}/artifacts": {
         parameters: {
             query?: never;
@@ -1036,6 +1062,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memories/evidence/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Memory Evidence
+         * @description Read a window of the document a Memory's Evidence cites, as the cited Unit revision stored it.
+         *
+         *     A reference that names nothing the caller may read, and one whose
+         *     revision is no longer stored whole, both answer 410.
+         */
+        post: operations["read_memory_evidence_api_v1_memories_evidence_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memories/maintenance-closures/apply": {
         parameters: {
             query?: never;
@@ -1081,7 +1130,7 @@ export interface paths {
         put?: never;
         /**
          * List Recent Memories
-         * @description List current Memories in one resolved half-open time window.
+         * @description List current Memories, newest first, optionally in one half-open time window.
          */
         post: operations["list_recent_memories_api_v1_memories_recent_post"];
         delete?: never;
@@ -1191,46 +1240,6 @@ export interface paths {
         put?: never;
         /** Propose Memory Correction Route */
         post: operations["propose_memory_correction_route_api_v1_memories__memory_id__corrections_propose_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/references/{reference_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Memory Evidence Resource
-         * @description Read verified stored citations and the complete immutable Unit source material.
-         */
-        get: operations["get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Memory Evidence Resource
-         * @description Read verified stored citations and the complete immutable Unit source material.
-         */
-        get: operations["get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1578,32 +1587,6 @@ export interface paths {
          * @description List the models an endpoint offers, for choosing a candidate's model.
          */
         post: operations["discover_models_api_v1_model_settings__kind__discover_models_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/passages/{passage_id}/resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Passage Resource
-         * @description Read one Source Passage the caller may read, with links to the passages before and after it.
-         *
-         *     The neighbours are the passages next to it in its Observation revision.
-         *     A revision still stored by an older passage compiler has no neighbours
-         *     to link until it is compiled again. A passage the caller cannot read,
-         *     or a datastore that keeps no passages, is indistinguishable from a
-         *     missing passage.
-         */
-        get: operations["get_passage_resource_api_v1_passages__passage_id__resource_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3709,6 +3692,60 @@ export interface components {
             note?: string | null;
         };
         /**
+         * DocumentReadRequest
+         * @description What to read: a reference Apive issued, or the document's own address at its provider.
+         */
+        DocumentReadRequest: {
+            /** Id */
+            id?: string | null;
+            /**
+             * Limit
+             * @default 40
+             */
+            limit: number;
+            /**
+             * Offset
+             * @description First passage of the window.
+             */
+            offset?: number | null;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * DocumentReadResponse
+         * @description A window of a stored document, or the stored object a reference names.
+         */
+        DocumentReadResponse: {
+            /** Document Time */
+            document_time?: string | null;
+            /**
+             * Id
+             * @description The document's reference, whichever reference or address opened it.
+             */
+            id: string;
+            /**
+             * Next Offset
+             * @description Where the document goes on; null at its end.
+             */
+            next_offset?: number | null;
+            /**
+             * Resource Url
+             * @description Serves the stored bytes: the named object's, else the document's content.
+             */
+            resource_url?: string | null;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Text
+             * @description The window's passages; null for a stored object and for a document without passages.
+             */
+            text?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
+        };
+        /**
          * DocumentationSiteCheckRequest
          * @description A documentation site's URL, as the person pasted it: any page of the site.
          */
@@ -4544,6 +4581,11 @@ export interface components {
         };
         /** MemoryCorrectionProposalResponse */
         MemoryCorrectionProposalResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /**
@@ -4585,6 +4627,11 @@ export interface components {
         };
         /** MemoryCreateResponse */
         MemoryCreateResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /** Status */
@@ -4682,6 +4729,11 @@ export interface components {
             filename: string;
             /** Parent Observation Id */
             parent_observation_id: string;
+            /**
+             * Reference
+             * @description Names these bytes (POST /api/v1/documents/read).
+             */
+            reference: string;
             /** Size Bytes */
             size_bytes: number;
             /** Url */
@@ -4693,8 +4745,18 @@ export interface components {
             content_url?: string | null;
             /** Doc Id */
             doc_id: string;
+            /**
+             * Pdf Reference
+             * @description Names the document's stored PDF.
+             */
+            pdf_reference?: string | null;
             /** Pdf Url */
             pdf_url?: string | null;
+            /**
+             * Reference
+             * @description Reads the current document (POST /api/v1/documents/read).
+             */
+            reference?: string | null;
             /** Source Updated At */
             source_updated_at?: string | null;
             /** Source Url */
@@ -4718,8 +4780,11 @@ export interface components {
              * @enum {string}
              */
             kind: "evidence_unit" | "document";
-            /** Resource Url */
-            resource_url?: string | null;
+            /**
+             * Reference
+             * @description Reads the Evidence as its revision stored it (POST /api/v1/memories/evidence/read).
+             */
+            reference?: string | null;
             /** Source Id */
             source_id: string;
             /** Source Type */
@@ -4771,8 +4836,6 @@ export interface components {
             range_start?: number | null;
             /** Raw Content Sha256 */
             raw_content_sha256?: string | null;
-            /** Resource Url */
-            resource_url?: string | null;
             /**
              * Role
              * @enum {string}
@@ -4879,6 +4942,11 @@ export interface components {
         };
         /** MemoryLifecycleResponse */
         MemoryLifecycleResponse: {
+            /**
+             * Content Hash
+             * @description The hash the next change has to name: the replacement's once a correction applied, else the Memory's.
+             */
+            content_hash: string;
             /** Memory Id */
             memory_id: string;
             /** Status */
@@ -5330,6 +5398,12 @@ export interface components {
             include_superseded: boolean;
             /** Intent */
             intent?: ("general_hybrid" | "known_item" | "relationship") | null;
+            /**
+             * Memories Only
+             * @description Rank Memories alone, without Source Passages.
+             * @default false
+             */
+            memories_only: boolean;
             /** Memory Types */
             memory_types?: string[] | null;
             /**
@@ -5354,7 +5428,7 @@ export interface components {
             time_range?: components["schemas"]["MemoryTimeRangeRequest"] | null;
             /**
              * Top K
-             * @default 20
+             * @default 10
              */
             top_k: number;
         };
@@ -5395,6 +5469,8 @@ export interface components {
             } | null;
             /** Retrieval Time Ms */
             retrieval_time_ms: number;
+            /** Sources */
+            sources: components["schemas"]["SearchSourceDetail"][];
             /** Total Candidates */
             total_candidates: number;
             /** Total Count */
@@ -5876,21 +5952,42 @@ export interface components {
         PassageCardDetail: {
             /** Document Time */
             document_time?: string | null;
-            /** Heading Path */
+            /**
+             * Document Title
+             * @description The document's one-line title.
+             */
+            document_title: string;
+            /**
+             * Heading Path
+             * @description The heading path the passage is indexed under.
+             */
             heading_path: string[];
             /** Id */
             id: string;
             /**
-             * Resource Url
-             * @description Reads this passage with links to the passages before and after it.
+             * Reference
+             * @description Reads the passage's document around it (POST /api/v1/documents/read).
              */
-            resource_url: string;
+            reference: string;
+            /**
+             * Section
+             * @description The headings a reader sees above the passage, outermost first.
+             */
+            section: string[];
             /** Source Id */
             source_id: string;
             /** Text */
             text: string;
-            /** Title */
+            /**
+             * Title
+             * @description The Unit Title the passage is indexed under.
+             */
             title: string;
+            /**
+             * Url
+             * @description The document's own address at its provider.
+             */
+            url?: string | null;
         };
         /**
          * PassageHitDetail
@@ -6014,7 +6111,8 @@ export interface components {
             page_size: number;
             /** Source Ids */
             source_ids?: string[] | null;
-            time_range: components["schemas"]["RecentMemoryTimeRangeRequest"];
+            /** @description Omit it to list every current Memory, by when the Memory itself last changed. */
+            time_range?: components["schemas"]["RecentMemoryTimeRangeRequest"] | null;
         };
         /** RecentMemoryTimeRangeRequest */
         RecentMemoryTimeRangeRequest: {
@@ -6366,6 +6464,18 @@ export interface components {
             technical_reason?: string | null;
             /** Why Human */
             why_human: string;
+        };
+        /**
+         * SearchSourceDetail
+         * @description A Source that a passage of the result page comes from.
+         */
+        SearchSourceDetail: {
+            /** Name */
+            name: string;
+            /** Source Id */
+            source_id: string;
+            /** Type */
+            type: string;
         };
         /** SourceAccessTransitionOperationResponse */
         SourceAccessTransitionOperationResponse: {
@@ -8518,6 +8628,39 @@ export interface operations {
             };
         };
     };
+    read_document_api_v1_documents_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_document_artifact_manifest_api_v1_documents__doc_id__artifacts_get: {
         parameters: {
             query?: never;
@@ -9302,6 +9445,39 @@ export interface operations {
             };
         };
     };
+    read_memory_evidence_api_v1_memories_evidence_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     apply_memory_maintenance_closures_api_v1_memories_maintenance_closures_apply_post: {
         parameters: {
             query?: never;
@@ -9540,73 +9716,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryCorrectionProposalResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__references__reference_id__resource_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                memory_id: string;
-                evidence_unit_id: string;
-                reference_id: string | null;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_memory_evidence_resource_api_v1_memories__memory_id__evidence__evidence_unit_id__resource_get: {
-        parameters: {
-            query?: {
-                reference_id?: string | null;
-            };
-            header?: never;
-            path: {
-                memory_id: string;
-                evidence_unit_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -10186,37 +10295,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelDiscoveryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_passage_resource_api_v1_passages__passage_id__resource_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

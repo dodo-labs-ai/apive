@@ -9,8 +9,9 @@ must not be edited independently.
 from __future__ import annotations
 
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ import sys
 import tempfile
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 try:
@@ -96,47 +97,50 @@ SERVER_INSTRUCTIONS = (
     "Omit it when unavailable; the operation must continue. Explicit repository_context takes "
     "precedence. Apive derives repository attribution locally and never sends the local path "
     "to the service. Workspace selection is request-scoped through the optional workspace_id "
-    "tool parameter or a user-confirmed local project binding."
+    "tool parameter or a user-confirmed local project binding. Answer from the passages search "
+    "returns; call read_document with a result's id, or with a page's own url, to read more of its "
+    "document. Cite a document by its title and url."
 )
 AGENT_CLIENT_VALUES = ["claude-code", "codex", "mcp"]
 RANKED_RETRIEVAL_INTENTS = ["general_hybrid", "known_item", "relationship"]
 ROOTS_LIST_REQUEST_ID = "apive-roots-list-1"
-CURRENT_REPO_ONLY_DISABLED_ERROR = (
-    "current_repo_only is not exposed by this MCP search tool. Omit the filter to search all visible results."
-)
 SEARCH_ALLOWED_KEYS = frozenset(
     {
         "query",
         "intent",
-        "source_filter",
+        "source_ids",
         "time_range",
-        "top_k",
+        "limit",
         "offset",
         "entities",
+        "memories_only",
     }
 )
-SOURCE_FILTER_ALLOWED_KEYS = frozenset(
-    {
-        "source_ids",
-        "current_repo_only",
-    }
-)
+# The search arguments only Memories have.
+MEMORY_SEARCH_KEYS = frozenset({"entities", "memories_only"})
 TIME_RANGE_ALLOWED_KEYS = frozenset({"date_type", "start_date", "end_date"})
-PASSAGE_MEMORY_CARD_KEYS = ("memory_id", "summary", "freshness", "relation_notice")
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SEARCH_TOP_K_MIN = 1
-SEARCH_TOP_K_MAX = 50
-SEARCH_TOP_K_DEFAULT = 20
-RECENT_MEMORY_ALLOWED_KEYS = frozenset(
-    {
-        "source_ids",
-        "time_range",
-        "memory_types",
-        "page_size",
-        "cursor",
-    }
-)
-RECENT_MEMORY_TYPES = frozenset({"fact", "decision", "convention", "procedure"})
+PAGE_LIMIT_MAX = 50
+SEARCH_LIMIT_DEFAULT = 10
+LIST_MEMORIES_LIMIT_DEFAULT = 50
+DOCUMENT_LIMIT_DEFAULT = 40
+DOCUMENT_LIMIT_MAX = 200
+LIST_MEMORIES_ALLOWED_KEYS = frozenset({"source_ids", "time_range", "memory_types", "limit", "cursor"})
+READ_DOCUMENT_ALLOWED_KEYS = frozenset({"id", "url", "offset", "limit", "mode"})
+READ_DOCUMENT_MODES = ("text", "file", "base64")
+# The references the Memory module issues; every other reference is the core's.
+EVIDENCE_REFERENCE_PREFIX = "evd_"
+# Why a server refuses a change of a Memory until its vector index is there.
+VECTOR_INDEX_CODES = frozenset({"reindex_in_progress", "vector_index_missing"})
+# What the server answers for a page address it does not hold or the caller may not read.
+NOT_READABLE_ERROR = "not indexed or not readable"
+# The largest stored object returned inline; a larger one is read in file mode.
+INLINE_MAX_BYTES = 2_000_000
+INLINE_TEXT_MAX_CHARS = 120_000
+# Names the tool behind a request, so the server can count the calls of each tool.
+TOOL_HEADER = "X-Apive-Tool"
+MEMORY_TYPES = ("fact", "decision", "convention", "procedure")
+PASSAGE_CHANNEL_PREFIX = "passage_"
 MAX_DEFERRED_TOOL_CALLS = 32
 _CLIENT_SUPPORTS_ROOTS = False
 _PENDING_ROOTS_REQUEST_ID: str | None = None
@@ -272,15 +276,14 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search",
         "description": (
-            "Results are source passages with the Memories they support, or Memories alone. For named "
-            "sources, call list_sources first and pass exact source_ids; otherwise omit source_filter. "
-            "Use time_range only when explicitly requested, and list_recent_memories for deterministic "
-            "source/time listings. Send a self-contained query in the user's language; preserve "
-            "identifiers and domain terms, without translation or keyword stuffing. Use total_candidates "
-            "and offset only in the ranked window; ranked queries are not exhaustive. relation_notice flags a "
-            "conflicting or newer Memory (get_memory lists it); freshness outdated marks the older one: "
-            "where they differ, prefer the newer. "
-            "Call get_memory for provenance."
+            "Search the team's sources. A result is a source passage (kind passage) or a Memory that no "
+            "current passage holds (kind memory), best first. Answer from a passage's text, cite its title "
+            "and url, and call read_document with its id to read more. A passage lists a Memory only when "
+            "that Memory is why it was found, or is outdated or in conflict: where they differ, prefer the "
+            "newer; get_memory shows both. For named sources, call list_sources first and pass exact "
+            "source_ids. Use time_range only when explicitly requested. Send a self-contained query in the "
+            "user's language; preserve identifiers and domain terms, without translation or keyword "
+            "stuffing. Ranked results are not exhaustive: use list_memories to enumerate Memories."
         ),
         "inputSchema": {
             "type": "object",
@@ -294,35 +297,15 @@ TOOLS: list[dict[str, Any]] = [
                         "and domain terms."
                     ),
                 },
-                "intent": {
-                    "type": "string",
-                    "enum": RANKED_RETRIEVAL_INTENTS,
+                "source_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": True,
+                    "items": {"type": "string", "minLength": 1},
                     "description": (
-                        "Optional goal hint from conversation context: general_hybrid for open-ended recall, "
-                        "known_item for a specifically named item, or relationship for connected-memory "
-                        "exploration. For known_item, keep the query self-contained and quote the exact title, "
-                        "name, or path when available. Omit when unsure; this never sets source or time facets."
+                        "Optional exact source IDs returned by list_sources. Omit to search every source; "
+                        "do not guess IDs."
                     ),
-                },
-                "repository_context": REPOSITORY_CONTEXT_SCHEMA,
-                "source_filter": {
-                    "type": "object",
-                    "description": (
-                        "Optional provenance facets. Omit this object when unsure; Apive "
-                        "searches all visible memories when no facet is provided. Do not "
-                        "invent source ids, repo ids, or fuzzy source names."
-                    ),
-                    "properties": {
-                        "source_ids": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": (
-                                "Exact source IDs returned by list_sources. Use source_ids when "
-                                "the user names a configured source; do not guess IDs."
-                            ),
-                        },
-                    },
-                    "additionalProperties": False,
                 },
                 "time_range": {
                     "type": "object",
@@ -338,8 +321,8 @@ TOOLS: list[dict[str, Any]] = [
                             "type": "string",
                             "enum": ["source_updated_at", "memory_updated_at"],
                             "description": (
-                                "source_updated_at filters by source/provenance update date; "
-                                "memory_updated_at filters by Apive memory lifecycle update date "
+                                "source_updated_at filters by the source's update date; "
+                                "memory_updated_at filters by the Memory's own update date "
                                 "and returns Memories alone, no passages."
                             ),
                         },
@@ -357,50 +340,112 @@ TOOLS: list[dict[str, Any]] = [
                     "anyOf": [{"required": ["start_date"]}, {"required": ["end_date"]}],
                     "additionalProperties": False,
                 },
-                "top_k": {
-                    "type": "integer",
-                    "default": SEARCH_TOP_K_DEFAULT,
-                    "minimum": SEARCH_TOP_K_MIN,
-                    "maximum": SEARCH_TOP_K_MAX,
+                "intent": {
+                    "type": "string",
+                    "enum": RANKED_RETRIEVAL_INTENTS,
                     "description": (
-                        "Page size within the bounded ranked window. Default is 20; increasing it up to 50 "
-                        "does not make ranked retrieval exhaustive. Use list_recent_memories for deterministic "
-                        "time/source enumeration."
+                        "Optional goal hint from conversation context: general_hybrid for open-ended recall, "
+                        "known_item for a specifically named item, or relationship for connected "
+                        "material. For known_item, keep the query self-contained and quote the exact title, "
+                        "name, or path when available. Omit when unsure. intent_fallback in the result says "
+                        "why a hint was not applied."
                     ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "default": SEARCH_LIMIT_DEFAULT,
+                    "minimum": 1,
+                    "maximum": PAGE_LIMIT_MAX,
+                    "description": "Results per page of the bounded ranked window.",
                 },
                 "offset": {
                     "type": "integer",
                     "default": 0,
                     "minimum": 0,
-                    "description": (
-                        "Zero-based offset within the ranked window. It paginates ranked candidates only "
-                        "and must not be treated as exhaustive enumeration."
-                    ),
+                    "description": "Position in the ranked window: next_offset of the preceding page.",
                 },
                 "entities": {
                     "type": "array",
                     "maxItems": 8,
                     "items": {"type": "string", "minLength": 1, "maxLength": 128},
                     "description": (
-                        "Optional agent-selected entity hints for graph-linking recall. When "
+                        "Optional entity hints for recall through linked Memories. When "
                         "the user's query clearly names a domain concept, pass a small list "
                         "of exact phrases while keeping query unchanged. Omit when unsure; "
                         "do not pass every noun, source IDs, broad action words, or hidden "
-                        "guesses. Entity hints are not filters or authority."
+                        "guesses. Entity hints are not filters."
+                    ),
+                },
+                "memories_only": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Return Memories alone, without passages. Use it to look for duplicates before "
+                        "create_memory and to find the Memory to correct or retire."
                     ),
                 },
             },
             "required": ["query"],
             "additionalProperties": False,
         },
+        "annotations": {"readOnlyHint": True},
     },
     {
-        "name": "list_recent_memories",
+        "name": "read_document",
         "description": (
-            "List current Memories deterministically within an explicit half-open time window. "
-            "This is a current-state view, not a source changelog: it does not report deleted or "
-            "superseded historical states. Do not supply or invent a query. Resolve named sources "
-            "with list_sources, pass timezone-qualified timestamps, and follow next_cursor."
+            "Read the text Apive stored of a source document. Give exactly one of id, from a search result "
+            "or get_memory, and url, the page's own address at its provider, such as a wiki page, issue or "
+            "repository file. It never fetches the web: a url answers only when a source you can read "
+            "holds that page. A passage's id opens its document around that passage; next_offset is "
+            "where to read on, and offset 0 is the start. An Evidence id opens the source as it was when "
+            "the Memory was made. Use mode file for a PDF, image or other binary: it saves the stored file "
+            "on this machine and returns its local_path. Cite title and url, never an id, which "
+            "changes when the document does."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "An id from a search result, read_document or get_memory, exactly as returned.",
+                },
+                "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The document's own web address at its provider.",
+                },
+                "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "First passage to read, counted from 0 at the document's start.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "default": DOCUMENT_LIMIT_DEFAULT,
+                    "minimum": 1,
+                    "maximum": DOCUMENT_LIMIT_MAX,
+                    "description": "How many passages to read. A passage is a few paragraphs.",
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": list(READ_DOCUMENT_MODES),
+                    "default": "text",
+                    "description": "text, or the stored file as a local file or as base64.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "list_memories",
+        "description": (
+            "List current Memories, newest first, each once, optionally within a half-open time window. It "
+            "shows the current state, not a changelog: deleted and superseded Memories are not "
+            "listed. Memories changed after the first page are left out of the later pages. Do not invent a "
+            "query. Resolve named sources with list_sources, and follow next_cursor for more. total is the "
+            "exact count."
         ),
         "inputSchema": {
             "type": "object",
@@ -417,8 +462,8 @@ TOOLS: list[dict[str, Any]] = [
                 "time_range": {
                     "type": "object",
                     "description": (
-                        "Required half-open [start_at, end_at) window. Timestamps must include "
-                        "an explicit UTC offset; the response reports the resolved UTC window."
+                        "Optional half-open [start_at, end_at) window. Timestamps must include "
+                        "an explicit UTC offset. Omit it to list every current Memory."
                     ),
                     "properties": {
                         "date_type": {
@@ -444,58 +489,52 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "array",
                     "minItems": 1,
                     "uniqueItems": True,
-                    "items": {
-                        "type": "string",
-                        "enum": ["fact", "decision", "convention", "procedure"],
-                    },
+                    "items": {"type": "string", "enum": list(MEMORY_TYPES)},
                     "description": "Optional exact current Memory types.",
                 },
-                "page_size": {
+                "limit": {
                     "type": "integer",
-                    "default": 50,
+                    "default": LIST_MEMORIES_LIMIT_DEFAULT,
                     "minimum": 1,
-                    "maximum": 50,
+                    "maximum": PAGE_LIMIT_MAX,
                 },
                 "cursor": {
                     "type": "string",
                     "minLength": 1,
-                    "description": (
-                        "Opaque continuation cursor from the preceding page. Reuse the same filters and window."
-                    ),
+                    "description": "next_cursor of the preceding page. Reuse the same filters and window.",
                 },
             },
-            "required": ["time_range"],
             "additionalProperties": False,
         },
+        "annotations": {"readOnlyHint": True},
     },
     {
         "name": "list_sources",
         "description": (
             "List search-eligible sources visible to the current principal. Use before "
             "source-specific search to resolve exact source_ids; skip for broad or cross-source "
-            "requests. Returns source_id, name, type, status, counts, and last_synced_at."
+            "requests. Returns source_id, name, type and last_synced_at."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {},
             "additionalProperties": False,
         },
+        "annotations": {"readOnlyHint": True},
     },
     {
         "name": "get_memory",
         "description": (
-            "Fetch full memory detail by ID when a search result is insufficient. Returns "
-            "canonical content together with grouped Evidence in evidence[], explicit "
-            "Primary/Required/Context roles, document and Artifact resource locators, "
-            "and readable Evidence text. Read Primary and Required together; neither "
-            "role alone determines support. Use the pinned resource for the full source block. "
-            "entity links, lifecycle metadata, and memory relations[] with relation_notice: "
-            "contradicts means both statements cannot hold, so weigh both and their sources; updates "
-            "means the knowledge changed over time and role older marks the outdated statement; "
-            "equivalent means another source states the same. Relations never retire or hide a "
-            "Memory; the user may dismiss a wrong relation (dismiss_memory_relation, with both "
+            "Fetch one Memory by ID, with its content and the Evidence that supports it. Call it when a "
+            "search result shows a Memory that affects the answer. evidence[].id opens the source as the "
+            "Memory was made from it, document_id the current document, and artifacts[].id a PDF or "
+            "attachment, each with read_document. Read primary and required items together; neither alone "
+            "determines support. relations[]: contradicts means both statements cannot hold, so weigh both "
+            "and their sources; updates means the knowledge changed over time and role older marks the "
+            "outdated statement; equivalent means another source states the same. Relations never retire "
+            "or hide a Memory; the user may dismiss a wrong relation (dismiss_memory_relation, with both "
             "content hashes) or correct or retire the outdated Memory. dismissed_relations[] lists "
-            "dismissals in force, which restore_memory_relation undoes."
+            "dismissals in force, which restore_memory_relation undoes. A field at its usual value is left out."
         ),
         "inputSchema": {
             "type": "object",
@@ -506,53 +545,10 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
-        "name": "get_resource",
-        "description": (
-            "Read a source passage, with links to the passages before and after it, from "
-            "search results[].resource_url, or pinned citation material from "
-            "get_memory.evidence[].resource_url. "
-            "Fetch an Apive source artifact from get_memory.evidence[].items[].artifact.url, "
-            "get_memory.evidence[].document.content_url, or "
-            "get_memory.evidence[].document.pdf_url. "
-            "In file mode this local proxy writes the "
-            "artifact to the agent host cache and returns a real local_path. Use "
-            "search -> get_memory -> get_resource "
-            "when exact source text, quotes, or document evidence is needed."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": (
-                        "An Apive URL from search results[].resource_url, "
-                        "get_memory.evidence[].document or "
-                        "get_memory.evidence[].items[].artifact.url, such as "
-                        "/api/v1/passages/{passage_id}/resource, "
-                        "/api/v1/source-units/{source_unit_id}/content, "
-                        "/api/v1/source-units/{source_unit_id}/pdf, "
-                        "/api/v1/source-units/{source_unit_id}/artifacts/{kind}, the same "
-                        "paths under /api/v1/documents/{doc_id}, or "
-                        "/api/v1/source-artifacts/{observation_revision_id}, or "
-                        "/api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource."
-                    ),
-                },
-                "mode": {
-                    "type": "string",
-                    "enum": ["text", "file", "base64"],
-                    "default": "text",
-                },
-                "max_chars": {"type": "integer", "default": 120000},
-                "max_bytes": {"type": "integer", "default": 2000000},
-            },
-            "required": ["url"],
-        },
-    },
-    {
         "name": "create_memory",
         "description": (
             "Create a new memory when the user asks to remember or record durable knowledge. "
-            "Users need not name this tool. First search for similar memories to avoid duplicates, "
+            "Users need not name this tool. First search with memories_only for similar memories to avoid duplicates, "
             "show a readable preview with the new durable claim, provenance/evidence, scope, and type, then get "
             "explicit confirmation via request_user_input if available, else a concise text question. "
             "Distill durable memory content as one self-contained claim or bounded procedure "
@@ -578,7 +574,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "Required claim-local evidence or source context. It is stored separately from "
-                        "canonical content and returned as grouped get_memory.evidence[].items[].text. Use it for "
+                        "canonical content and returned in get_memory.evidence[].items[].text. Use it for "
                         "details that explain where the memory came from or how it was verified, but "
                         "exclude secrets and raw oversized logs."
                     ),
@@ -883,7 +879,7 @@ for _tool in TOOLS:
 # The tools only a server with the Memory module answers: an open-source server has none.
 MEMORY_TOOL_NAMES = frozenset(
     {
-        "list_recent_memories",
+        "list_memories",
         "get_memory",
         "create_memory",
         "retire_memory",
@@ -900,10 +896,7 @@ MEMORY_TOOL_NAMES = frozenset(
 # How long listing the tools waits to learn the server's edition: a client starting the
 # proxy waits for the list, so a slow server gets the whole list instead of a stalled start.
 TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS = 2.0
-MEMORY_UNAVAILABLE_ERROR = (
-    "This Apive server is the open-source edition, which has no Memory. Use search and get_resource "
-    "to read source passages."
-)
+MEMORY_UNAVAILABLE_ERROR = "this server has no Memory"
 
 
 def _open_source_tool(tool: dict[str, Any]) -> dict[str, Any]:
@@ -912,24 +905,14 @@ def _open_source_tool(tool: dict[str, Any]) -> dict[str, Any]:
     properties = tool["inputSchema"]["properties"]
     if tool["name"] == "search":
         tool["description"] = (
-            "Results are source passages, best first. For named sources, call list_sources first and pass "
-            "exact source_ids; otherwise omit source_filter. Use time_range only when explicitly requested. "
-            "Send a self-contained query in the user's language; preserve identifiers and domain terms, "
-            "without translation or keyword stuffing. Use total_candidates and offset only in the ranked "
-            "window; ranked queries are not exhaustive. Call get_resource with a result's resource_url to "
-            "read more of a passage."
+            "Search the team's sources. Each result is a source passage, best first. Answer from its text, "
+            "cite its title and url, and call read_document with its id to read more. For named sources, "
+            "call list_sources first and pass exact source_ids. Use time_range only when explicitly "
+            "requested. Send a self-contained query in the user's language; preserve identifiers and domain "
+            "terms, without translation or keyword stuffing. Ranked results are not exhaustive."
         )
-        properties.pop("entities")
-        properties["intent"]["description"] = (
-            "Optional goal hint from conversation context: general_hybrid for open-ended recall, known_item "
-            "for a specifically named item, or relationship for connected material. For known_item, keep the "
-            "query self-contained and quote the exact title, name, or path when available. Omit when unsure; "
-            "this never sets source or time facets."
-        )
-        properties["source_filter"]["description"] = (
-            "Optional provenance facets. Omit this object when unsure; Apive searches all visible sources "
-            "when no facet is provided. Do not invent source ids, repo ids, or fuzzy source names."
-        )
+        for key in MEMORY_SEARCH_KEYS:
+            properties.pop(key)
         time_range = properties["time_range"]
         time_range["description"] = (
             "Optional explicit date-only filter on the source's update date. Omit time_range when the user "
@@ -940,21 +923,18 @@ def _open_source_tool(tool: dict[str, Any]) -> dict[str, Any]:
         time_range["properties"]["date_type"] = {
             "type": "string",
             "enum": ["source_updated_at"],
-            "description": "source_updated_at filters by source/provenance update date.",
+            "description": "source_updated_at filters by the source's update date.",
         }
-        properties["top_k"]["description"] = (
-            "Page size within the bounded ranked window. Default is 20; increasing it up to 50 does not make "
-            "ranked retrieval exhaustive."
-        )
-    elif tool["name"] == "get_resource":
+    elif tool["name"] == "read_document":
         tool["description"] = (
-            "Read a source passage, with links to the passages before and after it, from search "
-            "results[].resource_url. In file mode this local proxy writes the artifact to the agent host "
-            "cache and returns a real local_path."
+            "Read the text Apive stored of a source document. Give exactly one of id, from a search result, "
+            "and url, the page's own address at its provider, such as a wiki page, issue or repository "
+            "file. It never fetches the web: a url answers only when a source you can read holds that "
+            "page. A passage's id opens its document around that passage; next_offset is where to read on, "
+            "and offset 0 is the start. Use mode file to save the stored file on this machine and get its "
+            "local_path. Cite title and url, never an id, which changes when the document does."
         )
-        properties["url"]["description"] = (
-            "An Apive URL from search results[].resource_url, such as /api/v1/passages/{passage_id}/resource."
-        )
+        properties["id"]["description"] = "An id from a search result or read_document, exactly as returned."
     return tool
 
 
@@ -988,23 +968,6 @@ def _is_open_source(target: Any) -> bool:
 class NoRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         return None
-
-
-class ResourceTarget:
-    def __init__(
-        self,
-        resource_id: str,
-        kind: str,
-        relative_url: str,
-        request_url: str,
-        *,
-        identity_key: str = "doc_id",
-    ) -> None:
-        self.resource_id = resource_id
-        self.kind = kind
-        self.relative_url = relative_url
-        self.request_url = request_url
-        self.identity_key = identity_key
 
 
 class ToolCallContext:
@@ -1113,272 +1076,181 @@ def _tool_call_response(
 
 
 def _call_tool(name: str, args: dict[str, Any], *, request_meta: Any = None) -> dict[str, Any]:
-    if name == "list_workspaces":
-        if args:
-            return {"error": "list_workspaces does not accept parameters"}
+    """Call one tool; a failure is ``error`` and, when a call is likely to work, ``next_step``."""
+    try:
+        return _dispatch_tool(name, args, request_meta=request_meta)
+    except ToolError as exc:
+        return exc.payload()
+    except ValueError as exc:
+        # A server or binding that cannot be used names its own next step; any other value is an argument's.
+        next_step = getattr(exc, "next_step", None) or f"Correct the arguments and call {name} again."
+        return {"error": str(exc), "next_step": next_step}
+
+
+class ToolError(Exception):
+    """A failed tool call as the agent reads it."""
+
+    def __init__(self, error: str, next_step: str | None = None, **facts: Any) -> None:
+        super().__init__(error)
+        self.error = error
+        self.next_step = next_step
+        self.facts = facts
+
+    def payload(self) -> dict[str, Any]:
+        payload = {"error": self.error, **self.facts}
+        if self.next_step:
+            payload["next_step"] = self.next_step
+        return payload
+
+
+class ToolRequests:
+    """The HTTP requests of one tool call: to one server and workspace; its API request names the tool."""
+
+    def __init__(self, tool: str, target: Any, workspace_id: str | None) -> None:
+        self.tool = tool
+        self.target = target
+        self.workspace_id = workspace_id
+
+    def json(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         return _http_json(
-            "GET",
-            "/workspaces",
-            None,
-            target=configured_target(),
-            workspace_id=None,
+            method, path, body, target=self.target, workspace_id=self.workspace_id, tool=self.tool,
         )
-    try:
-        call_context = _tool_call_context(
-            args.get("repository_context"),
-            request_meta=request_meta,
+
+    def open(self, path: str) -> Any:
+        """Open a stored object's route for reading its bytes, which the API request that named it already counts."""
+        request = Request(
+            _resource_url(path, target=self.target, workspace_id=self.workspace_id),
+            headers=_api_headers(),
+            method="GET",
         )
-    except ValueError as exc:
-        return {"error": str(exc)}
-    try:
-        workspace_id = _optional_string_arg(args, "workspace_id")
-    except ValueError as exc:
-        return {"error": str(exc)}
-    if name in MEMORY_TOOL_NAMES and _is_open_source(call_context.target):
-        return {"error": MEMORY_UNAVAILABLE_ERROR}
-    workspace_id = workspace_id or call_context.workspace_id
+        return build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS)
+
+
+def _dispatch_tool(name: str, args: dict[str, Any], *, request_meta: Any) -> dict[str, Any]:
+    if name == "list_workspaces":
+        _reject_unknown(name, args, frozenset())
+        return _workspaces_result(ToolRequests(name, configured_target(), None).json("GET", "/workspaces"))
+    call_context = _tool_call_context(args.get("repository_context"), request_meta=request_meta)
+    workspace_id = _optional_string_arg(args, "workspace_id") or call_context.workspace_id
+    open_source = _is_open_source(call_context.target)
+    if name in MEMORY_TOOL_NAMES and open_source:
+        raise ToolError(MEMORY_UNAVAILABLE_ERROR)
+    api = ToolRequests(name, call_context.target, workspace_id)
     args = {key: value for key, value in args.items() if key not in {"repository_context", "workspace_id"}}
     if name == "search":
-        if _is_open_source(call_context.target):
+        if open_source:
             memory_only = sorted(
-                {"entities"} & set(args)
+                MEMORY_SEARCH_KEYS & set(args)
                 | ({"time_range.date_type"} if _memory_time_range(args.get("time_range")) else set())
             )
             if memory_only:
-                return {
-                    "error": "Unsupported search parameter(s) on an open-source server, which has no Memory: "
-                    + ", ".join(memory_only)
-                }
-        try:
-            body = _search_args_with_context(args, repo_identifier=call_context.repo_identifier)
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _compact_search_response(
-            _http_json(
-                "POST",
-                "/memories/search",
-                body,
-                target=call_context.target,
-                workspace_id=workspace_id,
-            )
-        )
-    if name == "list_recent_memories":
-        try:
-            body = _recent_memory_args(args)
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _compact_recent_memories_response(
-            _http_json(
-                "POST",
-                "/memories/recent",
-                body,
-                target=call_context.target,
-                workspace_id=workspace_id,
-            )
-        )
+                raise ToolError(MEMORY_UNAVAILABLE_ERROR, "Call search without " + ", ".join(memory_only) + ".")
+        body = _search_body(args, repo_identifier=call_context.repo_identifier)
+        return _search_result(api.json("POST", "/memories/search", body))
+    if name == "read_document":
+        return read_document(args, api)
     if name == "list_sources":
-        if args:
-            return {"error": "list_sources does not accept parameters"}
-        return _http_json(
-            "GET",
-            "/sources/searchable",
-            None,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
+        _reject_unknown(name, args, frozenset())
+        return _sources_result(api.json("GET", "/sources/searchable"))
+    if name == "list_memories":
+        return _memories_result(api.json("POST", "/memories/recent", _list_memories_body(args)))
     if name == "get_memory":
-        memory_id = str(args.get("memory_id") or "").strip()
-        if not memory_id:
-            return {"error": "memory_id is required"}
-        return _compact_memory_response(
-            _http_json(
-                "GET",
-                f"/memories/{quote(memory_id, safe='')}?include_private=true",
-                None,
-                target=call_context.target,
-                workspace_id=workspace_id,
-            )
-        )
-    if name == "get_resource":
-        return _handle_get_resource(
-            args,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
+        memory_id = _required_string_arg(args, "memory_id")
+        return _memory_result(api.json("GET", f"/memories/{quote(memory_id, safe='')}?include_private=true"))
     if name == "create_memory":
-        try:
-            memory_type = str(args.get("memory_type") or "fact").strip()
-            if memory_type not in {"fact", "decision", "convention", "procedure"}:
-                raise ValueError("memory_type must be fact, decision, convention, or procedure")
-            body = {
-                "content": _required_string_arg(args, "content"),
-                "provenance": _required_string_arg(args, "provenance"),
-                "memory_type": memory_type,
-                "client": _mcp_client(),
-            }
-            if call_context.repo_identifier:
-                body["repo_identifier"] = call_context.repo_identifier
-            idempotency_key = str(args.get("idempotency_key") or "").strip()
-            if idempotency_key:
-                body["idempotency_key"] = idempotency_key
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "POST",
-            "/memories/create",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
+        body = {
+            "content": _required_string_arg(args, "content"),
+            "provenance": _required_string_arg(args, "provenance"),
+            "memory_type": _choice_arg(args, "memory_type", MEMORY_TYPES, "fact"),
+            "client": _mcp_client(),
+        }
+        if call_context.repo_identifier:
+            body["repo_identifier"] = call_context.repo_identifier
+        idempotency_key = _optional_string_arg(args, "idempotency_key")
+        if idempotency_key:
+            body["idempotency_key"] = idempotency_key
+        return _changed_memory_result(api.json("POST", "/memories/create", body))
     if name == "retire_memory":
-        try:
-            memory_id = _required_string_arg(args, "memory_id")
-            body = {
-                "reason": _required_string_arg(args, "reason"),
-                "expected_content_hash": _required_string_arg(args, "expected_content_hash"),
-            }
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "POST",
-            f"/memories/{quote(memory_id, safe='')}/retire",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
+        memory_id = _required_string_arg(args, "memory_id")
+        body = {
+            "reason": _required_string_arg(args, "reason"),
+            "expected_content_hash": _required_string_arg(args, "expected_content_hash"),
+        }
+        return _changed_memory_result(api.json("POST", f"/memories/{quote(memory_id, safe='')}/retire", body))
     if name in {"dismiss_memory_relation", "restore_memory_relation"}:
-        try:
-            memory_id = _required_string_arg(args, "memory_id")
-            counterpart_memory_id = _required_string_arg(args, "counterpart_memory_id")
-            body = None
-            if name == "dismiss_memory_relation":
-                body = {
-                    "label": _required_string_arg(args, "label"),
-                    "expected_content_hash": _required_string_arg(args, "expected_content_hash"),
-                    "counterpart_expected_content_hash": _required_string_arg(
-                        args, "counterpart_expected_content_hash"
-                    ),
-                }
-                note = _optional_string_arg(args, "note")
-                if note:
-                    body["note"] = note
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "POST" if body is not None else "DELETE",
-            f"/memories/{quote(memory_id, safe='')}/relations/{quote(counterpart_memory_id, safe='')}/dismissal",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
-    if name == "propose_memory_correction":
-        try:
-            memory_id = _required_string_arg(args, "memory_id")
-            replacement_kind = str(args.get("replacement_kind") or "supersession").strip()
-            if replacement_kind not in {"revision", "supersession"}:
-                raise ValueError("replacement_kind must be revision or supersession")
+        memory_id = _required_string_arg(args, "memory_id")
+        counterpart_memory_id = _required_string_arg(args, "counterpart_memory_id")
+        path = f"/memories/{quote(memory_id, safe='')}/relations/{quote(counterpart_memory_id, safe='')}/dismissal"
+        if name == "restore_memory_relation":
+            api.json("DELETE", path)
+            outcome = "restored"
+        else:
             body = {
-                "replacement_content": _required_string_arg(args, "replacement_content"),
-                "provenance": _required_string_arg(args, "provenance"),
-                "reason": _required_string_arg(args, "reason"),
-                "expected_content_hash": _required_string_arg(args, "expected_content_hash"),
-                "replacement_kind": replacement_kind,
+                key: _required_string_arg(args, key)
+                for key in ("label", "expected_content_hash", "counterpart_expected_content_hash")
             }
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "POST",
-            f"/memories/{quote(memory_id, safe='')}/corrections/propose",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
-    if name == "list_memory_reviews":
-        allowed = {"status", "origin", "source_id", "limit", "offset"}
-        unknown = sorted(set(args) - allowed)
-        if unknown:
-            return {"error": "Unsupported list_memory_reviews parameter(s): " + ", ".join(unknown)}
-        try:
-            limit = _optional_int_arg(args, "limit", 20)
-            offset = _optional_int_arg(args, "offset", 0)
-            if not 1 <= limit <= 500:
-                raise ValueError("limit must be between 1 and 500")
-            if offset < 0:
-                raise ValueError("offset must not be negative")
-            query = {
-                key: value
-                for key, value in {
-                    "status": str(args.get("status") or "open"),
-                    "origin": _optional_string_arg(args, "origin"),
-                    "source_id": _optional_string_arg(args, "source_id"),
-                    "limit": limit,
-                    "offset": offset,
-                }.items()
-                if value is not None
-            }
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "GET",
-            "/memory-reviews?" + urlencode(query),
-            None,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
-    if name == "get_memory_review":
-        try:
-            review_id = _required_string_arg(args, "review_id")
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "GET",
-            f"/memory-reviews/{quote(review_id, safe='')}",
-            None,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
-    if name == "resolve_memory_review":
-        unknown = sorted(set(args) - {"review_id", "decision", "expected_fingerprint", "note"})
-        if unknown:
-            return {"error": "Unsupported resolve_memory_review parameter(s): " + ", ".join(unknown)}
-        try:
-            review_id = _required_string_arg(args, "review_id")
-            decision = _required_string_arg(args, "decision")
-            if decision not in {"approve", "reject"}:
-                raise ValueError("decision must be approve or reject")
-            expected_fingerprint = _required_string_arg(args, "expected_fingerprint")
-            note = str(args.get("note") or "").strip()
-            if decision == "reject" and not note:
-                raise ValueError("note is required when decision is reject")
-            body = {"expected_fingerprint": expected_fingerprint}
+            note = _optional_string_arg(args, "note")
             if note:
                 body["note"] = note
-        except ValueError as exc:
-            return {"error": str(exc)}
-        return _http_json(
-            "POST",
-            f"/memory-reviews/{quote(review_id, safe='')}/{decision}",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
+            api.json("POST", path, body)
+            outcome = "dismissed"
+        return {"memory_id": memory_id, "counterpart_memory_id": counterpart_memory_id, "outcome": outcome}
+    if name == "propose_memory_correction":
+        memory_id = _required_string_arg(args, "memory_id")
+        body = {
+            key: _required_string_arg(args, key)
+            for key in ("replacement_content", "provenance", "reason", "expected_content_hash")
+        }
+        body["replacement_kind"] = _choice_arg(args, "replacement_kind", ("revision", "supersession"), "supersession")
+        return _changed_memory_result(
+            api.json("POST", f"/memories/{quote(memory_id, safe='')}/corrections/propose", body)
         )
+    if name == "list_memory_reviews":
+        _reject_unknown(name, args, frozenset({"status", "origin", "source_id", "limit", "offset"}))
+        limit = _bounded_int_arg(args, "limit", 20, minimum=1, maximum=500)
+        offset = _bounded_int_arg(args, "offset", 0, minimum=0)
+        query = {
+            "status": str(args.get("status") or "open"),
+            "origin": _optional_string_arg(args, "origin"),
+            "source_id": _optional_string_arg(args, "source_id"),
+            "limit": limit,
+            "offset": offset,
+        }
+        query_string = urlencode({key: value for key, value in query.items() if value is not None})
+        return _reviews_result(api.json("GET", f"/memory-reviews?{query_string}"), offset=offset)
+    if name == "get_memory_review":
+        review_id = _required_string_arg(args, "review_id")
+        return _review_result(api.json("GET", f"/memory-reviews/{quote(review_id, safe='')}"))
+    if name == "resolve_memory_review":
+        _reject_unknown(name, args, frozenset({"review_id", "decision", "expected_fingerprint", "note"}))
+        review_id = _required_string_arg(args, "review_id")
+        decision = _choice_arg(args, "decision", ("approve", "reject"))
+        body = {"expected_fingerprint": _required_string_arg(args, "expected_fingerprint")}
+        note = _optional_string_arg(args, "note")
+        if decision == "reject" and not note:
+            raise ValueError("note is required when decision is reject")
+        if note:
+            body["note"] = note
+        resolved = api.json("POST", f"/memory-reviews/{quote(review_id, safe='')}/{decision}", body)
+        return {"review_id": review_id, "outcome": resolved.get("status") or decision}
     if name in {"validate_memory_review_decisions", "apply_memory_review_decisions"}:
-        try:
-            body = _review_manifest_body(
-                args,
-                require_receipt=name == "apply_memory_review_decisions",
-            )
-        except ValueError as exc:
-            return {"error": str(exc)}
         operation = "validate" if name == "validate_memory_review_decisions" else "apply"
-        return _http_json(
-            "POST",
-            f"/memory-reviews/decisions/{operation}",
-            body,
-            target=call_context.target,
-            workspace_id=workspace_id,
-        )
-    return {"error": f"Unknown tool: {name}"}
+        body = _review_manifest_body(args, require_receipt=operation == "apply")
+        return api.json("POST", f"/memory-reviews/decisions/{operation}", body)
+    raise ToolError(f"Unknown tool: {name}")
+
+
+def _reject_unknown(tool: str, args: dict[str, Any], allowed: frozenset[str]) -> None:
+    unknown = sorted(set(args) - allowed)
+    if unknown:
+        raise ValueError(f"Unsupported {tool} parameter(s): " + ", ".join(unknown))
+
+
+def _choice_arg(args: dict[str, Any], name: str, choices: tuple[str, ...], default: str | None = None) -> str:
+    value = _optional_string_arg(args, name) or default
+    if value not in choices:
+        raise ValueError(f"{name} must be one of " + ", ".join(choices))
+    return value
 
 
 def _required_string_arg(args: dict[str, Any], name: str) -> str:
@@ -1465,136 +1337,84 @@ def _review_manifest_body(
     return body
 
 
-def _optional_int_arg(args: dict[str, Any], name: str, default: int) -> int:
-    value = args.get(name)
-    if value is None or value == "":
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{name} must be an integer") from exc
-
-
-def _required_non_negative_int_arg(args: dict[str, Any], name: str) -> int:
-    value = args.get(name)
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"{name} must be a non-negative integer")
+def _bounded_int_arg(
+    args: dict[str, Any], name: str, default: int, *, minimum: int, maximum: int | None = None
+) -> int:
+    value = args.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum or (maximum and value > maximum):
+        bounds = f"from {minimum} to {maximum}" if maximum else f"of at least {minimum}"
+        raise ValueError(f"{name} must be an integer {bounds}")
     return value
 
 
-def _required_bounded_int_arg(args: dict[str, Any], name: str, *, minimum: int, maximum: int) -> int:
-    value = args.get(name)
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum or value > maximum:
-        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
-    return value
+def _source_ids_arg(args: dict[str, Any]) -> list[str] | None:
+    source_ids = args.get("source_ids")
+    if source_ids is None:
+        return None
+    if (
+        not isinstance(source_ids, list)
+        or not source_ids
+        or not all(isinstance(source_id, str) and source_id.strip() for source_id in source_ids)
+    ):
+        raise ValueError("source_ids must be a non-empty array of source IDs from list_sources")
+    return list(dict.fromkeys(source_id.strip() for source_id in source_ids))
 
 
-def _search_args_with_context(args: dict[str, Any], *, repo_identifier: str | None = None) -> dict[str, Any]:
-    unknown = sorted(set(args) - SEARCH_ALLOWED_KEYS)
-    if unknown:
-        raise ValueError(
-            "Unsupported search parameter(s): " + ", ".join(unknown) + ". Omit unknown filters instead of guessing."
-        )
-    body = dict(args)
-    query = str(body.get("query") or "").strip()
-    has_deterministic_filter = False
-    if "top_k" in body:
-        body["top_k"] = _required_bounded_int_arg(
-            body,
-            "top_k",
-            minimum=SEARCH_TOP_K_MIN,
-            maximum=SEARCH_TOP_K_MAX,
-        )
-    if "offset" in body:
-        body["offset"] = _required_non_negative_int_arg(body, "offset")
-    if "entities" in body:
-        entities = body["entities"]
-        normalized_entities = _validate_search_entities(entities)
-        if not normalized_entities:
-            body.pop("entities")
-        else:
-            body["entities"] = normalized_entities
-    intent = body.get("intent")
-    if intent is not None and intent not in RANKED_RETRIEVAL_INTENTS:
-        raise ValueError("intent must be general_hybrid, known_item, or relationship")
-    body["include_private"] = True
-    body["include_superseded"] = False
+def _search_body(args: dict[str, Any], *, repo_identifier: str | None = None) -> dict[str, Any]:
+    _reject_unknown("search", args, SEARCH_ALLOWED_KEYS)
+    body: dict[str, Any] = {
+        "query": _required_string_arg(args, "query"),
+        "top_k": _bounded_int_arg(args, "limit", SEARCH_LIMIT_DEFAULT, minimum=1, maximum=PAGE_LIMIT_MAX),
+        "offset": _bounded_int_arg(args, "offset", 0, minimum=0),
+        "include_private": True,
+        "include_superseded": False,
+    }
+    source_ids = _source_ids_arg(args)
+    if source_ids is not None:
+        body["source_filter"] = {"source_ids": source_ids}
+    if args.get("time_range") is not None:
+        body["time_range"] = _validate_time_range(args["time_range"])
+    if args.get("intent") is not None:
+        if args["intent"] not in RANKED_RETRIEVAL_INTENTS:
+            raise ValueError("intent must be general_hybrid, known_item, or relationship")
+        body["intent"] = args["intent"]
+    entities = _validate_search_entities(args["entities"]) if "entities" in args else []
+    if entities:
+        body["entities"] = entities
+    memories_only = args.get("memories_only", False)
+    if not isinstance(memories_only, bool):
+        raise ValueError("memories_only must be true or false")
+    if memories_only:
+        body["memories_only"] = True
     if repo_identifier:
         body["active_repo_identifier"] = repo_identifier
-    source_filter = body.get("source_filter")
-    if isinstance(source_filter, dict):
-        unknown_filter_keys = sorted(set(source_filter) - SOURCE_FILTER_ALLOWED_KEYS)
-        if unknown_filter_keys:
-            raise ValueError(
-                "Unsupported source_filter parameter(s): "
-                + ", ".join(unknown_filter_keys)
-                + ". Omit repo-scoped facets instead of guessing."
-            )
-        source_ids = source_filter.get("source_ids")
-        if source_ids is not None:
-            if (
-                not isinstance(source_ids, list)
-                or not source_ids
-                or not all(isinstance(item, str) and item.strip() for item in source_ids)
-            ):
-                raise ValueError("source_filter.source_ids must be a non-empty array of source IDs from list_sources")
-        if "current_repo_only" in source_filter:
-            raise ValueError(CURRENT_REPO_ONLY_DISABLED_ERROR)
-        has_deterministic_filter = bool(source_filter)
-        body["source_filter"] = source_filter
-    time_range = body.get("time_range")
-    if time_range is not None:
-        body["time_range"] = _validate_time_range(time_range)
-        has_deterministic_filter = True
-    if not query:
-        if has_deterministic_filter:
-            raise ValueError("search.query is required; use list_recent_memories for deterministic listings")
-        raise ValueError("search.query is required")
     return body
 
 
-def _recent_memory_args(args: dict[str, Any]) -> dict[str, Any]:
-    unknown = sorted(set(args) - RECENT_MEMORY_ALLOWED_KEYS)
-    if unknown:
-        raise ValueError("Unsupported list_recent_memories parameter(s): " + ", ".join(unknown))
-    body = dict(args)
-    source_ids = body.get("source_ids")
+def _list_memories_body(args: dict[str, Any]) -> dict[str, Any]:
+    _reject_unknown("list_memories", args, LIST_MEMORIES_ALLOWED_KEYS)
+    body: dict[str, Any] = {
+        "page_size": _bounded_int_arg(args, "limit", LIST_MEMORIES_LIMIT_DEFAULT, minimum=1, maximum=PAGE_LIMIT_MAX),
+        "include_private": True,
+    }
+    source_ids = _source_ids_arg(args)
     if source_ids is not None:
-        if (
-            not isinstance(source_ids, list)
-            or not source_ids
-            or not all(isinstance(source_id, str) and source_id.strip() for source_id in source_ids)
-        ):
-            raise ValueError("source_ids must be a non-empty array of source IDs from list_sources")
-        body["source_ids"] = list(dict.fromkeys(source_id.strip() for source_id in source_ids))
-    memory_types = body.get("memory_types")
+        body["source_ids"] = source_ids
+    memory_types = args.get("memory_types")
     if memory_types is not None:
-        if (
-            not isinstance(memory_types, list)
-            or not memory_types
-            or not all(
-                isinstance(memory_type, str) and memory_type in RECENT_MEMORY_TYPES for memory_type in memory_types
-            )
-        ):
+        if not isinstance(memory_types, list) or not memory_types or not set(memory_types) <= set(MEMORY_TYPES):
             raise ValueError("memory_types must contain fact, decision, convention, or procedure")
         body["memory_types"] = list(dict.fromkeys(memory_types))
-    if "page_size" in body:
-        body["page_size"] = _required_bounded_int_arg(
-            body,
-            "page_size",
-            minimum=SEARCH_TOP_K_MIN,
-            maximum=SEARCH_TOP_K_MAX,
-        )
-    if "cursor" in body:
-        body["cursor"] = _required_string_arg(body, "cursor")
-    body["time_range"] = _validate_recent_time_range(body.get("time_range"))
-    body["include_private"] = True
+    if "cursor" in args:
+        body["cursor"] = _required_string_arg(args, "cursor")
+    if args.get("time_range") is not None:
+        body["time_range"] = _validate_listing_time_range(args["time_range"])
     return body
 
 
-def _validate_recent_time_range(value: Any) -> dict[str, str]:
+def _validate_listing_time_range(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
-        raise ValueError("time_range is required")
+        raise ValueError("time_range must be an object with start_at and end_at")
     unknown = sorted(set(value) - {"date_type", "start_at", "end_at"})
     if unknown:
         raise ValueError("Unsupported time_range parameter(s): " + ", ".join(unknown))
@@ -1823,15 +1643,15 @@ def _root_path(item: Any) -> str | None:
 
 
 def _result_text(payload: dict[str, Any]) -> str:
-    """The text an agent reads: every script as written, never as escape sequences."""
-    return json.dumps(payload, indent=2, ensure_ascii=False)
+    """The text an agent reads: compact, with every script as written, never as escape sequences."""
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
 def _tool_result(payload: dict[str, Any], *, structured: bool = False) -> dict[str, Any]:
     content_type = str(payload.get("content_type") or "").split(";", 1)[0].strip().lower()
-    encoded = payload.get("data_base64")
+    encoded = payload.get("data")
     if content_type.startswith("image/") and isinstance(encoded, str):
-        metadata = {key: value for key, value in payload.items() if key != "data_base64"}
+        metadata = {key: value for key, value in payload.items() if key != "data"}
         return {
             "content": [
                 {"type": "text", "text": _result_text(metadata)},
@@ -1849,208 +1669,225 @@ def _tool_result(payload: dict[str, Any], *, structured: bool = False) -> dict[s
     return result
 
 
-def _compact_search_response(payload: dict[str, Any]) -> dict[str, Any]:
-    if "error" in payload:
-        return payload
-
-    compact: dict[str, Any] = {}
-    results = payload.get("results")
-    if isinstance(results, list):
-        compact["results"] = [_compact_search_result(result) for result in results if isinstance(result, dict)]
-
-    retrieval_intent = payload.get("retrieval_intent")
-    if isinstance(retrieval_intent, dict):
-        compact["retrieval_intent"] = {
-            key: retrieval_intent.get(key)
-            for key in (
-                "requested_intent",
-                "resolved_intent",
-                "intent_source",
-                "fallback_reason",
-            )
-        }
-
-    for key in (
-        "total_candidates",
-        "candidate_count_kind",
-        "ranking_window_size",
-        "limit",
-        "offset",
-        "has_more",
-    ):
-        if key in payload:
-            compact[key] = payload[key]
-
-    if "has_more" not in compact and compact.get("candidate_count_kind") != "windowed":
-        total = compact.get("total_candidates")
-        limit = compact.get("limit")
-        offset = compact.get("offset", 0)
-        if isinstance(total, int) and isinstance(limit, int) and isinstance(offset, int):
-            compact["has_more"] = offset + limit < total
-
-    return compact
+def _rows(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    value = payload.get(key)
+    return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
 
 
-def _compact_recent_memories_response(payload: dict[str, Any]) -> dict[str, Any]:
-    if "error" in payload:
-        return payload
-    compact: dict[str, Any] = {}
-    results = payload.get("results")
-    if isinstance(results, list):
-        compact["results"] = [_compact_recent_memory_result(result) for result in results if isinstance(result, dict)]
-    for key in (
-        "result_kind",
-        "is_changelog",
-        "time_field",
-        "resolved_window",
-        "listing_watermark",
-        "cursor_kind",
-        "consistency",
-        "total_candidates",
-        "candidate_count_kind",
-        "count_scope",
-        "limit",
-        "has_more",
-        "next_cursor",
-    ):
-        if key in payload:
-            compact[key] = payload[key]
-    return compact
+def _set_fields(row: dict[str, Any], keys: tuple[str, ...], usual: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The fields of ``row`` that say something: neither unset, empty, nor at their ``usual`` value."""
+    usual = usual or {}
+    return {
+        key: row[key]
+        for key in keys
+        if row.get(key) not in (None, "", [], {}) and not (key in usual and row[key] == usual[key])
+    }
 
 
-def _compact_recent_memory_result(result: dict[str, Any]) -> dict[str, Any]:
-    compact = _compact_memory_card(result)
-    compact.pop("relevance_score", None)
-    if "matched_at" in result:
-        compact["matched_at"] = result["matched_at"]
-    return compact
+def _utc_second(value: Any) -> str | None:
+    """A stored time as UTC to the second; a time without an offset is UTC, and a value that is no time stays."""
+    if not value:
+        return None
+    try:
+        instant = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return str(value)
+    instant = instant if instant.tzinfo is not None else instant.replace(tzinfo=timezone.utc)
+    return instant.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _compact_search_result(result: dict[str, Any]) -> dict[str, Any]:
-    if result.get("kind") == "passage":
-        return _compact_passage_hit(result)
-    return {"kind": "memory", **_compact_memory_card(result)}
+def _without_unset(payload: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in payload.items() if value is not None}
 
 
-def _compact_passage_hit(result: dict[str, Any]) -> dict[str, Any]:
-    compact: dict[str, Any] = {"kind": "passage"}
-    passage = result.get("passage")
-    if isinstance(passage, dict):
-        for key in ("title", "heading_path", "text", "document_time", "resource_url"):
-            if key in passage:
-                compact[key] = passage[key]
-    memories = result.get("memories")
-    compact["memories"] = [
-        {key: memory[key] for key in PASSAGE_MEMORY_CARD_KEYS if key in memory}
-        for memory in (memories if isinstance(memories, list) else [])
-        if isinstance(memory, dict)
+def _search_result(payload: dict[str, Any]) -> dict[str, Any]:
+    results = [
+        _passage_card(row) if row.get("kind") == "passage" else {"kind": "memory", **_memory_card(row)}
+        for row in _rows(payload, "results")
     ]
-    return compact
+    result: dict[str, Any] = {"results": results}
+    sources = [_set_fields(row, ("source_id", "name", "type")) for row in _rows(payload, "sources")]
+    if sources:
+        result["sources"] = sources
+    if payload.get("has_more"):
+        result["next_offset"] = int(payload.get("offset") or 0) + int(payload.get("limit") or len(results))
+    intent = payload.get("retrieval_intent")
+    if isinstance(intent, dict) and intent.get("requested_intent") and intent.get("fallback_reason"):
+        result["intent_fallback"] = intent["fallback_reason"]
+    return result
 
 
-def _compact_memory_card(result: dict[str, Any]) -> dict[str, Any]:
-    compact: dict[str, Any] = {}
-    for key in (
-        "memory_id",
-        "memory_type",
-        "summary",
-        "relevance_score",
-        "freshness",
-        "status",
-        "relation_notice",
-        "relations",
-    ):
-        if key in result:
-            compact[key] = result[key]
-    return compact
+def _passage_card(row: dict[str, Any]) -> dict[str, Any]:
+    passage = row.get("passage") if isinstance(row.get("passage"), dict) else {}
+    card = _without_unset({
+        "kind": "passage",
+        "id": passage.get("reference"),
+        "title": passage.get("document_title"),
+        "section": " > ".join(passage.get("section") or ()) or None,
+        "text": passage.get("text"),
+        "document_time": _utc_second(passage.get("document_time")),
+        "url": passage.get("url"),
+        "source_id": passage.get("source_id"),
+    })
+    found_by_passage = any(
+        str(contribution.get("channel") or "").startswith(PASSAGE_CHANNEL_PREFIX)
+        for contribution in _rows(row, "contributions")
+    )
+    memories = []
+    for memory in _rows(row, "memories"):
+        notice = _set_fields(memory, ("freshness", "relation_notice"), {"freshness": "current"})
+        # A Memory is shown when it explains the result or changes how to weigh it.
+        explained = {} if found_by_passage else _set_fields(memory, ("summary",))
+        if notice or explained:
+            memories.append({"memory_id": memory.get("memory_id"), **explained, **notice})
+    if memories:
+        card["memories"] = memories
+    return card
 
 
-def _compact_memory_response(payload: dict[str, Any]) -> dict[str, Any]:
-    if "error" in payload:
-        return payload
-
-    compact: dict[str, Any] = {}
-    for key in (
-        "id",
-        "memory_type",
-        "content",
-        "content_hash",
-        "status",
-        "entity_refs",
-        "relation_notice",
-        "relations",
-        "dismissed_relations",
-    ):
-        if key in payload:
-            compact[key] = payload[key]
-
-    evidence = payload.get("evidence")
-    if isinstance(evidence, list):
-        compact["evidence"] = [
-            _compact_memory_evidence_unit(unit)
-            for unit in evidence
-            if isinstance(unit, dict)
-        ]
-    return compact
+def _memory_card(row: dict[str, Any]) -> dict[str, Any]:
+    return _set_fields(
+        row,
+        ("memory_id", "memory_type", "summary", "freshness", "status", "relation_notice", "relations"),
+        {"freshness": "current", "status": "active"},
+    )
 
 
-def _compact_memory_evidence_unit(unit: dict[str, Any]) -> dict[str, Any]:
-    """One Evidence group as an agent uses it: where it comes from, what it says, and how to open it.
-
-    Storage identities, anchors and hashes stay in the REST projection. No tool
-    accepts them, and ``resource_url`` already locates the pinned source.
-    """
-    compact = {key: unit[key] for key in ("source_id", "source_type", "current", "resource_url") if key in unit}
-    document = unit.get("document")
-    if isinstance(document, dict):
-        compact["document"] = _compact_memory_evidence_document(document)
-    items = unit.get("items")
-    if isinstance(items, list):
-        compact["items"] = [
-            _compact_memory_evidence_item(item)
-            for item in items
-            if isinstance(item, dict)
-        ]
-    return compact
+def _memories_result(payload: dict[str, Any]) -> dict[str, Any]:
+    return _without_unset({
+        "results": [
+            _without_unset({**_memory_card(row), "matched_at": _utc_second(row.get("matched_at"))})
+            for row in _rows(payload, "results")
+        ],
+        "total": payload.get("total_candidates"),
+        "next_cursor": payload.get("next_cursor") or None,
+    })
 
 
-def _compact_memory_evidence_item(item: dict[str, Any]) -> dict[str, Any]:
-    compact = {key: item[key] for key in ("role", "kind", "current", "resource_url") if key in item}
-    # The focused presentation when the reference has one, else its source text.
-    # The full source block stays available at the pinned resource.
-    text = item.get("text") if item.get("text") is not None else item.get("excerpt")
-    if text is not None:
-        compact["text"] = text
-    artifact = item.get("artifact")
-    if isinstance(artifact, dict):
-        compact["artifact"] = _compact_memory_evidence_artifact(artifact)
-    return compact
-
-
-def _compact_memory_evidence_document(
-    document: dict[str, Any],
-) -> dict[str, Any]:
+def _sources_result(payload: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: document[key]
-        for key in (
-            "title",
-            "source_url",
-            "content_url",
-            "pdf_url",
-            "source_updated_at",
-        )
-        if key in document
+        "sources": [
+            _without_unset({
+                **_set_fields(row, ("source_id", "name", "type")),
+                "last_synced_at": _utc_second(row.get("last_synced_at")),
+            })
+            for row in _rows(payload, "data")
+        ]
     }
 
 
-def _compact_memory_evidence_artifact(
-    artifact: dict[str, Any],
-) -> dict[str, Any]:
+def _workspaces_result(payload: dict[str, Any]) -> dict[str, Any]:
+    rows = [row for row in _rows(payload, "workspaces") if row.get("selectable", True)]
+    spans_organisations = len({row.get("org_id") or row.get("org_name") for row in rows}) > 1
+    keys = ("workspace_id", "name", "org_name") if spans_organisations else ("workspace_id", "name")
+    return {"workspaces": [_set_fields(row, keys) for row in rows]}
+
+
+def _memory_result(payload: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: artifact[key]
-        for key in ("filename", "content_type", "size_bytes", "url")
-        if key in artifact
+        **_set_fields(
+            payload,
+            (
+                "id",
+                "memory_type",
+                "content",
+                "content_hash",
+                "status",
+                "relation_notice",
+                "relations",
+                "dismissed_relations",
+            ),
+            {"status": "active"},
+        ),
+        "evidence": [_evidence_entry(unit) for unit in _rows(payload, "evidence")],
     }
+
+
+def _evidence_entry(unit: dict[str, Any]) -> dict[str, Any]:
+    """One Evidence group as an agent uses it: where it comes from, what it says, and how to open it."""
+    document = unit.get("document") if isinstance(unit.get("document"), dict) else {}
+    artifacts = []
+    if document.get("pdf_reference"):
+        artifacts.append({"id": document["pdf_reference"], "name": "PDF"})
+    items = []
+    for item in _rows(unit, "items"):
+        # The focused presentation when the reference has one, else its source text.
+        text = item.get("text") if item.get("text") is not None else item.get("excerpt")
+        shown = _set_fields(item, ("role", "kind", "current"), {"kind": "text", "current": True})
+        items.append({**shown, "text": text} if text else shown)
+        artifact = item.get("artifact")
+        if isinstance(artifact, dict) and artifact.get("reference"):
+            artifacts.append({"id": artifact["reference"], "name": artifact.get("filename")})
+    return _without_unset({
+        "id": unit.get("reference"),
+        "source_id": unit.get("source_id"),
+        "title": document.get("title"),
+        "url": document.get("source_url") or None,
+        "document_time": _utc_second(document.get("source_updated_at")),
+        "document_id": document.get("reference"),
+        "artifacts": artifacts or None,
+        "current": None if unit.get("current", True) else False,
+        "items": items,
+    })
+
+
+def _changed_memory_result(payload: dict[str, Any]) -> dict[str, Any]:
+    """What a tool that changes a Memory did: its id, the outcome, and the hash the next change needs."""
+    outcome = payload.get("outcome") or payload.get("status")
+    return _without_unset({
+        "memory_id": payload.get("memory_id"),
+        "outcome": outcome,
+        "replacement_memory_id": payload.get("replacement_memory_id"),
+        "review_id": payload.get("review_id") if outcome == "review_created" else None,
+        "content_hash": payload.get("content_hash"),
+    })
+
+
+_REVIEW_KEYS = (
+    "id",
+    "kind",
+    "status",
+    "source_id",
+    "source_name",
+    "incumbent_memory_id",
+    "challenger_memory_id",
+    "reason",
+    "review_note",
+    "replacement_kind",
+    "is_stale",
+    "can_decide",
+    "decision_fingerprint",
+    "presentation",
+)
+
+
+def _review_result(payload: dict[str, Any]) -> dict[str, Any]:
+    review = _set_fields(payload, _REVIEW_KEYS, {"is_stale": False})
+    for key in ("incumbent", "challenger"):
+        if isinstance(payload.get(key), dict):
+            review[key] = _review_memory(payload[key])
+    related = [_review_memory(row) for row in _rows(payload, "related_challengers")]
+    if related:
+        review["related_challengers"] = related
+    return review
+
+
+def _review_memory(memory: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **_set_fields(memory, ("id", "memory_type", "content", "status"), {"status": "active"}),
+        "evidence": [_evidence_entry(unit) for unit in _rows(memory, "evidence")],
+    }
+
+
+def _reviews_result(payload: dict[str, Any], *, offset: int) -> dict[str, Any]:
+    rows = _rows(payload, "data")
+    total = payload.get("total")
+    reached = offset + len(rows)
+    return _without_unset({
+        "reviews": [_review_result(row) for row in rows],
+        "total": total,
+        "next_offset": reached if rows and isinstance(total, int) and reached < total else None,
+    })
 
 
 def _resource_url(
@@ -2069,10 +1906,12 @@ def _configured_target():
     return configured_target()
 
 
-def _api_headers(*, json_body: bool = False) -> dict[str, str]:
+def _api_headers(*, json_body: bool = False, tool: str | None = None) -> dict[str, str]:
     headers = {"Accept": "application/json"}
     if json_body:
         headers["Content-Type"] = "application/json"
+    if tool:
+        headers[TOOL_HEADER] = tool
     token = configured_api_token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -2086,211 +1925,186 @@ def _http_json(
     *,
     target: Any | None = None,
     workspace_id: str | None = None,
+    tool: str | None = None,
 ) -> dict[str, Any]:
     target = target or _configured_target()
     data = None if body is None else json.dumps(body).encode("utf-8")
     request = Request(
         _resource_url(path, target=target, workspace_id=workspace_id),
         data=data,
-        headers=_api_headers(json_body=body is not None),
+        headers=_api_headers(json_body=body is not None, tool=tool),
         method=method,
     )
     try:
         with build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
-            raw = response.read()
-            if not raw:
-                return {}
-            return json.loads(raw.decode("utf-8"))
+            return read_json_response(response)
     except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:1000]
-        return {"error": "Apive API request failed", "status_code": exc.code, "detail": detail}
-    except (OSError, URLError, json.JSONDecodeError) as exc:
-        return {
-            "error": "Apive API unavailable",
-            "api_url": target.api_base,
-            "detail": str(exc),
-        }
+        raise http_tool_error(exc) from exc
+    except (OSError, URLError, HTTPException, json.JSONDecodeError) as exc:
+        raise unavailable_error(exc) from exc
 
 
-def _handle_get_resource(
-    args: dict[str, Any],
-    *,
-    target: Any | None = None,
-    workspace_id: str | None = None,
-) -> dict[str, Any]:
-    target = target or _configured_target()
-    mode = str(args.get("mode") or "text").strip().lower()
-    if mode not in {"text", "file", "base64"}:
-        return {"error": f"unsupported mode: {mode}", "supported_modes": ["text", "file", "base64"]}
-
-    max_bytes = _positive_int_arg(args, "max_bytes", 2_000_000)
-    if isinstance(max_bytes, dict):
-        return max_bytes
-    max_chars = _positive_int_arg(args, "max_chars", 120_000)
-    if isinstance(max_chars, dict):
-        return max_chars
-
-    resource_target = _parse_resource_url(
-        str(args.get("url") or "").strip(),
-        target,
-        workspace_id=workspace_id,
+def read_json_response(response: Any) -> dict[str, Any]:
+    """The JSON object of a response whose size and hash are what its headers say."""
+    raw = response.read()
+    _verify_resource_integrity(
+        _lower_headers(response.headers),
+        observed_size=len(raw),
+        observed_sha256=hashlib.sha256(raw).hexdigest(),
     )
-    if resource_target is None:
-        return {
-            "error": "unsupported resource URL",
-            "hint": (
-                "Use a relative Apive /api/v1/passages/{passage_id}/resource, "
-                "/api/v1/source-units/{source_unit_id} or "
-                "/api/v1/documents/{doc_id} URL ending in /content, /pdf or "
-                "/artifacts/{kind}, or /api/v1/source-artifacts/{observation_revision_id} "
-                "URL, /api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource, "
-                "or an absolute URL under APIVE_API_URL."
-            ),
-        }
+    return json.loads(raw.decode("utf-8")) if raw else {}
 
+
+def unavailable_error(exc: Exception) -> ToolError:
+    return ToolError(f"Apive did not answer: {exc}", "Call the tool again; if it keeps failing, tell the user.")
+
+
+def http_tool_error(exc: HTTPError) -> ToolError:
+    """The server's refusal as an agent reads it: its own words, and the call that is likely to work."""
+    raw = exc.read().decode("utf-8", errors="replace")
     try:
-        if mode == "file":
-            return _fetch_resource_file(resource_target)
-        return _fetch_resource_inline(
-            resource_target,
-            mode=mode,
-            max_bytes=max_bytes,
-            max_chars=max_chars,
+        body = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    detail = body.get("detail") if body.get("detail") is not None else body.get("error")
+    code = body.get("code")
+    if isinstance(detail, dict):
+        code = code or detail.get("code") or detail.get("error")
+        detail = detail.get("message") or detail.get("reason") or code
+    if isinstance(detail, list):
+        detail = "; ".join(str(item.get("msg") if isinstance(item, dict) else item) for item in detail)
+    error = str(detail or body.get("message") or code or f"Apive answered HTTP {exc.code}")[:1000]
+    workspace_ids = body.get("workspace_ids")
+    if code == "workspace_selection_required" and isinstance(workspace_ids, list):
+        return ToolError(
+            "workspace selection required",
+            "Ask the user which workspace to use, then call again with its workspace_id.",
+            workspace_ids=workspace_ids,
         )
+    if error == "unknown_or_unavailable_source_id":
+        return ToolError("unknown or unavailable source_ids", "Call list_sources and pass its exact source_id values.")
+    if code == "workspace_not_found_or_inaccessible":
+        return ToolError(error, "Call list_workspaces and pass one of its workspace_id values.")
+    if code in VECTOR_INDEX_CODES:
+        return ToolError(error, "Tell the user; call again once the vector index is rebuilt.")
+    if exc.code == 401:
+        return ToolError(error, "Ask the user to check the Apive API token.")
+    if exc.code == 409:
+        return ToolError(error, "Read the current state with get_memory or get_memory_review, then decide again.")
+    return ToolError(error)
+
+
+def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
+    """Answer one ``read_document`` call through ``api``, the :class:`ToolRequests` of the call or its equal."""
+    _reject_unknown("read_document", args, READ_DOCUMENT_ALLOWED_KEYS)
+    reference, url = _optional_string_arg(args, "id"), _optional_string_arg(args, "url")
+    if (reference is None) == (url is None):
+        raise ValueError("give exactly one of id and url")
+    mode = _choice_arg(args, "mode", READ_DOCUMENT_MODES, "text")
+    body: dict[str, Any] = {"id": reference} if reference is not None else {"url": url}
+    body["limit"] = _bounded_int_arg(args, "limit", DOCUMENT_LIMIT_DEFAULT, minimum=1, maximum=DOCUMENT_LIMIT_MAX)
+    if args.get("offset") is not None:
+        body["offset"] = _bounded_int_arg(args, "offset", 0, minimum=0)
+    evidence = reference is not None and reference.startswith(EVIDENCE_REFERENCE_PREFIX)
+    if evidence and _is_open_source(api.target):
+        raise ToolError(MEMORY_UNAVAILABLE_ERROR)
+    try:
+        document = api.json("POST", "/memories/evidence/read" if evidence else "/documents/read", body)
+    except ToolError as exc:
+        status = exc.__cause__.code if isinstance(exc.__cause__, HTTPError) else None
+        if status == 404 and exc.error == NOT_READABLE_ERROR:
+            raise ToolError(
+                NOT_READABLE_ERROR,
+                "Call search with the page's title or topic. read_document reads only what Apive has stored "
+                "and never fetches a web page.",
+            ) from exc
+        if status == 410:
+            raise ToolError("the document changed", "Call search again and use the id of a new result.") from exc
+        raise
+    answer = _without_unset({
+        "id": document.get("id"),
+        "title": document.get("title"),
+        "url": document.get("url"),
+        "document_time": _utc_second(document.get("document_time")),
+        "source_id": document.get("source_id"),
+    })
+    if mode == "text" and document.get("text") is not None:
+        answer["text"] = document["text"]
+        if document.get("next_offset") is not None:
+            answer["next_offset"] = document["next_offset"]
+        return answer
+    path = _stored_object_path(document.get("resource_url"))
+    if path is None:
+        raise ToolError("no file is stored for this document", "Call read_document with mode text.")
+    try:
+        with api.open(path) as response:
+            stored = _save_object(response, str(answer.get("id") or "document")) if mode == "file" else (
+                _inline_object(response, mode)
+            )
     except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:1000]
-        return {
-            "error": "resource fetch failed",
-            "status_code": exc.code,
-            "url": resource_target.relative_url,
-            "detail": detail,
-        }
-    except (OSError, URLError) as exc:
-        return {
-            "error": "resource fetch failed",
-            "url": resource_target.relative_url,
-            "detail": str(exc),
-        }
+        raise ToolError(
+            http_tool_error(exc).error, "Call read_document with mode text, or search again.",
+        ) from exc
+    except (OSError, URLError, HTTPException) as exc:
+        raise unavailable_error(exc) from exc
+    return {**answer, **stored}
 
 
-# JSON resources are returned whole or not at all: a cut document does not parse.
-_JSON_RESOURCE_NAMES = {"evidence_unit": "pinned Evidence", "passage": "the passage"}
+def _stored_object_path(resource_url: Any) -> str | None:
+    """The API path of a stored object the server named; anything but a plain path of this API is refused."""
+    prefix = "/api/v1/"
+    if not isinstance(resource_url, str) or not resource_url.startswith(prefix):
+        return None
+    parts = [unquote(part) for part in resource_url[len(prefix):].split("/")]
+    if "?" in resource_url or "#" in resource_url or any(part in {"", ".", ".."} or "/" in part for part in parts):
+        return None
+    return resource_url[len("/api/v1"):]
 
 
-def _fetch_resource_inline(
-    target: ResourceTarget,
-    *,
-    mode: str,
-    max_bytes: int,
-    max_chars: int,
-) -> dict[str, Any]:
-    request = Request(target.request_url, headers=_api_headers(), method="GET")
-    with build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
-        data = response.read(max_bytes + 1)
-        headers = _lower_headers(response.headers)
-        content_type = headers.get("content-type", "application/octet-stream")
-        metadata = _resource_metadata(target, headers, len(data), mode)
-        if len(data) > max_bytes:
-            return {
-                **metadata,
-                "error": "artifact exceeds max_bytes",
-                "hint": "Use mode=file for large or binary artifacts.",
-                "max_bytes": max_bytes,
-            }
-        _verify_resource_integrity(
-            headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest(),
-        )
-        if mode == "base64":
-            return {**metadata, "data_base64": base64.b64encode(data).decode("ascii")}
-        if not _is_text_content_type(content_type):
-            return {
-                **metadata,
-                "error": "artifact is not text",
-                "hint": "Use mode=file or mode=base64 for binary artifacts.",
-            }
-        text = data.decode("utf-8", errors="replace")
-        json_resource = _JSON_RESOURCE_NAMES.get(target.kind)
-        if json_resource is not None and len(text) > max_chars:
-            return {
-                **metadata, "error": f"{json_resource} exceeds max_chars", "truncated": True,
-                "hint": "Use mode=file or increase max_chars for the complete JSON resource.",
-            }
-        return {**metadata, "text": text[:max_chars], "truncated": len(text) > max_chars}
+def _inline_object(response: Any, mode: str) -> dict[str, Any]:
+    data = response.read(INLINE_MAX_BYTES + 1)
+    headers = _lower_headers(response.headers)
+    content_type = headers.get("content-type", "application/octet-stream")
+    if len(data) > INLINE_MAX_BYTES:
+        raise ToolError("the file is too large to return", "Call read_document with mode file.")
+    _verify_resource_integrity(headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest())
+    if mode == "base64":
+        return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
+    if not _is_text_content_type(content_type):
+        raise ToolError("the file is not text", "Call read_document with mode file.")
+    text = data.decode("utf-8", errors="replace")
+    if len(text) > INLINE_TEXT_MAX_CHARS:
+        raise ToolError("the file is too large to return", "Call read_document with mode file.")
+    return {"text": text}
 
 
-def _fetch_resource_file(target: ResourceTarget) -> dict[str, Any]:
-    request = Request(target.request_url, headers=_api_headers(), method="GET")
+def _save_object(response: Any, reference: str) -> dict[str, Any]:
+    """Stream a stored object into the artifact cache of this machine."""
+    headers = _lower_headers(response.headers)
+    digest = hashlib.sha256()
+    observed_size = 0
+    cache_root = _artifact_cache_root()
+    name = _safe_cache_component(reference) or "document"
     tmp_path: Path | None = None
     try:
-        with build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
-            headers = _lower_headers(response.headers)
-            filename = _resource_filename(headers, target)
-            digest = hashlib.sha256()
-            observed_size = 0
-            cache_root = _artifact_cache_root()
-            safe_resource = _safe_cache_component(target.resource_id) or "resource"
-            safe_kind = _safe_cache_component(target.kind) or "artifact"
-            with tempfile.NamedTemporaryFile(
-                "wb",
-                dir=cache_root,
-                prefix=f".{safe_resource}-{safe_kind}-",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                tmp_path = Path(handle.name)
-                while True:
-                    chunk = response.read(1024 * 256)
-                    if not chunk:
-                        break
-                    digest.update(chunk)
-                    observed_size += len(chunk)
-                    handle.write(chunk)
-            observed_sha256 = digest.hexdigest()
-            _verify_resource_integrity(
-                headers,
-                observed_size=observed_size,
-                observed_sha256=observed_sha256,
-            )
-            final_path = _cache_artifact_path(
-                target.resource_id,
-                target.kind,
-                filename,
-                observed_sha256[:16],
-            )
-            if final_path.exists():
-                tmp_path.unlink(missing_ok=True)
-            else:
-                tmp_path.chmod(0o600)
-                tmp_path.replace(final_path)
-            return {
-                **_resource_metadata(target, headers, observed_size, "file"),
-                "local_path": str(final_path),
-                "cleanup": "temporary-cache",
-            }
+        with tempfile.NamedTemporaryFile(
+            "wb", dir=cache_root, prefix=f".{name}-", suffix=".tmp", delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            while chunk := response.read(1024 * 256):
+                digest.update(chunk)
+                observed_size += len(chunk)
+                handle.write(chunk)
+        _verify_resource_integrity(headers, observed_size=observed_size, observed_sha256=digest.hexdigest())
+        final_path = cache_root / f"{name}-{digest.hexdigest()[:16]}{_resource_suffix(headers)}"
+        tmp_path.chmod(0o600)
+        tmp_path.replace(final_path)
     except Exception:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
         raise
-
-
-def _resource_metadata(
-    target: ResourceTarget,
-    headers: dict[str, str],
-    observed_size: int,
-    mode: str,
-) -> dict[str, Any]:
-    metadata = {
-        target.identity_key: target.resource_id,
-        "kind": target.kind,
-        "content_type": headers.get("content-type", "application/octet-stream"),
-        "filename": _resource_filename(headers, target),
-        "size_bytes": _response_size_bytes(headers, observed_size),
-        "url": target.relative_url,
-        "mode": mode,
-    }
-    if sha256 := headers.get("x-content-sha256"):
-        metadata["sha256"] = sha256
-    return metadata
+    return {"local_path": str(final_path)}
 
 
 def _verify_resource_integrity(
@@ -2314,132 +2128,13 @@ def _verify_resource_integrity(
         raise OSError("resource SHA-256 does not match X-Content-SHA256")
 
 
-# Stored Document content is read by Document (the newest copy a readable
-# Source stored) or by Source Unit (the copy that Unit's Source stored).
-_STORED_CONTENT_RESOURCE_IDENTITY = {
-    ("api", "v1", "documents"): "doc_id",
-    ("api", "v1", "source-units"): "source_unit_id",
-}
-
-
-def _parse_resource_url(
-    url: str,
-    target: Any,
-    *,
-    workspace_id: str | None = None,
-) -> ResourceTarget | None:
-    parsed = urlparse(url)
-    base = urlparse(target.origin)
-    if parsed.fragment:
-        return None
-    query = parse_qsl(parsed.query, keep_blank_values=True)
-    if any(key != "workspace_id" for key, _value in query):
-        return None
-    locator_workspace_ids = [value.strip() for key, value in query if key == "workspace_id"]
-    if len(locator_workspace_ids) > 1 or any(not value for value in locator_workspace_ids):
-        return None
-    locator_workspace_id = locator_workspace_ids[0] if locator_workspace_ids else None
-    if workspace_id and locator_workspace_id and workspace_id != locator_workspace_id:
-        return None
-    effective_workspace_id = workspace_id or locator_workspace_id
-
-    if parsed.scheme or parsed.netloc:
-        if parsed.scheme not in {"http", "https"}:
-            return None
-        if parsed.scheme != base.scheme or parsed.netloc != base.netloc:
-            return None
-        path = parsed.path
-    else:
-        path = parsed.path
-
-    if not path.startswith("/"):
-        path = f"/{path}"
-
-    parts = [unquote(part) for part in path.strip("/").split("/") if part]
-    if any(part in {".", ".."} or "/" in part or "\\" in part for part in parts):
-        return None
-    relative_url = path
-    if locator_workspace_id:
-        relative_url += "?" + urlencode({"workspace_id": locator_workspace_id})
-    if (len(parts) == 9 and parts[:3] == ["api", "v1", "memories"]
-            and parts[4] == "evidence" and parts[6] == "references" and parts[8] == "resource"):
-        return ResourceTarget(
-            parts[7], "evidence_unit", relative_url,
-            _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
-            identity_key="evidence_reference_id",
-        )
-    if len(parts) == 5 and parts[:3] == ["api", "v1", "passages"] and parts[4] == "resource":
-        return ResourceTarget(
-            parts[3], "passage", relative_url,
-            _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
-            identity_key="passage_id",
-        )
-    if (len(parts) == 7 and parts[:3] == ["api", "v1", "memories"]
-            and parts[4] == "evidence" and parts[6] == "resource"):
-        return ResourceTarget(
-            parts[5], "evidence_unit", relative_url,
-            _resource_url(path[len("/api/v1"):], target=target, workspace_id=effective_workspace_id),
-            identity_key="evidence_unit_id",
-        )
-    stored_content_identity = _STORED_CONTENT_RESOURCE_IDENTITY.get(tuple(parts[:3]))
-    if stored_content_identity is not None and (
-        (len(parts) == 5 and parts[4] in {"content", "pdf"}) or (len(parts) == 6 and parts[4] == "artifacts")
-    ):
-        return ResourceTarget(
-            parts[3],
-            parts[4] if len(parts) == 5 else parts[5],
-            relative_url,
-            _resource_url(
-                path[len("/api/v1") :],
-                target=target,
-                workspace_id=effective_workspace_id,
-            ),
-            identity_key=stored_content_identity,
-        )
-    if len(parts) == 4 and parts[:3] == ["api", "v1", "source-artifacts"]:
-        return ResourceTarget(
-            parts[3],
-            "source_artifact",
-            relative_url,
-            _resource_url(
-                path[len("/api/v1") :],
-                target=target,
-                workspace_id=effective_workspace_id,
-            ),
-            identity_key="observation_revision_id",
-        )
-    return None
-
-
-def _positive_int_arg(args: dict[str, Any], name: str, default: int) -> int | dict[str, Any]:
-    raw_value = args.get(name, default)
-    try:
-        value = int(raw_value)
-    except (TypeError, ValueError):
-        return {"error": f"invalid {name}", "detail": f"{name} must be a positive integer."}
-    if value <= 0:
-        return {"error": f"invalid {name}", "detail": f"{name} must be a positive integer."}
-    return value
-
-
 def _lower_headers(headers: Any) -> dict[str, str]:
     return {str(k).lower(): str(v) for k, v in headers.items()}
 
 
-def _response_size_bytes(headers: dict[str, str], fallback: int) -> int:
-    try:
-        return int(headers.get("content-length") or fallback)
-    except ValueError:
-        return fallback
-
-
-def _resource_filename(headers: dict[str, str], target: ResourceTarget) -> str:
-    disposition = headers.get("content-disposition", "")
-    match = re.search(r'filename="?([^";]+)"?', disposition)
-    if match:
-        return Path(match.group(1)).name
-    suffix = ".pdf" if target.kind == "pdf" else ".md" if target.kind == "content" else ".bin"
-    return f"{target.resource_id}-{target.kind}{suffix}"
+def _resource_suffix(headers: dict[str, str]) -> str:
+    match = re.search(r'filename="?([^";]+)"?', headers.get("content-disposition", ""))
+    return (Path(match.group(1)).suffix if match else "") or ".bin"
 
 
 def _is_text_content_type(media_type: str) -> bool:
@@ -2461,13 +2156,6 @@ def _artifact_cache_root() -> Path:
 
 def _safe_cache_component(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-")
-
-
-def _cache_artifact_path(resource_id: str, kind: str, filename: str, digest: str) -> Path:
-    safe_resource = _safe_cache_component(resource_id) or "resource"
-    safe_kind = _safe_cache_component(kind) or "artifact"
-    suffix = Path(filename).suffix or ".bin"
-    return _artifact_cache_root() / f"{safe_resource}-{safe_kind}-{digest}{suffix}"
 
 
 def _read_message() -> tuple[dict[str, Any], str] | None:

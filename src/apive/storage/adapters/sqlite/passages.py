@@ -18,11 +18,24 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from apive.storage.filters import SourceFilter, SearchTimeRange
-from apive.storage.access_predicate import visible_passage_sql
+from apive.storage.access_predicate import readable_source_sql, visible_passage_sql
 from apive.storage.adapters.context import AccessScope
-from apive.storage.adapters.protocols import PassageRecord, PassageVectorItem, PassageVectorTask, RangeRef
+from apive.storage.adapters.protocols import (
+    DocumentPassage,
+    StoredDocument,
+    PassageRecord,
+    PassageVectorItem,
+    PassageVectorTask,
+    RangeRef,
+)
 from apive.storage.passage_terms import query_words
-from apive.storage.passages import count_passages, passage_at, passage_embedding_text, unit_title_text
+from apive.storage.passages import (
+    count_passages,
+    stored_document,
+    passage_at,
+    passage_embedding_text,
+    unit_title_text,
+)
 
 if TYPE_CHECKING:
     from apive.storage.database import Database
@@ -36,6 +49,11 @@ __all__ = [
 # The vector metadata field the source time facet filters on: the document
 # time as UTC epoch seconds, since a vector index compares numbers, not times.
 DOCUMENT_EPOCH = "document_epoch"
+
+
+_PASSAGE_COLUMNS = """p.id, p.source_id, p.source_unit_id, p.observation_id, p.observation_revision_id,
+                       p.ordinal, u.title_json, p.heading_path_json, p.body, p.document_time,
+                       p.visibility, p.owner_user_id, p.project_key"""
 
 
 class SqlitePassageStore:
@@ -85,9 +103,7 @@ class SqlitePassageStore:
         facet_sql, facet_params = facets
         visible, visible_params = visible_passage_sql(scope, "p")
         async with self._db.db.execute(
-            f"""SELECT p.id, p.source_id, p.source_unit_id, p.observation_id, p.observation_revision_id,
-                       p.ordinal, u.title_json, p.heading_path_json, p.body, p.document_time,
-                       p.visibility, p.owner_user_id, p.project_key
+            f"""SELECT {_PASSAGE_COLUMNS}
                   FROM source_passages p
                   JOIN source_units u ON u.id = p.source_unit_id
                  WHERE p.id IN (SELECT value FROM json_each(?))
@@ -127,6 +143,58 @@ class SqlitePassageStore:
                 found = passage_at(ranges.get(ref.observation_revision_id, []), ref.range_start)
             mapped[ref] = found or first[1]
         return mapped
+
+    async def documents(self, source_unit_ids: Sequence[str], scope: AccessScope) -> dict[str, StoredDocument]:
+        records = await self._documents(
+            "LEFT JOIN", "u.id IN (SELECT value FROM json_each(?))", json.dumps(list(source_unit_ids)), scope,
+        )
+        return {record.source_unit_id: record for record in records}
+
+    async def documents_by_address(self, address_keys: Sequence[str], scope: AccessScope) -> list[StoredDocument]:
+        return await self._documents(
+            "JOIN", "i.address_key IN (SELECT value FROM json_each(?))", json.dumps(list(address_keys)), scope,
+        )
+
+    async def _documents(self, join: str, condition: str, values: str, scope: AccessScope) -> list[StoredDocument]:
+        """The documents ``condition`` selects, newest stored first.
+
+        A Unit whose current revision holds neither a stored input nor a
+        passage, such as one removed at its provider, is no document.
+        """
+        readable, readable_params = readable_source_sql(scope, "s")
+        async with self._db.db.execute(
+            f"""SELECT u.id AS source_unit_id, u.source_id, u.title_json, s.type AS source_type, i.item_json
+                  FROM source_units u
+                  JOIN sources s ON s.id = u.source_id
+                  {join} source_unit_inputs i
+                    ON i.source_unit_id = u.id AND i.unit_revision_id = u.current_revision_id
+                 WHERE {condition}
+                   AND (i.source_unit_id IS NOT NULL
+                        OR EXISTS (SELECT 1 FROM source_passages p WHERE p.source_unit_id = u.id))
+                   AND s.status <> 'retired' AND {readable}
+                 ORDER BY i.recorded_at DESC, u.source_id, u.id""",
+            (values, *readable_params),
+        ) as cursor:
+            return [stored_document(row) async for row in cursor]
+
+    async def document_passages(self, source_unit_id: str, scope: AccessScope) -> list[DocumentPassage]:
+        visible, visible_params = visible_passage_sql(scope, "p")
+        async with self._db.db.execute(
+            f"""SELECT {_PASSAGE_COLUMNS}, o.observation_type, o.provider_key
+                  FROM source_passages p
+                  JOIN source_units u ON u.id = p.source_unit_id
+                  JOIN source_observations o ON o.id = p.observation_id
+                 WHERE p.source_unit_id = ? AND {visible}""",
+            (source_unit_id, *visible_params),
+        ) as cursor:
+            return [
+                DocumentPassage(
+                    record=_record(row),
+                    observation_type=str(row["observation_type"]),
+                    provider_key=str(row["provider_key"]),
+                )
+                async for row in cursor
+            ]
 
     async def count(self) -> int:
         """Count the stored passages."""

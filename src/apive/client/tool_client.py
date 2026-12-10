@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-import hashlib
 import json
-import os
-from pathlib import Path
-import re
-import tempfile
 from typing import Any
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, unquote, urlencode, urlparse
+from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from apive.client.api_target import ApiveTarget, Edition
-from apive.config import DEFAULT_SEARCH_TOP_K
+from apive.client.plugin_mcp_proxy import (
+    ToolError,
+    http_tool_error,
+    read_document,
+    read_json_response,
+    unavailable_error,
+)
+from apive.config import DEFAULT_SEARCH_LIMIT
 from apive.retrieval.intents import RankedRetrievalIntent
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
@@ -36,23 +39,6 @@ MEMORY_UNAVAILABLE_ERROR = "This Apive server is the open-source edition, which 
 class NoRedirectHandler(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         return None
-
-
-class ResourceTarget:
-    def __init__(
-        self,
-        resource_id: str,
-        kind: str,
-        relative_url: str,
-        request_url: str,
-        *,
-        identity_key: str = "doc_id",
-    ) -> None:
-        self.resource_id = resource_id
-        self.kind = kind
-        self.relative_url = relative_url
-        self.request_url = request_url
-        self.identity_key = identity_key
 
 
 class ToolClient:
@@ -98,7 +84,8 @@ class ToolClient:
         *,
         query: str = "",
         intent: RankedRetrievalIntent | None = None,
-        top_k: int = DEFAULT_SEARCH_TOP_K,
+        limit: int = DEFAULT_SEARCH_LIMIT,
+        memories_only: bool = False,
         memory_types: list[str] | tuple[str, ...] | None = None,
         time_range: dict[str, Any] | None = None,
         entities: list[str] | tuple[str, ...] | None = None,
@@ -109,7 +96,7 @@ class ToolClient:
         status: str | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
-            "top_k": top_k,
+            "top_k": limit,
             "include_private": include_private,
             "include_superseded": include_superseded,
         }
@@ -117,6 +104,8 @@ class ToolClient:
             body["query"] = query
         if intent is not None:
             body["intent"] = intent
+        if memories_only:
+            body["memories_only"] = True
         if memory_types:
             body["memory_types"] = list(memory_types)
         if time_range is not None:
@@ -130,7 +119,8 @@ class ToolClient:
         if status:
             body["status"] = status
         memory_only = bool(
-            memory_types
+            memories_only
+            or memory_types
             or entities
             or status
             or include_superseded
@@ -641,56 +631,23 @@ class ToolClient:
     def health(self) -> dict[str, Any]:
         return self._http_json("GET", self._origin_url(self.target.health_path), None)
 
-    def get_resource(
+    def read_document(
         self,
         *,
-        url: str,
+        id: str | None = None,
+        url: str | None = None,
+        offset: int | None = None,
+        limit: int | None = None,
         mode: str = "text",
-        max_chars: int = 120_000,
-        max_bytes: int = 2_000_000,
     ) -> dict[str, Any]:
-        mode = str(mode or "text").strip().lower()
-        if mode not in {"text", "file", "base64"}:
-            return {"error": f"unsupported mode: {mode}", "supported_modes": ["text", "file", "base64"]}
-
-        parsed_max_bytes = _positive_int(max_bytes, "max_bytes")
-        if isinstance(parsed_max_bytes, dict):
-            return parsed_max_bytes
-        parsed_max_chars = _positive_int(max_chars, "max_chars")
-        if isinstance(parsed_max_chars, dict):
-            return parsed_max_chars
-
-        target = _parse_resource_url(
-            str(url or "").strip(),
-            self.target.origin,
-            self._resource_url,
-        )
-        if target is None:
-            return {
-                "error": "unsupported resource URL",
-                "hint": (
-                    "Use a relative Apive /api/v1/passages/{passage_id}/resource, "
-                    "/api/v1/source-units/{source_unit_id} or "
-                    "/api/v1/documents/{doc_id} URL ending in /content, /pdf or "
-                    "/artifacts/{kind}, or /api/v1/source-artifacts/{observation_revision_id} "
-                    "URL, /api/v1/memories/{memory_id}/evidence/{evidence_unit_id}/resource, "
-                    "or an absolute URL under APIVE_API_URL."
-                ),
-            }
-
+        """Read a stored document as the MCP tool of the same name does, by reference or provider address."""
+        args = {"id": id, "url": url, "offset": offset, "limit": limit, "mode": mode}
         try:
-            if mode == "file":
-                return self._fetch_resource_file(target)
-            return self._fetch_resource_inline(
-                target,
-                mode=mode,
-                max_bytes=parsed_max_bytes,
-                max_chars=parsed_max_chars,
-            )
-        except HTTPError as exc:
-            return {**http_error_payload(exc, "resource fetch failed"), "url": target.relative_url}
-        except (OSError, URLError) as exc:
-            return {"error": "resource fetch failed", "url": target.relative_url, "detail": str(exc)}
+            return read_document({key: value for key, value in args.items() if value is not None}, _DocumentApi(self))
+        except ToolError as exc:
+            return exc.payload()
+        except ValueError as exc:
+            return {"error": str(exc)}
 
     def _headers(self, *, json_body: bool = False) -> dict[str, str]:
         headers = {"Accept": "application/json"}
@@ -738,100 +695,33 @@ class ToolClient:
                 "detail": str(exc),
             }
 
-    def _fetch_resource_inline(
-        self,
-        target: ResourceTarget,
-        *,
-        mode: str,
-        max_bytes: int,
-        max_chars: int,
-    ) -> dict[str, Any]:
-        request = Request(target.request_url, headers=self._headers(), method="GET")
-        with build_opener(NoRedirectHandler).open(request, timeout=self.timeout_seconds) as response:
-            data = response.read(max_bytes + 1)
-            headers = _lower_headers(response.headers)
-            content_type = headers.get("content-type", "application/octet-stream")
-            metadata = _resource_metadata(target, headers, len(data), mode)
-            if len(data) > max_bytes:
-                return {
-                    **metadata,
-                    "error": "artifact exceeds max_bytes",
-                    "hint": "Use mode=file for large or binary artifacts.",
-                    "max_bytes": max_bytes,
-                }
-            _verify_resource_integrity(
-                headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest(),
-            )
-            if mode == "base64":
-                return {**metadata, "data_base64": base64.b64encode(data).decode("ascii")}
-            if not _is_text_content_type(content_type):
-                return {
-                    **metadata,
-                    "error": "artifact is not text",
-                    "hint": "Use mode=file or mode=base64 for binary artifacts.",
-                }
-            text = data.decode("utf-8", errors="replace")
-            json_resource = _JSON_RESOURCE_NAMES.get(target.kind)
-            if json_resource is not None and len(text) > max_chars:
-                return {
-                    **metadata, "error": f"{json_resource} exceeds max_chars", "truncated": True,
-                    "hint": "Use mode=file or increase max_chars for the complete JSON resource.",
-                }
-            return {**metadata, "text": text[:max_chars], "truncated": len(text) > max_chars}
 
-    def _fetch_resource_file(self, target: ResourceTarget) -> dict[str, Any]:
-        request = Request(target.request_url, headers=self._headers(), method="GET")
-        tmp_path: Path | None = None
+class _DocumentApi:
+    """The requests ``read_document`` makes, through a client's own target, token and workspace."""
+
+    def __init__(self, client: ToolClient) -> None:
+        self._client = client
+        self.target = client.target
+
+    def json(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = Request(
+            self._client._resource_url(path),
+            data=data,
+            headers=self._client._headers(json_body=body is not None),
+            method=method,
+        )
         try:
-            with build_opener(NoRedirectHandler).open(request, timeout=self.timeout_seconds) as response:
-                headers = _lower_headers(response.headers)
-                filename = _resource_filename(headers, target)
-                digest = hashlib.sha256()
-                observed_size = 0
-                cache_root = _artifact_cache_root()
-                safe_resource = _safe_cache_component(target.resource_id) or "resource"
-                safe_kind = _safe_cache_component(target.kind) or "artifact"
-                with tempfile.NamedTemporaryFile(
-                    "wb",
-                    dir=cache_root,
-                    prefix=f".{safe_resource}-{safe_kind}-",
-                    suffix=".tmp",
-                    delete=False,
-                ) as handle:
-                    tmp_path = Path(handle.name)
-                    while True:
-                        chunk = response.read(1024 * 256)
-                        if not chunk:
-                            break
-                        digest.update(chunk)
-                        observed_size += len(chunk)
-                        handle.write(chunk)
-                observed_sha256 = digest.hexdigest()
-                _verify_resource_integrity(
-                    headers,
-                    observed_size=observed_size,
-                    observed_sha256=observed_sha256,
-                )
-                final_path = _cache_artifact_path(
-                    target.resource_id,
-                    target.kind,
-                    filename,
-                    observed_sha256[:16],
-                )
-                if final_path.exists():
-                    tmp_path.unlink(missing_ok=True)
-                else:
-                    tmp_path.chmod(0o600)
-                    tmp_path.replace(final_path)
-                return {
-                    **_resource_metadata(target, headers, observed_size, "file"),
-                    "local_path": str(final_path),
-                    "cleanup": "temporary-cache",
-                }
-        except Exception:
-            if tmp_path is not None:
-                tmp_path.unlink(missing_ok=True)
-            raise
+            with build_opener(NoRedirectHandler).open(request, timeout=self._client.timeout_seconds) as response:
+                return read_json_response(response)
+        except HTTPError as exc:
+            raise http_tool_error(exc) from exc
+        except (OSError, URLError, HTTPException, json.JSONDecodeError) as exc:
+            raise unavailable_error(exc) from exc
+
+    def open(self, path: str) -> Any:
+        request = Request(self._client._resource_url(path), headers=self._client._headers(), method="GET")
+        return build_opener(NoRedirectHandler).open(request, timeout=self._client.timeout_seconds)
 
 
 def http_error_payload(exc: HTTPError, error: str) -> dict[str, Any]:
@@ -861,178 +751,6 @@ def http_error_payload(exc: HTTPError, error: str) -> dict[str, Any]:
         "code": code if isinstance(code, str) else None,
         "detail": detail,
     }
-
-
-# Stored Document content is read by Document (the newest copy a readable
-# Source stored) or by Source Unit (the copy that Unit's Source stored).
-_STORED_CONTENT_RESOURCE_IDENTITY = {
-    ("api", "v1", "documents"): "doc_id",
-    ("api", "v1", "source-units"): "source_unit_id",
-}
-
-
-# JSON resources are returned whole or not at all: a cut document does not parse.
-_JSON_RESOURCE_NAMES = {"evidence_unit": "pinned Evidence", "passage": "the passage"}
-
-
-def _parse_resource_url(
-    url: str,
-    api_base_url: str,
-    request_url_for_path,
-) -> ResourceTarget | None:
-    parsed = urlparse(url)
-    base = urlparse(api_base_url)
-    if parsed.query or parsed.fragment:
-        return None
-
-    if parsed.scheme or parsed.netloc:
-        if parsed.scheme not in {"http", "https"}:
-            return None
-        if parsed.scheme != base.scheme or parsed.netloc != base.netloc:
-            return None
-        path = parsed.path
-    else:
-        path = url
-
-    if not path.startswith("/"):
-        path = f"/{path}"
-
-    parts = [unquote(part) for part in path.strip("/").split("/") if part]
-    if any(part in {".", ".."} or "/" in part or "\\" in part for part in parts):
-        return None
-    if (len(parts) == 9 and parts[:3] == ["api", "v1", "memories"]
-            and parts[4] == "evidence" and parts[6] == "references" and parts[8] == "resource"):
-        return ResourceTarget(
-            parts[7], "evidence_unit", path,
-            request_url_for_path(path[len("/api/v1"):]), identity_key="evidence_reference_id",
-        )
-    if len(parts) == 5 and parts[:3] == ["api", "v1", "passages"] and parts[4] == "resource":
-        return ResourceTarget(
-            parts[3], "passage", path,
-            request_url_for_path(path[len("/api/v1"):]), identity_key="passage_id",
-        )
-    if (len(parts) == 7 and parts[:3] == ["api", "v1", "memories"]
-            and parts[4] == "evidence" and parts[6] == "resource"):
-        return ResourceTarget(
-            parts[5], "evidence_unit", path,
-            request_url_for_path(path[len("/api/v1"):]), identity_key="evidence_unit_id",
-        )
-    stored_content_identity = _STORED_CONTENT_RESOURCE_IDENTITY.get(tuple(parts[:3]))
-    if stored_content_identity is not None:
-        request_url = request_url_for_path(path[len("/api/v1") :])
-        if len(parts) == 5 and parts[4] in {"content", "pdf"}:
-            return ResourceTarget(parts[3], parts[4], path, request_url, identity_key=stored_content_identity)
-        if len(parts) == 6 and parts[4] == "artifacts":
-            return ResourceTarget(parts[3], parts[5], path, request_url, identity_key=stored_content_identity)
-    if len(parts) == 4 and parts[:3] == ["api", "v1", "source-artifacts"]:
-        return ResourceTarget(
-            parts[3],
-            "source_artifact",
-            path,
-            request_url_for_path(path[len("/api/v1") :]),
-            identity_key="observation_revision_id",
-        )
-    return None
-
-
-def _positive_int(raw_value: object, name: str) -> int | dict[str, Any]:
-    try:
-        value = int(raw_value)
-    except (TypeError, ValueError):
-        return {"error": f"invalid {name}", "detail": f"{name} must be a positive integer."}
-    if value <= 0:
-        return {"error": f"invalid {name}", "detail": f"{name} must be a positive integer."}
-    return value
-
-
-def _resource_metadata(
-    target: ResourceTarget,
-    headers: dict[str, str],
-    observed_size: int,
-    mode: str,
-) -> dict[str, Any]:
-    metadata = {
-        target.identity_key: target.resource_id,
-        "kind": target.kind,
-        "content_type": headers.get("content-type", "application/octet-stream"),
-        "filename": _resource_filename(headers, target),
-        "size_bytes": _response_size_bytes(headers, observed_size),
-        "url": target.relative_url,
-        "mode": mode,
-    }
-    if sha256 := headers.get("x-content-sha256"):
-        metadata["sha256"] = sha256
-    return metadata
-
-
-def _verify_resource_integrity(
-    headers: dict[str, str],
-    *,
-    observed_size: int,
-    observed_sha256: str,
-) -> None:
-    """Fail closed when authoritative resource headers disagree with the stream."""
-
-    expected_size = headers.get("content-length")
-    if expected_size:
-        try:
-            parsed_size = int(expected_size)
-        except ValueError as exc:
-            raise OSError("resource response has an invalid Content-Length") from exc
-        if parsed_size != observed_size:
-            raise OSError("resource byte count does not match Content-Length")
-    expected_sha256 = headers.get("x-content-sha256")
-    if expected_sha256 and expected_sha256.strip().lower() != observed_sha256:
-        raise OSError("resource SHA-256 does not match X-Content-SHA256")
-
-
-def _lower_headers(headers: Any) -> dict[str, str]:
-    return {str(k).lower(): str(v) for k, v in headers.items()}
-
-
-def _response_size_bytes(headers: dict[str, str], fallback: int) -> int:
-    try:
-        return int(headers.get("content-length") or fallback)
-    except ValueError:
-        return fallback
-
-
-def _resource_filename(headers: dict[str, str], target: ResourceTarget) -> str:
-    disposition = headers.get("content-disposition", "")
-    match = re.search(r'filename="?([^";]+)"?', disposition)
-    if match:
-        return Path(match.group(1)).name
-    suffix = ".pdf" if target.kind == "pdf" else ".md" if target.kind == "content" else ".bin"
-    return f"{target.resource_id}-{target.kind}{suffix}"
-
-
-def _is_text_content_type(media_type: str) -> bool:
-    normalized = media_type.split(";", 1)[0].strip().lower()
-    return normalized.startswith("text/") or normalized in {
-        "application/json",
-        "application/xml",
-        "application/xhtml+xml",
-    }
-
-
-def _artifact_cache_root() -> Path:
-    cache_root = Path(
-        os.getenv("APIVE_ARTIFACT_CACHE_DIR")
-        or (Path.home() / ".apive-agent" / "artifacts")
-    ).expanduser()
-    cache_root.mkdir(parents=True, exist_ok=True)
-    return cache_root
-
-
-def _safe_cache_component(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-")
-
-
-def _cache_artifact_path(resource_id: str, kind: str, filename: str, digest: str) -> Path:
-    safe_resource = _safe_cache_component(resource_id) or "resource"
-    safe_kind = _safe_cache_component(kind) or "artifact"
-    suffix = Path(filename).suffix or ".bin"
-    return _artifact_cache_root() / f"{safe_resource}-{safe_kind}-{digest}{suffix}"
 
 
 def _memory_unavailable() -> dict[str, Any]:

@@ -46,6 +46,9 @@ WORKSPACE_SELECTION_REQUIRED_CODE = "workspace_selection_required"
 class WorkspaceBindingError(ValueError):
     """A local workspace-binding document or context is unsafe to use."""
 
+    # What an agent that meets it does next.
+    next_step = "Ask the user to check which Apive workspace this project is bound to."
+
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code

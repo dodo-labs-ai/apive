@@ -78,6 +78,7 @@ test("content, PDF and artifact links retain the selected workspace while source
   group.items[0]!.artifact = {
     artifact_id: "artifact-1", content_type: "application/pdf", filename: "evidence.pdf",
     parent_observation_id: "parent-1", size_bytes: 10, url: "/api/v1/evidence-units/eu-1/artifacts/eref-1",
+    reference: "rev_eref-1",
   };
   renderRoutes([{ path: "/memories/:memoryId", element: <MemoryDetailPage /> }], {
     path: `/memories/${memory.id}`,

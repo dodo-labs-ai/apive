@@ -149,7 +149,10 @@ test("searching within a project ranks results and sends the source as a source 
               heading_path: ["Payroll", "Cut-off"],
               text: "Run the cut-off after the release window closes.",
               document_time: "2026-11-28T09:12:00Z",
-              resource_url: "/api/v1/passages/psg-cutoff/resource",
+              reference: "psg_psg-cutoff",
+              document_title: "Payroll guide",
+              url: null,
+              section: [],
             },
             memories: [
               {

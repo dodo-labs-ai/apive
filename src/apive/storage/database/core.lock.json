@@ -954,6 +954,7 @@
   },
   "source_unit_inputs": {
     "columns": [
+      {"default": null, "name": "address_key", "notnull": false, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "document_id", "notnull": true, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "item_json", "notnull": true, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "normalized_content_hash", "notnull": false, "pk": 0, "type": "TEXT"},
@@ -969,6 +970,7 @@
     ],
     "indexes": [
       {"columns": ["source_unit_id"], "name": null, "origin": "pk", "partial": false, "unique": true},
+      {"columns": ["address_key"], "name": "idx_source_unit_inputs_address", "origin": "c", "partial": false, "unique": false},
       {"columns": ["document_id", "source_id"], "name": "idx_source_unit_inputs_document", "origin": "c", "partial": false, "unique": false},
       {"columns": ["normalized_content_uri"], "name": "idx_source_unit_inputs_normalized_uri", "origin": "c", "partial": false, "unique": false},
       {"columns": ["pdf_content_uri"], "name": "idx_source_unit_inputs_pdf_uri", "origin": "c", "partial": false, "unique": false},

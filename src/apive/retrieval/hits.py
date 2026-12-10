@@ -11,8 +11,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from apive.models import SearchResult
+from apive.retrieval.documents import reader_headings
 from apive.retrieval.rank_fusion import RankContribution
-from apive.storage.adapters.protocols import PassageRecord
+from apive.source_types.addresses import provider_address
+from apive.storage.adapters.protocols import StoredDocument, PassageRecord
 
 __all__ = ["MemoryHit", "PassageCard", "PassageHit", "SearchHit", "memories_in_item_order", "passage_card"]
 
@@ -23,17 +25,28 @@ class PassageCard:
 
     id: str
     source_id: str
+    document_title: str
+    url: str | None
+    section: tuple[str, ...]
     title: str
     heading_path: tuple[str, ...]
     text: str
     document_time: str | None
 
 
-def passage_card(record: PassageRecord) -> PassageCard:
-    """The card of a stored passage."""
+def passage_card(record: PassageRecord, document: StoredDocument) -> PassageCard:
+    """The card of a stored passage of ``document``.
+
+    ``title`` and ``heading_path`` are what the index holds; ``document_title``
+    and ``section`` are what a reader sees of them, and ``url`` is the
+    document's own address at its provider, when it has one.
+    """
     return PassageCard(
         id=record.id,
         source_id=record.source_id,
+        document_title=document.title,
+        url=provider_address(document.source_url),
+        section=reader_headings(document.source_type, document.title, record.heading_path),
         title=record.title,
         heading_path=record.heading_path,
         text=record.body,

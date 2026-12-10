@@ -27,7 +27,7 @@ def test_mcp_passes_explicit_workspace_to_the_http_request(monkeypatch) -> None:
     target = type("Target", (), {"origin": "https://cloud.example", "edition": "cloud"})()
     monkeypatch.setattr(proxy, "configured_target", lambda *args: target)
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured.update(
             method=method,
             path=path,
@@ -72,7 +72,7 @@ def test_mcp_resolves_an_ordinary_directory_binding_when_selector_is_omitted(
     )
     captured: dict[str, object] = {}
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured.update(workspace_id=workspace_id, body=body)
         return {"results": []}
 
@@ -121,7 +121,7 @@ def test_explicit_workspace_overrides_local_directory_binding(
     )
     captured: dict[str, object] = {}
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured["workspace_id"] = workspace_id
         return {"results": []}
 
@@ -167,7 +167,7 @@ def test_obsolete_hook_workspace_key_does_not_select_a_tool_workspace(
     )
     captured: dict[str, object] = {}
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured["workspace_id"] = workspace_id
         return {"results": []}
 
@@ -202,7 +202,7 @@ def test_list_workspaces_is_discovery_not_a_workspace_scoped_call(monkeypatch) -
         ),
     )
 
-    def fake_http_json(method, path, body, *, target=None, workspace_id=None):
+    def fake_http_json(method, path, body, *, target=None, workspace_id=None, tool=None):
         captured.update(
             method=method,
             path=path,

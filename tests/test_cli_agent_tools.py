@@ -90,8 +90,8 @@ class FakeToolClient:
             ("get_memory", {"api_url": self.api_url, "api_token": self.api_token, "memory_id": memory_id})
         )
         return self.response
-    def get_resource(self, **kwargs):
-        self.calls.append(("get_resource", {"api_url": self.api_url, "api_token": self.api_token, **kwargs}))
+    def read_document(self, **kwargs):
+        self.calls.append(("read_document", {"api_url": self.api_url, "api_token": self.api_token, **kwargs}))
         return self.response
     def start_source_processing(self, **kwargs):
         self.calls.append(
@@ -173,7 +173,7 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
         [
             "search",
             "docker artifact provenance",
-            "--top-k",
+            "--limit",
             "3",
             "--intent",
             "general_hybrid",
@@ -197,7 +197,7 @@ def test_search_cli_forwards_mcp_shape(monkeypatch):
                 "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "query": "docker artifact provenance",
-                "top_k": 3,
+                "limit": 3,
                 "intent": "general_hybrid",
                 "memory_types": ["fact"],
                 "include_private": True,
@@ -237,7 +237,7 @@ def test_search_cli_forwards_exact_source_ids(monkeypatch):
                 "api_url": "https://apive-dev.example.com",
                 "api_token": "token-1",
                 "query": "",
-                "top_k": 20,
+                "limit": 10,
                 "include_private": True,
                 "include_superseded": False,
                 "source_filter": {"source_ids": ["src-alpha"]},
@@ -295,37 +295,32 @@ def test_get_memory_cli_fetches_memory_detail(monkeypatch):
     assert FakeToolClient.calls[0][1]["memory_id"] == "mem-123"
 
 
-def test_get_resource_cli_supports_file_mode(monkeypatch, tmp_path: Path):
+@pytest.mark.parametrize(
+    ("document", "target"),
+    [
+        ("psg_abc", {"id": "psg_abc"}),
+        ("https://wiki.example.com/pages/7", {"url": "https://wiki.example.com/pages/7"}),
+    ],
+)
+def test_read_document_cli_takes_an_id_or_an_address(monkeypatch, tmp_path: Path, document, target):
     monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    FakeToolClient.reset(
-        {
-            "doc_id": "doc-456",
-            "kind": "pdf",
-            "mode": "file",
-            "local_path": "/tmp/apive/doc-456.pdf",
-            "cleanup": "temporary-cache",
-        }
-    )
+    FakeToolClient.reset({"id": "doc_unit-1", "local_path": "/tmp/apive/page.pdf"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
-    result = CliRunner().invoke(
-        cli,
-        ["get-resource", "/api/v1/documents/doc-456/pdf", "--mode", "file", "--max-bytes", "1024"],
-    )
+    result = CliRunner().invoke(cli, ["read-document", document, "--mode", "file", "--offset", "3", "--limit", "5"])
 
     assert result.exit_code == 0, result.output
-    payload = json.loads(result.output)
-    assert payload["local_path"] == "/tmp/apive/doc-456.pdf"
+    assert json.loads(result.output)["local_path"] == "/tmp/apive/page.pdf"
     assert FakeToolClient.calls == [
         (
-            "get_resource",
+            "read_document",
             {
                 "api_url": "http://127.0.0.1:8765",
                 "api_token": None,
-                "url": "/api/v1/documents/doc-456/pdf",
+                **target,
                 "mode": "file",
-                "max_chars": 120000,
-                "max_bytes": 1024,
+                "offset": 3,
+                "limit": 5,
             },
         )
     ]
@@ -753,8 +748,7 @@ def test_sources_list_lists_workspace_ids_when_selection_is_required(monkeypatch
         ["memory", "search", "release process"],
         ["get-memory", "mem-1"],
         ["memory", "get", "mem-1"],
-        ["get-resource", "/api/v1/documents/doc-1/content"],
-        ["memory", "resource", "/api/v1/documents/doc-1/content"],
+        ["read-document", "doc_unit-1"],
     ],
 )
 def test_project_commands_use_current_directory_binding(monkeypatch, tmp_path: Path, command):

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from apive.source_adapters import teams as adapter
+from apive.source_types.addresses import page_address
 from apive.source_types.config import SourceConfigPolicy
 from apive.source_types.descriptor import (
     ConversationProviderReference,
@@ -73,4 +74,7 @@ DESCRIPTOR = SourceTypeDescriptor(
         provider="apive.genes.teams_provider:TeamsConversationProvider",
         factory="apive.genes.teams_provider:open_teams_provider",
     ),
+    normalize_address=page_address,
+    author_headings={"Reported sender": "{}"},
+    created_labels=frozenset({"Message created"}),
 )

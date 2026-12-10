@@ -19,7 +19,7 @@ def test_an_app_without_extensions_serves_search_and_no_memory_routes() -> None:
     assert "/api/v1/memories/search" in paths
     assert {path for path in paths if path.startswith("/api/v1/memories")} == {"/api/v1/memories/search"}
     assert not any(path.startswith(MEMORY_PREFIXES) for path in paths)
-    assert "/api/v1/passages/{passage_id}/resource" in paths
+    assert "/api/v1/documents/read" in paths
     # The online overview reads the events every agent publishes; the offline
     # evaluation replays Memory derivation and comes with the Memory routers.
     evaluation = {path for path in paths if path.startswith("/api/v1/agent-evaluations")}

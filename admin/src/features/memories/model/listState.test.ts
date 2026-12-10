@@ -91,6 +91,7 @@ describe("the list request", () => {
         scope_mode: "project",
         include_private: true,
         include_superseded: false,
+        memories_only: false,
         top_k: 50,
         offset: 0,
         memory_types: ["procedure"],

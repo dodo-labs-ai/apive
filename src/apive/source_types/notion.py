@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from apive.source_adapters import notion as adapter
+from apive.source_types.addresses import notion_address
 from apive.source_types.config import SourceConfigPolicy, secret_replaced
 from apive.source_types.descriptor import SourceTypeDescriptor
 
@@ -90,4 +91,5 @@ DESCRIPTOR = SourceTypeDescriptor(
         credentials_changed=_credentials_changed,
         suggested_name=_suggested_name,
     ),
+    normalize_address=notion_address,
 )

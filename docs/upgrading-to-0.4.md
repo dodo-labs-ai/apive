@@ -26,10 +26,12 @@ This page says what stops, what stays, and how what you wrote is kept.
 ## What stays
 
 Sources, sync and its schedules, source passages, keyword and semantic search
-over them, `get_resource`, projects, the local daemon, recovery points and
+over them, projects, the local daemon, recovery points and
 the embedding model settings work as before. The agent plugins keep their
 names (`memory@apive`), so an installed plugin keeps working; update it to
-the 0.4 release.
+the 0.4 release. The tools `get_resource` and `list_recent_memories` are now
+`read_document` and `list_memories`: if your agent's permission settings allow
+Apive's tools by name, change the names there.
 
 ## Your data
 

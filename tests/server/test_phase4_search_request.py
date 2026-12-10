@@ -24,10 +24,10 @@ def test_project_first_without_active_project_coerces_to_workspace():
     assert req.active_project is None
 
 
-def test_search_request_defaults_to_twenty_results():
+def test_search_request_defaults_to_ten_results():
     req = MemorySearchRequest(query="test")
 
-    assert req.top_k == 20
+    assert req.top_k == 10
 
 
 def test_project_mode_without_active_project_coerces_to_workspace():

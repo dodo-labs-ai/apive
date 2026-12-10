@@ -16,8 +16,11 @@ rewriting ``core.lock.json`` and appending to ``core.sum`` beside this file.
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from pathlib import Path
 
+from apive.source_types import address_key
 from apive.storage.database.schema import _REINDEX_WRITE_REFUSAL_TRIGGERS, SCHEMA
 from apive.storage.schema.retired import Retired
 from apive.storage.schema.runner import Baseline, Migration, SchemaModule
@@ -27,6 +30,21 @@ CUT_SCHEMA_VERSION = 138
 """The core schema of the last release whose core kept the Memory tables."""
 
 RETIRED: tuple[Retired, ...] = ()
+
+
+def _index_stored_addresses(connection: sqlite3.Connection) -> None:
+    rows = connection.execute(
+        """SELECT input.source_unit_id, input.item_json, source.type
+             FROM source_unit_inputs input JOIN sources source ON source.id = input.source_id"""
+    ).fetchall()
+    connection.executemany(
+        "UPDATE source_unit_inputs SET address_key = ? WHERE source_unit_id = ?",
+        [
+            (address_key(str(source_type), str(json.loads(item).get("source_url") or "")), unit_id)
+            for unit_id, item, source_type in rows
+        ],
+    )
+
 
 CORE = SchemaModule(
     name="core",
@@ -44,6 +62,15 @@ CORE = SchemaModule(
             139,
             "Record the release that applied each migration",
             ["ALTER TABLE schema_migrations ADD COLUMN applied_by TEXT"],
+        ),
+        Migration(
+            140,
+            "Index each stored document by its normalised provider address",
+            [
+                "ALTER TABLE source_unit_inputs ADD COLUMN address_key TEXT",
+                "CREATE INDEX idx_source_unit_inputs_address ON source_unit_inputs(address_key)",
+                _index_stored_addresses,
+            ],
         ),
     ),
     directory=Path(__file__).parent,

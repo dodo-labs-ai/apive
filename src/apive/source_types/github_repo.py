@@ -7,6 +7,7 @@ from typing import Any
 
 from apive.source_adapters import github_repo as adapter
 from apive.source_adapters.contracts import FILE_ALTERNATIVE_EVIDENCE_PROFILES, MARKDOWN_STRUCTURAL_PROFILE
+from apive.source_types.addresses import github_address
 from apive.source_types.config import SourceConfigPolicy
 from apive.source_types.descriptor import SourceTypeDescriptor
 
@@ -68,4 +69,5 @@ DESCRIPTOR = SourceTypeDescriptor(
         facts=_facts,
         suggested_name=_suggested_name,
     ),
+    normalize_address=github_address,
 )

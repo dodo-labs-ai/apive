@@ -7,6 +7,7 @@ from typing import Any
 
 from apive.source_adapters import documentation_website as adapter
 from apive.source_adapters.contracts import MARKDOWN_STRUCTURAL_PROFILE
+from apive.source_types.addresses import page_address
 from apive.source_types.config import SourceConfigPolicy
 from apive.source_types.descriptor import SourceTypeDescriptor
 
@@ -152,4 +153,5 @@ DESCRIPTOR = SourceTypeDescriptor(
     evidence_profiles={"page_content": MARKDOWN_STRUCTURAL_PROFILE},
     acquisition_contract=1,
     config=SourceConfigPolicy(facts=_facts, suggested_name=_suggested_name, check_on_create=_site_opens),
+    normalize_address=page_address,
 )

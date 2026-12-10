@@ -25,7 +25,7 @@ DEFAULT_BASE_DIR = Path.home() / ".apive"
 # Variables that would set the output of single tasks. Every request asks for
 # the route's output capacity, so they are read only to say they set nothing.
 _RETIRED_OUTPUT_LIMIT_VARIABLES = ("APIVE_ENRICHMENT_MAX_TOKENS", "APIVE_MEMORY_EXTRACTION_MAX_TOKENS")
-DEFAULT_SEARCH_TOP_K = 20
+DEFAULT_SEARCH_LIMIT = 10
 DEFAULT_RANK_WINDOW_SIZE = 50
 DEFAULT_RRF_K = 20
 METADATA_MODELS_VARIABLE = "APIVE_LLM_METADATA_MODELS"
@@ -105,7 +105,7 @@ class MemoryConfig:
 
 @dataclass
 class RetrievalConfig:
-    default_top_k: int = DEFAULT_SEARCH_TOP_K
+    default_top_k: int = DEFAULT_SEARCH_LIMIT
     rank_window_size: int = DEFAULT_RANK_WINDOW_SIZE
     rrf_k: int = DEFAULT_RRF_K
     recency_half_life_days: int = 90
