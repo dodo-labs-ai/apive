@@ -88,7 +88,7 @@ except ImportError:  # pragma: no cover - copied plugin package or direct file l
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
 SERVER_NAME = "apive"
-SERVER_VERSION = "0.4.0-beta.4"
+SERVER_VERSION = "0.4.0-beta.5"
 CODEX_SANDBOX_STATE_META_CAPABILITY = "codex/sandbox-state-meta"
 SERVER_INSTRUCTIONS = (
     "Local project context is optional. Apive uses negotiated request-scoped host context when "
