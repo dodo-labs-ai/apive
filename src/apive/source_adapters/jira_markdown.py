@@ -51,6 +51,9 @@ class JiraConverter(CanonicalMarkdownConverter):
             return labelled_quote(kind, title, body)
         return super().convert_div(el, text, parent_tags)
 
+    def omits(self, el: Tag) -> bool:
+        return el.name == "span" and bool(_classes(el) & {"aui-icon", "icon"})
+
     def convert_span(self, el, text, parent_tags):
         # Icon glyphs carry a placeholder word, not authored text.
         return "" if _classes(el) & {"aui-icon", "icon"} else text

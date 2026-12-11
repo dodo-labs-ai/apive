@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 from bs4 import BeautifulSoup
 from markdown_it import MarkdownIt
 
-from apive.pipeline.canonical_markdown import canonicalize_markdown, to_canonical_markdown
+from apive.pipeline.canonical_markdown import canonicalize_markdown, converting_document, to_canonical_markdown
 from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.source_adapters.jira_markdown import jira_markdown
 
@@ -136,19 +137,100 @@ def test_every_fixture_converts_without_html_and_keeps_its_authored_words(case):
     ('<ac:layout><ac:layout-section ac:type="two_equal"><ac:layout-cell><p>Left.</p></ac:layout-cell>'
      '<ac:layout-cell><p><ac:placeholder>Type here</ac:placeholder>Right.</p></ac:layout-cell>'
      '</ac:layout-section></ac:layout>', "Left.\n\nRight."),
+    ('<ac:image><ri:attachment ri:filename="flow.png"/><ac:caption><p>Payment flow</p></ac:caption></ac:image>',
+     "![flow.png](flow.png) Payment flow"),
+    ('<ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>incomplete</ac:task-status>'
+     '<ac:task-body>Parent</ac:task-body><ac:task-list><ac:task><ac:task-id>2</ac:task-id>'
+     '<ac:task-status>complete</ac:task-status><ac:task-body>Child</ac:task-body></ac:task></ac:task-list>'
+     '</ac:task></ac:task-list>', "- [ ] Parent\n  - [x] Child"),
 ])
 def test_confluence_storage_converts_under_the_contract(storage, markdown):
     assert confluence_markdown(storage) == markdown
 
 
-@pytest.mark.parametrize("storage", [
-    "<p>unclosed", "<p><em>crossed</p></em>", "<p>&undefined;</p>", '<p a="1" a="2">Twice</p>',
-    '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[cut off</ac:plain-text-body>'
-    '</ac:structured-macro>',
+@pytest.mark.parametrize("storage, markdown", [
+    ("<p>unclosed", "Safe rule.\n\nunclosed"),
+    ("<p><em>crossed</p></em>", "Safe rule.\n\n*crossed*"),
+    ("<p>&undefined;</p>", "Safe rule.\n\n&undefined"),
+    ('<p a="1" a="2">Twice</p>', "Safe rule.\n\nTwice"),
 ])
-def test_confluence_storage_that_is_not_well_formed_is_rejected(storage):
-    with pytest.raises(ValueError):
-        confluence_markdown(storage)
+def test_confluence_storage_that_is_not_well_formed_reads_as_a_browser_reads_it(storage, markdown):
+    assert confluence_markdown("<p>Safe rule.</p>" + storage) == markdown
+
+
+# -- Fail safe -----------------------------------------------------------------
+
+_DEEP = "<div>" * 3000 + "Deep rule." + "</div>" * 3000
+
+
+@pytest.mark.parametrize("html, markdown", [
+    (_DEEP, "Deep rule."),
+    ('<iframe src="https://video.example.test/42" title="Rollout demo"></iframe>',
+     "[iframe: Rollout demo](https://video.example.test/42)"),
+    ('<video controls><source src="clip.mp4"></video>', "[video](clip.mp4)"),
+    ("<button>Approve now</button>", "Approve now"),
+    ('<input value="Default 42">', "Default 42"),
+    ('<abbr title="Payroll run">PR</abbr> closes.', "PR (Payroll run) closes."),
+    ('<p>Due <time datetime="2026-05-01">May 1st</time>.</p>', "Due May 1st (2026-05-01)."),
+    ('<emoji alt="👍">thumbs up</emoji> agreed', "👍 agreed"),
+])
+def test_html_converts_without_failing_or_losing_text(html, markdown):
+    assert to_canonical_markdown(html) == markdown
+
+
+def test_an_element_the_converter_cannot_read_falls_back_alone(caplog):
+    with converting_document("src-1/page-9"):
+        html = to_canonical_markdown('<h2>Scope</h2><p>Only <a href="https://e.test">after</a> approval.</p>' + _DEEP)
+        markdown = canonicalize_markdown("Intro.\n\n" + _DEEP + "\n\nOutro.\n")
+    assert html == "## Scope\n\nOnly [after](https://e.test) approval.\n\nDeep rule."
+    assert markdown == "Intro.\n\nDeep rule.\n\nOutro.\n"
+    assert "canonical Markdown of src-1/page-9 fell back: plain text for <div>" in caplog.text
+    assert "line 3: plain text for <div>" in caplog.text
+
+
+def test_a_wrapper_around_an_unreadable_element_keeps_the_rest_of_the_page(monkeypatch):
+    from apive.source_adapters.confluence_markdown import ConfluenceConverter
+
+    monkeypatch.setattr(ConfluenceConverter, "convert_mark", lambda self, el, text, parent_tags: "", raising=False)
+    storage = ('<ac:layout><ac:layout-section><ac:layout-cell><h1>Title</h1><ul><li>one</li><li>two</li></ul>'
+               '</ac:layout-cell><ac:layout-cell><p>Some <mark>marked</mark> text</p></ac:layout-cell>'
+               '</ac:layout-section></ac:layout>')
+    assert confluence_markdown(storage) == "# Title\n\n- one\n- two\n\nSome marked text"
+
+
+def test_a_conversion_that_would_drop_text_keeps_it(monkeypatch, caplog):
+    from apive.pipeline.canonical_markdown import CanonicalMarkdownConverter
+
+    monkeypatch.setattr(CanonicalMarkdownConverter, "convert_em", lambda self, el, text, parent_tags: "")
+    assert to_canonical_markdown("<p>Pay <em>only</em> after approval.</p>") == "Pay only after approval."
+    assert "plain text for <em>, <p>" in caplog.text
+    monkeypatch.setattr(CanonicalMarkdownConverter, "escape", lambda self, text, parent_tags: "")
+    kept = to_canonical_markdown("<p>Pay <em>only</em> after approval.</p>")
+    assert kept == "```html\n<p>Pay <em>only</em> after approval.</p>\n```"
+
+
+_WORDS = ["Approve", "rollout", "A7", "cutoff", "<", ">", "&amp;", "&lt;", "`", "|", "*", "_", "\\", "#", "-", "\n", " "]
+_TAGS = ["p", "div", "span", "b", "em", "table", "tr", "td", "th", "ul", "ol", "li", "a", "pre", "code", "blockquote",
+         "h2", "svg", "my-widget", "iframe", "button", "details", "summary", "dl", "dt", "dd", "caption", "br", "img"]
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_no_html_fails_or_loses_a_visible_word(seed):
+    import random
+
+    rng = random.Random(seed)
+    parts = []
+    for _ in range(rng.randint(1, 60)):
+        tag = rng.choice(_TAGS)
+        roll = rng.random()
+        parts.append(rng.choice(_WORDS) if roll < 0.5 else f"<{tag}>" if roll < 0.8 else f"</{tag}>")
+    html = "".join(parts)
+    # Underscores are Markdown emphasis as often as text, so words are letters and digits.
+    words = set(re.findall(r"[^\W_]+", html_lib.unescape(re.sub(r"<[^>]*>", " ", html)).casefold()))
+    for converted in (to_canonical_markdown(html), canonicalize_markdown(html)):
+        # A tag between two words may join them: every word is read in the output's letters.
+        letters = "".join(re.findall(r"[^\W_]+", converted.replace("\\", "").casefold()))
+        assert all(word in letters for word in words)
 
 
 # -- Jira rendered HTML --------------------------------------------------------

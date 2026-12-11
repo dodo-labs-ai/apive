@@ -59,6 +59,7 @@ from apive.models import (
     content_hash as compute_content_hash,
     require_attested_content,
 )
+from apive.pipeline.canonical_markdown import converting_document
 from apive.pipeline.process_memory import ProcessMemoryReclaimer, SyncProcessMemoryObserver
 
 from apive.pipeline.document_update import (
@@ -2037,28 +2038,29 @@ class GeneSyncOrchestrator:
                     run_id=run_id,
                     doc_id=doc_id,
                 ):
-                    result = await self._process_item_admitted(
-                        gene=gene,
-                        item=item,
-                        source_name=source_name,
-                        source_id=source_id,
-                        run_id=run_id,
-                        progress_callback=progress_callback,
-                        force_reprocess=force_reprocess,
-                        projection_scope=projection_scope,
-                        scope_transition=scope_transition,
-                        projection_access_context=projection_access_context,
-                        scope_transition_id=scope_transition_id,
-                        source_activity=source_activity,
-                        lifecycle_execution_owner_id=lifecycle_execution_owner_id,
-                        lifecycle_attempt_count=lifecycle_attempt_count,
-                        source_unit_target_callback=source_unit_target_callback,
-                        recovered_deferred_targets=recovered_deferred_targets,
-                        source_unit_id_callback=diagnostics.bind_source_unit,
-                        reprocessing=reprocessing,
-                        stored_document=stored_document,
-                        diagnostics=diagnostics,
-                    )
+                    with converting_document(f"{source_id}/{doc_id}"):
+                        result = await self._process_item_admitted(
+                            gene=gene,
+                            item=item,
+                            source_name=source_name,
+                            source_id=source_id,
+                            run_id=run_id,
+                            progress_callback=progress_callback,
+                            force_reprocess=force_reprocess,
+                            projection_scope=projection_scope,
+                            scope_transition=scope_transition,
+                            projection_access_context=projection_access_context,
+                            scope_transition_id=scope_transition_id,
+                            source_activity=source_activity,
+                            lifecycle_execution_owner_id=lifecycle_execution_owner_id,
+                            lifecycle_attempt_count=lifecycle_attempt_count,
+                            source_unit_target_callback=source_unit_target_callback,
+                            recovered_deferred_targets=recovered_deferred_targets,
+                            source_unit_id_callback=diagnostics.bind_source_unit,
+                            reprocessing=reprocessing,
+                            stored_document=stored_document,
+                            diagnostics=diagnostics,
+                        )
                     if result.get("recovered_deferred_target") is not None:
                         diagnostics.status = "prepared"
                     else:

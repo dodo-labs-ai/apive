@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from typing import Mapping
 
+from apive.pipeline.canonical_markdown import fenced
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
@@ -14,6 +16,8 @@ from apive.source_adapters.contracts import (
 from apive.source_adapters.jira_markdown import jira_markdown
 from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
 from apive.sources.time import latest_source_time, reported_source_time
+
+logger = logging.getLogger(__name__)
 
 
 CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
@@ -224,7 +228,9 @@ def _field_markdown(native: object, rendered: object, field_name: str) -> str | 
         raise ValueError(f"Jira {field_name} requires its snapshot's explicit provider-rendered HTML")
     markdown = jira_markdown(rendered)
     if native.strip() and not markdown.strip():
-        raise ValueError(f"Jira {field_name} rendering has no readable text of its native value")
+        # Nothing of the rendering is visible; the native value keeps the field's text.
+        logger.warning("Jira %s rendering has no readable text; stored its native value literally", field_name)
+        return fenced(native).strip("\n")
     return markdown
 
 

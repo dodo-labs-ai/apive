@@ -53,9 +53,12 @@ def test_native_code_cdata_is_literal_while_formatted_children_are_decoded():
     '<p a="1" a="2">Twice</p>',
     '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[cut off</ac:plain-text-body></ac:structured-macro>',
 ])
-def test_storage_that_is_not_well_formed_is_not_projected(native):
-    with pytest.raises(ValueError):
-        projection('<p>Safe rule.</p>' + native)
+def test_storage_that_is_not_well_formed_still_projects_every_word(native):
+    revision = projection('<p>Safe rule.</p>' + native).observation_revisions[0]
+    body = json.loads(revision.content)["body"]
+    assert body.startswith("Safe rule.")
+    assert all(word in body for word in ("unclosed", "crossed", "undefined", "Twice", "cut off") if word in native)
+    assert not build_revision_fragment_index(revision).errors
 
 
 @pytest.mark.parametrize("macro, expected", [

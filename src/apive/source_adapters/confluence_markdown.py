@@ -13,8 +13,8 @@ that envelope, so a macro it has no rule for still keeps all of its text:
 - any other macro is one line naming it and its parameters, then its body,
   if it has one, as a block quote.
 
-Storage is XHTML, so a body that is not well formed was not obtained intact:
-it is rejected with ``ValueError`` before anything is converted.
+Storage that is not well formed is read as a browser reads it; the shared
+converter's fallbacks keep every word of it.
 
 A macro without a body states what the page embeds. What Confluence generates
 for it when the page is viewed belongs to no page revision, so it is never
@@ -24,9 +24,6 @@ markers keep their content without their markup.
 """
 
 from __future__ import annotations
-
-import html
-from html.parser import HTMLParser
 
 from bs4 import Tag
 
@@ -41,54 +38,7 @@ __all__ = ["ConfluenceConverter", "confluence_markdown"]
 
 _PANELS = {"info": "Info", "note": "Note", "warning": "Warning", "tip": "Tip", "panel": "Panel"}
 _BODY_ONLY = {"excerpt", "details", "section", "column", "div", "span"}
-
-
-_VOID = {"br", "hr", "img", "col", "wbr", "source", "input"}
-
-
-class _WellFormed(HTMLParser):
-    """Rejects storage that is not well-formed XHTML; every element closes, in order."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
-        self.open: list[str] = []
-
-    def handle_starttag(self, tag, attrs):
-        if len({name for name, _ in attrs}) != len(attrs):
-            raise ValueError("Confluence storage has duplicate attributes")
-        if tag not in _VOID:
-            self.open.append(tag)
-
-    def handle_startendtag(self, tag, attrs):
-        if len({name for name, _ in attrs}) != len(attrs):
-            raise ValueError("Confluence storage has duplicate attributes")
-
-    def handle_endtag(self, tag):
-        if tag in _VOID:
-            return
-        if not self.open or self.open[-1] != tag:
-            raise ValueError("unbalanced Confluence storage elements")
-        self.open.pop()
-
-    def handle_entityref(self, name):
-        if html.unescape(f"&{name};") == f"&{name};":
-            raise ValueError("unknown Confluence storage entity")
-
-    def unknown_decl(self, data):
-        if not data.startswith("CDATA["):
-            raise ValueError("unsupported Confluence storage declaration")
-
-    def handle_decl(self, decl):
-        raise ValueError("Confluence storage must not contain a document declaration")
-
-    def handle_pi(self, data):
-        raise ValueError("Confluence storage must not contain processing instructions")
-
-    def check(self, storage: str) -> None:
-        self.feed(storage)
-        self.close()
-        if self.open or self.rawdata:
-            raise ValueError("unclosed Confluence storage element")
+_OMITTED = {"ac:placeholder", "ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute"}
 
 
 def _gap(el: Tag) -> str:
@@ -125,6 +75,23 @@ def _resource_name(resource: Tag) -> str:
 
 class ConfluenceConverter(CanonicalMarkdownConverter):
     """Storage-format elements under the canonical Markdown contract."""
+
+    inline_elements = CanonicalMarkdownConverter.inline_elements | {
+        "ac:link", "ac:emoticon", "ac:parameter", "ri:user", "ri:page", "ri:attachment", "ri:url",
+    }
+
+    def omits(self, el: Tag) -> bool:
+        # Editor instructions, task identities and macro settings are not page text;
+        # a macro states the parameters it reads, and an ADF extension reads as its fallback.
+        if el.name in _OMITTED:
+            return True
+        parent = el.parent
+        if el.name == "ac:parameter":
+            return parent is not None and parent.name in {"ac:structured-macro", "ac:macro"}
+        return (
+            parent is not None and parent.name == "ac:adf-extension"
+            and el.name != "ac:adf-fallback" and parent.find("ac:adf-fallback") is not None
+        )
 
     def convert_ac_structured_macro(self, el, text, parent_tags):
         name = str(el.get("ac:name") or "").strip()
@@ -189,8 +156,13 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         status = el.find("ac:task-status", recursive=False)
         done = isinstance(status, Tag) and status.get_text().strip().lower() == "complete"
         body = el.find("ac:task-body", recursive=False)
-        content = self.inline(body) if isinstance(body, Tag) else " ".join(text.split())
-        return f"- [{'x' if done else ' '}] {content}\n"
+        content = self.inline(body) if isinstance(body, Tag) else ""
+        nested = "".join(
+            self.process_tag(child, parent_tags=parent_tags)
+            for child in el.find_all("ac:task-list", recursive=False)
+        ).strip("\n")
+        sub = "".join(f"\n  {line}" if line else "\n" for line in nested.split("\n")) if nested else ""
+        return f"- [{'x' if done else ' '}] {content}{sub}\n"
 
     def convert_ac_task_body(self, el, text, parent_tags):
         return text
@@ -227,14 +199,21 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
 
     def convert_ac_image(self, el, text, parent_tags):
         alt = " ".join(str(el.get("ac:alt") or el.get("ac:title") or "").split())
+        caption = el.find("ac:caption", recursive=False)
+        caption_text = self.inline(caption) if isinstance(caption, Tag) else ""
         url = el.find("ri:url")
-        if isinstance(url, Tag) and url.get("ri:value"):
-            return f"![{alt}]({url['ri:value']})"
         attachment = el.find("ri:attachment")
-        if isinstance(attachment, Tag):
+        if isinstance(url, Tag) and url.get("ri:value"):
+            image = f"![{alt}]({url['ri:value']})"
+        elif isinstance(attachment, Tag) and _resource_name(attachment):
             name = _resource_name(attachment)
-            return f"![{alt or name}]({name})" if name else alt
-        return alt
+            image = f"![{alt or name}]({name})"
+        else:
+            image = alt
+        return f"{image} {caption_text}".strip() if caption_text else image
+
+    def convert_ac_caption(self, el, text, parent_tags):
+        return ""
 
     def convert_ac_emoticon(self, el, text, parent_tags):
         fallback = str(el.get("ac:emoji-fallback") or "").strip()
@@ -264,12 +243,8 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
     convert_ri_space = convert_ri_page
     convert_ri_url = convert_ri_page
 
-    def convert_time(self, el, text, parent_tags):
-        return str(el.get("datetime") or "").strip() or text
-
 
 def confluence_markdown(storage: str) -> str:
     """A Confluence page body in storage format, as canonical Markdown."""
 
-    _WellFormed().check(storage)
     return to_canonical_markdown(storage, ConfluenceConverter)

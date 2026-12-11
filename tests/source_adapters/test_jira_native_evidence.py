@@ -170,8 +170,8 @@ def test_unmatched_rendering_or_nonstring_native_is_not_a_fallback():
         comment_record({"body": {"type": "doc"}, "renderedBody": "<p>Text</p>"})
     with pytest.raises(ValueError, match="literal native strings"):
         changelog_record({"items": [{"fromString": {"doc": "value"}}]})
-    with pytest.raises(ValueError, match="no readable text"):
-        issue_record({"fields": {"description": "Missing meaningful value"}, "renderedFields": {"description": "<p> </p>"}})
+    record = issue_record({"fields": {"description": "Missing meaningful value"}, "renderedFields": {"description": "<p> </p>"}})
+    assert record["description"] == "```\nMissing meaningful value\n```"
 
 
 def test_inline_literal_code_whitespace_and_link_label_are_preserved():
@@ -277,8 +277,8 @@ def test_undeclared_rendering_vocabulary_stays_visible_and_compared(source, plai
 def test_content_html_never_displays_is_not_authored_text():
     parsed = parse_rendered_html('<!--hidden--><p>Visible</p><script>ignore()</script><style>p { color: red }</style>')
     assert [fragment.presentation for fragment in parsed.fragments] == ['Visible']
-    with pytest.raises(ValueError, match="no readable text"):
-        issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": '<script>ignore()</script>'}})
+    record = issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": '<script>ignore()</script>'}})
+    assert record["description"] == "```\nNative\n```"
 
 
 @pytest.mark.parametrize("table, expected", [
