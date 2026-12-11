@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b5 - 2026-12-11
 
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.5.
 - Changed: the `search` tool has one set of arguments and one description
   against every server. It no longer takes `intent`, `entities`,
   `memories_only` or `time_range.date_type`, its time range filters by source
