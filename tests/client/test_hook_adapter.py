@@ -149,8 +149,9 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert "`clients`" not in context
     assert "read_document" in context
     # Reading a Memory in a result is the one line on Memories; the Memory tools carry the rest.
-    assert context.count("Memory") == 1
     assert "read it with `get_memory` before relying on it" in context
+    # One line points an agent that loads tools on demand at the Memory tools; their descriptions carry the rest.
+    assert "look for the Apive Memory tools" in context
     assert "create_memory" not in context
     assert list(tmp_path.iterdir()) == []
 

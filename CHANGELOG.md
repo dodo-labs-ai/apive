@@ -10,7 +10,8 @@
 - Added: the `search_memories` tool (Apive Cloud) searches Memories alone, to
   find a duplicate before `create_memory` and the Memory to correct or retire.
 - Changed: the guidance for creating, correcting and retiring Memories is in
-  the Memory tools' descriptions instead of the session-start text.
+  the Memory tools' descriptions instead of the session-start text, which
+  keeps one line that points the agent to those tools.
 - Removed: `intent` in REST search and `apive search --intent`. Search still
   recognises a query that names one item, such as an issue key or a file
   path. `retrieval_intent` reports `resolved_intent` and `intent_source`.

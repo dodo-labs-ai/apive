@@ -57,6 +57,9 @@ SESSION_START_USAGE_GUIDANCE = (
     "matters to the user.\n"
     "- A result may show a Memory, a statement kept from the sources or the user. If one affects "
     "an answer, review, or code change, read it with `get_memory` before relying on it.\n"
+    "- When the user asks to remember something, says a stored fact is wrong (`not X, actually "
+    "Y`), or that it no longer applies, look for the Apive Memory tools; their descriptions say "
+    "what to do. Without them, Apive keeps no Memories.\n"
 )
 
 
