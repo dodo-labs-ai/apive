@@ -538,8 +538,9 @@ saves the stored file under `~/.apive-agent/artifacts` on the agent's machine,
 not in the Docker container, and returns its `local_path`.
 
 If you allow Apive's tools by name in your agent's permission settings, list
-`read_document`, and on Apive Cloud `list_memories`. They replace
-`get_resource` and `list_recent_memories`.
+`read_document`, and on Apive Cloud `list_memories` and `search_memories`.
+`read_document` and `list_memories` replace `get_resource` and
+`list_recent_memories`.
 
 ## 6. Install The Host CLI
 

@@ -147,14 +147,12 @@ def test_session_start_emits_usage_guidance_without_network_or_local_state(monke
     assert "source_ids" in context
     assert "source_types" not in context
     assert "`clients`" not in context
-    assert "get_memory" in context
     assert "read_document" in context
-    assert "confirmed content must be the durable memory only" in context
-    assert "why-the-tool-was-called out of content" in context
-    general, memories = context.split("### Memories")
-    # The Memory guidance is its own part, which applies only where the Memory tools are listed.
-    assert "get_memory" not in general
-    assert "Only when the Apive Memory tools" in memories
+    # Reading a Memory in a result is the one line on Memories; the Memory tools carry the rest.
+    assert "read it with `get_memory` before relying on it" in context
+    # One line points an agent that loads tools on demand at the Memory tools; their descriptions carry the rest.
+    assert "look for the Apive Memory tools" in context
+    assert "create_memory" not in context
     assert list(tmp_path.iterdir()) == []
 
 
@@ -167,7 +165,6 @@ def test_session_start_guidance_explains_agentic_apive_usage(monkeypatch, capsys
     guidance = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "Use it agentically" in guidance
     assert "Treat results as context, not current truth" in guidance
-    assert "Never mutate memory silently" in guidance
     assert "never fetches the web" in guidance
     assert "search again with the task's own identifiers" in guidance
     assert "before falling back to general knowledge" in guidance
@@ -1566,150 +1563,6 @@ def test_mcp_proxy_forwards_search_to_service_with_token(monkeypatch):
     }
 
 
-def test_mcp_proxy_forwards_explicit_search_entities(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[]}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "deployment owner",
-            "entities": ["payroll control center", "deployment owner"],
-        },
-    )
-
-    assert result == {"results": []}
-    assert json.loads(captured["body"].decode()) == {
-        "query": "deployment owner",
-        "entities": ["payroll control center", "deployment owner"],
-        "top_k": 10,
-        "offset": 0,
-        "include_private": True,
-        "include_superseded": False,
-    }
-
-
-def test_mcp_proxy_trims_and_dedupes_explicit_search_entities(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[]}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool(
-        "search",
-        {
-            "query": "deployment owner",
-            "entities": [" Payroll Control Center ", "payroll control center", "Deployment Owner"],
-        },
-    )
-
-    assert result == {"results": []}
-    assert json.loads(captured["body"].decode())["entities"] == [
-        "Payroll Control Center",
-        "Deployment Owner",
-    ]
-
-
-def test_mcp_proxy_omits_empty_explicit_search_entities(monkeypatch):
-    proxy = _load_plugin_mcp_proxy()
-    captured = {}
-
-    class FakeResponse:
-        headers = {"content-type": "application/json"}
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def read(self, _size=-1):
-            return b'{"results":[]}'
-
-    class FakeOpener:
-        def open(self, request, timeout):
-            captured["body"] = request.data
-            return FakeResponse()
-
-    monkeypatch.setenv("APIVE_API_URL", "https://self.example")
-    monkeypatch.setenv("APIVE_API_TOKEN", "token-123")
-    monkeypatch.setattr(proxy, "build_opener", lambda *_handlers: FakeOpener())
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool("search", {"query": "deployment owner", "entities": []})
-
-    assert result == {"results": []}
-    assert json.loads(captured["body"].decode()) == {
-        "query": "deployment owner",
-        "top_k": 10,
-        "offset": 0,
-        "include_private": True,
-        "include_superseded": False,
-    }
-
-
-@pytest.mark.parametrize(
-    "entities",
-    [
-        "payroll control center",
-        ["payroll control center", 3],
-        ["payroll control center", ""],
-        ["payroll control center", "   "],
-        ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9"],
-        ["x" * 129],
-    ],
-)
-def test_mcp_proxy_rejects_invalid_explicit_search_entities(monkeypatch, entities):
-    proxy = _load_plugin_mcp_proxy()
-    monkeypatch.setattr(proxy, "_active_repo_identifier", lambda: None)
-
-    result = proxy._call_tool("search", {"query": "deployment owner", "entities": entities})
-
-    assert result["error"] == ("entities must be an array of 1-8 strings, each 1-128 characters after trimming")
-
-
 def test_mcp_proxy_forwards_list_sources_to_searchable_sources(monkeypatch):
     proxy = _load_plugin_mcp_proxy()
     captured = {}
@@ -1962,14 +1815,11 @@ def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
     properties = tools["search"]["inputSchema"]["properties"]
     assert set(properties) == {
         "query",
-        "intent",
         "repository_context",
         "source_ids",
         "time_range",
         "limit",
         "offset",
-        "entities",
-        "memories_only",
         "workspace_id",
     }
     assert tools["search"]["inputSchema"]["required"] == ["query"]
@@ -1980,7 +1830,18 @@ def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
     assert (properties["limit"]["default"], properties["limit"]["maximum"]) == (10, 50)
     time_range_schema = properties["time_range"]
     assert time_range_schema["anyOf"] == [{"required": ["start_date"]}, {"required": ["end_date"]}]
-    assert set(time_range_schema["properties"]) == {"date_type", "start_date", "end_date"}
+    assert set(time_range_schema["properties"]) == {"start_date", "end_date"}
+
+    memory_search = tools["search_memories"]["inputSchema"]
+    assert set(memory_search["properties"]) == {
+        "query", "memory_types", "limit", "offset", "repository_context", "workspace_id",
+    }
+    assert memory_search["required"] == ["query"]
+    # The guidance for writing a Memory is in the tools that write one.
+    for name in ("create_memory", "propose_memory_correction", "retire_memory"):
+        assert name in tools["search_memories"]["description"]
+        assert "search_memories" in tools[name]["description"]
+        assert "explicit confirmation via request_user_input" in tools[name]["description"]
 
     listing = tools["list_memories"]["inputSchema"]
     assert set(listing["properties"]) == {
@@ -2056,7 +1917,7 @@ def test_mcp_proxy_source_selection_descriptions_guide_scoped_and_global_search(
     assert "time_range only when explicitly requested" in search_description
     assert "cite its title and url" in search_description
     assert "read_document with its id" in search_description
-    assert "where they differ, prefer the newer" in search_description
+    assert "where statements differ, prefer the newer" in search_description
     assert "self-contained query in the user's language" in search_description
     assert "Ranked results are not exhaustive" in search_description
     assert "Use before source-specific search" in list_sources_description
@@ -2094,7 +1955,7 @@ def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
 
     result = proxy._call_tool(
         "search",
-        {"query": "artifact cache", "intent": "known_item"},
+        {"query": "artifact cache"},
     )
 
     assert result == {"results": []}
@@ -2102,7 +1963,6 @@ def test_mcp_proxy_forwards_search_to_hosted_workspace(monkeypatch):
     assert captured["authorization"] == "Bearer token-123"
     assert json.loads(captured["body"].decode()) == {
         "query": "artifact cache",
-        "intent": "known_item",
         "top_k": 10,
         "offset": 0,
         "include_private": True,
@@ -2718,7 +2578,6 @@ def test_mcp_proxy_forwards_explicit_optional_date_bounds(monkeypatch):
         {
             "query": "jira memories",
             "time_range": {
-                "date_type": "source_updated_at",
                 "start_date": "2026-06-19",
             },
         },
@@ -2726,7 +2585,6 @@ def test_mcp_proxy_forwards_explicit_optional_date_bounds(monkeypatch):
 
     assert result == {"results": []}
     assert json.loads(captured["body"].decode())["time_range"] == {
-        "date_type": "source_updated_at",
         "start_date": "2026-06-19",
     }
 
@@ -2737,7 +2595,7 @@ def test_mcp_proxy_forwards_explicit_optional_date_bounds(monkeypatch):
         {},
         {"start_date": "2026-06-20T00:00:00Z"},
         {"after": "2026-06-20"},
-        {"date_type": "created_at", "start_date": "2026-06-20"},
+        {"date_type": "source_updated_at", "start_date": "2026-06-20"},
         {"start_date": "2026-06-21", "end_date": "2026-06-20"},
     ],
 )
@@ -2829,22 +2687,31 @@ def _listed_tools(proxy) -> dict[str, dict]:
     return {tool["name"]: tool for tool in listed["result"]["tools"]}
 
 
-def test_mcp_proxy_lists_only_the_passage_tools_for_an_open_source_server(monkeypatch):
+def test_mcp_proxy_lists_the_memory_set_as_a_whole_or_not_at_all(monkeypatch):
     from apive.client import plugin_mcp_proxy as proxy
+    with_memory = _listed_tools(proxy)
     monkeypatch.setenv("APIVE_EDITION", "oss")
 
-    tools = _listed_tools(proxy)
+    core = _listed_tools(proxy)
 
-    assert list(tools) == ["list_workspaces", "search", "read_document", "list_sources"]
-    search = tools["search"]
-    assert not {"entities", "memories_only"} & set(search["inputSchema"]["properties"])
-    assert search["inputSchema"]["properties"]["time_range"]["properties"]["date_type"]["enum"] == [
-        "source_updated_at"
-    ]
-    assert "repository_context" in search["inputSchema"]["properties"]
-    assert "workspace_id" in search["inputSchema"]["properties"]
-    for tool in tools.values():
-        assert "memor" not in json.dumps(tool).lower().replace("/memories/", ""), tool["name"]
+    assert list(core) == ["list_workspaces", "search", "read_document", "list_sources"]
+    assert set(with_memory) - set(core) == proxy.MEMORY_TOOL_NAMES == {
+        "search_memories",
+        "get_memory",
+        "list_memories",
+        "create_memory",
+        "propose_memory_correction",
+        "retire_memory",
+        "dismiss_memory_relation",
+        "restore_memory_relation",
+        "list_memory_reviews",
+        "get_memory_review",
+        "resolve_memory_review",
+        "validate_memory_review_decisions",
+        "apply_memory_review_decisions",
+    }
+    # A core tool has one schema and one description against every server.
+    assert core == {name: with_memory[name] for name in core}
 
 
 def test_mcp_proxy_lists_every_tool_for_a_cloud_server_and_one_it_cannot_reach(monkeypatch):
@@ -2854,36 +2721,6 @@ def test_mcp_proxy_lists_every_tool_for_a_cloud_server_and_one_it_cannot_reach(m
     monkeypatch.delenv("APIVE_EDITION")
 
     assert list(_listed_tools(proxy)) == [tool["name"] for tool in proxy.TOOLS]
-
-
-def test_mcp_proxy_answers_a_memory_tool_for_an_open_source_server_without_a_request(monkeypatch):
-    from apive.client import plugin_mcp_proxy as proxy
-    monkeypatch.setenv("APIVE_EDITION", "oss")
-    monkeypatch.setattr(proxy, "_http_json", lambda *args, **kwargs: pytest.fail("no request expected"))
-
-    for name in sorted(proxy.MEMORY_TOOL_NAMES):
-        assert proxy._call_tool(name, {}) == {"error": proxy.MEMORY_UNAVAILABLE_ERROR}
-    assert len(proxy.MEMORY_TOOL_NAMES) == 12
-    assert proxy.MEMORY_TOOL_NAMES == {tool["name"] for tool in proxy.TOOLS} - {
-        "list_workspaces",
-        "search",
-        "read_document",
-        "list_sources",
-    }
-
-
-def test_mcp_proxy_refuses_memory_search_arguments_for_an_open_source_server(monkeypatch):
-    from apive.client import plugin_mcp_proxy as proxy
-    monkeypatch.setenv("APIVE_EDITION", "oss")
-    monkeypatch.setattr(proxy, "_http_json", lambda *args, **kwargs: pytest.fail("no request expected"))
-
-    entities = proxy._call_tool("search", {"query": "queue", "entities": ["Kestrel"]})
-    memory_window = proxy._call_tool(
-        "search", {"query": "queue", "time_range": {"date_type": "memory_updated_at", "start_date": "2026-01-01"}}
-    )
-
-    assert entities == {"error": proxy.MEMORY_UNAVAILABLE_ERROR, "next_step": "Call search without entities."}
-    assert memory_window["next_step"] == "Call search without time_range.date_type."
 
 
 @pytest.mark.parametrize("configuration", ["local default", "discovered"])

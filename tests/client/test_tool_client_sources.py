@@ -409,7 +409,7 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
         workspace_id="team_alpha",
     )
 
-    result = client.search(query="artifact cache", intent="known_item")
+    result = client.search(query="artifact cache")
 
     assert result == {"results": []}
     assert captured["url"] == "https://apive.example.com/api/v1/memories/search?workspace_id=team_alpha"
@@ -419,7 +419,6 @@ def test_tool_client_forwards_search_to_hosted_workspace(monkeypatch):
         "include_private": True,
         "include_superseded": False,
         "query": "artifact cache",
-        "intent": "known_item",
     }
 
 
@@ -428,6 +427,7 @@ def test_tool_client_forwards_structured_memory_search_facets():
 
     client.search(
         query="scheduler fixes last week",
+        entities=("scheduler",),
         source_filter={
             "source_ids": ["src-codex-session"],
             "clients": ["codex"],
@@ -444,6 +444,7 @@ def test_tool_client_forwards_structured_memory_search_facets():
             "/api/v1/memories/search",
             {
                 "query": "scheduler fixes last week",
+                "entities": ["scheduler"],
                 "top_k": 10,
                 "include_superseded": False,
                 "source_filter": {

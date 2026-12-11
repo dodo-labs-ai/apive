@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Changed: the `search` tool has one set of arguments and one description
+  against every server. It no longer takes `intent`, `entities`,
+  `memories_only` or `time_range.date_type`, its time range filters by source
+  time, and its result has no `intent_fallback`. Update the plugin and the
+  server together: the server refuses the `intent` an older plugin may send.
+- Added: the `search_memories` tool (Apive Cloud) searches Memories alone, to
+  find a duplicate before `create_memory` and the Memory to correct or retire.
+- Changed: the guidance for creating, correcting and retiring Memories is in
+  the Memory tools' descriptions instead of the session-start text, which
+  keeps one line that points the agent to those tools.
+- Removed: `intent` in REST search and `apive search --intent`. Search still
+  recognises a query that names one item, such as an issue key or a file
+  path. `retrieval_intent` reports `resolved_intent` and `intent_source`.
+
 ## 0.4.0b4 - 2026-12-10
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.4.

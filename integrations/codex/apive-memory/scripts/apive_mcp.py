@@ -102,23 +102,10 @@ SERVER_INSTRUCTIONS = (
     "document. Cite a document by its title and url."
 )
 AGENT_CLIENT_VALUES = ["claude-code", "codex", "mcp"]
-RANKED_RETRIEVAL_INTENTS = ["general_hybrid", "known_item", "relationship"]
 ROOTS_LIST_REQUEST_ID = "apive-roots-list-1"
-SEARCH_ALLOWED_KEYS = frozenset(
-    {
-        "query",
-        "intent",
-        "source_ids",
-        "time_range",
-        "limit",
-        "offset",
-        "entities",
-        "memories_only",
-    }
-)
-# The search arguments only Memories have.
-MEMORY_SEARCH_KEYS = frozenset({"entities", "memories_only"})
-TIME_RANGE_ALLOWED_KEYS = frozenset({"date_type", "start_date", "end_date"})
+SEARCH_ALLOWED_KEYS = frozenset({"query", "source_ids", "time_range", "limit", "offset"})
+SEARCH_MEMORIES_ALLOWED_KEYS = frozenset({"query", "memory_types", "limit", "offset"})
+TIME_RANGE_ALLOWED_KEYS = frozenset({"start_date", "end_date"})
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PAGE_LIMIT_MAX = 50
 SEARCH_LIMIT_DEFAULT = 10
@@ -132,6 +119,8 @@ READ_DOCUMENT_MODES = ("text", "file", "base64")
 EVIDENCE_REFERENCE_PREFIX = "evd_"
 # Why a server refuses a change of a Memory until its vector index is there.
 VECTOR_INDEX_CODES = frozenset({"reindex_in_progress", "vector_index_missing"})
+# What a server answers for a path it has no route for, such as a Memory route of a server without Memory.
+NO_ROUTE_ERROR = "Not Found"
 # What the server answers for a page address it does not hold or the caller may not read.
 NOT_READABLE_ERROR = "not indexed or not readable"
 # The largest stored object returned inline; a larger one is read in file mode.
@@ -276,14 +265,14 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search",
         "description": (
-            "Search the team's sources. A result is a source passage (kind passage) or a Memory that no "
-            "current passage holds (kind memory), best first. Answer from a passage's text, cite its title "
-            "and url, and call read_document with its id to read more. A passage lists a Memory only when "
-            "that Memory is why it was found, or is outdated or in conflict: where they differ, prefer the "
-            "newer; get_memory shows both. For named sources, call list_sources first and pass exact "
-            "source_ids. Use time_range only when explicitly requested. Send a self-contained query in the "
-            "user's language; preserve identifiers and domain terms, without translation or keyword "
-            "stuffing. Ranked results are not exhaustive: use list_memories to enumerate Memories."
+            "Search the team's sources. A result is a source passage (kind passage), best first. Answer from "
+            "its text, cite its title and url, and call read_document with its id to read more. A Memory, a "
+            "statement kept from the sources or the user, may appear on a passage when it is why the passage "
+            "was found, or is outdated or in conflict, and is a result of its own (kind memory) when no "
+            "current passage holds it: where statements differ, prefer the newer. For named sources, call "
+            "list_sources first and pass exact source_ids. Use time_range only when explicitly requested. "
+            "Send a self-contained query in the user's language; preserve identifiers and domain terms, "
+            "without translation or keyword stuffing. Ranked results are not exhaustive."
         ),
         "inputSchema": {
             "type": "object",
@@ -310,22 +299,12 @@ TOOLS: list[dict[str, Any]] = [
                 "time_range": {
                     "type": "object",
                     "description": (
-                        "Optional explicit date-only filter. Omit time_range when the "
-                        "user did not ask for a date window. start_date and end_date "
-                        "are individually optional; provide at least one if this object "
-                        "is sent. Convert phrases like 'last week' into YYYY-MM-DD "
-                        "dates before calling. date_type defaults to source_updated_at."
+                        "Optional explicit date-only filter on the source's update date. Omit time_range when "
+                        "the user did not ask for a date window. start_date and end_date are individually "
+                        "optional; provide at least one if this object is sent. Convert phrases like 'last "
+                        "week' into YYYY-MM-DD dates before calling."
                     ),
                     "properties": {
-                        "date_type": {
-                            "type": "string",
-                            "enum": ["source_updated_at", "memory_updated_at"],
-                            "description": (
-                                "source_updated_at filters by the source's update date; "
-                                "memory_updated_at filters by the Memory's own update date "
-                                "and returns Memories alone, no passages."
-                            ),
-                        },
                         "start_date": {
                             "type": "string",
                             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
@@ -340,17 +319,6 @@ TOOLS: list[dict[str, Any]] = [
                     "anyOf": [{"required": ["start_date"]}, {"required": ["end_date"]}],
                     "additionalProperties": False,
                 },
-                "intent": {
-                    "type": "string",
-                    "enum": RANKED_RETRIEVAL_INTENTS,
-                    "description": (
-                        "Optional goal hint from conversation context: general_hybrid for open-ended recall, "
-                        "known_item for a specifically named item, or relationship for connected "
-                        "material. For known_item, keep the query self-contained and quote the exact title, "
-                        "name, or path when available. Omit when unsure. intent_fallback in the result says "
-                        "why a hint was not applied."
-                    ),
-                },
                 "limit": {
                     "type": "integer",
                     "default": SEARCH_LIMIT_DEFAULT,
@@ -364,26 +332,6 @@ TOOLS: list[dict[str, Any]] = [
                     "minimum": 0,
                     "description": "Position in the ranked window: next_offset of the preceding page.",
                 },
-                "entities": {
-                    "type": "array",
-                    "maxItems": 8,
-                    "items": {"type": "string", "minLength": 1, "maxLength": 128},
-                    "description": (
-                        "Optional entity hints for recall through linked Memories. When "
-                        "the user's query clearly names a domain concept, pass a small list "
-                        "of exact phrases while keeping query unchanged. Omit when unsure; "
-                        "do not pass every noun, source IDs, broad action words, or hidden "
-                        "guesses. Entity hints are not filters."
-                    ),
-                },
-                "memories_only": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": (
-                        "Return Memories alone, without passages. Use it to look for duplicates before "
-                        "create_memory and to find the Memory to correct or retire."
-                    ),
-                },
             },
             "required": ["query"],
             "additionalProperties": False,
@@ -393,8 +341,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "read_document",
         "description": (
-            "Read the text Apive stored of a source document. Give exactly one of id, from a search result "
-            "or get_memory, and url, the page's own address at its provider, such as a wiki page, issue or "
+            "Read the text Apive stored of a source document. Give exactly one of id, as another Apive tool "
+            "returned it, and url, the page's own address at its provider, such as a wiki page, issue or "
             "repository file. It never fetches the web: a url answers only when a source you can read "
             "holds that page. A passage's id opens its document around that passage; next_offset is "
             "where to read on, and offset 0 is the start. An Evidence id opens the source as it was when "
@@ -408,7 +356,7 @@ TOOLS: list[dict[str, Any]] = [
                 "id": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "An id from a search result, read_document or get_memory, exactly as returned.",
+                    "description": "An id from a result of another Apive tool, exactly as returned.",
                 },
                 "url": {
                     "type": "string",
@@ -434,6 +382,48 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "text, or the stored file as a local file or as base64.",
                 },
             },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "search_memories",
+        "description": (
+            "Search Memories alone, best first, without source passages. Call it before create_memory, so "
+            "that an existing Memory is not stated twice, and to find the Memory before "
+            "propose_memory_correction or retire_memory; then read it with get_memory. To answer a "
+            "question, call search instead. The result is empty when no Memory matches."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The claim or topic, self-contained and in the user's language.",
+                },
+                "memory_types": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": True,
+                    "items": {"type": "string", "enum": list(MEMORY_TYPES)},
+                    "description": "Optional exact current Memory types.",
+                },
+                "limit": {
+                    "type": "integer",
+                    "default": SEARCH_LIMIT_DEFAULT,
+                    "minimum": 1,
+                    "maximum": PAGE_LIMIT_MAX,
+                    "description": "Results per page of the bounded ranked window.",
+                },
+                "offset": {
+                    "type": "integer",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "Position in the ranked window: next_offset of the preceding page.",
+                },
+            },
+            "required": ["query"],
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": True},
@@ -547,8 +537,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "create_memory",
         "description": (
-            "Create a new memory when the user asks to remember or record durable knowledge. "
-            "Users need not name this tool. First search with memories_only for similar memories to avoid duplicates, "
+            "Create a new memory when the user asks to remember or record durable knowledge, as in "
+            "'remember this'. Users need not name this tool. First call search_memories to avoid duplicates, "
             "show a readable preview with the new durable claim, provenance/evidence, scope, and type, then get "
             "explicit confirmation via request_user_input if available, else a concise text question. "
             "Distill durable memory content as one self-contained claim or bounded procedure "
@@ -598,8 +588,9 @@ TOOLS: list[dict[str, Any]] = [
         "name": "retire_memory",
         "description": (
             "Retire a memory when conversation context shows it is wrong, obsolete, "
-            "or should no longer be used. Users need not name this tool. First fetch "
-            "the memory for hash/provenance, show a readable retire preview and reason, "
+            "or should no longer be used, as in 'don't use this anymore'. Users need not name this "
+            "tool. First find it with search_memories and read it with get_memory for its hash and "
+            "provenance, show a readable retire preview and reason, "
             "then get explicit confirmation via request_user_input if available, else "
             "a concise text question. Never retire silently or use this for arbitrary "
             "status changes."
@@ -672,7 +663,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "restore_memory_relation",
         "description": (
             "Undo the dismissals of the relation between two Memories so it shows again; "
-            "get_memory lists them in dismissed_relations[]. Get explicit user confirmation first."
+            "get_memory lists them in dismissed_relations[]. Get explicit confirmation first, "
+            "via request_user_input if available, else a concise text question."
         ),
         "inputSchema": {
             "type": "object",
@@ -698,9 +690,9 @@ TOOLS: list[dict[str, Any]] = [
             "narrowed, broadened, or superseded. The server applies the correction immediately "
             "when the current principal owns the Memory or can manage its complete active Source "
             "Support Set; otherwise it creates a Review for an authorized Source manager. Users "
-            "need not name this tool. First fetch "
-            "the memory for hash/provenance, show a readable preview with old claim, new "
-            "claim, provenance/evidence, effective scope, direct-apply-or-Review consequence, "
+            "need not name this tool; 'not X, actually Y' is enough. First find the Memory with "
+            "search_memories and read it with get_memory for its hash and provenance, show a readable "
+            "preview with old claim, new claim, provenance/evidence, effective scope, direct-apply-or-Review consequence, "
             "and correction reason, then get explicit "
             "confirmation via request_user_input if available, else a concise text question. "
             "Generate replacement_content from the confirmed preview without unapproved semantic "
@@ -794,8 +786,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "resolve_memory_review",
         "description": (
-            "Resolve one Review after explicit user confirmation using the exact action shown "
-            "in presentation.actions. A decision may change Memory state. "
+            "Resolve one Review after explicit user confirmation, via request_user_input if available, else a "
+            "concise text question, using the exact action shown in presentation.actions. A decision may change Memory state. "
             "Never resolve silently and never reuse a stale decision_fingerprint."
         ),
         "inputSchema": {
@@ -876,9 +868,10 @@ for _tool in TOOLS:
     _tool["inputSchema"]["properties"]["repository_context"] = REPOSITORY_CONTEXT_SCHEMA
     _tool["inputSchema"]["properties"]["workspace_id"] = WORKSPACE_ID_SCHEMA
 
-# The tools only a server with the Memory module answers: an open-source server has none.
+# The Memory set, listed as a whole where the server has the Memory routes.
 MEMORY_TOOL_NAMES = frozenset(
     {
+        "search_memories",
         "list_memories",
         "get_memory",
         "create_memory",
@@ -896,73 +889,20 @@ MEMORY_TOOL_NAMES = frozenset(
 # How long listing the tools waits to learn the server's edition: a client starting the
 # proxy waits for the list, so a slow server gets the whole list instead of a stalled start.
 TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS = 2.0
-MEMORY_UNAVAILABLE_ERROR = "this server has no Memory"
-
-
-def _open_source_tool(tool: dict[str, Any]) -> dict[str, Any]:
-    """The tool as a client of an open-source server sees it: about source passages, without Memory."""
-    tool = json.loads(json.dumps(tool))
-    properties = tool["inputSchema"]["properties"]
-    if tool["name"] == "search":
-        tool["description"] = (
-            "Search the team's sources. Each result is a source passage, best first. Answer from its text, "
-            "cite its title and url, and call read_document with its id to read more. For named sources, "
-            "call list_sources first and pass exact source_ids. Use time_range only when explicitly "
-            "requested. Send a self-contained query in the user's language; preserve identifiers and domain "
-            "terms, without translation or keyword stuffing. Ranked results are not exhaustive."
-        )
-        for key in MEMORY_SEARCH_KEYS:
-            properties.pop(key)
-        time_range = properties["time_range"]
-        time_range["description"] = (
-            "Optional explicit date-only filter on the source's update date. Omit time_range when the user "
-            "did not ask for a date window. start_date and end_date are individually optional; provide at "
-            "least one if this object is sent. Convert phrases like 'last week' into YYYY-MM-DD dates before "
-            "calling."
-        )
-        time_range["properties"]["date_type"] = {
-            "type": "string",
-            "enum": ["source_updated_at"],
-            "description": "source_updated_at filters by the source's update date.",
-        }
-    elif tool["name"] == "read_document":
-        tool["description"] = (
-            "Read the text Apive stored of a source document. Give exactly one of id, from a search result, "
-            "and url, the page's own address at its provider, such as a wiki page, issue or repository "
-            "file. It never fetches the web: a url answers only when a source you can read holds that "
-            "page. A passage's id opens its document around that passage; next_offset is where to read on, "
-            "and offset 0 is the start. Use mode file to save the stored file on this machine and get its "
-            "local_path. Cite title and url, never an id, which changes when the document does."
-        )
-        properties["id"]["description"] = "An id from a search result or read_document, exactly as returned."
-    return tool
-
-
-OPEN_SOURCE_TOOLS: list[dict[str, Any]] = [
-    _open_source_tool(tool) for tool in TOOLS if tool["name"] not in MEMORY_TOOL_NAMES
-]
+CORE_TOOLS: list[dict[str, Any]] = [tool for tool in TOOLS if tool["name"] not in MEMORY_TOOL_NAMES]
 
 
 def _listed_tools() -> list[dict[str, Any]]:
-    """The tools the configured server answers.
+    """The core tools, and the Memory set where the configured server has the Memory routes.
 
-    An open-source server has no Memory, so its clients see the four tools
-    about sources and passages. A server whose edition cannot be learned
-    right now gets the whole list: each tool call reports its own failure.
+    A server whose edition cannot be learned right now gets the whole list:
+    each tool call reports its own failure.
     """
     try:
         target = configured_target(discovery_timeout_seconds=TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS)
     except Exception:
         return TOOLS
-    return OPEN_SOURCE_TOOLS if _is_open_source(target) else TOOLS
-
-
-def _memory_time_range(time_range: Any) -> bool:
-    return isinstance(time_range, dict) and time_range.get("date_type") == "memory_updated_at"
-
-
-def _is_open_source(target: Any) -> bool:
-    return getattr(target.edition, "value", target.edition) == "oss"
+    return CORE_TOOLS if getattr(target.edition, "value", target.edition) == "oss" else TOOLS
 
 
 class NoRedirectHandler(HTTPRedirectHandler):
@@ -1132,20 +1072,13 @@ def _dispatch_tool(name: str, args: dict[str, Any], *, request_meta: Any) -> dic
         return _workspaces_result(ToolRequests(name, configured_target(), None).json("GET", "/workspaces"))
     call_context = _tool_call_context(args.get("repository_context"), request_meta=request_meta)
     workspace_id = _optional_string_arg(args, "workspace_id") or call_context.workspace_id
-    open_source = _is_open_source(call_context.target)
-    if name in MEMORY_TOOL_NAMES and open_source:
-        raise ToolError(MEMORY_UNAVAILABLE_ERROR)
     api = ToolRequests(name, call_context.target, workspace_id)
     args = {key: value for key, value in args.items() if key not in {"repository_context", "workspace_id"}}
     if name == "search":
-        if open_source:
-            memory_only = sorted(
-                MEMORY_SEARCH_KEYS & set(args)
-                | ({"time_range.date_type"} if _memory_time_range(args.get("time_range")) else set())
-            )
-            if memory_only:
-                raise ToolError(MEMORY_UNAVAILABLE_ERROR, "Call search without " + ", ".join(memory_only) + ".")
         body = _search_body(args, repo_identifier=call_context.repo_identifier)
+        return _search_result(api.json("POST", "/memories/search", body))
+    if name == "search_memories":
+        body = _search_memories_body(args, repo_identifier=call_context.repo_identifier)
         return _search_result(api.json("POST", "/memories/search", body))
     if name == "read_document":
         return read_document(args, api)
@@ -1360,8 +1293,7 @@ def _source_ids_arg(args: dict[str, Any]) -> list[str] | None:
     return list(dict.fromkeys(source_id.strip() for source_id in source_ids))
 
 
-def _search_body(args: dict[str, Any], *, repo_identifier: str | None = None) -> dict[str, Any]:
-    _reject_unknown("search", args, SEARCH_ALLOWED_KEYS)
+def _ranked_body(args: dict[str, Any], *, repo_identifier: str | None) -> dict[str, Any]:
     body: dict[str, Any] = {
         "query": _required_string_arg(args, "query"),
         "top_k": _bounded_int_arg(args, "limit", SEARCH_LIMIT_DEFAULT, minimum=1, maximum=PAGE_LIMIT_MAX),
@@ -1369,26 +1301,38 @@ def _search_body(args: dict[str, Any], *, repo_identifier: str | None = None) ->
         "include_private": True,
         "include_superseded": False,
     }
+    if repo_identifier:
+        body["active_repo_identifier"] = repo_identifier
+    return body
+
+
+def _search_body(args: dict[str, Any], *, repo_identifier: str | None = None) -> dict[str, Any]:
+    _reject_unknown("search", args, SEARCH_ALLOWED_KEYS)
+    body = _ranked_body(args, repo_identifier=repo_identifier)
     source_ids = _source_ids_arg(args)
     if source_ids is not None:
         body["source_filter"] = {"source_ids": source_ids}
     if args.get("time_range") is not None:
         body["time_range"] = _validate_time_range(args["time_range"])
-    if args.get("intent") is not None:
-        if args["intent"] not in RANKED_RETRIEVAL_INTENTS:
-            raise ValueError("intent must be general_hybrid, known_item, or relationship")
-        body["intent"] = args["intent"]
-    entities = _validate_search_entities(args["entities"]) if "entities" in args else []
-    if entities:
-        body["entities"] = entities
-    memories_only = args.get("memories_only", False)
-    if not isinstance(memories_only, bool):
-        raise ValueError("memories_only must be true or false")
-    if memories_only:
-        body["memories_only"] = True
-    if repo_identifier:
-        body["active_repo_identifier"] = repo_identifier
     return body
+
+
+def _search_memories_body(args: dict[str, Any], *, repo_identifier: str | None = None) -> dict[str, Any]:
+    _reject_unknown("search_memories", args, SEARCH_MEMORIES_ALLOWED_KEYS)
+    body = {**_ranked_body(args, repo_identifier=repo_identifier), "memories_only": True}
+    memory_types = _memory_types_arg(args)
+    if memory_types is not None:
+        body["memory_types"] = memory_types
+    return body
+
+
+def _memory_types_arg(args: dict[str, Any]) -> list[str] | None:
+    memory_types = args.get("memory_types")
+    if memory_types is None:
+        return None
+    if not isinstance(memory_types, list) or not memory_types or not all(item in MEMORY_TYPES for item in memory_types):
+        raise ValueError("memory_types must contain fact, decision, convention, or procedure")
+    return list(dict.fromkeys(memory_types))
 
 
 def _list_memories_body(args: dict[str, Any]) -> dict[str, Any]:
@@ -1400,11 +1344,9 @@ def _list_memories_body(args: dict[str, Any]) -> dict[str, Any]:
     source_ids = _source_ids_arg(args)
     if source_ids is not None:
         body["source_ids"] = source_ids
-    memory_types = args.get("memory_types")
+    memory_types = _memory_types_arg(args)
     if memory_types is not None:
-        if not isinstance(memory_types, list) or not memory_types or not set(memory_types) <= set(MEMORY_TYPES):
-            raise ValueError("memory_types must contain fact, decision, convention, or procedure")
-        body["memory_types"] = list(dict.fromkeys(memory_types))
+        body["memory_types"] = memory_types
     if "cursor" in args:
         body["cursor"] = _required_string_arg(args, "cursor")
     if args.get("time_range") is not None:
@@ -1441,43 +1383,17 @@ def _validate_listing_time_range(value: Any) -> dict[str, str]:
     return normalized
 
 
-def _validate_search_entities(entities: Any) -> list[str]:
-    error = "entities must be an array of 1-8 strings, each 1-128 characters after trimming"
-    if not isinstance(entities, list):
-        raise ValueError(error)
-    if len(entities) > 8:
-        raise ValueError(error)
-
-    normalized: list[str] = []
-    seen: set[str] = set()
-    for entity in entities:
-        if not isinstance(entity, str):
-            raise ValueError(error)
-        value = entity.strip()
-        if not value or len(value) > 128:
-            raise ValueError(error)
-        key = value.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        normalized.append(value)
-    return normalized
-
-
 def _validate_time_range(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
         raise ValueError("time_range must be an object with YYYY-MM-DD date bounds")
     unknown = sorted(set(value) - TIME_RANGE_ALLOWED_KEYS)
     if unknown:
         raise ValueError("Unsupported time_range parameter(s): " + ", ".join(unknown))
-    date_type = value.get("date_type", "source_updated_at")
-    if date_type not in {"source_updated_at", "memory_updated_at"}:
-        raise ValueError("time_range.date_type must be source_updated_at or memory_updated_at")
     start_date = value.get("start_date")
     end_date = value.get("end_date")
     if not start_date and not end_date:
         raise ValueError("time_range requires start_date or end_date; omit time_range for no date filter")
-    normalized: dict[str, str] = {"date_type": date_type}
+    normalized: dict[str, str] = {}
     for key, item in (("start_date", start_date), ("end_date", end_date)):
         if item is None:
             continue
@@ -1711,9 +1627,6 @@ def _search_result(payload: dict[str, Any]) -> dict[str, Any]:
         result["sources"] = sources
     if payload.get("has_more"):
         result["next_offset"] = int(payload.get("offset") or 0) + int(payload.get("limit") or len(results))
-    intent = payload.get("retrieval_intent")
-    if isinstance(intent, dict) and intent.get("requested_intent") and intent.get("fallback_reason"):
-        result["intent_fallback"] = intent["fallback_reason"]
     return result
 
 
@@ -1988,6 +1901,8 @@ def http_tool_error(exc: HTTPError) -> ToolError:
         return ToolError(error, "Call list_workspaces and pass one of its workspace_id values.")
     if code in VECTOR_INDEX_CODES:
         return ToolError(error, "Tell the user; call again once the vector index is rebuilt.")
+    if exc.code == 404 and error == NO_ROUTE_ERROR:
+        return ToolError("this server does not support this call", "Tell the user; calling again will not help.")
     if exc.code == 401:
         return ToolError(error, "Ask the user to check the Apive API token.")
     if exc.code == 409:
@@ -2007,8 +1922,6 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
     if args.get("offset") is not None:
         body["offset"] = _bounded_int_arg(args, "offset", 0, minimum=0)
     evidence = reference is not None and reference.startswith(EVIDENCE_REFERENCE_PREFIX)
-    if evidence and _is_open_source(api.target):
-        raise ToolError(MEMORY_UNAVAILABLE_ERROR)
     try:
         document = api.json("POST", "/memories/evidence/read" if evidence else "/documents/read", body)
     except ToolError as exc:

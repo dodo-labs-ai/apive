@@ -93,8 +93,8 @@ changelog. Follow next_cursor with the same filters until there is none.
 On Apive Cloud, fetch a Memory's backing evidence:
 
 ```text
-Search Apive for "<topic>". Call get_memory for the relevant memory, then
-call read_document with the id of its best Evidence.
+Call Apive search_memories for "<topic>". Call get_memory for the relevant
+memory, then call read_document with the id of its best Evidence.
 ```
 
 The plugin registers one hook, `SessionStart`. It adds static Apive usage
@@ -106,7 +106,7 @@ The bundled MCP proxy lists the tools the server answers. Against an
 open-source server, which has no Memory, it lists `search`, `read_document`,
 `list_sources` and `list_workspaces`, and search returns source passages.
 Against Apive Cloud it also lists the Memory tools, such as
-`list_memories`, `get_memory` and `create_memory`. The examples above
+`search_memories`, `get_memory` and `create_memory`. The examples above
 that name a Memory tool need Apive Cloud. A plugin from an earlier release lists
 the Memory tools against any server; update it.
 `read_document` reads the text Apive stored, through `APIVE_API_URL`, and never
@@ -114,8 +114,8 @@ fetches the web; in `file` mode it writes the stored file to
 `~/.apive-agent/artifacts`.
 
 `read_document` and `list_memories` replace `get_resource` and
-`list_recent_memories`. If your permission settings allow Apive's tools by
-name, change the names there.
+`list_recent_memories`, and `search_memories` is new. If your permission
+settings allow Apive's tools by name, change the names there.
 
 The plugin captures nothing on its own. On Apive Cloud, to keep something,
 ask Claude Code to remember it: the agent shows a preview, and after you confirm

@@ -17,7 +17,7 @@ This page says what stops, what stays, and how what you wrote is kept.
   tools `get_memory`, `create_memory`, `propose_memory_correction`,
   `retire_memory` and the Review and Relation tools are gone from an
   open-source server; the agent plugins stop offering them when they reach
-  one, and say so when a client calls one anyway.
+  one.
 - **Relations, Review, corrections and the Memory evaluation.** The admin UI
   no longer shows the Memories, Entities, Review and Evaluation pages, and the
   CLI commands that read or change Memories answer that the server has no
@@ -30,8 +30,9 @@ over them, projects, the local daemon, recovery points and
 the embedding model settings work as before. The agent plugins keep their
 names (`memory@apive`), so an installed plugin keeps working; update it to
 the 0.4 release. The tools `get_resource` and `list_recent_memories` are now
-`read_document` and `list_memories`: if your agent's permission settings allow
-Apive's tools by name, change the names there.
+`read_document` and `list_memories`, and Apive Cloud also has the new tool
+`search_memories`. If your agent's permission settings allow Apive's tools by
+name, list the new names there.
 
 ## Your data
 
