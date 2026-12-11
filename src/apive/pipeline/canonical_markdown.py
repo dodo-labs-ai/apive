@@ -45,6 +45,7 @@ from markdown_it import MarkdownIt
 
 __all__ = [
     "CanonicalMarkdownConverter",
+    "fenced",
     "canonicalize_markdown",
     "labelled_quote",
     "to_canonical_markdown",
@@ -54,7 +55,11 @@ _RE_BLANK_LINES = re.compile(r"\n{3,}")
 _RE_EMPTY_HEADING = re.compile(r"^#{1,6}[ \t]*$", re.MULTILINE)
 _RE_TRAILING_SPACE = re.compile(r"[ \t]+$", re.MULTILINE)
 _RE_EMPTY_LINK = re.compile(r"(?<!!)\[\s*\]\([^)]*\)")
-_RE_LIST_MARKER = re.compile(r"^(?:[-*+]|\d+[.)])\s+(?!\[[ x]\])")
+_RE_LIST_MARKER = re.compile(r"^[-*+]\s+(?!\[[ x]\])")
+_RE_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s")
+_RE_CODE_SPAN = re.compile(r"(`+).*?\1")
+_RE_BACKSLASH = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
+_RE_INNER_SPACES = re.compile(r"(?<=\S) {2,}(?=\S)")
 _RE_TASK_GAP = re.compile(r"^(\s*- \[[ x]\]) {2,}")
 _RE_TAG_LIKE = re.compile(r"<(?=[A-Za-z/!?])")
 _RE_LANGUAGE_CLASS = re.compile(r"^(?:language|lang|code|brush|highlight-source)[-:](?P<language>[\w#+.-]+)$")
@@ -75,7 +80,7 @@ def labelled_quote(label: str, title: str, body: str) -> str:
     return "\n\n" + "\n".join(f"> {line}".rstrip() for line in lines) + "\n\n"
 
 
-def _fenced(code: str, language: str = "") -> str:
+def fenced(code: str, language: str = "") -> str:
     fence = _FENCE
     while fence in code:
         fence += "`"
@@ -86,9 +91,9 @@ def _cell_text(markdown: str) -> str:
     """A cell's Markdown on one line; the items of a list in it are separated by semicolons."""
 
     lines = [" ".join(line.split()) for line in markdown.splitlines() if line.strip()]
+    listed = any(_RE_ITEM.match(line) for line in lines)
     items = [_RE_LIST_MARKER.sub("", line) for line in lines]
-    separator = "; " if items != lines else " "
-    return separator.join(items).replace("|", r"\|")
+    return ("; " if listed else " ").join(items).replace("|", r"\|")
 
 
 class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
@@ -106,6 +111,8 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
     # -- text ------------------------------------------------------------
 
     def escape(self, text, parent_tags):
+        # A literal backslash before punctuation would escape it; it is escaped itself first.
+        text = _RE_BACKSLASH.sub(r"\\\\", text or "")
         return _RE_TAG_LIKE.sub(r"\\<", super().escape(text, parent_tags))
 
     def process_text(self, el, parent_tags=None):
@@ -141,6 +148,15 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
             return "[x] " if el.has_attr("checked") else "[ ] "
         return ""
 
+    def convert_at(self, el, text, parent_tags):
+        name = " ".join(text.split()).removeprefix("@")
+        return f"@{name}" if name else ""
+
+    def convert_emoji(self, el, text, parent_tags):
+        return " ".join((el.get("alt") or text or "").split())
+
+    convert_tt = markdownify.MarkdownConverter.convert_code
+
     def convert_time(self, el, text, parent_tags):
         return (el.get("datetime") or "").strip() or text
 
@@ -151,8 +167,11 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
         if not code.strip():
             return ""
         if "_inline" in parent_tags:
-            return "`" + " ".join(code.split()).replace("`", "'") + "`"
-        return _fenced(code, self.code_language(el))
+            code = " ".join(code.split())
+            ticks = "`" * (max((len(run) for run in re.findall("`+", code)), default=0) + 1)
+            pad = " " if code.startswith("`") or code.endswith("`") else ""
+            return f"{ticks}{pad}{code}{pad}{ticks}"
+        return fenced(code, self.code_language(el))
 
     def code_language(self, el: Tag) -> str:
         """The language a code block declares on itself or its code element."""
@@ -255,6 +274,17 @@ def _span(cell: Tag, attribute: str) -> int:
     return max(1, min(100, int(value))) if value.isdigit() else 1
 
 
+def _single_spaced(line: str) -> str:
+    """A prose line with runs of inner spaces made single, inline code spans left as written."""
+
+    parts, last = [], 0
+    for match in _RE_CODE_SPAN.finditer(line):
+        parts.extend((_RE_INNER_SPACES.sub(" ", line[last:match.start()]), match.group(0)))
+        last = match.end()
+    parts.append(_RE_INNER_SPACES.sub(" ", line[last:]))
+    return "".join(parts)
+
+
 def _finish(markdown: str) -> str:
     """Whitespace and invisible-character cleanup outside code blocks."""
 
@@ -263,6 +293,8 @@ def _finish(markdown: str) -> str:
         text = _RE_EMPTY_LINK.sub("", text)
         text = _RE_TRAILING_SPACE.sub("", text)
         text = _RE_EMPTY_HEADING.sub("", text)
+        # Spaces left where an element was dropped; a line holding inline code keeps its spacing.
+        text = "\n".join(line if line.lstrip().startswith("|") else _single_spaced(line) for line in text.split("\n"))
         return _RE_BLANK_LINES.sub("\n\n", text)
 
     lines = markdown.splitlines(keepends=True)
@@ -294,6 +326,10 @@ def to_canonical_markdown(
     # Content a page never displays is not authored text.
     for element in soup.find_all(_DROPPED):
         element.decompose()
+    # A non-breaking space is a space, so it is trimmed and joined as one.
+    for text in soup.find_all(string=lambda value: "\u00a0" in value):
+        if not isinstance(text, Comment) and text.find_parent(["pre", "code"]) is None:
+            text.replace_with(text.replace("\u00a0", " "))
     return _finish(converter().convert_soup(soup))
 
 
@@ -305,61 +341,90 @@ _md = MarkdownIt("commonmark", {"html": True}).enable("table").enable("strikethr
 def canonicalize_markdown(markdown: str) -> str:
     """Bring Markdown a provider returns, or an author wrote, to canonical form.
 
-    HTML blocks and paragraphs or tables holding inline HTML are converted by
-    the shared converter. A table whose cells are padded is written again with
-    trimmed cells. Everything else is kept exactly as written, so Markdown that
-    is already canonical is returned unchanged.
+    A top-level block (a paragraph, heading, list, quote, table or HTML block)
+    that holds raw HTML, or a table whose cells are padded, is converted whole
+    by the shared converter, so a list or quote keeps its structure. Text that
+    only reads as a tag, such as ``List<String>``, is escaped instead. Every
+    other block is kept exactly as written, so Markdown that is already
+    canonical is returned unchanged.
     """
 
     if not markdown or not markdown.strip():
         return markdown
     lines = markdown.splitlines(keepends=True)
     replacements: list[tuple[int, int, str]] = []
-    tokens = _md.parse(markdown)
-    depth_blocks = _top_level_blocks(tokens)
-    for kind, start, end, block_tokens in depth_blocks:
+    for start, end, block in _top_level_blocks(_md.parse(markdown)):
         source = "".join(lines[start:end])
-        if kind == "html_block":
-            replacements.append((start, end, _converted(source) + "\n\n"))
-        elif kind in {"paragraph", "heading"} and _has_inline_html(block_tokens):
-            replacements.append((start, end, _converted(_md.render(source)) + "\n\n"))
-        elif kind == "table" and (_has_inline_html(block_tokens) or _padded(lines[start:end])):
-            replacements.append((start, end, _converted(_md.render(source)) + "\n\n"))
+        escaped = _escape_non_html_tags(source, block)
+        html = [token for token in _flatten(_md.parse(escaped)) if token.type in {"html_block", "html_inline"}]
+        if html or (any(token.type == "table_open" for token in block) and _padded(lines[start:end])):
+            converted = to_canonical_markdown(_md.render(escaped))
+            if converted:
+                replacements.append((start, end, converted + "\n"))
+            else:
+                # A block that holds nothing a reader sees goes, with the blank line after it.
+                blank = end < len(lines) and not lines[end].strip()
+                replacements.append((start, end + blank, ""))
+        elif escaped != source:
+            replacements.append((start, end, escaped))
     if not replacements:
         return markdown
     for start, end, text in sorted(replacements, reverse=True):
+        # A converted block keeps the blank lines around it as the author wrote them.
         lines[start:end] = [text]
-    return _RE_BLANK_LINES.sub("\n\n", "".join(lines))
+    return "".join(lines)
 
 
-def _converted(html: str) -> str:
-    return to_canonical_markdown(html)
+def _top_level_blocks(tokens) -> Iterable[tuple[int, int, list]]:
+    """Each top-level block's line range and tokens; fenced and indented code is left out."""
 
-
-def _top_level_blocks(tokens) -> Iterable[tuple[str, int, int, list]]:
-    """Each block at the top level or inside a list or quote that holds no deeper block of its own kind."""
-
-    stack: list[tuple[str, int, int, list]] = []
+    depth = 0
+    block: list = []
+    start = end = 0
     for token in tokens:
-        if token.type == "html_block" and token.map:
-            yield "html_block", token.map[0], token.map[1], [token]
-        elif token.nesting == 1 and token.type in {"paragraph_open", "heading_open", "table_open"} and token.map:
-            stack.append((token.type.removesuffix("_open"), token.map[0], token.map[1], []))
-        elif stack and token.nesting == -1 and token.type == f"{stack[-1][0]}_close":
-            yield stack.pop()
-        elif stack:
-            stack[-1][3].append(token)
+        if depth == 0 and token.map:
+            start, end, block = token.map[0], token.map[1], []
+        block.append(token)
+        depth += token.nesting
+        if depth == 0 and token.type not in {"fence", "code_block"}:
+            yield start, end, block
 
 
-def _has_inline_html(tokens) -> bool:
-    return any(
-        child.type == "html_inline"
-        for token in tokens if token.type == "inline"
-        for child in token.children or ()
-    )
+def _flatten(tokens) -> Iterable:
+    for token in tokens:
+        yield token
+        yield from token.children or ()
+
+
+def _escape_non_html_tags(source: str, block: list) -> str:
+    """Escape inline "tags" whose name is no HTML element, such as ``List<String>``: they are text."""
+
+    texts = {
+        token.content for token in _flatten(block)
+        if token.type == "html_inline" and _tag_name(token.content) not in _HTML_ELEMENTS
+    }
+    for text in texts:
+        source = re.sub(r"(?<!\\)" + re.escape(text), lambda match: "\\" + match.group(0), source)
+    return source
+
+
+def _tag_name(tag: str) -> str:
+    match = re.match(r"</?([A-Za-z][A-Za-z0-9-]*)", tag)
+    return match.group(1).lower() if match else ""
 
 
 def _padded(lines: list[str]) -> bool:
     """Whether a pipe table pads any cell with more than one space."""
 
     return any(re.search(r"(?:^|[^\\])\|? {2,}\S|\S {2,}\|", line) for line in lines)
+
+
+# The elements of HTML; any other name in angle brackets is text, not a tag.
+_HTML_ELEMENTS = frozenset("""
+a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption cite code col
+colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2
+h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark menu meta
+meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script
+search section select slot small source span strike strong style sub summary sup table tbody td template textarea
+tfoot th thead time title tr track tt u ul var video wbr font center big
+""".split())

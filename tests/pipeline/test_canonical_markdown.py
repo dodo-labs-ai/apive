@@ -168,3 +168,48 @@ def test_confluence_storage_that_is_not_well_formed_is_rejected(storage):
 ])
 def test_jira_rendering_converts_under_the_contract(html, markdown):
     assert jira_markdown(html) == markdown
+
+
+@pytest.mark.parametrize("markdown, canonical", [
+    ('<p align="center"><img src="logo.png" alt="Logo"></p>\n\n```python\nimport os\n\n\ndef f(): ...\n```\n',
+     '![Logo](logo.png)\n\n```python\nimport os\n\n\ndef f(): ...\n```\n'),
+    ("- parent\n  - child <b>x</b>\n  - child2\n", "- parent\n  - child **x**\n  - child2\n"),
+    ("- [ ] task <b>x</b>\n- [x] done\n", "- [ ] task **x**\n- [x] done\n"),
+    ("> <div>\n> hi there\n> </div>\n", "> hi there\n"),
+    ("Use List<String> here and Map<K>.\n", "Use List\\<String> here and Map\\<K>.\n"),
+])
+def test_markdown_keeps_its_structure_code_and_literal_text_when_html_is_converted(markdown, canonical):
+    assert canonicalize_markdown(markdown) == canonical
+
+
+@pytest.mark.parametrize("html", [
+    "<p>Copy to C:\\Users\\&lt;name&gt;\\AppData</p>",
+    "<p>a\\*b and <b>bold</b> &lt;tag&gt;</p>",
+    "<ul><li>one <i>x</i></li><li>two<ul><li>three</li></ul></li></ul><p>after</p>",
+])
+def test_converted_markdown_is_already_canonical(html):
+    markdown = to_canonical_markdown(html)
+    assert canonicalize_markdown(markdown) == markdown
+    assert not _html_in(markdown)
+
+
+@pytest.mark.parametrize("html, markdown", [
+    ('<p>text <!-- c --> more</p>', "text more"),
+    ('<p><at id="0">Jane Doe</at> agrees <emoji alt="🙂"></emoji></p>', "@Jane Doe agrees 🙂"),
+    ('<table><tr><th>Code</th></tr><tr><td><pre>a`b</pre></td></tr></table>', "| Code |\n| --- |\n| ``a`b`` |"),
+])
+def test_spacing_mentions_and_inline_code_follow_the_contract(html, markdown):
+    assert to_canonical_markdown(html) == markdown
+
+
+def test_a_macro_parameter_that_references_a_page_or_address_keeps_it():
+    assert confluence_markdown(
+        '<ac:structured-macro ac:name="include"><ac:parameter ac:name=""><ac:link>'
+        '<ri:page ri:content-title="Other"/></ac:link></ac:parameter></ac:structured-macro>'
+    ) == "*[include: Other]*"
+
+
+def test_jira_monospace_and_a_mention_without_its_name():
+    assert jira_markdown(
+        '<p><a class="user-hover" rel="557058:abc" data-account-id="557058:abc"></a> runs <tt>make</tt></p>'
+    ) == "@user:557058:abc runs `make`"

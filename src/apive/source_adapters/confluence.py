@@ -34,8 +34,8 @@ CANONICAL_RECORD_SCHEMAS = {
     (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, PAGE_SCHEMA)
 }
 CURRENT_OBSERVATION_PROFILES = {"page_body": canonical_record_profile(PAGE_SCHEMA.name, PAGE_SCHEMA.version)}
-# The pre-profile writer persisted normalized Markdown. NULL-profile backfill
-# may attest that historical contract, never the newly introduced native schema.
+# The pre-profile writer persisted normalized Markdown; NULL-profile backfill
+# may attest only that historical contract.
 LEGACY_OBSERVATION_PROFILES = {
     "page_body": EvidenceRepresentationProfile(
         "markdown-structural", 1, EvidenceCoordinateSpace.UNICODE_SCALAR,

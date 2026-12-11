@@ -60,7 +60,9 @@ class JiraConverter(CanonicalMarkdownConverter):
             name = " ".join(el.get_text().split()).removeprefix("@")
             if name:
                 return f"@{name}"
-            identity = el.get("rel") or el.get("data-account-id") or el.get("data-username") or ""
+            rel = el.get("rel")
+            identity = (el.get("data-account-id") or el.get("data-username")
+                        or (" ".join(rel) if isinstance(rel, list) else rel) or "")
             return f"@user:{identity}" if identity else ""
         return super().convert_a(el, text, parent_tags)
 

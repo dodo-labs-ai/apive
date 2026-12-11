@@ -32,6 +32,7 @@ from bs4 import Tag
 
 from apive.pipeline.canonical_markdown import (
     CanonicalMarkdownConverter,
+    fenced,
     labelled_quote,
     to_canonical_markdown,
 )
@@ -98,8 +99,17 @@ def _gap(el: Tag) -> str:
 
 
 def _parameters(macro: Tag) -> list[tuple[str, str]]:
+    """A macro's named parameters; a parameter that holds a reference reads as the name it references."""
+
+    def value(parameter: Tag) -> str:
+        text = " ".join(parameter.get_text().split())
+        if text:
+            return text
+        resource = next((child for child in parameter.find_all(True) if child.name.startswith("ri:")), None)
+        return _resource_name(resource) if isinstance(resource, Tag) else ""
+
     return [
-        (str(parameter.get("ac:name") or ""), " ".join(parameter.get_text().split()))
+        (str(parameter.get("ac:name") or ""), value(parameter))
         for parameter in macro.find_all("ac:parameter", recursive=False)
     ]
 
@@ -128,10 +138,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
             code = plain.get_text()
             if inline:
                 return "`" + " ".join(code.split()) + "`"
-            fence = "```"
-            while fence in code:
-                fence += "`"
-            return f"\n\n{fence}{values.get('language', '')}\n{code.strip(chr(10))}\n{fence}\n\n"
+            return fenced(code, values.get("language", ""))
         if name in _PANELS and not inline:
             return labelled_quote(_PANELS[name], values.get("title", ""), body)
         if name == "expand" and not inline:
