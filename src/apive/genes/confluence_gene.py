@@ -46,7 +46,7 @@ from apive.models import (
     ScopeListingKind,
     SourceUnitInput,
 )
-from apive.pipeline.normalizer_utils import html_to_markdown, strip_boilerplate
+from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
@@ -741,7 +741,7 @@ class ConfluenceGene(DocumentGene):
         if not isinstance(storage, dict) or "value" not in storage or not isinstance(storage.get("value"), str):
             raise RuntimeError(f"Confluence page {page_id} response is missing body.storage.value")
         body_html = storage["value"]
-        semantic_body = strip_boilerplate(html_to_markdown(body_html))
+        semantic_body = confluence_markdown(body_html)
         authoritative_empty = not semantic_body.strip()
         ancestors = data.get("ancestors") if isinstance(data.get("ancestors"), list) else []
         parent = ancestors[-1] if ancestors and isinstance(ancestors[-1], dict) else {}
@@ -952,12 +952,8 @@ class ConfluenceGene(DocumentGene):
         )
 
     async def normalize(self, raw: RawContent) -> NormalizedContent:
-        """Convert Confluence XHTML to comprehensive markdown."""
-        html = raw.body.decode("utf-8", errors="replace")
-
-        # Convert HTML to markdown
-        markdown = html_to_markdown(html)
-        markdown = strip_boilerplate(markdown)
+        """Convert the page's storage format to canonical Markdown."""
+        markdown = confluence_markdown(raw.body.decode("utf-8", errors="replace"))
 
         if raw.authoritative_empty:
             return NormalizedContent(

@@ -52,9 +52,24 @@ RECORDS = {
         "body": "<h1>Rules</h1><p>Only when approved:</p><ul><li>A7</li></ul>"
                 "<table><tr><th>Rule</th></tr><tr><td>Approval required.</td></tr></table>",
     },
+    "confluence-page": {
+        "title": "Payroll rules",
+        "body": "# Rules\n\nOnly when approved:\n\n- A7\n\n| Rule |\n| --- |\n| Approval required. |",
+    },
     "notion-row-properties": {
         "properties": [{"name": "Status", "type": "status", "value": "Done"},
                        {"name": "Owner", "type": "people", "value": "Ana"}],
+    },
+}
+
+# A schema version that stores canonical Markdown reads a sample in that form.
+CANONICAL_MARKDOWN_RECORDS = {
+    ("jira-issue-core", 7): {
+        **RECORDS["jira-issue-core"], "description": "A7 processing requires approval.",
+        "status": "Open", "priority": "High", "assignee": "Ana",
+    },
+    ("jira-comment", 7): {
+        **RECORDS["jira-comment"], "body": "Retain A7 for the payroll run.\n\n- Cutoff is Friday.",
     },
 }
 
@@ -66,7 +81,8 @@ def _digest(value) -> str:
 def registered_readings(name: str, version: int) -> dict[str, str]:
     """The persisted and the compared output of one registered schema version for its sample record."""
     schema = _CANONICAL_RECORD_SCHEMAS[(name, version)]
-    record = {**RECORDS[name], "representation": schema.qualified_name}
+    sample = CANONICAL_MARKDOWN_RECORDS.get((name, version), RECORDS[name])
+    record = {**sample, "representation": schema.qualified_name}
     index = build_revision_fragment_index(SourceObservationRevision(
         id="rev", observation_id="obs", semantic_hash="hash", content=json.dumps(record, sort_keys=True),
         evidence_profile=canonical_record_profile(name, version),

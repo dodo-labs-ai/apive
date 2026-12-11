@@ -14,12 +14,12 @@ One rule per tag family:
   a callout becomes a block quote led by its icon; a toggle
   (``<details>``/``<summary>``) becomes its bold title followed by its
   children; columns and synced blocks become their children in order;
-- a table becomes a pipe table (an empty header row unless Notion marks the
-  first row a header);
-- page, database and mention tags become links named by their text, a user
-  mention becomes ``@name``, and a date mention its date;
+- a table becomes a pipe table whose first row is its header;
+- page, database and mention tags become links named by their text, or their
+  bare address when they have none; a user mention becomes ``@name``, and a
+  date mention its date;
 - audio, video, file, PDF and embed tags become links named by their
-  caption;
+  caption, or by their file name; a web address without a caption is bare;
 - ``{color="…"}`` attributes, ``<span>`` styling, empty blocks, tables of
   contents and custom blocks keep only their text, if any;
 - any other tag keeps its inner text.
@@ -240,13 +240,13 @@ def _trimmed(lines: list[str]) -> list[str]:
 
 def _table(block: str) -> list[str]:
     """A ``<table>`` as a pipe table; cells keep their inline text and line breaks."""
-    header_row = re.search(r'header-row="true"', block[: block.find(">") + 1]) is not None
     rows = [[_cell(cell) for cell in _CELL.findall(row)] for row in _ROW.findall(block)]
     if not rows:
         return []
     width = max(len(row) for row in rows)
     rows = [row + [""] * (width - len(row)) for row in rows]
-    header, body = (rows[0], rows[1:]) if header_row else ([""] * width, rows)
+    # A table without a header row takes its first row as the header.
+    header, body = rows[0], rows[1:]
     lines = ["", _pipe_row(header), _pipe_row(["---"] * width)]
     lines.extend(_pipe_row(row) for row in body)
     return [*lines, ""]
@@ -292,8 +292,8 @@ def _inline_text(text: str) -> str:
 
 def _link(match: re.Match[str]) -> str:
     url = _attr(match.group(2), "url")
-    label = (match.group(3) or "").strip() or url
-    return f"[{label}]({url})" if url else label
+    label = (match.group(3) or "").strip()
+    return f"[{label}]({url})" if url and label and label != url else url or label
 
 
 def _user(match: re.Match[str]) -> str:
@@ -313,8 +313,14 @@ def _date(match: re.Match[str]) -> str:
 
 def _media(match: re.Match[str]) -> str:
     url = _attr(match.group(2), "src")
-    caption = (match.group(3) or "").strip() or url
-    return f"[{caption}]({url})" if url else caption
+    caption = (match.group(3) or "").strip()
+    if caption == url:
+        caption = ""
+    if not url or (not caption and url.startswith(("http://", "https://"))):
+        return url or caption
+    # A Notion file without a caption is named by its file name, not by its address again.
+    name = caption or url.rstrip("/").rsplit("/", 1)[-1] or url
+    return f"[{name}]({url})"
 
 
 def _line_break(line: str) -> str:

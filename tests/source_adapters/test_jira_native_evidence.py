@@ -75,23 +75,23 @@ def test_renderer_link_icons_are_decoration_but_image_and_link_identities_are_ma
     assert 'rendericon' in labelled.content_value
 
 
-def test_current_html_is_attested_and_native_value_is_retained_without_duplicate_extraction():
+def test_current_html_is_stored_as_canonical_markdown_beside_the_native_value():
     native = '{code:html}<form role="region"><layout sap{code}'
     html = '<p>Only after approval.</p><pre class="code-html">&lt;form role="region"&gt;&lt;layout sap</pre>'
-    projected = projection(native, html)
+    projected = projection(native, html, fields={"status": {"id": "6", "name": "Closed"}})
     revision = projected.observation_revisions[0]
     record = json.loads(revision.content)
     assert record["native_description"] == native
-    assert record["description"] == html
-    assert record["representation"] == "jira-issue-core:5"
+    assert record["description"] == 'Only after approval.\n\n```html\n<form role="region"><layout sap\n```'
+    assert record["status"] == "Closed"
+    assert record["representation"] == "jira-issue-core:7"
     index = build_revision_fragment_index(revision)
     assert not index.errors
     views = [f.presentation_text for f in index.fragments]
-    assert any(view.endswith('Code (language: html):\n<form role="region"><layout sap') for view in views)
-    assert all("{code}" not in view and "WRONG NORMALIZATION" not in view for view in views)
+    assert any('<form role="region"><layout sap' in view for view in views)
+    assert any(view.endswith("Status: Closed") for view in views)
+    assert all("{code}" not in view and "WRONG NORMALIZATION" not in view and '"id"' not in view for view in views)
     assert sum(view.endswith("Only after approval.") for view in views) == 1
-    paragraph = next(f for f in index.fragments if f.presentation_text.endswith("Only after approval."))
-    assert paragraph.text_view is not None and paragraph.text_view.origins
     for fragment in index.fragments:
         anchor = fragment.anchor
         assert hashlib.sha256(revision.content[anchor.range_start:anchor.range_end].encode()).hexdigest() == fragment.raw_content_sha256
@@ -146,7 +146,7 @@ def test_comment_rendered_body_and_attachment_identity_survive_projection():
     assert record["attachments"] == [{"id": "33"}]
     index = build_revision_fragment_index(revision)
     assert not index.errors
-    assert any(f.presentation_text.endswith("[struck through: Resolved] Still pending.") for f in index.fragments)
+    assert any(f.presentation_text.endswith("~~Resolved~~ Still pending.") for f in index.fragments)
 
 
 @pytest.mark.parametrize("rendered", [None, 42, "", "   "])
@@ -170,7 +170,7 @@ def test_unmatched_rendering_or_nonstring_native_is_not_a_fallback():
         comment_record({"body": {"type": "doc"}, "renderedBody": "<p>Text</p>"})
     with pytest.raises(ValueError, match="literal native strings"):
         changelog_record({"items": [{"fromString": {"doc": "value"}}]})
-    with pytest.raises(ValueError, match="no selectable view"):
+    with pytest.raises(ValueError, match="no readable text"):
         issue_record({"fields": {"description": "Missing meaningful value"}, "renderedFields": {"description": "<p> </p>"}})
 
 
@@ -242,11 +242,10 @@ def test_overlapping_inline_formatting_reads_as_browsers_read_it():
     '<p><em>a<b>b</em>c</p>', '<p><em>a<del>b</em>c</p>', '<p>a</del></p>', '<p><em>a<div>b</em></div></p>',
     '<div><b>1<span>2</b><p>3</span></p></div>', '<div><b>1<i>2</b><p>3</i></p></div>',
 ])
-def test_malformed_html_fails_as_a_whole(source):
+def test_malformed_html_fails_the_pinned_reading_but_converts_as_a_browser_reads_it(source):
     with pytest.raises(ValueError):
         parse_rendered_html(source)
-    with pytest.raises(ValueError):
-        issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": source}})
+    assert issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": source}})["description"]
 
 
 @pytest.mark.parametrize("source, plain, expected", [
@@ -258,7 +257,7 @@ def test_malformed_html_fails_as_a_whole(source):
     ('<p hidden>Hidden rule</p>', '<p>Hidden rule</p>', 'Hidden rule [hidden]'),
     ('<p><span class="unknown-widget">Widget interpretation</span></p>', '<p><span>Widget interpretation</span></p>',
      'Widget interpretation [class: unknown-widget]'),
-    ('<p><kbd>Ctrl</kbd> then confirm</p>', '<p>Ctrl then confirm</p>', 'Ctrl then confirm'),
+    ('<p><kbd>Ctrl</kbd> then confirm</p>', '<p><code>Ctrl</code> then confirm</p>', 'Ctrl then confirm'),
     ('<a href="/rule" rel="alternate" target="rules">Other rule</a>', '<a href="/rule">Other rule</a>',
      'Other rule (/rule) [rel: alternate; target: rules]'),
     ('<div class="panel" style="background-color: #ffc;border-width: 1px;"><div class="panelContent"><p>Only after approval.</p></div></div>',
@@ -271,13 +270,14 @@ def test_undeclared_rendering_vocabulary_stays_visible_and_compared(source, plai
     parsed = parse_rendered_html(source)
     assert [fragment.presentation for fragment in parsed.fragments] == [expected]
     assert parsed.fragments[0].content_value != parse_rendered_html(plain).fragments[0].content_value
-    assert issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": source}})["description"] == source
+    stored = issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": source}})["description"]
+    assert stored == issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": plain}})["description"]
 
 
 def test_content_html_never_displays_is_not_authored_text():
     parsed = parse_rendered_html('<!--hidden--><p>Visible</p><script>ignore()</script><style>p { color: red }</style>')
     assert [fragment.presentation for fragment in parsed.fragments] == ['Visible']
-    with pytest.raises(ValueError, match="no selectable view"):
+    with pytest.raises(ValueError, match="no readable text"):
         issue_record({"fields": {"description": "Native"}, "renderedFields": {"description": '<script>ignore()</script>'}})
 
 
@@ -300,7 +300,7 @@ def test_list_content_between_items_stays_in_reading_order():
 
 def test_schema_cutover_keeps_historical_profile_truth():
     for key, profile in CURRENT_OBSERVATION_PROFILES.items():
-        assert profile.schema_version == {"issue_core": 5, "comment": 6, "changelog": 4}[key]
+        assert profile.schema_version == {"issue_core": 7, "comment": 7, "changelog": 4}[key]
         legacy = LEGACY_OBSERVATION_PROFILES[key]
         assert legacy.schema_version == 1
         schema = CANONICAL_RECORD_SCHEMAS[(legacy.schema_name, legacy.schema_version)]

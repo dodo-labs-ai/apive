@@ -218,7 +218,7 @@ def test_a_canonical_record_reads_its_declared_sections_under_its_framing() -> N
 
     framing = ("Issue: PAYR-123", "Issue ID: 10012")
     assert [(p.heading_path, p.body) for p in issue_passages] == [
-        ((*framing, "Issue fields"), 'Status: {"id":"1","name":"Open"}\nSummary: Payroll cutoff'),
+        ((*framing, "Issue fields"), "Status: Open\nSummary: Payroll cutoff"),
         ((*framing, "Description"), "Cutoff is Friday.\n\nLate runs need approval."),
     ]
     assert [(p.heading_path, p.body) for p in comment_passages] == [(
@@ -226,9 +226,9 @@ def test_a_canonical_record_reads_its_declared_sections_under_its_framing() -> N
          "Comment created: 2026-07-01T10:00:00.000+0000", "Comment updated: 2026-07-01T10:00:00.000+0000"),
         "Agreed.",
     )]
-    body_start = comment_revision.content.index("<p>Agreed.</p>")
+    body_start = comment_revision.content.index('"Agreed."') + 1
     passage = comment_passages[0]
-    assert passage.ranges == ((body_start, body_start + len("<p>Agreed.</p>")),)
+    assert passage.ranges == ((body_start, body_start + len("Agreed.")),)
 
 
 def test_a_record_passage_reads_only_its_own_fields_ranges() -> None:
@@ -254,7 +254,7 @@ def test_a_record_passage_reads_only_its_own_fields_ranges() -> None:
     ]
 
 
-def test_html_headings_scope_the_passages_of_a_confluence_page() -> None:
+def test_storage_headings_scope_the_passages_of_a_confluence_page() -> None:
     storage = (
         "<h1>Overview</h1><p>Payroll runs monthly.</p>"
         "<h2>Approvals</h2><p>Approvers are listed below:</p>"
@@ -273,12 +273,12 @@ def test_html_headings_scope_the_passages_of_a_confluence_page() -> None:
         (("Payroll guide", "Overview"), "Payroll runs monthly."),
         (("Payroll guide", "Overview", "Approvals"), (
             "Approvers are listed below:\n- Finance lead\n- HR lead\n\n"
-            "Code: Code\nRule: Rule\n\nCode: A7\nRule: Two approvers\n\nCode: B2\nRule: One approver"
+            "| Code | Rule |\n| --- | --- |\n| A7 | Two approvers |\n| B2 | One approver |"
         )),
         (("Payroll guide", "History"), "The policy dates from 2024."),
     ]
     for passage in passages:
-        assert all("<h" not in revision.content[start:end] for start, end in passage.ranges)
+        assert all("#" not in revision.content[start:end] for start, end in passage.ranges)
 
 
 def test_a_changelog_reads_each_item_under_its_changed_field_in_one_change_section() -> None:

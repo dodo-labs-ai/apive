@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
-from apive.pipeline.normalizer_utils import html_to_markdown
+from apive.pipeline.canonical_markdown import to_canonical_markdown
 
 
 MEMORY_MESSAGE_TYPES = frozenset(
@@ -75,7 +75,7 @@ def validate_teams_provider_message(message: Mapping[str, object]) -> bool:
     timestamp = parse_teams_source_timestamp(message.get("composetime") or message.get("originalarrivaltime"))
     if not message_id or timestamp is None:
         raise TeamsMessageEvidenceError("Teams text message is missing a stable id or source timestamp")
-    normalized = html_to_markdown(content).strip() if "<" in content else content.strip()
+    normalized = to_canonical_markdown(content) if "<" in content else content.strip()
     return bool(normalized)
 
 

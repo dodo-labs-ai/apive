@@ -17,13 +17,14 @@ Every policy then keeps a code block's language on its fence with the
 highlighting spans removed, keeps a Mermaid diagram as its source in a
 ``mermaid`` fence, resolves image URLs against the page, drops decorative
 images, and keeps a table with merged cells, a caption or a block inside a
-cell as HTML. ``html-to-markdown`` converts the result.
+cell as HTML. ``html-to-markdown`` converts the result, and the Gene brings it
+to canonical Markdown (:mod:`apive.pipeline.canonical_markdown`), which writes
+such a table as a pipe table with each spanned value repeated.
 
 The generator is the one ``<meta name="generator">`` names, and the page
 must also carry its theme's markup. The Sphinx and Docsy themes often omit
 the meta, so a page that names no generator is matched by their markup
-alone. Any other page uses the generic row. The conversion belongs to the documentation website type; the shared
-``html_to_markdown`` other source types use is a different converter.
+alone. Any other page uses the generic row. This conversion belongs to the documentation website type.
 
 A site that publishes Markdown written for the page, through a
 ``<link rel="alternate" type="text/markdown">`` or an ``llms.txt`` entry, is

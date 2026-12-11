@@ -8,11 +8,13 @@ from apive.source_adapters.contracts import (
     RecordSection,
     canonical_record_profile,
 )
+from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.source_adapters.confluence_storage import STORAGE_FORMAT
 from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
 
-PAGE_SCHEMA = CanonicalRecordSchema(
+# Pages stored before canonical Markdown; readable until every page is reprocessed.
+_STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page-storage", version=1,
     fields=(
         CanonicalRecordField("/title", contextual=True),
@@ -20,7 +22,17 @@ PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
-CANONICAL_RECORD_SCHEMAS = {(PAGE_SCHEMA.name, PAGE_SCHEMA.version): PAGE_SCHEMA}
+PAGE_SCHEMA = CanonicalRecordSchema(
+    name="confluence-page", version=1,
+    fields=(
+        CanonicalRecordField("/title", contextual=True),
+        CanonicalRecordField("/body", nested_profile="markdown-structural"),
+    ),
+    sections=(RecordSection(("/body",)),),
+)
+CANONICAL_RECORD_SCHEMAS = {
+    (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, PAGE_SCHEMA)
+}
 CURRENT_OBSERVATION_PROFILES = {"page_body": canonical_record_profile(PAGE_SCHEMA.name, PAGE_SCHEMA.version)}
 # The pre-profile writer persisted normalized Markdown. NULL-profile backfill
 # may attest that historical contract, never the newly introduced native schema.
@@ -32,11 +44,11 @@ LEGACY_OBSERVATION_PROFILES = {
 
 
 def page_record(title: str, storage: object) -> dict[str, str]:
-    """The actual fetched storage value; never reconstruct from normalized text."""
+    """The page's fetched storage value, converted to canonical Markdown."""
     if not isinstance(storage, str):
         raise ValueError("Confluence page projection requires its fetched storage value")
     return {
-        "title": title, "body": storage,
+        "title": title, "body": confluence_markdown(storage),
         "representation": f"{PAGE_SCHEMA.name}:{PAGE_SCHEMA.version}",
     }
 
@@ -62,9 +74,8 @@ def project_native(*, source_id, item, native, normalized):
         )
 
     semantic_value = page_record(item.title, native)
-    # The declared schema is part of immutable content identity. This creates
-    # a new revision when replacing the former lossy Markdown representation,
-    # even if the fetched native body has the same semantic hash as before.
+    # The declared schema is part of immutable content identity, so a new
+    # schema revises every page once even where its text reads the same.
     semantic_content = _canonical_json(semantic_value)
     return _NativeProjection(
         unit_type="confluence_page",

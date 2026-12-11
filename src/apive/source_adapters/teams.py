@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Mapping
 
 from apive.conversations.units import UnitKind
+from apive.pipeline.canonical_markdown import canonicalize_markdown
 from apive.sources.projection import provider_item_key
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
@@ -77,9 +78,11 @@ def reply_referent(message: Mapping[str, object]) -> object:
 def message_record(
     message: Mapping[str, object], *, conversation_id: str, conversation_name: object
 ) -> dict[str, object]:
-    """Retain only supplied message framing and scoped reply identity."""
+    """Retain only supplied message framing and scoped reply identity; the content is canonical Markdown."""
+    content = message.get("content")
     return {
-        "content": message.get("content"), "attachments": message.get("attachments"),
+        "content": canonicalize_markdown(content) if isinstance(content, str) else content,
+        "attachments": message.get("attachments"),
         "deleted": message.get("deletedDateTime") or message.get("deleted_at"),
         "from": message.get("from"), "time": message.get("time"),
         "edited_time": message.get("edited_time"),

@@ -1,0 +1,170 @@
+"""The canonical Markdown contract, through the shared converter and the Confluence and Jira subclasses."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
+
+from apive.pipeline.canonical_markdown import canonicalize_markdown, to_canonical_markdown
+from apive.source_adapters.confluence_markdown import confluence_markdown
+from apive.source_adapters.jira_markdown import jira_markdown
+
+FIXTURES = json.loads((Path(__file__).parents[1] / "fixtures" / "native_text_v1_contract.json").read_text())["cases"]
+_md = MarkdownIt("commonmark", {"html": True}).enable("table")
+
+
+def _html_in(markdown: str) -> list[str]:
+    tokens = _md.parse(markdown)
+    return [t.content for t in tokens if t.type == "html_block"] + [
+        c.content for t in tokens if t.children for c in t.children if c.type == "html_inline"
+    ]
+
+
+@pytest.mark.parametrize("html, markdown", [
+    ('<h2>Scope</h2><p>Only <span style="color:red">after</span> approval.</p>', "## Scope\n\nOnly after approval."),
+    ('<ol start="4"><li>Stop</li><li>Update<ul><li>Notify</li></ul></li></ol>', "4. Stop\n5. Update\n   - Notify"),
+    ('<pre class="language-python">if ok:\n    run()</pre>', "```python\nif ok:\n    run()\n```"),
+    ('<pre><code class="lang-sql">select 1</code></pre>', "```sql\nselect 1\n```"),
+    ('<ul><li><input type="checkbox" checked> Done</li><li><input type="checkbox"> Open</li></ul>',
+     "- [x] Done\n- [ ] Open"),
+    ('<dl><dt>Cedar</dt><dd>US payroll</dd></dl>', "**Cedar**\nUS payroll"),
+    ('<p><a href="https://x.test" title="https://x.test">https://x.test</a> and '
+     '<a href="https://y.test" title="Guide">Guide</a> and <a href="https://z.test" title="Older">Rules</a></p>',
+     'https://x.test and [Guide](https://y.test) and [Rules](https://z.test "Older")'),
+    ('<p>Type &lt;tag&gt; and &lt;/b&gt; literally.</p>', r"Type \<tag> and \</b> literally."),
+    ('<p>Visible</p><script>hide()</script><style>p{}</style><!-- note -->', "Visible"),
+    ('<p><img src="flow.png" alt="Approval flow"></p>', "![Approval flow](flow.png)"),
+    ('<p>a b​c</p>', "a bc"),
+])
+def test_html_converts_under_the_contract(html, markdown):
+    assert to_canonical_markdown(html) == markdown
+
+
+def test_a_table_is_one_pipe_table_with_spans_repeated_and_cells_trimmed():
+    html = ('<table><caption>US only</caption><tr><th rowspan="2">Scope</th><th colspan="2">Approval</th></tr>'
+            '<tr><td>Sandbox</td><td>  Small Box  </td></tr>'
+            '<tr><td>Visibility</td><td><ul><li>Yes</li><li>No</li></ul></td><td><pre>x | y</pre></td></tr></table>')
+    assert to_canonical_markdown(html) == (
+        "US only\n\n"
+        "| Scope | Approval | Approval |\n| --- | --- | --- |\n"
+        "| Scope | Sandbox | Small Box |\n| Visibility | Yes; No | `x \\| y` |"
+    )
+
+
+def test_a_table_without_a_header_row_takes_its_first_row_as_the_header():
+    assert to_canonical_markdown("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>") == (
+        "| a | b |\n| --- | --- |\n| c | |"
+    )
+
+
+def test_markdown_that_is_already_canonical_is_returned_unchanged():
+    text = "# Title  \n\nLine with hard break  \nnext\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+    assert canonicalize_markdown(text) is text
+
+
+def test_markdown_html_and_padded_tables_are_brought_to_canonical_form():
+    text = (
+        "# Approval\n\nRuns need <b>two</b> approvers.\n\n"
+        "| Code      | Rule          |\n|-----------|---------------|\n| A7        | Two<br>approvers |\n\n"
+        "<details><summary>Exceptions</summary>\n\nNone.\n\n</details>\n\n"
+        "```html\n<keep>\n```\n"
+    )
+    assert canonicalize_markdown(text) == (
+        "# Approval\n\nRuns need **two** approvers.\n\n"
+        "| Code | Rule |\n| --- | --- |\n| A7 | Two approvers |\n\n"
+        "**Exceptions**\n\nNone.\n\n"
+        "```html\n<keep>\n```\n"
+    )
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[A-Za-z0-9]{3,}", text))
+
+
+@pytest.mark.parametrize("case", FIXTURES, ids=lambda case: case["source"])
+def test_every_fixture_converts_without_html_and_keeps_its_authored_words(case):
+    convert = confluence_markdown if case["source"] == "confluence" else jira_markdown
+    try:
+        markdown = convert(case["input"])
+    except ValueError:
+        # Confluence storage that is not well formed is rejected as a whole.
+        assert case["source"] == "confluence"
+        return
+    assert not _html_in(markdown)
+    authored = " ".join(BeautifulSoup(case["input"], "html.parser").find_all(string=True))
+    # A status macro's colour is presentation, declared as dropped.
+    assert _words(authored) - _words(markdown) <= {"Red", "Green"}
+
+
+# -- Confluence storage --------------------------------------------------------
+
+
+@pytest.mark.parametrize("storage, markdown", [
+    ('<ac:structured-macro ac:name="info"><ac:parameter ac:name="title">Cutoff</ac:parameter>'
+     '<ac:rich-text-body><p>Runs close on Friday.</p></ac:rich-text-body></ac:structured-macro>',
+     "> **Info:** Cutoff\n>\n> Runs close on Friday."),
+    ('<ac:structured-macro ac:name="warning"><ac:rich-text-body><p>Never rerun.</p></ac:rich-text-body>'
+     '</ac:structured-macro>', "> **Warning**\n>\n> Never rerun."),
+    ('<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">xml</ac:parameter>'
+     '<ac:plain-text-body><![CDATA[<rule>&amp;</rule>]]></ac:plain-text-body></ac:structured-macro>',
+     "```xml\n<rule>&amp;</rule>\n```"),
+    ('<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Details</ac:parameter>'
+     '<ac:rich-text-body><p>Hidden rule.</p></ac:rich-text-body></ac:structured-macro>',
+     "**Details**\n\nHidden rule."),
+    ('<p>State: <ac:structured-macro ac:name="status"><ac:parameter ac:name="title">Done</ac:parameter>'
+     '<ac:parameter ac:name="colour">Green</ac:parameter></ac:structured-macro></p>', "State: [Done]"),
+    ('<ac:structured-macro ac:name="toc"><ac:parameter ac:name="minLevel">2</ac:parameter></ac:structured-macro>',
+     "*[toc: minLevel=2]*"),
+    ('<ac:structured-macro ac:name="vendor-box"><ac:parameter ac:name="mode">strict</ac:parameter>'
+     '<ac:rich-text-body><p>Applies to A7.</p></ac:rich-text-body></ac:structured-macro>',
+     "*[vendor-box: mode=strict]*\n\n> Applies to A7."),
+    ('<ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>complete</ac:task-status>'
+     '<ac:task-body>Ship A7</ac:task-body></ac:task><ac:task><ac:task-id>2</ac:task-id>'
+     '<ac:task-status>incomplete</ac:task-status><ac:task-body>Notify finance</ac:task-body></ac:task></ac:task-list>',
+     "- [x] Ship A7\n- [ ] Notify finance"),
+    ('<p>Ask <ac:link><ri:user ri:account-id="5b1"/></ac:link> about '
+     '<ac:link><ri:page ri:content-title="Payroll rules"/></ac:link> and '
+     '<ac:link><ri:attachment ri:filename="plan.pdf"/></ac:link>.</p>',
+     "Ask @user:5b1 about page: Payroll rules and [attachment: plan.pdf]."),
+    ('<p><ac:image ac:alt="Flow"><ri:attachment ri:filename="flow.png"/></ac:image>'
+     '<ac:emoticon ac:name="tick" ac:emoji-fallback="✅"/></p>', "![Flow](flow.png)✅"),
+    ('<ac:layout><ac:layout-section ac:type="two_equal"><ac:layout-cell><p>Left.</p></ac:layout-cell>'
+     '<ac:layout-cell><p><ac:placeholder>Type here</ac:placeholder>Right.</p></ac:layout-cell>'
+     '</ac:layout-section></ac:layout>', "Left.\n\nRight."),
+])
+def test_confluence_storage_converts_under_the_contract(storage, markdown):
+    assert confluence_markdown(storage) == markdown
+
+
+@pytest.mark.parametrize("storage", [
+    "<p>unclosed", "<p><em>crossed</p></em>", "<p>&undefined;</p>", '<p a="1" a="2">Twice</p>',
+    '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[cut off</ac:plain-text-body>'
+    '</ac:structured-macro>',
+])
+def test_confluence_storage_that_is_not_well_formed_is_rejected(storage):
+    with pytest.raises(ValueError):
+        confluence_markdown(storage)
+
+
+# -- Jira rendered HTML --------------------------------------------------------
+
+
+@pytest.mark.parametrize("html, markdown", [
+    ('<div class="panel" style="border-width: 1px;"><div class="panelHeader"><b>Rollout</b></div>'
+     '<div class="panelContent"><p>Ship on Friday.</p></div></div>', "> **Panel:** Rollout\n>\n> Ship on Friday."),
+    ('<div class="aui-message aui-message-warning warning shadowed information-macro"><p class="title">'
+     '<span class="aui-icon icon-warning">Icon</span><strong>Careful</strong></p>'
+     '<div class="message-content"><p>Do not run twice.</p></div></div>',
+     "> **Warning:** Careful\n>\n> Do not run twice."),
+    ('<div class="code panel"><div class="codeContent panelContent"><pre class="code-java">int x = 1;</pre>'
+     '</div></div>', "```java\nint x = 1;\n```"),
+    ('<p><a class="user-hover" rel="alex" href="/secure/ViewProfile.jspa?name=alex">Alex Kim</a> approves '
+     '<img class="emoticon" alt="(y)" src="/thumbs_up.png"></p>', "@Alex Kim approves (y)"),
+])
+def test_jira_rendering_converts_under_the_contract(html, markdown):
+    assert jira_markdown(html) == markdown

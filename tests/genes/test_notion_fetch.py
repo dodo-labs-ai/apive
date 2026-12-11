@@ -240,7 +240,7 @@ async def test_an_embed_renders_from_its_own_tag_without_a_read() -> None:
     raw, gene = await fetch(fake, page)
 
     assert [path for path in fake.paths() if "/blocks/" in path] == []
-    assert "[https://youtube.com/watch?v=1](https://youtube.com/watch?v=1)" in (await gene.normalize(raw)).markdown_body
+    assert "https://youtube.com/watch?v=1" in (await gene.normalize(raw)).markdown_body
 
 
 @pytest.mark.parametrize("listed", [True, False])
