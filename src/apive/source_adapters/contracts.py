@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Callable, Mapping
 
@@ -89,6 +89,8 @@ class CanonicalRecordField:
 
     json_pointer: str
     nested_profile: str | None = None
+    # The version of a nested ``markdown-structural`` reading; 2 reads each table row as its own Fragment.
+    nested_profile_version: int = 1
     comparison_keys: tuple[str, ...] = ()
     contextual: bool = False
     text_format: DeclaredTextFormat | None = None
@@ -101,12 +103,22 @@ class CanonicalRecordField:
     def __post_init__(self) -> None:
         if self.nested_profile not in {None, "markdown-structural", "plain-text"}:
             raise ValueError("unsupported nested canonical-record text profile")
+        if self.nested_profile_version not in {1, 2} or (
+            self.nested_profile_version != 1 and self.nested_profile != "markdown-structural"
+        ):
+            raise ValueError("unsupported nested canonical-record text profile version")
         if self.text_format is not None and self.nested_profile is not None:
             raise ValueError("canonical text field must declare exactly one format")
         if self.label is not None and not self.label.strip():
             raise ValueError("canonical field label must not be blank")
         if not self.governs_interpretation and not self.contextual:
             raise ValueError("only a contextual field can be shown without governing interpretation")
+
+    @property
+    def reads_table_rows(self) -> bool:
+        """Whether this field's nested Markdown reads each table row as its own Fragment."""
+
+        return self.nested_profile == "markdown-structural" and self.nested_profile_version >= 2
 
     def names(self, pointer: str) -> bool:
         """Whether ``pointer`` is this field: its declared pointer or one occurrence of it.
@@ -282,16 +294,21 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
 
 
+# Version 2 reads each table row as its own Fragment, under the table's header.
 MARKDOWN_STRUCTURAL_PROFILE = EvidenceRepresentationProfile(
     name="markdown-structural",
-    version=1,
+    version=2,
     coordinate_space=EvidenceCoordinateSpace.UNICODE_SCALAR,
 )
 # Markdown that also reads a reStructuredText section title (an underlined line) as a heading.
 MARKDOWN_RST_TITLES_PROFILE = EvidenceRepresentationProfile(
     name="markdown-rst-titles",
-    version=1,
+    version=2,
     coordinate_space=EvidenceCoordinateSpace.UNICODE_SCALAR,
+)
+# Version 1 read a whole table as one Fragment; revisions stored under it stay readable.
+LEGACY_MARKDOWN_PROFILES = frozenset(
+    replace(profile, version=1) for profile in (MARKDOWN_STRUCTURAL_PROFILE, MARKDOWN_RST_TITLES_PROFILE)
 )
 BINARY_ARTIFACT_PROFILE = EvidenceRepresentationProfile(
     name="binary-artifact",

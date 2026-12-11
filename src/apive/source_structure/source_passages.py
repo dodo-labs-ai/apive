@@ -5,7 +5,8 @@ Evidence Fragments and the Reading index that extraction also reads, with no
 model call. Compilation runs in three steps.
 
 1. Units. A unit is a structural Reading Group: one Fragment, or one outermost
-   list with its lead-in. Heading Fragments are not units: they name their
+   list with its lead-in. A table read row by row is one unit, its header
+   and then its rows. Heading Fragments are not units: they name their
    section in its heading path. A canonical record field with an empty value
    (``""``, ``[]``, ``{}`` or ``null``) is no unit. A unit over ``CEILING``
    tokens is cut at line boundaries, and a single line too long for one piece
@@ -193,6 +194,9 @@ def _reading_units(index: RevisionReadingIndex, schema: CanonicalRecordSchema | 
         if members:
             groups.append(members)
             claimed.update(member.anchor for member in members)
+    for members in _tables(index, by_anchor):
+        groups.append(members)
+        claimed.update(member.anchor for member in members)
     groups.extend(
         (fragment,)
         for fragment in index.fragments
@@ -245,7 +249,9 @@ def _unit(members: tuple[EvidenceFragment, ...], structure: _Structure) -> _Unit
     scope_anchor = enclosing[-1].anchor if enclosing else None
     headings = tuple(scope.name for scope in enclosing if scope.name)
     text = "\n".join(member.reading.core.strip("\n") for member in members)
-    is_table = len(members) == 1 and members[0].fragment_type.endswith("markdown-table")
+    # A whole table, or a table read row by row: its header, then its rows.
+    first = members[0].fragment_type
+    is_table = first.endswith("markdown-table-header") or (len(members) == 1 and first.endswith("markdown-table"))
     reading = members[0].reading
     if reading.field is None:
         return _Unit(
@@ -298,6 +304,24 @@ def _per_element(schema: CanonicalRecordSchema, pointer: str | None) -> bool:
 
     field = schema.field_of(pointer) if pointer is not None else None
     return field is not None and "*" in field.json_pointer.split("/")
+
+
+def _tables(
+    index: RevisionReadingIndex, by_anchor: Mapping[SourceAnchor, EvidenceFragment],
+) -> list[tuple[EvidenceFragment, ...]]:
+    """Each table read row by row, as its header Fragment followed by the rows the header governs."""
+
+    rows: dict[SourceAnchor, list[SourceAnchor]] = {}
+    for group in index.groups:
+        if not group.kind.endswith("markdown-table"):
+            continue
+        for anchor in group.governing_anchors:
+            if anchor in by_anchor and by_anchor[anchor].fragment_type.endswith("markdown-table-header"):
+                rows.setdefault(anchor, []).extend(group.trigger_anchors)
+    return [
+        tuple(by_anchor[anchor] for anchor in (header, *members) if _is_readable(by_anchor[anchor]))
+        for header, members in rows.items()
+    ]
 
 
 def _is_readable(fragment: EvidenceFragment) -> bool:

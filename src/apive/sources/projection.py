@@ -160,6 +160,12 @@ class EvidenceRepresentationProfile:
         return self.is_markdown or self.name == "plain-text"
 
     @property
+    def reads_table_rows(self) -> bool:
+        """Whether a Markdown table reads row by row, each row a Fragment under the table's header."""
+
+        return self.is_markdown and self.version >= 2
+
+    @property
     def reads_rst_titles(self) -> bool:
         """Whether a reStructuredText section title (an underlined line) reads as a Markdown heading."""
 

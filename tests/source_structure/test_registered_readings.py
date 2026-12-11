@@ -72,6 +72,18 @@ CANONICAL_MARKDOWN_RECORDS = {
         **RECORDS["jira-comment"], "body": "Retain A7 for the payroll run.\n\n- Cutoff is Friday.",
     },
 }
+# A schema version that reads Markdown tables by row reads a sample with a table.
+_TABLE = "\n\n| Run | Cutoff |\n| --- | --- |\n| Regular | Friday |\n| Off-cycle | Monday |"
+CANONICAL_MARKDOWN_RECORDS.update({
+    ("jira-issue-core", 8): {
+        **CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)],
+        "description": CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)]["description"] + _TABLE,
+    },
+    ("jira-comment", 8): {
+        **CANONICAL_MARKDOWN_RECORDS[("jira-comment", 7)],
+        "body": CANONICAL_MARKDOWN_RECORDS[("jira-comment", 7)]["body"] + _TABLE,
+    },
+})
 
 
 def _digest(value) -> str:

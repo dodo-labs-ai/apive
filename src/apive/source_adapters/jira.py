@@ -190,8 +190,7 @@ CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS, (COMMENT_SCHEMA.name, CO
 
 
 # Canonical Markdown: a description or comment is stored as the Markdown of
-# its rendered HTML, and a record field as its display value. Schemas 1 to 6
-# stay readable only until every issue is reprocessed.
+# its rendered HTML, and a record field as its display value.
 ISSUE_SCHEMA = replace(ISSUE_SCHEMA, version=7, fields=tuple(
     replace(field, text_format=None, nested_profile="markdown-structural") if field.text_format
     else replace(field, comparison_keys=(), presentation_keys=())
@@ -199,6 +198,18 @@ ISSUE_SCHEMA = replace(ISSUE_SCHEMA, version=7, fields=tuple(
 COMMENT_SCHEMA = replace(COMMENT_SCHEMA, version=7, fields=tuple(
     replace(field, text_format=None, nested_profile="markdown-structural") if field.text_format else field
     for field in COMMENT_SCHEMA.fields))
+CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS,
+    **{(schema.name, schema.version): schema for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)}}
+
+
+# A description or comment reads each table row as its own Fragment. Schemas 1
+# to 7 stay readable only until every issue is reprocessed.
+ISSUE_SCHEMA, COMMENT_SCHEMA = (
+    replace(schema, version=8, fields=tuple(
+        replace(field, nested_profile_version=2) if field.nested_profile == "markdown-structural" else field
+        for field in schema.fields))
+    for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)
+)
 CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS,
     **{(schema.name, schema.version): schema for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)}}
 

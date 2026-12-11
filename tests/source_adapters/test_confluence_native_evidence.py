@@ -4,6 +4,7 @@ import json
 import pytest
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
+from apive.source_structure.revision_reading import build_revision_reading_index
 from apive.source_adapters.confluence_storage import parse_storage
 from tests.source_adapters.test_source_projection_adapters import (
     _inputs,
@@ -28,7 +29,7 @@ def test_storage_is_stored_as_canonical_markdown_of_the_fetched_body():
     revision = projected.observation_revisions[0]
     record = json.loads(revision.content)
     assert record["body"] == "## Eligibility\n\nOnly after cutoff & approval."
-    assert record["representation"] == "confluence-page:1"
+    assert record["representation"] == "confluence-page:2"
     index = build_revision_fragment_index(revision)
     assert not index.errors
     assert [f.presentation_text for f in index.fragments] == ["## Eligibility", "Only after cutoff & approval.", "Rules"]
@@ -36,6 +37,28 @@ def test_storage_is_stored_as_canonical_markdown_of_the_fetched_body():
     for fragment in index.fragments:
         anchor = fragment.anchor
         assert hashlib.sha256(revision.content[anchor.range_start:anchor.range_end].encode()).hexdigest() == fragment.raw_content_sha256
+
+
+def test_each_table_row_is_a_fragment_read_under_the_header_and_its_lead_in():
+    revision = projection(
+        "<p>Component owners:</p><table><tbody><tr><th>Component</th><th>Owner</th></tr>"
+        "<tr><td>Payslip</td><td>Ann</td></tr><tr><td>Posting</td><td>Bo</td></tr></tbody></table>"
+    ).observation_revisions[0]
+    fragments = build_revision_fragment_index(revision).fragments
+    body = [fragment for fragment in fragments if fragment.reading.field == "/body"]
+    lead_in, header, payslip, posting = body
+
+    assert [(fragment.fragment_type, fragment.presentation_text) for fragment in body] == [
+        ("canonical-markdown-paragraph", "Component owners:"),
+        ("canonical-markdown-table-header", "| Component | Owner |\n| --- | --- |"),
+        ("canonical-markdown-table-row", "| Payslip | Ann |"),
+        ("canonical-markdown-table-row", "| Posting | Bo |"),
+    ]
+    reading = build_revision_reading_index(revision, fragments)
+    assert reading.lists == ()
+    expanded = reading.expand((posting,))
+    assert set(expanded.fragments) >= {lead_in, header, posting} and payslip not in expanded.fragments
+    assert expanded.authority_anchors == (posting.anchor,)
 
 
 def test_native_code_cdata_is_literal_while_formatted_children_are_decoded():

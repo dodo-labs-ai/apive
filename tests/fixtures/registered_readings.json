@@ -7,6 +7,10 @@
     "presentation": "4462390719d5704d1970df1875af25027465efeaea5fb6e97dccda9fe5bba405",
     "reading": "cd3814730854883319241510d2eb45e440c3122568adf93112dcb55f7e08e1b2"
   },
+  "confluence-page:2": {
+    "presentation": "2efeb0952b4b4e2ed10a297c48e7510796092e051edf593da53e9b31c6320a51",
+    "reading": "6b617de807c449ea1cc76cae819f206bea5aa6a013d0250c9d9934b83e4b0233"
+  },
   "jira-changelog:1": {
     "presentation": "61110873ea58e5995c0e98714ff107bebfe677aa8c36e534f68b8b1e169b4c6f",
     "reading": "742b0610baddfb928350a140f627bcf225bfabd9dbfb746a1ea514ea395d83af"
@@ -51,6 +55,10 @@
     "presentation": "ef06b630331a2cfd38dbb70d58677fbad7623f169ee7545338970a452a03e1be",
     "reading": "580217337a1474ddcb8eefdd1e6b858d8a36dd23011ea65be9facea52b8881a7"
   },
+  "jira-comment:8": {
+    "presentation": "f8dd77ee5ac521f6031cd41f63f51dfe5ce6c879727c912b0e823a368f015d49",
+    "reading": "366695c003d1cfd45d619bac904cbfc99c896c92fa5f2d3b6af4fee52300345f"
+  },
   "jira-issue-core:1": {
     "presentation": "521e0cf16e15e529c840c276eabda9d37882453ebd3bc4e3633199b2e8ee621d",
     "reading": "391b1c02efb03117980a84f7ff8bbd52f9eb98d645367339bfd24fe74ef87e97"
@@ -74,6 +82,10 @@
   "jira-issue-core:7": {
     "presentation": "522d60efe56d711ec810c5ffeb75800a016e201c47467c98abff49002755df14",
     "reading": "fb80251873cc929a43610bbdc64752527497ca817561260e1fc5223a9e067751"
+  },
+  "jira-issue-core:8": {
+    "presentation": "ee6ee961f9678b806ba9eed175daeccf22d9f31616e99ab50578c02bedcd9954",
+    "reading": "cc1acaee701ffa1cf64510d6d5436b132fe15b6cfdb1e5ce8f1711423574edfc"
   },
   "notion-row-properties:1": {
     "presentation": "b983e022d0b108dacbf60d2d49689eee56c5d0b2f44e0f7aeac5a79fafac527f",

@@ -13,7 +13,7 @@ from apive.source_adapters.confluence_storage import STORAGE_FORMAT
 from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
 
-# Pages stored before canonical Markdown; readable until every page is reprocessed.
+# Storage format read by the native parser; readable until every page is reprocessed.
 _STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page-storage", version=1,
     fields=(
@@ -22,7 +22,8 @@ _STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
-PAGE_SCHEMA = CanonicalRecordSchema(
+# Canonical Markdown with each table one Fragment; readable until every page is reprocessed.
+_WHOLE_TABLE_PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page", version=1,
     fields=(
         CanonicalRecordField("/title", contextual=True),
@@ -30,8 +31,17 @@ PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
+# The body is canonical Markdown, read with each table row as its own Fragment.
+PAGE_SCHEMA = CanonicalRecordSchema(
+    name="confluence-page", version=2,
+    fields=(
+        CanonicalRecordField("/title", contextual=True),
+        CanonicalRecordField("/body", nested_profile="markdown-structural", nested_profile_version=2),
+    ),
+    sections=(RecordSection(("/body",)),),
+)
 CANONICAL_RECORD_SCHEMAS = {
-    (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, PAGE_SCHEMA)
+    (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, _WHOLE_TABLE_PAGE_SCHEMA, PAGE_SCHEMA)
 }
 CURRENT_OBSERVATION_PROFILES = {"page_body": canonical_record_profile(PAGE_SCHEMA.name, PAGE_SCHEMA.version)}
 # The pre-profile writer persisted normalized Markdown; NULL-profile backfill

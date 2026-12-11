@@ -19,6 +19,7 @@ from apive.source_structure.evidence_fragments import (
     _token_range,
     _walk_html_nodes,
     canonical_record_field_ranges,
+    table_header_lines,
 )
 from apive.sources.projection import SourceAnchor, SourceObservationRevision
 from apive.sources.representation import representation_contract_for_profile
@@ -125,6 +126,15 @@ class _ListContainer:
 
 
 @dataclass(frozen=True, slots=True)
+class _Table:
+    start: int
+    end: int
+    # Where the header and its delimiter line end; the rows follow.
+    header_end: int
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
 class _Coordinates:
     """Map decoded nested text coordinates to immutable raw Revision offsets."""
 
@@ -163,6 +173,7 @@ def build_revision_reading_index(
                 ordered_fragments,
                 coordinates=_Coordinates(),
                 rst_titles=contract.profile.reads_rst_titles,
+                table_rows=contract.profile.reads_table_rows,
             )
         )
     elif profile_name == "canonical-record":
@@ -203,6 +214,7 @@ def build_revision_reading_index(
                         kind_prefix="canonical-",
                         owner=field.descriptor.json_pointer,
                         raw_bounds=(field.start, field.end),
+                        table_rows=field.descriptor.reads_table_rows,
                     )
                 )
 
@@ -232,6 +244,7 @@ def _text_groups(
     owner: str | None = None,
     raw_bounds: tuple[int, int] | None = None,
     rst_titles: bool = False,
+    table_rows: bool = False,
 ) -> tuple[ReadingGroup, ...]:
     try:
         tokens = _markdown_parser(rst_titles=rst_titles).parse(text)
@@ -240,6 +253,7 @@ def _text_groups(
     line_starts = _line_starts(text)
     headings: list[_Heading] = []
     lists: list[_ListContainer] = []
+    tables: list[_Table] = []
     html_regions: list[tuple[int, int]] = []
 
     for token in tokens:
@@ -268,6 +282,9 @@ def _text_groups(
             )
         elif token.type == "html_block":
             html_regions.append((start, end))
+        elif token.type == "table_open" and table_rows:
+            header_end = coordinates.range(*_token_range(text, line_starts, *table_header_lines(token)))[1]
+            tables.append(_Table(start=raw_start, end=raw_end, header_end=header_end, kind=f"{kind_prefix}markdown-table"))
 
     for start, end in html_regions:
         parser = _OffsetHTMLParser(text[start:end])
@@ -313,7 +330,41 @@ def _text_groups(
             region_start=region_start,
             owner=owner,
         ),
+        *_table_groups(tables, headings, fragments, region_start=region_start, owner=owner),
     ]
+    return tuple(groups)
+
+
+def _table_groups(
+    tables: list[_Table],
+    headings: list[_Heading],
+    fragments: tuple[EvidenceFragment, ...],
+    *,
+    region_start: int,
+    owner: str | None,
+) -> tuple[ReadingGroup, ...]:
+    """Each row of a row-read table, read on its own under the table's header and lead-in."""
+
+    groups: list[ReadingGroup] = []
+    for table in tables:
+        header = _anchors_in_range(fragments, table.start, table.header_end, exact=True)
+        lead_in = _list_lead_in(fragments, headings, list_start=table.start, region_start=region_start)
+        governing = _ordered_unique((*lead_in, *header))
+        if not governing:
+            continue
+        for row in _anchors_in_range(fragments, table.header_end, table.end):
+            assert row.range_start is not None and row.range_end is not None
+            groups.append(
+                ReadingGroup(
+                    kind=table.kind,
+                    range_start=row.range_start,
+                    range_end=row.range_end,
+                    trigger_anchors=(row,),
+                    context_anchors=governing,
+                    governing_anchors=governing,
+                    owner=owner,
+                )
+            )
     return tuple(groups)
 
 
