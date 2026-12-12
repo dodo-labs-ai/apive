@@ -17,8 +17,11 @@ The contract
   cell repeats its value in each cell it covers. A table without a header row
   takes its first row as the header. A caption is a paragraph before it.
 - A task is ``- [x]`` or ``- [ ]``.
-- A panel, admonition or callout is a block quote that starts with a bold
-  label: ``> **Info:** title``, or ``> **Info**`` without a title.
+- A labelled container (a panel, admonition, tab, collapsible section or macro
+  with a body) is a block quote led by its label: ``> **Info:** title``,
+  ``> **Info**`` without a title, or ``> *[name: parameters]*`` for an element
+  known only by its name (:mod:`apive.pipeline.labelled_containers`). Where no
+  block fits, as in a table cell, it is its label and content on one line.
 - A description list is its terms in bold, each followed by its descriptions.
 - A user mention is ``@Display Name`` when the provider gives the name,
   otherwise ``@user:<id>``.
@@ -34,8 +37,11 @@ never loses its text: its children are converted in its place. Embedded media
 own is a link named by its kind and title. A Source whose provider has
 elements of its own subclasses :class:`CanonicalMarkdownConverter` and adds one
 ``convert_<element>`` method for each; ``markdownify`` dispatches by element
-name, so ``ac:task`` reaches ``convert_ac_task``. Text a provider's converter
-drops on purpose, such as an editor placeholder, is named by its ``omits``.
+name, so ``ac:task`` reaches ``convert_ac_task``. A provider's labelled
+containers are declared, not converted: the subclass says which elements they
+are and what labels them (``labelled_container``), and the shared converter
+writes each one. Text a provider's converter drops on purpose, such as an
+editor placeholder, is named by its ``omits``.
 
 Conversion never fails a document and never loses visible text: every word a
 reader sees in the input appears in the output at least as often. When the
@@ -52,20 +58,23 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from types import MappingProxyType
 
 import markdownify
 from bs4 import BeautifulSoup, CData, Comment, NavigableString, Tag
 from markdown_it import MarkdownIt
+
+from apive.pipeline.labelled_containers import LabelledContainer, bold_label
 
 __all__ = [
     "CanonicalMarkdownConverter",
     "converting_document",
     "fenced",
     "canonicalize_markdown",
-    "labelled_quote",
+    "leading_gap",
     "to_canonical_markdown",
 ]
 
@@ -93,15 +102,27 @@ logger = logging.getLogger(__name__)
 _FENCE = "```"
 
 
-def labelled_quote(label: str, title: str, body: str) -> str:
-    """A panel as the contract writes it: a block quote led by its bold label and title."""
+def leading_gap(el: Tag) -> str:
+    """The space an element written inside a line needs before it, when the text before it does not end in one."""
 
-    title = " ".join(title.split())
-    if len(title) > 4 and title.startswith("**") and title.endswith("**"):
-        title = title[2:-2].strip()
-    head = f"**{label}:** {title}" if title and title.lower() != label.lower() else f"**{label}**"
-    lines = [head, *([""] if body.strip() else []), *body.strip("\n").split("\n")] if body.strip() else [head]
-    return "\n\n" + "\n".join(f"> {line}".rstrip() for line in lines) + "\n\n"
+    previous = el.previous_sibling
+    text = previous.get_text() if isinstance(previous, Tag) else str(previous or "")
+    return " " if text and not text[-1].isspace() else ""
+
+
+def _joined(blocks: Iterable[str]) -> str:
+    """Converted siblings as one text, with at most one blank line where two of them meet."""
+
+    text = ""
+    for block in blocks:
+        if not block.strip():
+            # Whitespace between two siblings in a line is one space; next to a block it is nothing.
+            text += " " if block and text and not text.endswith(("\n", " ")) else ""
+            continue
+        lead = len(block) - len(block.lstrip("\n"))
+        trail = len(text) - len(text.rstrip("\n"))
+        text = text.rstrip("\n") + "\n" * min(2, max(lead, trail)) + block.lstrip("\n")
+    return text
 
 
 def fenced(code: str, language: str = "") -> str:
@@ -111,13 +132,19 @@ def fenced(code: str, language: str = "") -> str:
     return f"\n\n{fence}{language}\n{code.strip(chr(10))}\n{fence}\n\n"
 
 
-def _cell_text(markdown: str) -> str:
-    """A cell's Markdown on one line; the items of a list in it are separated by semicolons."""
+def _one_line(markdown: str) -> str:
+    """Markdown blocks on one line; the items of a list among them are separated by semicolons."""
 
     lines = [" ".join(line.split()) for line in markdown.splitlines() if line.strip()]
     listed = any(_RE_ITEM.match(line) for line in lines)
     items = [_RE_LIST_MARKER.sub("", line) for line in lines]
-    return ("; " if listed else " ").join(items).replace("|", r"\|")
+    return ("; " if listed else " ").join(items)
+
+
+def _cell_text(markdown: str) -> str:
+    """A cell's Markdown on one line, with a pipe in it kept as text."""
+
+    return _one_line(markdown).replace("|", r"\|")
 
 
 class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
@@ -131,6 +158,49 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
         strip_document = markdownify.STRIP
         # Intraword underscores are literal in CommonMark; escaping them is noise to a reader.
         escape_underscores = False
+
+    # -- labelled containers -----------------------------------------------
+
+    # Standard HTML containers, each labelled by one of its child elements.
+    labelled_by: Mapping[str, str] = MappingProxyType({"details": "summary", "fieldset": "legend"})
+
+    def labelled_container(self, el: Tag, parent_tags: set[str]) -> LabelledContainer | None:
+        """``el`` as a labelled container, when it groups content under a label.
+
+        This is where a Source declares its provider's containers: a subclass
+        recognises its panels, tabs or macros here, says what labels each and
+        what its content is, and defers to ``super()`` for every other
+        element. The content is the Markdown of ``el``'s own children
+        (:meth:`content`) or of the element that holds its body
+        (``process_tag`` on that element); ``el`` itself is never processed
+        here. The converter writes each declared container in the one form the
+        Markdown profile reads under its label.
+        """
+
+        labelling = self.labelled_by.get(el.name)
+        label = el.find(labelling, recursive=False) if labelling else None
+        title = self.inline(label) if isinstance(label, Tag) else ""
+        return LabelledContainer(bold_label(title), self.content(el, parent_tags, without=label)) if title else None
+
+    def content(self, el: Tag, parent_tags: set[str], *, without: Tag | None = None) -> str:
+        """The Markdown of ``el``'s children, less the child that labels it."""
+
+        inside = {*parent_tags, el.name}
+        return _joined(self.process_element(child, inside) for child in el.children if child is not without)
+
+    def in_line(self, el: Tag, parent_tags: set[str]) -> bool:
+        """Whether ``el`` sits where no block fits: in a table cell or a heading."""
+
+        return "_inline" in parent_tags
+
+    def process_tag(self, node, parent_tags=None):
+        parent_tags = set() if parent_tags is None else parent_tags
+        container = self.labelled_container(node, parent_tags)
+        if container is None:
+            return super().process_tag(node, parent_tags)
+        if self.in_line(node, parent_tags):
+            return f"{leading_gap(node)}{_one_line(container.label + chr(10) + container.body)} "
+        return f"\n\n{container.block()}\n\n"
 
     # -- text ------------------------------------------------------------
 
@@ -261,6 +331,8 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
     def convert_figure(self, el, text, parent_tags):
         return "\n\n" + text.strip() + "\n\n"
 
+    # ``details`` with a summary is a labelled container (``labelled_by``); these
+    # write a ``details`` without one, and a summary outside a ``details``.
     def convert_details(self, el, text, parent_tags):
         return "\n\n" + text.strip() + "\n\n"
 
@@ -429,7 +501,8 @@ def _isolated(
 
     A failing element whose children are blocks, such as a layout or a wrapper,
     is opened in turn, a few levels deep, so the rest of the page keeps its
-    structure.
+    structure. When everything inside it then converts, the element's own rule
+    is what failed, and its content is kept without it.
     """
 
     parts: list[str] = []
@@ -443,7 +516,10 @@ def _isolated(
         elif depth < _ISOLATION_DEPTH and any(
             isinstance(child, Tag) and child.name not in converter.inline_elements for child in node.contents
         ):
+            reported = len(fallbacks)
             parts.append("\n\n" + _isolated(node, converter, omitted, fallbacks, depth=depth + 1) + "\n\n")
+            if len(fallbacks) == reported:
+                fallbacks.append(f"content kept without its <{node.name}>")
         else:
             plain = _plain_text(node, converter, omitted)
             if _keeps(_visible_words(node, omitted), plain):
@@ -541,8 +617,11 @@ def canonicalize_markdown(markdown: str) -> str:
 
     A top-level block (a paragraph, heading, list, quote, table or HTML block)
     that holds raw HTML, or a table whose cells are padded, is converted whole
-    by the shared converter, so a list or quote keeps its structure. Text that
-    only reads as a tag, such as ``List<String>``, is escaped instead. Every
+    by the shared converter, so a list or quote keeps its structure. A labelled
+    container an author wrote in HTML around Markdown blocks, such as
+    ``<details>`` with its ``<summary>``, is converted from its opening block to
+    its closing one, so its content stays under its label. Text that only reads
+    as a tag, such as ``List<String>``, is escaped instead. Every
     other block is kept exactly as written, so Markdown that is already
     canonical is returned unchanged. Each block converts on its own, so a block
     the converter cannot read falls back alone, as :func:`to_canonical_markdown`
@@ -554,7 +633,7 @@ def canonicalize_markdown(markdown: str) -> str:
     lines = markdown.splitlines(keepends=True)
     replacements: list[tuple[int, int, str]] = []
     fallbacks: list[str] = []
-    for start, end, block in _top_level_blocks(_md.parse(markdown)):
+    for start, end, block in _whole_containers(_top_level_blocks(_md.parse(markdown))):
         source = "".join(lines[start:end])
         escaped = _escape_non_html_tags(source, block)
         html = [token for token in _flatten(_md.parse(escaped)) if token.type in {"html_block", "html_inline"}]
@@ -594,6 +673,33 @@ def _top_level_blocks(tokens) -> Iterable[tuple[int, int, list]]:
             yield start, end, block
 
 
+def _whole_containers(blocks: Iterable[tuple[int, int, list]]) -> Iterable[tuple[int, int, list]]:
+    """The blocks, with a labelled container's opening block joined to every block up to its closing one.
+
+    An opening tag that is never closed joins nothing: its block stands alone,
+    and the blocks after it are read as if it were not there.
+    """
+
+    blocks = list(blocks)
+    at = 0
+    while at < len(blocks):
+        depth, closing = 0, at
+        for closing in range(at, len(blocks)):
+            depth = max(depth + _container_balance(blocks[closing][2]), 0)
+            if depth == 0:
+                break
+        last = closing if depth == 0 else at
+        yield blocks[at][0], blocks[last][1], [token for block in blocks[at : last + 1] for token in block[2]]
+        at = last + 1
+
+
+def _container_balance(block: list) -> int:
+    """How many more labelled containers a block's HTML opens than it closes."""
+
+    html = [token.content for token in _flatten(block) if token.type in {"html_block", "html_inline"}]
+    return sum(len(_RE_CONTAINER_OPEN.findall(tag)) - len(_RE_CONTAINER_CLOSE.findall(tag)) for tag in html)
+
+
 def _flatten(tokens) -> Iterable:
     for token in tokens:
         yield token
@@ -622,6 +728,10 @@ def _padded(lines: list[str]) -> bool:
 
     return any(re.search(r"(?:^|[^\\])\|? {2,}\S|\S {2,}\|", line) for line in lines)
 
+
+_CONTAINER_NAMES = "|".join(CanonicalMarkdownConverter.labelled_by)
+_RE_CONTAINER_OPEN = re.compile(rf"<(?:{_CONTAINER_NAMES})(?=[\s>])", re.IGNORECASE)
+_RE_CONTAINER_CLOSE = re.compile(rf"</(?:{_CONTAINER_NAMES})\s*>", re.IGNORECASE)
 
 # The elements of HTML; any other name in angle brackets is text, not a tag.
 _HTML_ELEMENTS = frozenset("""

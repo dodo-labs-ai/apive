@@ -31,19 +31,19 @@ def test_a_callout_with_an_image_icon_keeps_only_its_text() -> None:
     assert notion_markdown('<callout icon="https://example.com/i.png">\n\tNote\n</callout>') == "> Note"
 
 
-def test_toggles_become_commonmark() -> None:
+def test_a_toggle_becomes_a_quote_led_by_its_title() -> None:
     text = (
         '<details color="red">\n<summary>Release steps</summary>\n\tTag the build\n'
         '\t<callout icon="⚠️">\n\t\tNever on Friday\n\t</callout>\n</details>\nAfter'
     )
 
-    assert notion_markdown(text) == "**Release steps**\n\nTag the build\n\n> ⚠️ Never on Friday\n\nAfter"
+    assert notion_markdown(text) == "> **Release steps**\n>\n> Tag the build\n>\n> > ⚠️ Never on Friday\n\nAfter"
 
 
 def test_a_toggle_inside_a_list_item_stays_in_the_item() -> None:
     text = "- Item\n\t<details>\n\t<summary>More</summary>\n\t\tHidden text\n\t</details>"
 
-    assert notion_markdown(text) == "- Item\n\n\t**More**\n\n\tHidden text"
+    assert notion_markdown(text) == "- Item\n\n\t> **More**\n\t>\n\t> Hidden text"
 
 
 def test_toggleable_headings_become_commonmark() -> None:

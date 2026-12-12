@@ -5,16 +5,14 @@ installed apps add macros freely, but every macro keeps one envelope of named
 parameters and an optional rich-text or plain-text body. The converter reads
 that envelope, so a macro it has no rule for still keeps all of its text:
 
-- a panel macro (``info``, ``note``, ``warning``, ``tip``, ``panel``) is a
-  labelled block quote;
-- ``code`` and ``noformat`` are fenced blocks; ``expand`` is a block quote led
-  by its title in bold; ``excerpt`` and ``details`` are their body;
-- ``status`` is its title in brackets;
-- any other macro is one line naming it and its parameters; one with a body is
-  a block quote led by that line.
-
-A macro's body is quoted under its label, so the Markdown profile reads each
-block of the body under the macro it belongs to.
+- ``code`` and ``noformat`` are fenced blocks; ``status`` is its title in
+  brackets; ``excerpt``, ``details`` and layout macros are their body;
+- every other macro with a body is a labelled container
+  (:mod:`apive.pipeline.labelled_containers`): a panel macro (``info``,
+  ``note``, ``warning``, ``tip``, ``panel``) is labelled by its kind and
+  title, ``expand`` by its title, and any other macro by its name and
+  parameters;
+- a macro without a body is one line naming it and its parameters.
 
 Storage that is not well formed is read as a browser reads it; the shared
 converter's fallbacks keep every word of it.
@@ -33,22 +31,18 @@ from bs4 import Tag
 from apive.pipeline.canonical_markdown import (
     CanonicalMarkdownConverter,
     fenced,
-    labelled_quote,
+    leading_gap,
     to_canonical_markdown,
 )
+from apive.pipeline.labelled_containers import LabelledContainer, bold_label, named_label
 
 __all__ = ["ConfluenceConverter", "confluence_markdown"]
 
 _PANELS = {"info": "Info", "note": "Note", "warning": "Warning", "tip": "Tip", "panel": "Panel"}
 _BODY_ONLY = {"excerpt", "details", "section", "column", "div", "span"}
+_CODE = {"code", "noformat"}
+_MACROS = {"ac:structured-macro", "ac:macro"}
 _OMITTED = {"ac:placeholder", "ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute"}
-
-
-def _gap(el: Tag) -> str:
-    """The space an inline macro needs before it, when the text before it does not end in one."""
-    previous = el.previous_sibling
-    text = previous.get_text() if isinstance(previous, Tag) else str(previous or "")
-    return " " if text and not text[-1].isspace() else ""
 
 
 def _parameters(macro: Tag) -> list[tuple[str, str]]:
@@ -90,49 +84,62 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
             return True
         parent = el.parent
         if el.name == "ac:parameter":
-            return parent is not None and parent.name in {"ac:structured-macro", "ac:macro"}
+            return parent is not None and parent.name in _MACROS
         return (
             parent is not None and parent.name == "ac:adf-extension"
             and el.name != "ac:adf-fallback" and parent.find("ac:adf-fallback") is not None
         )
 
+    def in_line(self, el, parent_tags):
+        # Storage puts an inline macro inside the paragraph it belongs to.
+        return super().in_line(el, parent_tags) or el.find_parent("p") is not None
+
+    def labelled_container(self, el, parent_tags):
+        if el.name not in _MACROS:
+            return super().labelled_container(el, parent_tags)
+        name = str(el.get("ac:name") or "").strip()
+        plain = el.find("ac:plain-text-body", recursive=False)
+        rich = el.find("ac:rich-text-body", recursive=False)
+        # Code, a status and a body shown without a label are converted, not labelled.
+        if name == "status" or (name in _CODE and plain is not None) or (name in _BODY_ONLY and rich is not None):
+            return None
+        parameters = _parameters(el)
+        title = self.escape(dict(parameters).get("title", ""), parent_tags)
+        body = self.process_tag(rich, parent_tags={*parent_tags, el.name}) if isinstance(rich, Tag) else ""
+        if name in _PANELS:
+            return LabelledContainer(bold_label(_PANELS[name], title), body)
+        if name == "expand":
+            return LabelledContainer(bold_label(title or "Expand"), body)
+        if isinstance(plain, Tag) and plain.get_text().strip():
+            body = plain.get_text()
+        return LabelledContainer(named_label(name, parameters), body) if body.strip() else None
+
     def convert_ac_structured_macro(self, el, text, parent_tags):
+        """A macro that is no labelled container: code, a status, a body without a label, or a macro without a body."""
+
         name = str(el.get("ac:name") or "").strip()
         parameters = _parameters(el)
         values = dict(parameters)
         plain = el.find("ac:plain-text-body", recursive=False)
         rich = el.find("ac:rich-text-body", recursive=False)
-        body = self.process_tag(rich, parent_tags=parent_tags) if isinstance(rich, Tag) else ""
-        inline = "_inline" in parent_tags or el.find_parent("p") is not None
-        if name in {"code", "noformat"} and isinstance(plain, Tag):
+        inline = self.in_line(el, parent_tags)
+        if name in _CODE and isinstance(plain, Tag):
             code = plain.get_text()
             if inline:
                 return "`" + " ".join(code.split()) + "`"
             return fenced(code, values.get("language", ""))
-        if name in _PANELS and not inline:
-            return labelled_quote(_PANELS[name], values.get("title", ""), body)
-        if name == "expand" and not inline:
-            return labelled_quote(values.get("title") or "Expand", "", body)
         if name in _BODY_ONLY and rich is not None:
-            return body if inline else f"\n\n{body.strip()}\n\n"
+            return text if inline else f"\n\n{text.strip()}\n\n"
         if name == "status":
-            return f"{_gap(el)}[{values.get('title') or 'status'}] "
-        described = ", ".join(f"{key}={value}" if key else value for key, value in parameters if value)
-        line = f"*[{name}: {described}]*" if described else f"*[{name}]*"
-        if isinstance(plain, Tag) and plain.get_text().strip():
-            body = plain.get_text()
-        if inline:
-            return _gap(el) + f"{line} {' '.join(body.split())}".rstrip() + " "
-        if body.strip():
-            # A block quote led by the macro's envelope, so its body reads under its name.
-            return "\n\n" + "\n".join(f"> {row}".rstrip() for row in (line, "", *body.strip("\n").split("\n"))) + "\n\n"
-        return f"\n\n{line}\n\n"
+            return f"{leading_gap(el)}[{values.get('title') or 'status'}] "
+        line = named_label(name, parameters)
+        return f"{leading_gap(el)}{line} " if inline else f"\n\n{line}\n\n"
 
     convert_ac_macro = convert_ac_structured_macro
 
     def convert_ac_parameter(self, el, text, parent_tags):
         # A parameter outside a macro envelope is still authored text.
-        return "" if el.parent is not None and el.parent.name in {"ac:structured-macro", "ac:macro"} else text
+        return "" if el.parent is not None and el.parent.name in _MACROS else text
 
     def convert_ac_plain_text_body(self, el, text, parent_tags):
         return ""

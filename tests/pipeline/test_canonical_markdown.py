@@ -78,7 +78,7 @@ def test_markdown_html_and_padded_tables_are_brought_to_canonical_form():
     assert canonicalize_markdown(text) == (
         "# Approval\n\nRuns need **two** approvers.\n\n"
         "| Code | Rule |\n| --- | --- |\n| A7 | Two approvers |\n\n"
-        "**Exceptions**\n\nNone.\n\n"
+        "> **Exceptions**\n>\n> None.\n\n"
         "```html\n<keep>\n```\n"
     )
 

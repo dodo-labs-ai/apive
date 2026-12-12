@@ -3,20 +3,18 @@
 Jira renders a description or comment from its wiki markup into HTML. Most of
 it is standard HTML; Jira's own elements are its panels, its message macros
 (``{info}``, ``{warning}`` and the like), its code panels and its user
-mentions. A panel or message is a labelled block quote, a code panel is a
-fenced block with the language Jira names in the ``code-<language>`` class,
-and a mention is ``@Display Name``.
+mentions. A panel or message is a labelled container
+(:mod:`apive.pipeline.labelled_containers`), a code panel is a fenced block
+with the language Jira names in the ``code-<language>`` class, and a mention
+is ``@Display Name``.
 """
 
 from __future__ import annotations
 
 from bs4 import Tag
 
-from apive.pipeline.canonical_markdown import (
-    CanonicalMarkdownConverter,
-    labelled_quote,
-    to_canonical_markdown,
-)
+from apive.pipeline.canonical_markdown import CanonicalMarkdownConverter, to_canonical_markdown
+from apive.pipeline.labelled_containers import LabelledContainer, bold_label
 
 __all__ = ["JiraConverter", "jira_markdown"]
 
@@ -31,25 +29,24 @@ def _classes(el: Tag) -> set[str]:
 class JiraConverter(CanonicalMarkdownConverter):
     """Jira's rendered elements under the canonical Markdown contract."""
 
-    def convert_div(self, el, text, parent_tags):
-        classes = _classes(el)
-        if "_inline" in parent_tags:
-            return text
+    def labelled_container(self, el, parent_tags):
+        classes = _classes(el) if el.name == "div" else set()
         if "panel" in classes and not classes & {"code", "preformatted"}:
-            header = el.find(class_="panelHeader")
-            content = el.find(class_="panelContent")
+            header = el.find(class_="panelHeader", recursive=False)
+            content = el.find(class_="panelContent", recursive=False)
             title = self.inline(header) if isinstance(header, Tag) else ""
-            body = self.process_tag(content, parent_tags=parent_tags) if isinstance(content, Tag) else text
-            return labelled_quote("Panel", title, body)
+            body = (
+                self.process_tag(content, parent_tags={*parent_tags, el.name}) if isinstance(content, Tag)
+                else self.content(el, parent_tags, without=header)
+            )
+            return LabelledContainer(bold_label("Panel", title), body)
         kind = next((label for name, label in _MESSAGES.items()
                      if {name, f"aui-message-{name}"} & classes), None)
         if kind and ({"aui-message", "information-macro"} & classes):
-            title_node = el.find(class_="title")
+            title_node = el.find(class_="title", recursive=False)
             title = self.inline(title_node) if isinstance(title_node, Tag) else ""
-            body = "".join(self.process_element(child, parent_tags)
-                           for child in el.children if child is not title_node)
-            return labelled_quote(kind, title, body)
-        return super().convert_div(el, text, parent_tags)
+            return LabelledContainer(bold_label(kind, title), self.content(el, parent_tags, without=title_node))
+        return super().labelled_container(el, parent_tags)
 
     def omits(self, el: Tag) -> bool:
         return el.name == "span" and bool(_classes(el) & {"aui-icon", "icon"})

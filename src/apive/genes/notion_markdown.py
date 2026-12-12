@@ -12,8 +12,9 @@ One rule per tag family:
 
 - container blocks, whose children are indented one tab deeper than the tag:
   a callout becomes a block quote led by its icon; a toggle
-  (``<details>``/``<summary>``) becomes its bold title followed by its
-  children; columns and synced blocks become their children in order;
+  (``<details>``/``<summary>``) becomes a labelled container, a block quote
+  led by its bold title (:mod:`apive.pipeline.labelled_containers`); columns
+  and synced blocks become their children in order;
 - a table becomes a pipe table whose first row is its header;
 - page, database and mention tags become links named by their text, or their
   bare address when they have none; a user mention becomes ``@name``, and a
@@ -43,6 +44,8 @@ from __future__ import annotations
 
 import html
 import re
+
+from apive.pipeline.labelled_containers import LabelledContainer, bold_label
 
 __all__ = ["notion_markdown"]
 
@@ -220,7 +223,11 @@ def _render_container(name: str, attributes: str, inner: list[str]) -> list[str]
     summary = re.match(r"\s*<summary\b[^>]*>(.*?)</summary>\s*$", inner[0]) if name == "details" and inner else None
     if summary:
         title = _inline(summary.group(1)).strip()
-        return ["", f"**{title}**" if title else "", "", *_trimmed(_convert_blocks(inner[1:])), ""]
+        children = _trimmed(_convert_blocks(inner[1:]))
+        if not title:
+            return ["", *children, ""]
+        body = re.sub(r"\n{3,}", "\n\n", "\n".join(children))
+        return ["", *LabelledContainer(bold_label(title), body).lines(), ""]
     inner = _convert_blocks(inner)
     if name == "callout":
         icon = attrs.get("icon", "")
