@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from typing import Mapping
 
+from apive.pipeline.canonical_markdown import fenced
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
     RecordSection,
     canonical_record_profile,
 )
+from apive.source_adapters.jira_markdown import jira_markdown
 from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, RENDERED_HTML_FORMAT
 from apive.sources.time import latest_source_time, reported_source_time
+
+logger = logging.getLogger(__name__)
 
 
 CANONICAL_RECORD_SCHEMAS: Mapping[tuple[str, int], CanonicalRecordSchema] = {
@@ -184,6 +189,31 @@ COMMENT_SCHEMA = replace(COMMENT_SCHEMA, version=6, fields=tuple(
 CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS, (COMMENT_SCHEMA.name, COMMENT_SCHEMA.version): COMMENT_SCHEMA}
 
 
+# Canonical Markdown: a description or comment is stored as the Markdown of
+# its rendered HTML, and a record field as its display value.
+ISSUE_SCHEMA = replace(ISSUE_SCHEMA, version=7, fields=tuple(
+    replace(field, text_format=None, nested_profile="markdown-structural") if field.text_format
+    else replace(field, comparison_keys=(), presentation_keys=())
+    for field in ISSUE_SCHEMA.fields))
+COMMENT_SCHEMA = replace(COMMENT_SCHEMA, version=7, fields=tuple(
+    replace(field, text_format=None, nested_profile="markdown-structural") if field.text_format else field
+    for field in COMMENT_SCHEMA.fields))
+CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS,
+    **{(schema.name, schema.version): schema for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)}}
+
+
+# A description or comment reads inside tables and block quotes. Schemas 1
+# to 7 stay readable only until every issue is reprocessed.
+ISSUE_SCHEMA, COMMENT_SCHEMA = (
+    replace(schema, version=8, fields=tuple(
+        replace(field, nested_profile_version=2) if field.nested_profile == "markdown-structural" else field
+        for field in schema.fields))
+    for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)
+)
+CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS,
+    **{(schema.name, schema.version): schema for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)}}
+
+
 CURRENT_OBSERVATION_PROFILES = {
     observation_type: canonical_record_profile(schema.name, schema.version)
     for observation_type, schema in (
@@ -197,7 +227,8 @@ LEGACY_OBSERVATION_PROFILES = {
 }
 
 
-def _current_rendering(native: object, rendered: object, field_name: str) -> str | None:
+def _field_markdown(native: object, rendered: object, field_name: str) -> str | None:
+    """A text field as the canonical Markdown of the HTML Jira rendered for it in the same snapshot."""
     if native is None or native == "":
         if rendered is not None and rendered != "":
             raise ValueError(f"Jira {field_name} rendering has no matching native value")
@@ -206,12 +237,21 @@ def _current_rendering(native: object, rendered: object, field_name: str) -> str
         raise ValueError(f"Jira {field_name} requires a string native value")
     if not isinstance(rendered, str) or not rendered.strip():
         raise ValueError(f"Jira {field_name} requires its snapshot's explicit provider-rendered HTML")
-    # Validate before persistence: unsupported syntax cannot become an apparently
-    # complete revision whose meaningful field is silently omitted downstream.
-    parsed = RENDERED_HTML_FORMAT.parse(rendered)
-    if native.strip() and not parsed.fragments:
-        raise ValueError(f"Jira {field_name} rendering has no selectable view of its native value")
-    return rendered
+    markdown = jira_markdown(rendered)
+    if native.strip() and not markdown.strip():
+        # Nothing of the rendering is visible; the native value keeps the field's text.
+        logger.warning("Jira %s rendering has no readable text; stored its native value literally", field_name)
+        return fenced(native).strip("\n")
+    return markdown
+
+
+def _display_value(value: object) -> object:
+    """A field object's display value: a status reads ``Closed``, an assignee their name."""
+    if isinstance(value, Mapping):
+        for key in ("displayName", "name", "value", "key"):
+            if isinstance(value.get(key), str) and value[key].strip():
+                return value[key]
+    return value
 
 
 def issue_record(data: Mapping[str, object]) -> dict[str, object]:
@@ -223,8 +263,8 @@ def issue_record(data: Mapping[str, object]) -> dict[str, object]:
     native = fields.get("description")
     description = rendered.get("description") if isinstance(rendered, Mapping) else None
     return {
-        **{name: fields.get(name) for name in CORE_FIELDS},
-        "description": _current_rendering(native, description, "description"),
+        **{name: _display_value(fields.get(name)) for name in CORE_FIELDS},
+        "description": _field_markdown(native, description, "description"),
         "native_description": native,
         "issue_key": data.get("key"), "issue_id": data.get("id"),
         "representation": f"{ISSUE_SCHEMA.name}:{ISSUE_SCHEMA.version}",
@@ -235,7 +275,7 @@ def comment_record(comment: Mapping[str, object], *, issue_key: str | None = Non
     """The comment body's explicit renderedBody expansion and original value."""
     native = comment.get("body")
     return {
-        "body": _current_rendering(native, comment.get("renderedBody"), "comment body"),
+        "body": _field_markdown(native, comment.get("renderedBody"), "comment body"),
         "native_body": native,
         "issue_key": issue_key, "author": comment.get("author"),
         "created": comment.get("created"), "updated": comment.get("updated"),

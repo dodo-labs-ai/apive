@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import Mapping
 
 from apive.conversations.units import UnitKind
+from apive.pipeline.canonical_markdown import canonicalize_markdown
 from apive.sources.projection import provider_item_key
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
@@ -45,6 +46,9 @@ MESSAGE_SCHEMA = replace(MESSAGE_SCHEMA, version=3, fields=tuple(
     replace(field, governs_interpretation=False) if field.json_pointer == "/edited_time" else field
     for field in MESSAGE_SCHEMA.fields))
 CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS, (MESSAGE_SCHEMA.name, MESSAGE_SCHEMA.version): MESSAGE_SCHEMA}
+# A message reads a table or block quote whole (nested Markdown version 1): the
+# local daemon collects messages under this schema, so reading inside them waits
+# for its next version.
 CURRENT_OBSERVATION_PROFILES = {"message": canonical_record_profile(MESSAGE_SCHEMA.name, MESSAGE_SCHEMA.version)}
 LEGACY_OBSERVATION_PROFILES = {"message": canonical_record_profile(MESSAGE_SCHEMA.name, 1)}
 
@@ -77,9 +81,11 @@ def reply_referent(message: Mapping[str, object]) -> object:
 def message_record(
     message: Mapping[str, object], *, conversation_id: str, conversation_name: object
 ) -> dict[str, object]:
-    """Retain only supplied message framing and scoped reply identity."""
+    """Retain only supplied message framing and scoped reply identity; the content is canonical Markdown."""
+    content = message.get("content")
     return {
-        "content": message.get("content"), "attachments": message.get("attachments"),
+        "content": canonicalize_markdown(content) if isinstance(content, str) else content,
+        "attachments": message.get("attachments"),
         "deleted": message.get("deletedDateTime") or message.get("deleted_at"),
         "from": message.get("from"), "time": message.get("time"),
         "edited_time": message.get("edited_time"),

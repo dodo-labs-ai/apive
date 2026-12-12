@@ -324,15 +324,38 @@ def test_plain_text_does_not_fabricate_semantic_sections() -> None:
     assert expansion.context_anchors == ()
 
 
-def test_tables_and_binary_artifacts_are_not_changed_by_reading_groups() -> None:
+def test_a_table_reads_each_row_under_its_header_and_lead_in() -> None:
+    markdown = _revision(
+        "Current plans:\n\n| Plan | Status |\n| --- | --- |\n| Cedar | Current |\n| Oak | Retired |",
+        MARKDOWN_STRUCTURAL_PROFILE,
+    )
+    fragments, index = _index(markdown)
+    lead_in, header, cedar, oak = fragments
+
+    assert [fragment.fragment_type for fragment in fragments] == [
+        "markdown-paragraph", "markdown-table-header", "markdown-table-row", "markdown-table-row",
+    ]
+    assert header.presentation_text == "| Plan | Status |\n| --- | --- |"
+    assert index.lists == ()
+    assert [(group.trigger_anchors, group.governing_anchors) for group in index.groups] == [
+        ((cedar.anchor,), (lead_in.anchor, header.anchor)),
+        ((oak.anchor,), (lead_in.anchor, header.anchor)),
+    ]
+    assert index.expand((oak,)).fragments == (lead_in, header, oak)
+
+
+def test_a_table_under_the_first_markdown_profile_stays_one_fragment() -> None:
     markdown = _revision(
         "| Plan | Status |\n| --- | --- |\n| Cedar | Current |",
-        MARKDOWN_STRUCTURAL_PROFILE,
+        replace(MARKDOWN_STRUCTURAL_PROFILE, version=1),
     )
     table_fragments, table_index = _index(markdown)
 
+    assert [fragment.fragment_type for fragment in table_fragments] == ["markdown-table"]
     assert table_index.expand(table_fragments).fragments == table_fragments
     assert table_index.groups == ()
 
+
+def test_binary_artifacts_have_no_reading_groups() -> None:
     binary = _revision("", BINARY_ARTIFACT_PROFILE)
     assert build_revision_reading_index(binary, ()).groups == ()

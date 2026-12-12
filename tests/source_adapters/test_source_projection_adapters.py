@@ -420,8 +420,8 @@ def test_confluence_operational_display_header_does_not_trigger_extraction() -> 
     )
 
     assert json.loads(later.observation_revisions[0].content) == {
-        "title": "Title", "body": "<p>Keep A7.</p>",
-        "representation": "confluence-page-storage:1",
+        "title": "Title", "body": "Keep A7.",
+        "representation": "confluence-page:2",
     }
     assert later.deltas[0].axes == frozenset()
     assert later.deltas[0].requires_extraction is False
@@ -1244,7 +1244,7 @@ def test_unit_tombstone_removes_all_prior_observations_with_explicit_coverage() 
 @pytest.mark.parametrize(
     ("source_type", "observation_type", "profile_name", "schema_name", "coordinate_space"),
     [
-        ("confluence", "page_body", "canonical-record", "confluence-page-storage", EvidenceCoordinateSpace.UNICODE_SCALAR),
+        ("confluence", "page_body", "canonical-record", "confluence-page", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("jira", "issue_core", "canonical-record", "jira-issue-core", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("jira", "comment", "canonical-record", "jira-comment", EvidenceCoordinateSpace.UNICODE_SCALAR),
         ("jira", "changelog", "canonical-record", "jira-changelog", EvidenceCoordinateSpace.UNICODE_SCALAR),
@@ -1270,7 +1270,7 @@ def test_projection_contract_declares_representation_without_content_inference(
 
     assert profile is not None
     assert profile.name == profile_name
-    assert profile.version == 1
+    assert profile.version == (2 if profile.is_markdown else 1)
     assert profile.schema_name == schema_name
     assert profile.coordinate_space is coordinate_space
     contract = representation_contract_for_profile(profile)
@@ -1306,4 +1306,4 @@ def test_projected_revision_carries_the_adapter_declared_profile() -> None:
     profile = projection.observation_revisions[0].evidence_profile
     assert profile is not None
     assert profile.name == "markdown-structural"
-    assert profile.version == 1
+    assert profile.version == 2

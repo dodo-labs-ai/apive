@@ -3,7 +3,6 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 import pytest
-from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.source_adapters.confluence_storage import parse_storage
 from apive.source_adapters.jira_html import LEGACY_RENDERED_HTML_FORMAT, parse_rendered_html
 from tests.source_adapters.test_jira_native_evidence import (
@@ -38,21 +37,6 @@ def test_layout_cell_heading_does_not_govern_another_column():
     heading = next(f for f in parsed.fragments if f.presentation == 'US only')
     scoped = next(g for g in parsed.groups if g.start == heading.start)
     assert scoped.end <= rule_b.start
-
-
-@pytest.mark.parametrize("wrapper", [
-    '<div class="table-wrap">{body}</div>',
-    '<div class="panel" style="border-width: 2px;"><div class="panelContent">{body}</div></div>',
-])
-def test_jira_layout_keeps_row_granularity_and_interpretation(wrapper):
-    table = '<table class="confluenceTable"><tbody><tr><th class="confluenceTh">Rule</th></tr><tr><td class="confluenceTd">Approval required.</td></tr></tbody></table>'
-    target = jira_projection('Approval required.', wrapper.format(body=table))
-    index = build_revision_fragment_index(target.observation_revisions[0])
-    assert not index.errors
-    row = next(f for f in index.fragments if f.fragment_type.endswith('table-row'))
-    assert row.presentation_text.endswith('Rule: Approval required.')
-    assert row.text_view.origins
-    assert '<table' not in row.presentation_text
 
 
 @pytest.mark.parametrize("html,expected", [

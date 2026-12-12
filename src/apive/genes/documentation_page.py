@@ -9,21 +9,23 @@ declares it once in :data:`GENERATOR_POLICIES`:
 - **Main content**: the generator's content container, first match wins.
 - **Drop**: heading permalinks, code line numbers and copy buttons, edit links,
   version banners, breadcrumbs and icons.
-- **Admonitions** become a blockquote whose first line is the kind and title,
-  ``> **Warning:** Title``, or ``> **Warning**`` when the title is the kind.
-- **Content tabs** become a bold label line followed by the tab's panel.
+- **Admonitions** and **content tabs** become labelled containers
+  (:mod:`apive.pipeline.labelled_containers`): a block quote led by the
+  admonition's kind and title, ``> **Warning:** Title``, or by the tab's
+  label, ``> **Staging**``, then its content.
 
 Every policy then keeps a code block's language on its fence with the
 highlighting spans removed, keeps a Mermaid diagram as its source in a
 ``mermaid`` fence, resolves image URLs against the page, drops decorative
 images, and keeps a table with merged cells, a caption or a block inside a
-cell as HTML. ``html-to-markdown`` converts the result.
+cell as HTML. ``html-to-markdown`` converts the result, and the Gene brings it
+to canonical Markdown (:mod:`apive.pipeline.canonical_markdown`), which writes
+such a table as a pipe table with each spanned value repeated.
 
 The generator is the one ``<meta name="generator">`` names, and the page
 must also carry its theme's markup. The Sphinx and Docsy themes often omit
 the meta, so a page that names no generator is matched by their markup
-alone. Any other page uses the generic row. The conversion belongs to the documentation website type; the shared
-``html_to_markdown`` other source types use is a different converter.
+alone. Any other page uses the generic row. This conversion belongs to the documentation website type.
 
 A site that publishes Markdown written for the page, through a
 ``<link rel="alternate" type="text/markdown">`` or an ``llms.txt`` entry, is
@@ -38,8 +40,10 @@ from urllib.parse import urljoin, urlsplit
 
 import html_to_markdown
 from bs4 import BeautifulSoup, Tag
+from markdown_it import MarkdownIt
 
 from apive.genes.toolkit.markdown_images import markdown_image_sources
+from apive.pipeline.labelled_containers import LabelledContainer, bold_label
 
 __all__ = [
     "GENERATOR_POLICIES",
@@ -54,6 +58,10 @@ __all__ = [
     "markdown_image_urls",
     "read_rendered_page",
 ]
+
+
+# Reads a container's label, one line of Markdown, where the label is put back into the page.
+_LABEL_MARKDOWN = MarkdownIt("commonmark", {"html": False})
 
 
 @dataclass(frozen=True)
@@ -332,13 +340,13 @@ def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
     content = _content(soup, policy)
     _drop(content, policy.drop)
     # Innermost first, so a box or tab set inside another is rewritten before its holder moves it.
-    admonitions: list[Tag] = []
+    containers: list[tuple[Tag, str]] = []
     for rule in policy.admonitions:
         for box in reversed(content.select(rule.box)):
-            admonitions.append(_admonition(soup, box, rule))
+            containers.append(_admonition(soup, box, rule))
     for rule in policy.tabs:
         for tab_set in reversed(content.select(rule.tab_set)):
-            _content_tabs(soup, tab_set, rule)
+            containers.extend(_content_tabs(soup, tab_set, rule))
     _drop(content, _ALWAYS_DROP)
     for diagram in content.select(_MERMAID):
         _mermaid(soup, diagram)
@@ -351,11 +359,17 @@ def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
     images = _images(content, page_url)
     title = _title(soup, content)
     blocks = _Blocks(soup)
+    # A table cell holds no block, so a container in one stays in its table, led by its label.
+    in_cells = [held for held in containers if held[0].find_parent(["td", "th"]) is not None]
+    for holder, label in in_cells:
+        _lead_with_label(soup, holder, label)
     for table in content.find_all("table"):
         if table.find_parent("table") is None and _complex_table(table):
             blocks.keep_as_html(table)
-    for quote in admonitions:
-        blocks.quote(quote)
+    # A container inside another is written first, so its holder quotes it whole.
+    written = [held for held in containers if held not in in_cells]
+    for holder, label in sorted(written, key=lambda held: len(list(held[0].parents)), reverse=True):
+        blocks.container(holder, label)
     markdown = blocks.render(html_to_markdown.convert(str(content)).content)
     return RenderedPage(policy=policy.name, title=title, markdown=_clean(markdown), images=images)
 
@@ -364,11 +378,13 @@ class _Blocks:
     """Parts of the content written as Markdown here, each standing in the converter's input as a placeholder line.
 
     The converter joins adjacent blockquotes and flattens a table with merged
-    cells, so an admonition's blockquote and such a table are written here,
-    and the placeholder is replaced after conversion, nested ones included.
+    cells, so a labelled container and such a table are written here, and the
+    placeholder is replaced after conversion, nested ones included. A
+    placeholder keeps the indentation and quote markers of the line it stands
+    on, so a block inside a list item or a quote stays there.
     """
 
-    _LINE = re.compile(r"^(?P<prefix>(?:> ?)*)apive-block-(?P<index>\d+)$", re.MULTILINE)
+    _LINE = re.compile(r"^(?P<prefix>[ \t]*(?:> ?[ \t]*)*)apive-block-(?P<index>\d+)$", re.MULTILINE)
 
     def __init__(self, soup: BeautifulSoup) -> None:
         self._soup = soup
@@ -387,11 +403,12 @@ class _Blocks:
                     del node[attribute]
         self._stand_in(table, re.sub(r">\s+<", "><", str(table)).strip())
 
-    def quote(self, quote: Tag) -> None:
-        inner = "".join(str(child) for child in quote.children)
-        body = self.render(html_to_markdown.convert(inner).content).strip()
-        lines = [f"> {line}" if line.strip() else ">" for line in body.splitlines()]
-        self._stand_in(quote, re.sub(r"(?:\n>){2,}\n", "\n>\n", "\n".join(lines)))
+    def container(self, holder: Tag, label: str) -> None:
+        """Write ``holder``'s content as a labelled container under ``label``."""
+
+        inner = "".join(str(child) for child in holder.children)
+        body = re.sub(r"\n{3,}", "\n\n", self.render(html_to_markdown.convert(inner).content).strip())
+        self._stand_in(holder, LabelledContainer(label, body).block())
 
     def render(self, markdown: str) -> str:
         def replace(match: re.Match[str]) -> str:
@@ -423,7 +440,9 @@ def _text(node: Tag) -> str:
     return re.sub(r"\s+", " ", node.get_text(" ", strip=True)).strip()
 
 
-def _admonition(soup: BeautifulSoup, box: Tag, rule: Admonitions) -> Tag:
+def _admonition(soup: BeautifulSoup, box: Tag, rule: Admonitions) -> tuple[Tag, str]:
+    """Replace an admonition box with a holder of its content, and return the holder with the admonition's label."""
+
     classes = [str(name) for name in box.get("class") or []]
     kind = _admonition_kind(classes, rule.kind_prefix)
     title_node = box.select_one(rule.title)
@@ -431,23 +450,26 @@ def _admonition(soup: BeautifulSoup, box: Tag, rule: Admonitions) -> Tag:
     if title_node is not None:
         title_node.extract()
     body = box.select_one(rule.body) if rule.body else None
-    children = list((body or box).children)
+    holder = _holder(soup, list((body or box).children))
+    box.replace_with(holder)
+    return holder, bold_label(kind, title)
 
-    quote = soup.new_tag("blockquote")
-    heading = soup.new_tag("p")
-    strong = soup.new_tag("strong")
-    if title and title.lower() != kind.lower():
-        strong.string = f"{kind}:"
-        heading.append(strong)
-        heading.append(f" {title}")
-    else:
-        strong.string = kind
-        heading.append(strong)
-    quote.append(heading)
+
+def _lead_with_label(soup: BeautifulSoup, holder: Tag, label: str) -> None:
+    """Put a container's label before its content, as the first paragraph of its holder."""
+
+    line = soup.new_tag("p")
+    line.append(BeautifulSoup(_LABEL_MARKDOWN.renderInline(label), "html.parser"))
+    holder.insert(0, line)
+
+
+def _holder(soup: BeautifulSoup, children: list) -> Tag:
+    """An element that holds a labelled container's content until the container is written."""
+
+    holder = soup.new_tag("div")
     for child in children:
-        quote.append(child.extract())
-    box.replace_with(quote)
-    return quote
+        holder.append(child.extract())
+    return holder
 
 
 def _admonition_kind(classes: list[str], prefix: str) -> str:
@@ -474,28 +496,29 @@ def _tab_label(label: Tag, rule: ContentTabs) -> str:
     return _text(root)
 
 
-def _content_tabs(soup: BeautifulSoup, tab_set: Tag, rule: ContentTabs) -> None:
+def _content_tabs(soup: BeautifulSoup, tab_set: Tag, rule: ContentTabs) -> list[tuple[Tag, str]]:
+    """Rewrite a tab set as one content holder per tab, and return each labelled tab's holder with its label."""
+
     labels = [_tab_label(label, rule) for label in tab_set.select(rule.labels)]
     holder: Tag | None = tab_set
     if rule.panels_follow:
         holder = tab_set.find_next_sibling()
     if holder is None:
-        return
+        return []
     panels = holder.select(rule.panels)
     replacement = soup.new_tag("div")
+    containers: list[tuple[Tag, str]] = []
     for label, panel in zip(labels, panels, strict=False):
         if not label and not _text(panel) and panel.find(["img", "pre"]) is None:
             continue
-        line = soup.new_tag("p")
-        strong = soup.new_tag("strong")
-        strong.string = label
-        line.append(strong)
-        replacement.append(line)
-        for child in list(panel.children):
-            replacement.append(child.extract())
+        content = _holder(soup, list(panel.children))
+        replacement.append(content)
+        if label:
+            containers.append((content, bold_label(label)))
     if rule.panels_follow:
         holder.decompose()
     tab_set.replace_with(replacement)
+    return containers
 
 
 def _code_block_tag(soup: BeautifulSoup, text: str, language: str | None) -> Tag:

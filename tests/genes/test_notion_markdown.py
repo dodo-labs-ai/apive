@@ -31,19 +31,19 @@ def test_a_callout_with_an_image_icon_keeps_only_its_text() -> None:
     assert notion_markdown('<callout icon="https://example.com/i.png">\n\tNote\n</callout>') == "> Note"
 
 
-def test_toggles_become_commonmark() -> None:
+def test_a_toggle_becomes_a_quote_led_by_its_title() -> None:
     text = (
         '<details color="red">\n<summary>Release steps</summary>\n\tTag the build\n'
         '\t<callout icon="⚠️">\n\t\tNever on Friday\n\t</callout>\n</details>\nAfter'
     )
 
-    assert notion_markdown(text) == "**Release steps**\n\nTag the build\n\n> ⚠️ Never on Friday\n\nAfter"
+    assert notion_markdown(text) == "> **Release steps**\n>\n> Tag the build\n>\n> > ⚠️ Never on Friday\n\nAfter"
 
 
 def test_a_toggle_inside_a_list_item_stays_in_the_item() -> None:
     text = "- Item\n\t<details>\n\t<summary>More</summary>\n\t\tHidden text\n\t</details>"
 
-    assert notion_markdown(text) == "- Item\n\n\t**More**\n\n\tHidden text"
+    assert notion_markdown(text) == "- Item\n\n\t> **More**\n\t>\n\t> Hidden text"
 
 
 def test_toggleable_headings_become_commonmark() -> None:
@@ -75,10 +75,10 @@ def test_tables_become_commonmark() -> None:
     assert notion_markdown(text) == "| Name | Owner |\n| --- | --- |\n| Build \\| deploy | Ada |"
 
 
-def test_a_table_without_a_header_row_gets_an_empty_one() -> None:
-    text = "<table>\n\t<tr>\n\t\t<td>a</td>\n\t\t<td>b</td>\n\t</tr>\n</table>"
+def test_a_table_without_a_header_row_takes_its_first_row_as_the_header() -> None:
+    text = "<table>\n\t<tr>\n\t\t<td>a</td>\n\t\t<td>b</td>\n\t</tr>\n\t<tr>\n\t\t<td>c</td>\n\t\t<td>d</td>\n\t</tr>\n</table>"
 
-    assert notion_markdown(text) == "|  |  |\n| --- | --- |\n| a | b |"
+    assert notion_markdown(text) == "| a | b |\n| --- | --- |\n| c | d |"
 
 
 def test_page_and_database_references_become_commonmark() -> None:
@@ -88,7 +88,7 @@ def test_page_and_database_references_become_commonmark() -> None:
     )
 
     assert notion_markdown(text) == (
-        "[Roadmap](https://app.notion.com/p/abc)\n\n[https://app.notion.com/p/def](https://app.notion.com/p/def)"
+        "[Roadmap](https://app.notion.com/p/abc)\n\nhttps://app.notion.com/p/def"
     )
 
 
@@ -118,8 +118,8 @@ def test_media_become_commonmark() -> None:
 
     assert notion_markdown(text) == (
         "![Diagram](notion-file:a/b/diagram.png)\n\n[Q3 plan](notion-file:a/c/plan.pdf)\n\n"
-        "[notion-file:a/d/spec.pdf](notion-file:a/d/spec.pdf)\n\n[Demo](https://youtube.com/x)\n\n"
-        "[https://figma.com/f](https://figma.com/f)"
+        "[spec.pdf](notion-file:a/d/spec.pdf)\n\n[Demo](https://youtube.com/x)\n\n"
+        "https://figma.com/f"
     )
 
 

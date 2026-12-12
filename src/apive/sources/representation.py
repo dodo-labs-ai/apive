@@ -8,6 +8,7 @@ from typing import Mapping
 from apive.sources.artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
 from apive.source_adapters.contracts import (
     BINARY_ARTIFACT_PROFILE,
+    LEGACY_MARKDOWN_PROFILES,
     MARKDOWN_STRUCTURAL_PROFILE,
     PLAIN_TEXT_PROFILE,
     UNIT_TITLE_OBSERVATION_PROFILE,
@@ -94,6 +95,7 @@ _SUPPORTED_REPRESENTATION_CONTRACTS: Mapping[
     profile: _representation_contract(profile)
     for profile in {
         MARKDOWN_STRUCTURAL_PROFILE,
+        *LEGACY_MARKDOWN_PROFILES,
         BINARY_ARTIFACT_PROFILE,
         PLAIN_TEXT_PROFILE,
         *_REPRESENTATION_CONTRACTS.values(),

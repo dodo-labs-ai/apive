@@ -717,8 +717,10 @@ class MemorySourceRefDetail(BaseModel):
 
 
 class RelatedMemoryDetail(BaseModel):
+    """A Memory of a relation; one whose text the same response already holds has no summary."""
+
     memory_id: str
-    summary: str
+    summary: str | None = None
     content_hash: str
     sources: list[MemorySourceRefDetail] = []
     evidence_time: str | None = None

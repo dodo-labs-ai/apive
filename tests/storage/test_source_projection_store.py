@@ -76,7 +76,7 @@ def _projection() -> SourceProjection:
         id="obsrev-page-1-v2",
         observation_id=observation.id,
         semantic_hash="body-hash-v2",
-        content=json.dumps({"title": "Page", "body": "<p>new body</p>", "representation": "confluence-page-storage:1"}),
+        content=json.dumps({"title": "Page", "body": "new body", "representation": "confluence-page:1"}),
         observed_at="2026-07-15T00:00:00Z",
         metadata={"version": 2},
         evidence_profile=PAGE_PROFILE,
@@ -424,7 +424,7 @@ async def test_carried_revision_rejects_payload_or_source_unit_mismatch(db: Data
         id="obsrev-other",
         observation_id=other_observation.id,
         semantic_hash="other-hash",
-        content=json.dumps({"title": "Other", "body": "<p>Other body</p>", "representation": "confluence-page-storage:1"}),
+        content=json.dumps({"title": "Other", "body": "Other body", "representation": "confluence-page:1"}),
         evidence_profile=PAGE_PROFILE,
     )
     other_unit = SourceUnit("unit-other", "src-other", "confluence_page", "other")

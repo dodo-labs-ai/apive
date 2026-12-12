@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from apive.genes.document_gene import DocumentGene
+from apive.pipeline.canonical_markdown import canonicalize_markdown, to_canonical_markdown
 from apive.genes.toolkit.config import list_config
 from apive.local_agent.document_identity import build_local_markdown_doc_id
 from apive.models import (
@@ -104,17 +105,18 @@ def _content_type_for_path(relative_path: str) -> str:
 
 
 def _to_markdown(content_type: str, body: str) -> str:
-    """Convert one file's text into Markdown for extraction.
+    """One file's text as canonical Markdown.
 
-    Markdown and plain text pass through unchanged; HTML is converted with the
-    shared ``html_to_markdown`` helper; JSON is wrapped in a fenced code block so
-    its structure survives. Unknown types are treated as plain text.
+    Markdown is brought to canonical form (its embedded HTML converted, its
+    padded tables trimmed); HTML is converted; JSON is wrapped in a fenced code
+    block so its structure survives. Plain text, reStructuredText included,
+    passes through unchanged.
     """
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
+    if ctype == "text/markdown":
+        return canonicalize_markdown(body)
     if ctype == "text/html":
-        from apive.pipeline.normalizer_utils import html_to_markdown
-
-        return html_to_markdown(body)
+        return to_canonical_markdown(body)
     if ctype == "application/json":
         return f"```json\n{body.strip()}\n```\n"
     return body

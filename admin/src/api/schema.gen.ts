@@ -6176,7 +6176,10 @@ export interface components {
             /** Selection Policy Version */
             selection_policy_version: string;
         };
-        /** RelatedMemoryDetail */
+        /**
+         * RelatedMemoryDetail
+         * @description A Memory of a relation; one whose text the same response already holds has no summary.
+         */
         RelatedMemoryDetail: {
             /** Content Hash */
             content_hash: string;
@@ -6190,7 +6193,7 @@ export interface components {
              */
             sources: components["schemas"]["MemorySourceRefDetail"][];
             /** Summary */
-            summary: string;
+            summary?: string | null;
         };
         /** RelationDiscoveryRerunResponse */
         RelationDiscoveryRerunResponse: {
