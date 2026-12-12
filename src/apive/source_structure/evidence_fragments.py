@@ -506,7 +506,7 @@ def _compile_markdown_profile(
         base=0,
         roles=_SUPPORTING_ROLES,
         rst_titles=contract.profile.reads_rst_titles,
-        table_rows=contract.profile.reads_table_rows,
+        inner_blocks=contract.profile.reads_inner_blocks,
     )
     bound, authority_errors = _bind_candidates_to_authority(
         revision,
@@ -698,7 +698,7 @@ def _compile_canonical_record_profile(
                 node.value,
                 base=0,
                 roles=_SUPPORTING_ROLES,
-                table_rows=descriptor.reads_table_rows,
+                inner_blocks=descriptor.reads_inner_blocks,
             )
         for candidate in nested:
             assert candidate.start is not None and candidate.end is not None
@@ -1032,13 +1032,15 @@ def _markdown_candidates(
     base: int,
     roles: frozenset[EvidenceRole],
     rst_titles: bool = False,
-    table_rows: bool = False,
+    inner_blocks: bool = False,
 ) -> tuple[tuple[_FragmentCandidate, ...], tuple[FragmentCompilationError, ...]]:
     """The Fragment candidates of Markdown ``text``.
 
-    With ``table_rows``, a table is its header (the header and delimiter lines)
-    and one Fragment per body row; the reading index reads each row under the
-    header. Without it, a table is one Fragment.
+    With ``inner_blocks``, a table is its header (the header and delimiter
+    lines) and one Fragment per body row, and a block quote is no Fragment of
+    its own: each block inside it is. The reading index reads each row under
+    the header and each block of a quote under the quote's first block. Without
+    it, a table and a block quote are each one Fragment.
     """
     try:
         tokens = _markdown_parser(rst_titles=rst_titles).parse(text)
@@ -1098,13 +1100,15 @@ def _markdown_candidates(
     for token in tokens:
         spec = token_specs.get(token.type)
         lines = token.map
-        if table_rows and token.type == "table_open":
+        if inner_blocks and token.type == "table_open":
             # Read by row: the header is one Fragment and each body row another.
             spec, lines = (1, "markdown-table-header", False), table_header_lines(token)
-        elif table_rows and token.type in {"tbody_open", "tbody_close"}:
+        elif inner_blocks and token.type in {"tbody_open", "tbody_close"}:
             in_body = token.type == "tbody_open"
-        elif table_rows and token.type == "tr_open" and in_body:
+        elif inner_blocks and token.type == "tr_open" and in_body:
             spec = (1, "markdown-table-row", False)
+        elif inner_blocks and token.type == "blockquote_open":
+            spec = None
         if spec is None or lines is None:
             continue
         start, end = _token_range(text, line_starts, lines[0], lines[1])

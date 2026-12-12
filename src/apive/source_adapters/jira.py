@@ -202,7 +202,7 @@ CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS,
     **{(schema.name, schema.version): schema for schema in (ISSUE_SCHEMA, COMMENT_SCHEMA)}}
 
 
-# A description or comment reads each table row as its own Fragment. Schemas 1
+# A description or comment reads inside tables and block quotes. Schemas 1
 # to 7 stay readable only until every issue is reprocessed.
 ISSUE_SCHEMA, COMMENT_SCHEMA = (
     replace(schema, version=8, fields=tuple(

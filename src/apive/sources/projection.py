@@ -160,8 +160,12 @@ class EvidenceRepresentationProfile:
         return self.is_markdown or self.name == "plain-text"
 
     @property
-    def reads_table_rows(self) -> bool:
-        """Whether a Markdown table reads row by row, each row a Fragment under the table's header."""
+    def reads_inner_blocks(self) -> bool:
+        """Whether Markdown reads inside tables and block quotes.
+
+        A table reads row by row, each row a Fragment under the table's header;
+        a block quote reads block by block, each under the quote's first block.
+        """
 
         return self.is_markdown and self.version >= 2
 

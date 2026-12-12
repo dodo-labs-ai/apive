@@ -22,7 +22,8 @@ _STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
-# Canonical Markdown with each table one Fragment; readable until every page is reprocessed.
+# Canonical Markdown with each table and block quote one Fragment; readable
+# until every page is reprocessed.
 _WHOLE_TABLE_PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page", version=1,
     fields=(
@@ -31,7 +32,7 @@ _WHOLE_TABLE_PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
-# The body is canonical Markdown, read with each table row as its own Fragment.
+# The body is canonical Markdown, read inside tables and block quotes.
 PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page", version=2,
     fields=(

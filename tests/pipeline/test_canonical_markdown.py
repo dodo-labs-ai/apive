@@ -116,14 +116,14 @@ def test_every_fixture_converts_without_html_and_keeps_its_authored_words(case):
      "```xml\n<rule>&amp;</rule>\n```"),
     ('<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Details</ac:parameter>'
      '<ac:rich-text-body><p>Hidden rule.</p></ac:rich-text-body></ac:structured-macro>',
-     "**Details**\n\nHidden rule."),
+     "> **Details**\n>\n> Hidden rule."),
     ('<p>State: <ac:structured-macro ac:name="status"><ac:parameter ac:name="title">Done</ac:parameter>'
      '<ac:parameter ac:name="colour">Green</ac:parameter></ac:structured-macro></p>', "State: [Done]"),
     ('<ac:structured-macro ac:name="toc"><ac:parameter ac:name="minLevel">2</ac:parameter></ac:structured-macro>',
      "*[toc: minLevel=2]*"),
     ('<ac:structured-macro ac:name="vendor-box"><ac:parameter ac:name="mode">strict</ac:parameter>'
      '<ac:rich-text-body><p>Applies to A7.</p></ac:rich-text-body></ac:structured-macro>',
-     "*[vendor-box: mode=strict]*\n\n> Applies to A7."),
+     "> *[vendor-box: mode=strict]*\n>\n> Applies to A7."),
     ('<ac:task-list><ac:task><ac:task-id>1</ac:task-id><ac:task-status>complete</ac:task-status>'
      '<ac:task-body>Ship A7</ac:task-body></ac:task><ac:task><ac:task-id>2</ac:task-id>'
      '<ac:task-status>incomplete</ac:task-status><ac:task-body>Notify finance</ac:task-body></ac:task></ac:task-list>',

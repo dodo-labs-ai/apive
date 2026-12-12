@@ -46,8 +46,9 @@ MESSAGE_SCHEMA = replace(MESSAGE_SCHEMA, version=3, fields=tuple(
     replace(field, governs_interpretation=False) if field.json_pointer == "/edited_time" else field
     for field in MESSAGE_SCHEMA.fields))
 CANONICAL_RECORD_SCHEMAS = {**CANONICAL_RECORD_SCHEMAS, (MESSAGE_SCHEMA.name, MESSAGE_SCHEMA.version): MESSAGE_SCHEMA}
-# A message reads a table whole (nested Markdown version 1): the local daemon
-# collects messages under this schema, so reading rows waits for its next version.
+# A message reads a table or block quote whole (nested Markdown version 1): the
+# local daemon collects messages under this schema, so reading inside them waits
+# for its next version.
 CURRENT_OBSERVATION_PROFILES = {"message": canonical_record_profile(MESSAGE_SCHEMA.name, MESSAGE_SCHEMA.version)}
 LEGACY_OBSERVATION_PROFILES = {"message": canonical_record_profile(MESSAGE_SCHEMA.name, 1)}
 

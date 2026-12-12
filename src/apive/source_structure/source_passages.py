@@ -64,6 +64,7 @@ sections raises it.
 
 # Heading Fragment types: Markdown headings and RST titles, HTML h1 to h6, and both inside canonical records.
 _HEADING_TYPE = re.compile(r"(?:^|-)(?:heading|h[1-6])$")
+_QUOTE_MARKERS = re.compile(r"^(?:>[ \t]?)+")
 _ATX_OPENING = re.compile(r"^#{1,6}(?:\s+|$)")
 _ATX_CLOSING = re.compile(r"\s+#+$")
 _EMPTY_VALUES = frozenset({"", "[]", "{}", "null"})
@@ -232,9 +233,12 @@ def _heading_scopes(
 
 
 def _heading_name(text: str) -> str:
-    """A heading's text without Markdown markers or reStructuredText underlines."""
+    """A heading's text without block quote or heading markers or reStructuredText underlines."""
 
-    lines = (_ATX_CLOSING.sub("", _ATX_OPENING.sub("", line.strip())) for line in text.splitlines())
+    lines = (
+        _ATX_CLOSING.sub("", _ATX_OPENING.sub("", _QUOTE_MARKERS.sub("", line.strip()).strip()))
+        for line in text.splitlines()
+    )
     return " ".join(
         line for line in lines if line and not all(character in string.punctuation for character in line)
     )
@@ -448,7 +452,7 @@ def _passage(ordinal: int, units: Sequence[_Unit], content: str) -> CompiledPass
 
 
 def _ranges(units: Sequence[_Unit], content: str) -> tuple[tuple[int, int], ...]:
-    """The units' revision ranges in document order, joined where only whitespace lies between.
+    """The units' revision ranges in document order, joined across whitespace and block quote markers.
 
     Units are disjoint Fragments or lists of them, so ranges of different
     units never overlap. A Fragment is the smallest range anything cites, so
@@ -458,7 +462,8 @@ def _ranges(units: Sequence[_Unit], content: str) -> tuple[tuple[int, int], ...]
 
     ranges: list[tuple[int, int]] = []
     for start, end in sorted({(unit.range_start, unit.range_end) for unit in units}):
-        if ranges and not content[ranges[-1][1]:start].strip():
+        gap = content[ranges[-1][1] : start] if ranges else ""
+        if ranges and all(not _QUOTE_MARKERS.sub("", line.strip()).strip() for line in gap.splitlines()):
             ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
         else:
             ranges.append((start, end))

@@ -72,9 +72,13 @@ CANONICAL_MARKDOWN_RECORDS = {
         **RECORDS["jira-comment"], "body": "Retain A7 for the payroll run.\n\n- Cutoff is Friday.",
     },
 }
-# A schema version that reads Markdown tables by row reads a sample with a table.
-_TABLE = "\n\n| Run | Cutoff |\n| --- | --- |\n| Regular | Friday |\n| Off-cycle | Monday |"
+# A schema version that reads inside tables and quotes reads a sample with both.
+_TABLE = (
+    "\n\n| Run | Cutoff |\n| --- | --- |\n| Regular | Friday |\n| Off-cycle | Monday |"
+    "\n\n> **Note:** Holidays\n>\n> A run due on a holiday moves to the next working day."
+)
 CANONICAL_MARKDOWN_RECORDS.update({
+    ("confluence-page", 2): {**RECORDS["confluence-page"], "body": RECORDS["confluence-page"]["body"] + _TABLE},
     ("jira-issue-core", 8): {
         **CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)],
         "description": CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)]["description"] + _TABLE,

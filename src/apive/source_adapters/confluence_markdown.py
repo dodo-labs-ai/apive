@@ -7,11 +7,14 @@ that envelope, so a macro it has no rule for still keeps all of its text:
 
 - a panel macro (``info``, ``note``, ``warning``, ``tip``, ``panel``) is a
   labelled block quote;
-- ``code`` and ``noformat`` are fenced blocks; ``expand`` is its title in bold
-  above its body; ``excerpt`` and ``details`` are their body;
+- ``code`` and ``noformat`` are fenced blocks; ``expand`` is a block quote led
+  by its title in bold; ``excerpt`` and ``details`` are their body;
 - ``status`` is its title in brackets;
-- any other macro is one line naming it and its parameters, then its body,
-  if it has one, as a block quote.
+- any other macro is one line naming it and its parameters; one with a body is
+  a block quote led by that line.
+
+A macro's body is quoted under its label, so the Markdown profile reads each
+block of the body under the macro it belongs to.
 
 Storage that is not well formed is read as a browser reads it; the shared
 converter's fallbacks keep every word of it.
@@ -109,8 +112,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         if name in _PANELS and not inline:
             return labelled_quote(_PANELS[name], values.get("title", ""), body)
         if name == "expand" and not inline:
-            title = values.get("title") or "Expand"
-            return f"\n\n**{title}**\n\n{body.strip()}\n\n"
+            return labelled_quote(values.get("title") or "Expand", "", body)
         if name in _BODY_ONLY and rich is not None:
             return body if inline else f"\n\n{body.strip()}\n\n"
         if name == "status":
@@ -119,13 +121,11 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         line = f"*[{name}: {described}]*" if described else f"*[{name}]*"
         if isinstance(plain, Tag) and plain.get_text().strip():
             body = plain.get_text()
-            if not inline:
-                return f"\n\n{line}\n\n" + "\n".join(f"> {row}".rstrip() for row in body.strip("\n").split("\n")) + "\n\n"
         if inline:
             return _gap(el) + f"{line} {' '.join(body.split())}".rstrip() + " "
         if body.strip():
-            quoted = "\n".join(f"> {row}".rstrip() for row in body.strip("\n").split("\n"))
-            return f"\n\n{line}\n\n{quoted}\n\n"
+            # A block quote led by the macro's envelope, so its body reads under its name.
+            return "\n\n" + "\n".join(f"> {row}".rstrip() for row in (line, "", *body.strip("\n").split("\n"))) + "\n\n"
         return f"\n\n{line}\n\n"
 
     convert_ac_macro = convert_ac_structured_macro

@@ -173,7 +173,7 @@ def build_revision_reading_index(
                 ordered_fragments,
                 coordinates=_Coordinates(),
                 rst_titles=contract.profile.reads_rst_titles,
-                table_rows=contract.profile.reads_table_rows,
+                inner_blocks=contract.profile.reads_inner_blocks,
             )
         )
     elif profile_name == "canonical-record":
@@ -214,7 +214,7 @@ def build_revision_reading_index(
                         kind_prefix="canonical-",
                         owner=field.descriptor.json_pointer,
                         raw_bounds=(field.start, field.end),
-                        table_rows=field.descriptor.reads_table_rows,
+                        inner_blocks=field.descriptor.reads_inner_blocks,
                     )
                 )
 
@@ -244,7 +244,7 @@ def _text_groups(
     owner: str | None = None,
     raw_bounds: tuple[int, int] | None = None,
     rst_titles: bool = False,
-    table_rows: bool = False,
+    inner_blocks: bool = False,
 ) -> tuple[ReadingGroup, ...]:
     try:
         tokens = _markdown_parser(rst_titles=rst_titles).parse(text)
@@ -254,6 +254,7 @@ def _text_groups(
     headings: list[_Heading] = []
     lists: list[_ListContainer] = []
     tables: list[_Table] = []
+    quotes: list[tuple[int, int]] = []
     html_regions: list[tuple[int, int]] = []
 
     for token in tokens:
@@ -282,7 +283,9 @@ def _text_groups(
             )
         elif token.type == "html_block":
             html_regions.append((start, end))
-        elif token.type == "table_open" and table_rows:
+        elif token.type == "blockquote_open" and inner_blocks:
+            quotes.append((raw_start, raw_end))
+        elif token.type == "table_open" and inner_blocks:
             header_end = coordinates.range(*_token_range(text, line_starts, *table_header_lines(token)))[1]
             tables.append(_Table(start=raw_start, end=raw_end, header_end=header_end, kind=f"{kind_prefix}markdown-table"))
 
@@ -316,21 +319,31 @@ def _text_groups(
     region_start, region_end = raw_bounds or coordinates.range(0, len(text))
     headings.sort(key=lambda item: (item.start, item.end, item.level, item.kind))
     outer_lists = _outermost_lists(lists)
+    # A heading inside a block quote scopes only what follows it in that quote.
+    by_quote: dict[tuple[int, int] | None, list[_Heading]] = {}
+    for heading in headings:
+        by_quote.setdefault(_innermost_quote(quotes, heading.start), []).append(heading)
     groups = [
-        *_heading_groups(
-            headings,
-            fragments,
-            region_end=region_end,
-            owner=owner,
+        *(
+            group
+            for quote, scoped in by_quote.items()
+            for group in _heading_groups(
+                scoped,
+                fragments,
+                region_end=quote[1] if quote is not None else region_end,
+                owner=owner,
+            )
         ),
         *_list_groups(
             outer_lists,
             headings,
             fragments,
             region_start=region_start,
+            quotes=quotes,
             owner=owner,
         ),
-        *_table_groups(tables, headings, fragments, region_start=region_start, owner=owner),
+        *_table_groups(tables, headings, fragments, region_start=region_start, quotes=quotes, owner=owner),
+        *_quote_groups(quotes, fragments, kind=f"{kind_prefix}markdown-quote", owner=owner),
     ]
     return tuple(groups)
 
@@ -341,6 +354,7 @@ def _table_groups(
     fragments: tuple[EvidenceFragment, ...],
     *,
     region_start: int,
+    quotes: Sequence[tuple[int, int]],
     owner: str | None,
 ) -> tuple[ReadingGroup, ...]:
     """Each row of a row-read table, read on its own under the table's header and lead-in."""
@@ -348,7 +362,9 @@ def _table_groups(
     groups: list[ReadingGroup] = []
     for table in tables:
         header = _anchors_in_range(fragments, table.start, table.header_end, exact=True)
-        lead_in = _list_lead_in(fragments, headings, list_start=table.start, region_start=region_start)
+        lead_in = _list_lead_in(
+            fragments, headings, list_start=table.start, region_start=region_start, quotes=quotes,
+        )
         governing = _ordered_unique((*lead_in, *header))
         if not governing:
             continue
@@ -365,6 +381,35 @@ def _table_groups(
                     owner=owner,
                 )
             )
+    return tuple(groups)
+
+
+def _quote_groups(
+    quotes: list[tuple[int, int]],
+    fragments: tuple[EvidenceFragment, ...],
+    *,
+    kind: str,
+    owner: str | None,
+) -> tuple[ReadingGroup, ...]:
+    """Each block quote that opens with a paragraph, such as a panel's label or a macro's envelope: its blocks read under it."""
+
+    groups: list[ReadingGroup] = []
+    for start, end in quotes:
+        members = tuple(fragment for fragment in fragments if _fragment_inside(fragment, start, end))
+        if len(members) < 2 or not _is_intro_fragment(members[0]):
+            continue
+        lead = (members[0].anchor,)
+        groups.append(
+            ReadingGroup(
+                kind=kind,
+                range_start=start,
+                range_end=end,
+                trigger_anchors=tuple(member.anchor for member in members[1:]),
+                context_anchors=lead,
+                governing_anchors=lead,
+                owner=owner,
+            )
+        )
     return tuple(groups)
 
 
@@ -423,6 +468,7 @@ def _list_groups(
     fragments: tuple[EvidenceFragment, ...],
     *,
     region_start: int,
+    quotes: Sequence[tuple[int, int]],
     owner: str | None,
 ) -> tuple[ReadingGroup, ...]:
     groups: list[ReadingGroup] = []
@@ -435,6 +481,7 @@ def _list_groups(
             headings,
             list_start=container.start,
             region_start=region_start,
+            quotes=quotes,
         )
         groups.append(
             ReadingGroup(
@@ -507,13 +554,23 @@ def _leading_intro_anchors(
     return ()
 
 
+def _innermost_quote(quotes: Sequence[tuple[int, int]], position: int) -> tuple[int, int] | None:
+    """The innermost block quote that holds ``position``, if any."""
+
+    holding = [quote for quote in quotes if quote[0] <= position < quote[1]]
+    return min(holding, key=lambda quote: quote[1] - quote[0]) if holding else None
+
+
 def _list_lead_in(
     fragments: tuple[EvidenceFragment, ...],
     headings: list[_Heading],
     *,
     list_start: int,
     region_start: int,
+    quotes: Sequence[tuple[int, int]] = (),
 ) -> tuple[SourceAnchor, ...]:
+    """The paragraph directly before a list or table that leads into it, inside the same block quote."""
+
     previous = [
         fragment
         for fragment in fragments
@@ -524,6 +581,9 @@ def _list_lead_in(
         return ()
     candidate = previous[-1]
     if not _is_intro_fragment(candidate):
+        return ()
+    assert candidate.anchor.range_start is not None
+    if _innermost_quote(quotes, candidate.anchor.range_start) != _innermost_quote(quotes, list_start):
         return ()
     candidate_end = candidate.anchor.range_end
     assert candidate_end is not None
