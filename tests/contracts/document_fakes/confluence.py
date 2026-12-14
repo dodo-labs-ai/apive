@@ -53,7 +53,7 @@ _CONNECTION = {"base_url": BASE_URL, "pat": "token", "exclude_labels": ["draft"]
 
 
 def _page(page_id: str) -> dict:
-    """The page as a read by identifier answers it: header, ancestors, storage and export bodies, no attachments."""
+    """The page as a read by identifier answers it: header, ancestors, storage body, no attachments."""
     space, parent, labels, changed_at = PAGES[page_id]
     ancestors = []
     while parent is not None:
@@ -64,12 +64,6 @@ def _page(page_id: str) -> dict:
         "ancestors": ancestors,
         "body": {
             "storage": {"value": f"<h1>Page {page_id}</h1><p>The {space} rules of page {page_id}.</p>"},
-            "export_view": {
-                "value": (
-                    f"<p>The {space} rules of page {page_id}.</p>"
-                    f'<img src="/wiki/download/attachments/{page_id}/chart.png">'
-                )
-            },
         },
         "children": {"attachment": _results([], 0)},
     }

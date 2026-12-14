@@ -5,12 +5,10 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
-from typing import Sequence
 
 from apive.models import (
     ChangelogEntry,
     DocumentRecord,
-    content_hash,
 )
 from apive.sources.activity import (
     SourceActivityLease,
@@ -296,47 +294,6 @@ class DocumentsMixin:
         ) as cursor:
             return {str(row[0]) async for row in cursor}
 
-    async def count_missing_pdf_uris(self, source_id: str) -> int:
-        """Count the Source's non-empty Units whose current stored input has no PDF.
-
-        The caller asks only for a Source whose type exports a PDF of each Unit.
-        """
-        async with self.db.execute(
-            """SELECT COUNT(*)
-                 FROM source_unit_inputs input
-                 JOIN source_units unit
-                   ON unit.id = input.source_unit_id
-                  AND unit.current_revision_id = input.unit_revision_id
-                WHERE input.source_id = ?
-                  AND input.normalized_content_uri IS NOT NULL
-                  AND input.normalized_content_uri <> ''
-                  AND (input.normalized_content_hash IS NULL OR input.normalized_content_hash <> ?)
-                  AND (input.pdf_content_uri IS NULL OR input.pdf_content_uri = '')""",
-            (source_id, content_hash("")),
-        ) as cursor:
-            row = await cursor.fetchone()
-            return int(row[0] if row else 0)
-
-    async def list_documents_missing_pdf(self, source_types: Sequence[str]) -> set[str]:
-        """The Documents whose current non-empty stored input has no PDF, among Sources of these types."""
-        if not source_types:
-            return set()
-        placeholders = ", ".join("?" for _ in source_types)
-        async with self.db.execute(
-            f"""SELECT DISTINCT input.document_id
-                  FROM source_unit_inputs input
-                  JOIN source_units unit
-                    ON unit.id = input.source_unit_id
-                   AND unit.current_revision_id = input.unit_revision_id
-                  JOIN sources s ON s.id = input.source_id
-                 WHERE s.type IN ({placeholders})
-                   AND input.normalized_content_uri IS NOT NULL
-                   AND input.normalized_content_uri <> ''
-                   AND (input.pdf_content_uri IS NULL OR input.pdf_content_uri = '')""",
-            tuple(source_types),
-        ) as cursor:
-            return {str(row[0]) async for row in cursor}
-
     async def insert_changelog(self, entry: ChangelogEntry) -> None:
         """Record one Document change in the changelog."""
         async with self._write_transaction():
@@ -396,8 +353,7 @@ class DocumentsMixin:
                 if any(hold.by_removing_source for hold in holds):
                     raise ValueError("active document support remains after lifecycle plan")
                 released_inputs = await self.db.execute_fetchall(
-                    """SELECT input.source_unit_id, input.raw_content_uri,
-                              input.normalized_content_uri, input.pdf_content_uri
+                    """SELECT input.source_unit_id, input.raw_content_uri, input.normalized_content_uri
                          FROM source_unit_inputs input
                         WHERE input.source_id = ? AND input.document_id = ?
                           AND NOT EXISTS (
@@ -415,7 +371,7 @@ class DocumentsMixin:
                     )
                     await self._release_input_objects_unlocked(
                         source_id,
-                        (row["raw_content_uri"], row["normalized_content_uri"], row["pdf_content_uri"]),
+                        (row["raw_content_uri"], row["normalized_content_uri"]),
                         document_id=doc_id,
                     )
                 async with self.db.execute(

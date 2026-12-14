@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+- Added: a search result and `read_document` list the images and files their
+  text names under `attachments`, and the new `get_attachment` tool loads one
+  by its `id`: an image as the image itself, any other file saved under
+  `~/.apive-agent/artifacts`. The command is `apive get-attachment <id>`.
+- Changed: `read_document` reads text only. Its `mode` argument and
+  `apive read-document --mode` are removed; open a file with
+  `get_attachment`. `get_memory` lists an Evidence entry's files as
+  `attachments`, formerly `artifacts`. Update the plugin and the server
+  together, and add `get_attachment` to an allowlist that names Apive's tools.
+- Removed: Apive no longer renders a PDF of each Confluence page. The
+  `/pdf` routes, `pdf_url` and `pdf_reference` are gone, the image no longer
+  ships WeasyPrint and its libraries, and a page whose export view is empty
+  is stored like any other. Core schema 141 queues the stored PDFs for
+  cleanup.
+- Changed: every document source type has a new acquisition contract. A
+  device that collects for a Source must run `apive upgrade` before it
+  collects again.
+- Changed: every Source stores its body text as canonical Markdown through
+  one converter. Tasks, panels, mentions, tables and code read the same from
+  every source type, panels, tabs and collapsible sections are a block quote
+  led by their label, and a table is read row by row under its header.
+  Existing Confluence and Jira documents get the new text when they are next
+  synced or reprocessed.
+
 ## 0.4.0b5 - 2026-12-11
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.5.

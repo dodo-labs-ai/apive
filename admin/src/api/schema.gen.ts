@@ -437,6 +437,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attachments/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Attachment
+         * @description Name where an attachment's bytes are served, by the id a document's text was listed with.
+         *
+         *     An id that names no current attachment and one whose document the
+         *     caller may not read both answer 410, so neither reveals what is stored.
+         */
+        post: operations["read_attachment_api_v1_attachments_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/jira-origins": {
         parameters: {
             query?: never;
@@ -583,26 +606,6 @@ export interface paths {
          * @description Serve normalized source content through the API for Docker/SaaS clients.
          */
         get: operations["get_document_content_api_v1_documents__doc_id__content_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/documents/{doc_id}/pdf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Document Pdf
-         * @description Serve a stored source PDF through the API for Docker/SaaS clients.
-         */
-        get: operations["get_document_pdf_api_v1_documents__doc_id__pdf_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1788,26 +1791,6 @@ export interface paths {
          * @description Serve the normalized content one Source stored for its Unit.
          */
         get: operations["get_source_unit_content_api_v1_source_units__source_unit_id__content_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/source-units/{source_unit_id}/pdf": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Source Unit Pdf
-         * @description Serve the PDF one Source stored for its Unit.
-         */
-        get: operations["get_source_unit_pdf_api_v1_source_units__source_unit_id__pdf_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3099,6 +3082,57 @@ export interface components {
             /** Workspace */
             workspace: string;
         };
+        /**
+         * AttachmentDetail
+         * @description An image or file stored with a document.
+         */
+        AttachmentDetail: {
+            /**
+             * Id
+             * @description Opens the attachment (POST /api/v1/attachments/read).
+             */
+            id: string;
+            /**
+             * Name
+             * @description The file name the document's text names it by.
+             */
+            name: string;
+        };
+        /**
+         * AttachmentReadRequest
+         * @description The attachment to open, by the id a passage card, a document or a Memory's Evidence listed it under.
+         */
+        AttachmentReadRequest: {
+            /** Id */
+            id: string;
+        };
+        /**
+         * AttachmentReadResponse
+         * @description An image or file stored with a document, and where its bytes are served.
+         */
+        AttachmentReadResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Resource Url
+             * @description Serves the stored bytes.
+             */
+            resource_url: string;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Title
+             * @description The title of the document that holds it.
+             */
+            title: string;
+            /**
+             * Url
+             * @description The document's own address at its provider.
+             */
+            url?: string | null;
+        };
         /** ComponentHealth */
         ComponentHealth: {
             /** Detail */
@@ -3713,9 +3747,14 @@ export interface components {
         };
         /**
          * DocumentReadResponse
-         * @description A window of a stored document, or the stored object a reference names.
+         * @description A window of a stored document.
          */
         DocumentReadResponse: {
+            /**
+             * Attachments
+             * @description The stored images and files the window's text names, each opened by its id; every one the document holds when it has no passages.
+             */
+            attachments?: components["schemas"]["AttachmentDetail"][];
             /** Document Time */
             document_time?: string | null;
             /**
@@ -3730,14 +3769,14 @@ export interface components {
             next_offset?: number | null;
             /**
              * Resource Url
-             * @description Serves the stored bytes: the named object's, else the document's content.
+             * @description Serves the document's stored content.
              */
             resource_url?: string | null;
             /** Source Id */
             source_id: string;
             /**
              * Text
-             * @description The window's passages; null for a stored object and for a document without passages.
+             * @description The window's passages; null for a document without passages.
              */
             text?: string | null;
             /** Title */
@@ -4745,13 +4784,6 @@ export interface components {
             content_url?: string | null;
             /** Doc Id */
             doc_id: string;
-            /**
-             * Pdf Reference
-             * @description Names the document's stored PDF.
-             */
-            pdf_reference?: string | null;
-            /** Pdf Url */
-            pdf_url?: string | null;
             /**
              * Reference
              * @description Reads the current document (POST /api/v1/documents/read).
@@ -5948,6 +5980,11 @@ export interface components {
          * @description A Source Passage as a search result shows it.
          */
         PassageCardDetail: {
+            /**
+             * Attachments
+             * @description The stored images and files the text names, each opened by its id.
+             */
+            attachments?: components["schemas"]["AttachmentDetail"][];
             /** Document Time */
             document_time?: string | null;
             /**
@@ -8481,6 +8518,39 @@ export interface operations {
             };
         };
     };
+    read_attachment_api_v1_attachments_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachmentReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_jira_origins_api_v1_auth_jira_origins_get: {
         parameters: {
             query?: never;
@@ -8726,37 +8796,6 @@ export interface operations {
         };
     };
     get_document_content_api_v1_documents__doc_id__content_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                doc_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_document_pdf_api_v1_documents__doc_id__pdf_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -10677,37 +10716,6 @@ export interface operations {
         };
     };
     get_source_unit_content_api_v1_source_units__source_unit_id__content_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source_unit_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_source_unit_pdf_api_v1_source_units__source_unit_id__pdf_get: {
         parameters: {
             query?: never;
             header?: never;

@@ -38,7 +38,7 @@ from apive.evals.agent_evaluation import (
     publish_agent_assessments,
     publish_runtime_events,
 )
-from apive.genes import gene_exports_pdf, source_rediscovers_documents
+from apive.genes import source_rediscovers_documents
 from apive.genes.conversation_gene import CollectionAttempt
 from apive.genes.recorded import AcquisitionFailed, AcquisitionRecordMismatch
 from apive.llm.structured import (
@@ -446,8 +446,6 @@ def _failure_category(error: str) -> str:
         return "llm_provider_unreachable"
     if any(marker in normalized for marker in _RATE_LIMIT_MARKERS):
         return "rate_limit"
-    if "pdf export" in normalized or "did not produce a pdf" in normalized:
-        return "pdf_export"
     if "certificate_verify_failed" in normalized or "certificate verify" in normalized:
         return "certificate"
     return "other"
@@ -481,8 +479,6 @@ def summarize_failed_documents(docs_failed: int, failed_docs: list[FailedDoc]) -
             details.append(
                 f"LLM provider was unreachable for {_plural(counts['llm_provider_unreachable'], 'document')}"
             )
-        if counts.get("pdf_export"):
-            details.append(f"PDF export was unavailable for {_plural(counts['pdf_export'], 'document')}")
         if counts.get("rate_limit"):
             details.append(f"Source rate limit was reached for {_plural(counts['rate_limit'], 'document')}")
         if counts.get("certificate"):
@@ -496,11 +492,9 @@ def summarize_failed_documents(docs_failed: int, failed_docs: list[FailedDoc]) -
         parts.append("Check the provider endpoint, network access, and service status, then retry the sync.")
         return " ".join(parts)
 
-    if counts.get("pdf_export") or counts.get("rate_limit") or counts.get("certificate"):
+    if counts.get("rate_limit") or counts.get("certificate"):
         parts = [f"{_plural(docs_failed, 'document')} could not be imported."]
         details: list[str] = []
-        if counts.get("pdf_export"):
-            details.append(f"PDF export was unavailable for {_plural(counts['pdf_export'], 'document')}")
         if counts.get("rate_limit"):
             details.append(f"Source rate limit was reached for {_plural(counts['rate_limit'], 'document')}")
         if counts.get("certificate"):
@@ -549,8 +543,7 @@ def _answered_by_acquisition_record(exc: BaseException) -> bool:
     """Whether the error, or an error it was raised from, is one the run's acquisition record answered with.
 
     Such an error stands for the provider's own: a Document step may raise
-    its error from it, as the PDF export does, and asking the record again
-    gives the same answer.
+    its error from it, and asking the record again gives the same answer.
     """
 
     seen: set[int] = set()
@@ -2359,8 +2352,6 @@ class GeneSyncOrchestrator:
         source_metadata = gene.metadata()
         source_type = source_metadata.name
         source_shape = source_metadata.data_shape
-        exports_pdf = gene_exports_pdf(gene)
-        product_name = source_metadata.display_name
         diagnostics.stage = "normalize"
         if stored_document is not None:
             stored_projection = await project_stored_input(
@@ -2504,13 +2495,6 @@ class GeneSyncOrchestrator:
             else None
         )
 
-        requires_pdf_uri = not raw.authoritative_empty and gene.requires_pdf_artifact(
-            item=item,
-            stored_input=stored_input,
-            existing_hash=existing_hash,
-            new_hash=(existing_hash if not projection_requires_extraction else new_hash),
-        )
-
         # ------------------------------------------------------------------
         # 3. Store raw + normalized on disk
         # ------------------------------------------------------------------
@@ -2582,49 +2566,6 @@ class GeneSyncOrchestrator:
                 content_chars=len(markdown_body),
             )
 
-        # ------------------------------------------------------------------
-        # 3b. Export PDF (if gene supports it)
-        # ------------------------------------------------------------------
-        pdf_uri = (
-            own_object(stored_input.pdf_content_uri)
-            if (reuse_content_artifacts or stored_document is not None) and stored_input is not None
-            else None
-        )
-        should_export_pdf = (
-            stored_document is None
-            and not raw.authoritative_empty
-            and exports_pdf
-            and (force_reprocess or requires_pdf_uri or not pdf_uri)
-        )
-        if should_export_pdf:
-            try:
-                pdf_material = await gene.fetch_pdf_material(item)
-            except Exception as e:
-                if requires_pdf_uri:
-                    raise RuntimeError(f"{product_name} PDF export failed for {item.title}: {e}") from e
-                logger.warning("PDF export failed for %s: %s", item.title, e)
-                pdf_material = None
-            pdf_bytes = await gene.render_pdf(pdf_material) if pdf_material is not None else None
-            if pdf_bytes and len(pdf_bytes) > 100:
-                pdf_uri = self.doc_store.store_raw(
-                    source_id=source_id,
-                    doc_id=doc_id,
-                    title=item.title,
-                    content=pdf_bytes,
-                    content_type="application/pdf",
-                    extension=".pdf",
-                )
-                logger.info("Stored PDF for %s (%d bytes)", item.title, len(pdf_bytes))
-            elif requires_pdf_uri:
-                raise RuntimeError(f"{product_name} PDF export did not produce a PDF for {item.title}")
-            self._process_memory_sample(
-                "after_pdf_export",
-                source_id=source_id,
-                run_id=run_id,
-                doc_id=doc_id,
-                pdf_bytes=len(pdf_bytes) if pdf_bytes else 0,
-            )
-
         token_count = _count_tokens(markdown_body)
         now = datetime.now(timezone.utc)
         source_row = await self.db.get_source(source_id)
@@ -2662,7 +2603,6 @@ class GeneSyncOrchestrator:
             raw_content_sha256=raw_sha256,
             normalized_content_uri=norm_uri,
             normalized_content_hash=new_hash,
-            pdf_content_uri=pdf_uri,
         )
 
         if skip_semantic_work:

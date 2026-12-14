@@ -132,10 +132,6 @@ docker compose build \
 docker compose up
 ```
 
-The API image uses WeasyPrint for Confluence PDF export. This keeps the image
-much lighter than bundling a browser runtime while preserving print-oriented
-HTML layout for source evidence PDFs.
-
 ## 2. Configure Models
 
 The open-source edition uses one model:
@@ -341,12 +337,12 @@ Each plugin does two things:
   stores nothing.
 - **Search tools.** A plugin-local MCP proxy speaks stdio to the agent and
   calls the Apive API over HTTP(S). Search and provenance logic stay in the
-  service, while `read_document` with `mode="file"` writes a real file on the agent
-  machine under `~/.apive-agent/artifacts`. The proxy does not need the
+  service, while `get_attachment` hands the agent an image as itself and writes any
+  other file on the agent machine under `~/.apive-agent/artifacts`. The proxy does not need the
   `apive` CLI.
 
 The plugins capture nothing on their own. Against an open-source server they
-offer `search`, `read_document`, `list_sources` and `list_workspaces`; against
+offer `search`, `read_document`, `get_attachment`, `list_sources` and `list_workspaces`; against
 Apive Cloud they also offer the Memory tools. The plugin reads which one it
 talks to from the server.
 
@@ -412,7 +408,7 @@ choose your computer in **Where it runs** and pick the folder. See
 
 | Source | What is synced |
 | --- | --- |
-| Confluence | Pages, including exported PDFs; accepts a root, space or page URL |
+| Confluence | Pages, with their attached images and files; accepts a root, space or page URL |
 | Jira | Tickets, decisions and work items |
 | GitHub Repository | Repository files from GitHub or GitHub Enterprise, scoped by folders and file types |
 | Documentation website | The pages of a documentation site that opens without a sign-in, GitHub Pages included, as its readers see them |
@@ -440,10 +436,6 @@ path, and page-tree sync scope. `spaces` is required only for whole-space sync.
 Plain Confluence roots first try `/wiki/rest/api` and then `/rest/api`; use the
 advanced REST API path field only for deployments that serve Confluence below a
 custom path.
-
-Confluence PDF artifacts are rendered with WeasyPrint. When running the Python
-service directly on macOS, install WeasyPrint's native text-rendering libraries
-with `brew install pango`. The Docker image already includes them.
 
 ### Jira
 
@@ -533,12 +525,14 @@ with Apive and summarise the release steps.
 ```
 
 `read_document` reads what Apive stored and never fetches the web, so a link
-answers only when one of your Sources holds that page. With `mode="file"` it
-saves the stored file under `~/.apive-agent/artifacts` on the agent's machine,
-not in the Docker container, and returns its `local_path`.
+answers only when one of your Sources holds that page. A result lists the
+images and files its text names under `attachments`, and `get_attachment`
+loads one: an image reaches the agent as an image, and any other file is saved
+under `~/.apive-agent/artifacts` on the agent's machine, not in the Docker
+container, with its `local_path` returned.
 
 If you allow Apive's tools by name in your agent's permission settings, list
-`read_document`, and on Apive Cloud `list_memories` and `search_memories`.
+`read_document` and `get_attachment`, and on Apive Cloud `list_memories` and `search_memories`.
 `read_document` and `list_memories` replace `get_resource` and
 `list_recent_memories`.
 
@@ -600,9 +594,9 @@ Node.js available on `PATH`; Apive installs the packaged menu dependencies
 into `~/.cache/apive/interactive-cli` on first use, so no manual
 `npm install` step is required.
 
-`read-document` takes a page's address or an `id`. With `--mode file` it writes
-to the same client-local artifact cache as the MCP proxy:
-`~/.apive-agent/artifacts`.
+`read-document` takes a page's address or an `id`. `get-attachment` takes an
+`id` from a result's `attachments` and saves the file to the same client-local
+cache as the MCP proxy: `~/.apive-agent/artifacts`.
 
 The CLI uses `APIVE_API_URL` and optional `APIVE_API_TOKEN` when set;
 otherwise it targets the local Admin API port from config.

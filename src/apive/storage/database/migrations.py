@@ -20,6 +20,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from apive.models import source_artifact_cleanup_task_id
 from apive.source_types import address_key
 from apive.storage.database.schema import _REINDEX_WRITE_REFUSAL_TRIGGERS, SCHEMA
 from apive.storage.schema.retired import Retired
@@ -29,7 +30,10 @@ from apive.storage.schema.sqlite import statements
 CUT_SCHEMA_VERSION = 138
 """The core schema of the last release whose core kept the Memory tables."""
 
-RETIRED: tuple[Retired, ...] = ()
+RETIRED: tuple[Retired, ...] = (
+    # The PDF Apive rendered of each Confluence page; migration 141 released the objects it named.
+    Retired("source_unit_inputs.pdf_content_uri", retired_in="0.4.0b6", drop_from="0.4.0b7", derivable=True),
+)
 
 
 def _index_stored_addresses(connection: sqlite3.Connection) -> None:
@@ -44,6 +48,19 @@ def _index_stored_addresses(connection: sqlite3.Connection) -> None:
             for unit_id, item, source_type in rows
         ],
     )
+
+
+def _release_rendered_pdfs(connection: sqlite3.Connection) -> None:
+    """Queue every rendered PDF for cleanup and forget it, so none outlives the row that names it."""
+    rows = connection.execute(
+        "SELECT DISTINCT source_id, pdf_content_uri FROM source_unit_inputs "
+        "WHERE pdf_content_uri IS NOT NULL AND pdf_content_uri <> ''"
+    ).fetchall()
+    connection.executemany(
+        "INSERT OR IGNORE INTO source_artifact_cleanup_tasks (task_id, source_id, artifact_uri) VALUES (?, ?, ?)",
+        [(source_artifact_cleanup_task_id(str(source_id), str(uri)), source_id, uri) for source_id, uri in rows],
+    )
+    connection.execute("UPDATE source_unit_inputs SET pdf_content_uri = NULL")
 
 
 CORE = SchemaModule(
@@ -72,10 +89,16 @@ CORE = SchemaModule(
                 _index_stored_addresses,
             ],
         ),
+        Migration(
+            141,
+            "Release the rendered PDF of each stored document",
+            [_release_rendered_pdfs, "DROP INDEX IF EXISTS idx_source_unit_inputs_pdf_uri"],
+        ),
     ),
     directory=Path(__file__).parent,
     retired=RETIRED,
-    sources=(Path(__file__).parents[1],),
+    # The adapter code, without this module: a migration names what a later one retires.
+    sources=tuple(sorted(path for path in Path(__file__).parents[1].rglob("*.py") if path != Path(__file__))),
 )
 
 

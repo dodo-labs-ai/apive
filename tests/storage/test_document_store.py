@@ -34,28 +34,12 @@ def test_same_title_documents_have_distinct_local_artifacts(tmp_path) -> None:
         title="User Guide",
         markdown="# Second",
     )
-    first_pdf = store.store_pdf(
-        source_id="src-repository",
-        doc_id="github:org/repo:docs/user-guide.md",
-        title="User Guide",
-        pdf_bytes=b"%PDF-first",
-    )
-    second_pdf = store.store_pdf(
-        source_id="src-repository",
-        doc_id="github:org/repo:examples/user-guide.md",
-        title="User Guide",
-        pdf_bytes=b"%PDF-second",
-    )
-
     assert first_raw != second_raw
     assert first_normalized != second_normalized
-    assert first_pdf != second_pdf
     assert store.read_artifact(first_raw) == b"first raw"
     assert store.read_artifact(second_raw) == b"second raw"
     assert store.read_artifact(first_normalized) == b"# First"
     assert store.read_artifact(second_normalized) == b"# Second"
-    assert store.read_artifact(first_pdf) == b"%PDF-first"
-    assert store.read_artifact(second_pdf) == b"%PDF-second"
 
 
 def test_an_object_belongs_only_to_the_document_whose_keys_it_is_stored_under(tmp_path) -> None:

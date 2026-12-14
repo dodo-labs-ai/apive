@@ -19,7 +19,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from apive.genes.toolkit.pdf import PdfMaterial, render_pdf_material
 from apive.models import (
     ConfigField,
     ConfigFieldType,
@@ -29,7 +28,6 @@ from apive.models import (
     GeneMetadata,
     NormalizedContent,
     RawContent,
-    SourceUnitInput,
 )
 from apive.sources.artifacts import (
     RawSourceArtifact,
@@ -89,7 +87,6 @@ class Gene(ABC):
 
     Subclasses **may** override:
     - ``health_check()``  -- the authenticated request that proves the credential
-    - ``requires_pdf_artifact()`` -- whether a document must retain PDF provenance
     - ``close()``         -- release what the Gene holds beyond ``self._client``
 
     Every connector subclasses one family's base rather than this class:
@@ -125,38 +122,6 @@ class Gene(ABC):
     def filter_summary(self, since: datetime | None) -> str | None:
         """The filter this run's discovery applied, as source activity shows it."""
         return f"updated >= {since.isoformat()}" if since else None
-
-    async def fetch_pdf_material(self, item: ContentItem) -> PdfMaterial | None:
-        """Read what one item's PDF export renders from, or ``None`` when the item has nothing to export.
-
-        This is acquisition: it reaches the provider, on the server or on the
-        owner's device. A Gene overrides it exactly when its source type's
-        descriptor sets ``exports_pdf``.
-        """
-        raise NotImplementedError(f"{type(self).__name__} does not export PDFs")
-
-    async def render_pdf(self, material: PdfMaterial) -> bytes | None:
-        """Render one item's PDF from its material alone, on the server.
-
-        This is interpretation: the renderer reaches nothing but the material
-        (:func:`apive.genes.toolkit.pdf.render_pdf_material`).
-        """
-        return await render_pdf_material(material)
-
-    def requires_pdf_artifact(
-        self,
-        *,
-        item: ContentItem,
-        stored_input: SourceUnitInput | None,
-        existing_hash: str | None,
-        new_hash: str,
-    ) -> bool:
-        """Return whether sync should fail if a PDF artifact cannot be stored.
-
-        ``stored_input`` is the stored input of this Source's Unit for the
-        Document, ``None`` when the Unit has recorded none.
-        """
-        return False
 
     # ------------------------------------------------------------------
     # Instance initialisation

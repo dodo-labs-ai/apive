@@ -27,10 +27,6 @@ RUN if [ -n "$DEBIAN_SECURITY_MIRROR" ]; then \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
-        fonts-liberation \
-        libharfbuzz-subset0 \
-        libpango-1.0-0 \
-        libpangoft2-1.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN if [ -n "$PYPI_INDEX_URL" ]; then \

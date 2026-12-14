@@ -113,8 +113,7 @@ LIST_MEMORIES_LIMIT_DEFAULT = 50
 DOCUMENT_LIMIT_DEFAULT = 40
 DOCUMENT_LIMIT_MAX = 200
 LIST_MEMORIES_ALLOWED_KEYS = frozenset({"source_ids", "time_range", "memory_types", "limit", "cursor"})
-READ_DOCUMENT_ALLOWED_KEYS = frozenset({"id", "url", "offset", "limit", "mode"})
-READ_DOCUMENT_MODES = ("text", "file", "base64")
+READ_DOCUMENT_ALLOWED_KEYS = frozenset({"id", "url", "offset", "limit"})
 # The references the Memory module issues; every other reference is the core's.
 EVIDENCE_REFERENCE_PREFIX = "evd_"
 # Why a server refuses a change of a Memory until its vector index is there.
@@ -123,7 +122,8 @@ VECTOR_INDEX_CODES = frozenset({"reindex_in_progress", "vector_index_missing"})
 NO_ROUTE_ERROR = "Not Found"
 # What the server answers for a page address it does not hold or the caller may not read.
 NOT_READABLE_ERROR = "not indexed or not readable"
-# The largest stored object returned inline; a larger one is read in file mode.
+ATTACHMENT_ID_ERROR = "the id names an attachment"
+# The largest stored object returned inline; a larger attachment is saved to a file.
 INLINE_MAX_BYTES = 2_000_000
 INLINE_TEXT_MAX_CHARS = 120_000
 # Names the tool behind a request, so the server can count the calls of each tool.
@@ -346,9 +346,8 @@ TOOLS: list[dict[str, Any]] = [
             "repository file. It never fetches the web: a url answers only when a source you can read "
             "holds that page. A passage's id opens its document around that passage; next_offset is "
             "where to read on, and offset 0 is the start. An Evidence id opens the source as it was when "
-            "the Memory was made. Use mode file for a PDF, image or other binary: it saves the stored file "
-            "on this machine and returns its local_path. Cite title and url, never an id, which "
-            "changes when the document does."
+            "the Memory was made. attachments[] lists the images and files the returned text names; "
+            "get_attachment opens one. Cite title and url, never an id, which changes when the document does."
         ),
         "inputSchema": {
             "type": "object",
@@ -375,13 +374,30 @@ TOOLS: list[dict[str, Any]] = [
                     "maximum": DOCUMENT_LIMIT_MAX,
                     "description": "How many passages to read. A passage is a few paragraphs.",
                 },
-                "mode": {
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "get_attachment",
+        "description": (
+            "Load an image or file stored with a source document, by an id from attachments[] of a search "
+            "result, of read_document or of a Memory's Evidence. Text names an attachment where it stands, "
+            "as an image link or as [attachment: name]; load it when what it shows matters to the answer. "
+            "An image is returned as the image itself, for you to look at. Any other file, and an image "
+            "too large to return, is saved on this machine and its local_path returned."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {
                     "type": "string",
-                    "enum": list(READ_DOCUMENT_MODES),
-                    "default": "text",
-                    "description": "text, or the stored file as a local file or as base64.",
+                    "minLength": 1,
+                    "description": "An id from attachments[], exactly as returned.",
                 },
             },
+            "required": ["id"],
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": True},
@@ -517,8 +533,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Fetch one Memory by ID, with its content and the Evidence that supports it. Call it when a "
             "search result shows a Memory that affects the answer. evidence[].id opens the source as the "
-            "Memory was made from it, document_id the current document, and artifacts[].id a PDF or "
-            "attachment, each with read_document. Read primary and required items together; neither alone "
+            "Memory was made from it and document_id the current document, each with read_document, and "
+            "attachments[].id an image or file, with get_attachment. Read primary and required items together; neither alone "
             "determines support. relations[]: contradicts means both statements cannot hold, so weigh both "
             "and their sources; updates means the knowledge changed over time and role older marks the "
             "outdated statement; equivalent means another source states the same. Relations never retire "
@@ -1082,6 +1098,8 @@ def _dispatch_tool(name: str, args: dict[str, Any], *, request_meta: Any) -> dic
         return _search_result(api.json("POST", "/memories/search", body))
     if name == "read_document":
         return read_document(args, api)
+    if name == "get_attachment":
+        return get_attachment(args, api)
     if name == "list_sources":
         _reject_unknown(name, args, frozenset())
         return _sources_result(api.json("GET", "/sources/searchable"))
@@ -1641,6 +1659,7 @@ def _passage_card(row: dict[str, Any]) -> dict[str, Any]:
         "document_time": _utc_second(passage.get("document_time")),
         "url": passage.get("url"),
         "source_id": passage.get("source_id"),
+        "attachments": _attachments(passage) or None,
     })
     found_by_passage = any(
         str(contribution.get("channel") or "").startswith(PASSAGE_CHANNEL_PREFIX)
@@ -1733,9 +1752,7 @@ def _memory_result(payload: dict[str, Any]) -> dict[str, Any]:
 def _evidence_entry(unit: dict[str, Any]) -> dict[str, Any]:
     """One Evidence group as an agent uses it: where it comes from, what it says, and how to open it."""
     document = unit.get("document") if isinstance(unit.get("document"), dict) else {}
-    artifacts = []
-    if document.get("pdf_reference"):
-        artifacts.append({"id": document["pdf_reference"], "name": "PDF"})
+    attachments = []
     items = []
     for item in _rows(unit, "items"):
         # The focused presentation when the reference has one, else its source text.
@@ -1744,7 +1761,7 @@ def _evidence_entry(unit: dict[str, Any]) -> dict[str, Any]:
         items.append({**shown, "text": text} if text else shown)
         artifact = item.get("artifact")
         if isinstance(artifact, dict) and artifact.get("reference"):
-            artifacts.append({"id": artifact["reference"], "name": artifact.get("filename")})
+            attachments.append({"id": artifact["reference"], "name": artifact.get("filename")})
     return _without_unset({
         "id": unit.get("reference"),
         "source_id": unit.get("source_id"),
@@ -1752,7 +1769,7 @@ def _evidence_entry(unit: dict[str, Any]) -> dict[str, Any]:
         "url": document.get("source_url") or None,
         "document_time": _utc_second(document.get("source_updated_at")),
         "document_id": document.get("reference"),
-        "artifacts": artifacts or None,
+        "attachments": attachments or None,
         "current": None if unit.get("current", True) else False,
         "items": items,
     })
@@ -1930,7 +1947,6 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
     reference, url = _optional_string_arg(args, "id"), _optional_string_arg(args, "url")
     if (reference is None) == (url is None):
         raise ValueError("give exactly one of id and url")
-    mode = _choice_arg(args, "mode", READ_DOCUMENT_MODES, "text")
     body: dict[str, Any] = {"id": reference} if reference is not None else {"url": url}
     body["limit"] = _bounded_int_arg(args, "limit", DOCUMENT_LIMIT_DEFAULT, minimum=1, maximum=DOCUMENT_LIMIT_MAX)
     if args.get("offset") is not None:
@@ -1946,6 +1962,8 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
                 "Call search with the page's title or topic. read_document reads only what Apive has stored "
                 "and never fetches a web page.",
             ) from exc
+        if status == 400 and exc.error == ATTACHMENT_ID_ERROR:
+            raise ToolError(ATTACHMENT_ID_ERROR, "Call get_attachment with this id.") from exc
         if status == 410:
             raise ToolError("the document changed", "Call search again and use the id of a new result.") from exc
         raise
@@ -1956,26 +1974,92 @@ def read_document(args: dict[str, Any], api: Any) -> dict[str, Any]:
         "document_time": _utc_second(document.get("document_time")),
         "source_id": document.get("source_id"),
     })
-    if mode == "text" and document.get("text") is not None:
+    if attachments := _attachments(document):
+        answer["attachments"] = attachments
+    if document.get("text") is not None:
         answer["text"] = document["text"]
         if document.get("next_offset") is not None:
             answer["next_offset"] = document["next_offset"]
         return answer
-    path = _stored_object_path(document.get("resource_url"))
+    # A document without passages: its stored content when that is text, and its attachments.
+    stored = _stored_text(document.get("resource_url"), api)
+    if stored is None and not attachments:
+        raise ToolError("no text is stored for this document", "Call search again and use the id of a new result.")
+    return {**answer, **(stored or {})}
+
+
+def _stored_text(resource_url: Any, api: Any) -> dict[str, Any] | None:
+    """The stored content the server named, as text; ``None`` when it names none or it is no text."""
+    path = _stored_object_path(resource_url)
     if path is None:
-        raise ToolError("no file is stored for this document", "Call read_document with mode text.")
+        return None
     try:
         with api.open(path) as response:
-            stored = _save_object(response, str(answer.get("id") or "document")) if mode == "file" else (
-                _inline_object(response, mode)
-            )
+            return _inline_text(response)
+    except HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise ToolError(http_tool_error(exc).error, "Call search again and use the id of a new result.") from exc
+    except (OSError, URLError, HTTPException) as exc:
+        raise unavailable_error(exc) from exc
+
+
+def get_attachment(args: dict[str, Any], api: Any, *, shows_images: bool = True) -> dict[str, Any]:
+    """Answer one ``get_attachment`` call: an image as itself, any other file as a path on this machine.
+
+    A caller that cannot show an image, such as the command line, saves every file.
+    """
+    _reject_unknown("get_attachment", args, frozenset({"id"}))
+    reference = _optional_string_arg(args, "id")
+    if reference is None:
+        raise ValueError("id is required")
+    try:
+        attachment = api.json("POST", "/attachments/read", {"id": reference})
+    except ToolError as exc:
+        status = exc.__cause__.code if isinstance(exc.__cause__, HTTPError) else None
+        if status == 410:
+            raise ToolError(
+                "the attachment changed", "Call read_document or search again and use an id from attachments[]."
+            ) from exc
+        raise
+    answer = _without_unset({
+        "id": attachment.get("id"),
+        "name": attachment.get("name"),
+        "title": attachment.get("title"),
+        "url": attachment.get("url"),
+        "source_id": attachment.get("source_id"),
+    })
+    path = _stored_object_path(attachment.get("resource_url"))
+    if path is None:
+        raise ToolError("no file is stored for this attachment", "Call read_document again and use a new id.")
+    try:
+        with api.open(path) as response:
+            headers = _lower_headers(response.headers)
+            if shows_images and _returns_as_image(headers):
+                return {**answer, **_inline_image(response, headers)}
+            return {**answer, **_save_object(response, str(answer.get("name") or answer.get("id") or "attachment"))}
     except HTTPError as exc:
         raise ToolError(
-            http_tool_error(exc).error, "Call read_document with mode text, or search again.",
+            http_tool_error(exc).error, "Call read_document or search again and use an id from attachments[].",
         ) from exc
     except (OSError, URLError, HTTPException) as exc:
         raise unavailable_error(exc) from exc
-    return {**answer, **stored}
+
+
+def _attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """The attachments a response lists, each as the id that opens it and the name the text uses."""
+    return [
+        {"id": attachment["id"], "name": attachment.get("name")}
+        for attachment in _rows(payload, "attachments")
+        if attachment.get("id")
+    ]
+
+
+def _returns_as_image(headers: dict[str, str]) -> bool:
+    """Whether the stored object is an image small enough to hand over as itself."""
+    content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    size = headers.get("content-length", "")
+    return content_type.startswith("image/") and size.isdigit() and int(size) <= INLINE_MAX_BYTES
 
 
 def _stored_object_path(resource_url: Any) -> str | None:
@@ -1989,20 +2073,27 @@ def _stored_object_path(resource_url: Any) -> str | None:
     return resource_url[len("/api/v1"):]
 
 
-def _inline_object(response: Any, mode: str) -> dict[str, Any]:
+def _inline_image(response: Any, headers: dict[str, str]) -> dict[str, Any]:
+    data = response.read(INLINE_MAX_BYTES + 1)
+    if len(data) > INLINE_MAX_BYTES:
+        raise OSError("resource is larger than its Content-Length")
+    _verify_resource_integrity(headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest())
+    content_type = headers.get("content-type", "application/octet-stream")
+    return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
+
+
+def _inline_text(response: Any) -> dict[str, Any] | None:
+    """The stored object as text, or ``None`` when it is no text."""
     data = response.read(INLINE_MAX_BYTES + 1)
     headers = _lower_headers(response.headers)
-    content_type = headers.get("content-type", "application/octet-stream")
+    if not _is_text_content_type(headers.get("content-type", "application/octet-stream")):
+        return None
     if len(data) > INLINE_MAX_BYTES:
-        raise ToolError("the file is too large to return", "Call read_document with mode file.")
+        raise ToolError("the document is too large to return", "Open it at its url.")
     _verify_resource_integrity(headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest())
-    if mode == "base64":
-        return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
-    if not _is_text_content_type(content_type):
-        raise ToolError("the file is not text", "Call read_document with mode file.")
     text = data.decode("utf-8", errors="replace")
     if len(text) > INLINE_TEXT_MAX_CHARS:
-        raise ToolError("the file is too large to return", "Call read_document with mode file.")
+        raise ToolError("the document is too large to return", "Open it at its url.")
     return {"text": text}
 
 

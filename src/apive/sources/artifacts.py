@@ -392,6 +392,11 @@ def source_artifact_observation_provider_key(artifact: StoredSourceArtifact) -> 
     return f"{_SOURCE_ARTIFACT_PROVIDER_KEY_PREFIX}{artifact.provider_key}"
 
 
+def source_artifact_provider_key(observation_provider_key: str) -> str:
+    """The provider's key of the Artifact an Observation of this type holds."""
+    return observation_provider_key.removeprefix(_SOURCE_ARTIFACT_PROVIDER_KEY_PREFIX)
+
+
 def source_artifact_observation_metadata(
     artifact: StoredSourceArtifact, *, parent_observation_id: str,
 ) -> dict[str, object]:
@@ -425,7 +430,7 @@ def stored_source_artifact_from_observation(
 
     return StoredSourceArtifact(
         id=revision.artifact_id,
-        provider_key=observation_provider_key.removeprefix(_SOURCE_ARTIFACT_PROVIDER_KEY_PREFIX),
+        provider_key=source_artifact_provider_key(observation_provider_key),
         parent_observation_type=parent_observation_type,
         parent_provider_key=parent_provider_key,
         provider_revision=revision.provider_revision,

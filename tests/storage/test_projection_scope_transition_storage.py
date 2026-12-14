@@ -69,7 +69,6 @@ def _document(path: str, body: str, *, source_id: str = SOURCE) -> tuple[SourceP
         raw_content_sha256=None,
         normalized_content_uri=None,
         normalized_content_hash=None,
-        pdf_content_uri=None,
     )
     return projection, unit_input
 

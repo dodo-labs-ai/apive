@@ -973,7 +973,6 @@
       {"columns": ["address_key"], "name": "idx_source_unit_inputs_address", "origin": "c", "partial": false, "unique": false},
       {"columns": ["document_id", "source_id"], "name": "idx_source_unit_inputs_document", "origin": "c", "partial": false, "unique": false},
       {"columns": ["normalized_content_uri"], "name": "idx_source_unit_inputs_normalized_uri", "origin": "c", "partial": false, "unique": false},
-      {"columns": ["pdf_content_uri"], "name": "idx_source_unit_inputs_pdf_uri", "origin": "c", "partial": false, "unique": false},
       {"columns": ["raw_content_uri"], "name": "idx_source_unit_inputs_raw_uri", "origin": "c", "partial": false, "unique": false}
     ],
     "triggers": [],

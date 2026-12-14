@@ -7,8 +7,7 @@ authenticated once, because a Gene may keep what discovery read for
 server. The calls are the ones a server run makes, in this order:
 
 1. ``discover(since)``, then ``list_scope`` when the configuration lists;
-2. ``fetch`` of each discovered item, with its PDF export when the type
-   exports PDFs and the artifacts it describes, each uploaded as an acquired
+2. ``fetch`` of each discovered item, with the artifacts it describes, each uploaded as an acquired
    input whose body travels only when the server does not hold it for the
    Source; an artifact that cannot be read is the item's failure, as it is in
    a server run, and not the attempt's. Each item ``fetch`` reads carries the
@@ -48,7 +47,6 @@ from typing import Any, Protocol, TypeVar
 
 from apive.genes.base import SourceConfigurationError
 from apive.genes.document_gene import DocumentGene
-from apive.genes.toolkit.pdf import PdfMaterial
 from apive.local_agent.document_acquisition import (
     CONFIG_PAYLOAD_FIELD,
     SINCE_PAYLOAD_FIELD,
@@ -127,7 +125,6 @@ async def acquire_document_source(
     *,
     open_gene: GeneOpener,
     transport: AcquisitionTransport,
-    exports_pdf: bool,
     report: ProgressReport = lambda phase, completed, total: None,
     sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
 ) -> AcquisitionSummary:
@@ -146,7 +143,7 @@ async def acquire_document_source(
     gene = open_gene(config)
     try:
         await gene.authenticate()
-        acquirer = _Acquirer(gene, transport, exports_pdf=exports_pdf, report=report, sleep=sleep)
+        acquirer = _Acquirer(gene, transport, report=report, sleep=sleep)
         manifest = AcquisitionManifest()
         if not reprocessing:
             discovered: list[ContentItem] = []
@@ -259,13 +256,11 @@ class _Acquirer:
         gene: DocumentGene,
         transport: AcquisitionTransport,
         *,
-        exports_pdf: bool,
         report: ProgressReport,
         sleep: Callable[[float], Awaitable[object]],
     ) -> None:
         self._gene = gene
         self._transport = transport
-        self._exports_pdf = exports_pdf
         self._report = report
         self._sleep = sleep
         self._to_read = 0
@@ -309,19 +304,10 @@ class _Acquirer:
             raw = await self._again(lambda: self._gene.fetch(item))
         except Exception as exc:
             return AcquiredInputPackage(item=item, failure=AcquisitionError.from_exception(exc)), b""
-        pdf_material: PdfMaterial | None = None
-        pdf_failure: AcquisitionError | None = None
-        if self._exports_pdf and not raw.authoritative_empty:
-            try:
-                pdf_material = await self._again(lambda: self._gene.fetch_pdf_material(item))
-            except Exception as exc:
-                pdf_failure = AcquisitionError.from_exception(exc)
         package = AcquiredInputPackage(
             item=item,
             body_sha256=body_sha256(raw.body),
             content_type=raw.content_type,
-            pdf_material=pdf_material,
-            pdf_failure=pdf_failure,
             artifacts=await self._acquire_artifacts(item, raw.artifacts),
         )
         return package, raw.body

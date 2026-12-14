@@ -352,13 +352,13 @@ def test_failed_document_summary_preserves_mixed_failure_guidance():
                 error="Embedding provider unreachable: [Errno 111] Connection refused",
             ),
             FailedDoc(doc_id="doc-2", title="Doc 2", error="Confluence rate limit 429"),
-            FailedDoc(doc_id="doc-3", title="Doc 3", error="PDF export did not produce a PDF"),
+            FailedDoc(doc_id="doc-3", title="Doc 3", error="certificate verify failed"),
         ],
     )
 
     assert message == (
         "3 documents could not be synced. Embedding provider was unreachable for 1 document; "
-        "PDF export was unavailable for 1 document; Source rate limit was reached for 1 document. "
+        "Source rate limit was reached for 1 document; certificate verification failed for 1 document. "
         "Wait a few minutes, then retry the sync. "
         "Check the provider endpoint, network access, and service status, then retry the sync."
     )
@@ -482,16 +482,6 @@ class BlockingFetchGene(FakeGene):
         self.active_fetches = 0
         self.max_active_fetches = 0
 
-    def requires_pdf_artifact(
-        self,
-        *,
-        item,
-        stored_input,
-        existing_hash,
-        new_hash,
-    ) -> bool:
-        return False
-
     @classmethod
     def metadata(cls):
         return GeneMetadata(
@@ -602,7 +592,6 @@ def _stored_input(
     raw_content_type: str,
     raw_content_uri: str | None = None,
     normalized_content_uri: str | None = None,
-    pdf_content_uri: str | None = None,
 ) -> SourceUnitInput:
     """The stored input a sync records with the projected Unit revision."""
 
@@ -618,7 +607,6 @@ def _stored_input(
         raw_content_sha256=None,
         normalized_content_uri=normalized_content_uri,
         normalized_content_hash=content_hash(markdown),
-        pdf_content_uri=pdf_content_uri,
     )
 
 

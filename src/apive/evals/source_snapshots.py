@@ -8,9 +8,8 @@ replays them stays in the core, because it runs inside each type's own Gene
 and conversation layer. Nothing else in the product uses it.
 
 - A document type's snapshot is the stored input of one Unit revision: the
-  item its Gene discovered, the raw bytes and their content type, the PDF
-  material when the type exports PDFs (its export HTML and images, which the
-  server renders), and the artifacts. A set is an
+  item its Gene discovered, the raw bytes and their content type, and the
+  artifacts. A set is an
   acquisition record store (:class:`SnapshotRecordStore`) behind the type's
   recorded Gene (:func:`apive.genes.recorded.recorded_gene_class`), which
   answers only acquisition from it. Normalization, ``project_native``,
@@ -77,7 +76,6 @@ from apive.conversations.port import (
 )
 from apive.genes.base import SourceConfigurationError
 from apive.genes.recorded import AcquiredInput, AcquisitionRecordMismatch
-from apive.genes.toolkit.pdf import PdfImage, PdfMaterial
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
 from apive.sources.artifacts import RawSourceArtifact, SourceArtifactDownload
 from apive.sources.time import parse_source_time
@@ -305,7 +303,6 @@ class DocumentSnapshot:
     item: ContentItem
     body: bytes
     content_type: str
-    pdf_material: PdfMaterial | None
     artifacts: tuple[SnapshotArtifact, ...]
     directory: Path
 
@@ -319,7 +316,6 @@ def read_document_snapshot(revision_dir: Path) -> DocumentSnapshot:
         raw = spec["raw"]
         raw_path = _contained(revision_dir, raw["file"])
         content_type = str(raw["content_type"])
-        pdf_material = _pdf_material(revision_dir, item.title, spec["pdf_material"]) if spec.get("pdf_material") else None
         artifacts = []
         for entry in spec.get("artifacts") or ():
             path = _contained(revision_dir, entry["file"])
@@ -344,24 +340,8 @@ def read_document_snapshot(revision_dir: Path) -> DocumentSnapshot:
         item=item,
         body=raw_path.read_bytes(),
         content_type=content_type,
-        pdf_material=pdf_material,
         artifacts=tuple(artifacts),
         directory=revision_dir,
-    )
-
-
-def _pdf_material(revision_dir: Path, title: str, spec: Mapping[str, Any]) -> PdfMaterial:
-    """The PDF material a snapshot names: its export HTML file and each image's file, by the URL the HTML names."""
-
-    return PdfMaterial(
-        title=title,
-        html=_contained(revision_dir, spec["html"]).read_text(encoding="utf-8"),
-        images={
-            str(url): PdfImage(
-                body=_contained(revision_dir, image["file"]).read_bytes(), content_type=str(image["content_type"])
-            )
-            for url, image in dict(spec.get("images") or {}).items()
-        },
     )
 
 
@@ -563,7 +543,6 @@ class SnapshotRecord:
             item=snapshot.item,
             body=snapshot.body,
             content_type=snapshot.content_type,
-            pdf_material=snapshot.pdf_material,
             artifacts=tuple(artifact.descriptor for artifact in snapshot.artifacts),
         )
 

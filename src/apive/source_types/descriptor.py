@@ -109,8 +109,7 @@ class SourceTypeDescriptor:
     coverage. ``evidence_profiles`` names the profile each Observation type is
     read under; ``alternative_evidence_profiles`` names the other profiles the
     adapter may choose for one Observation of that type, such as by a file's
-    extension. ``exports_pdf`` says the Gene renders a PDF of each Unit, which
-    a Unit's stored input must then hold. ``acquisition_contract`` is a
+    extension. ``acquisition_contract`` is a
     document type's acquisition contract: an integer that changes whenever
     what the Gene's acquisition returns changes in a way its interpretation
     depends on, or the site a device names for the type's token
@@ -153,7 +152,6 @@ class SourceTypeDescriptor:
     legacy_evidence_profiles: Mapping[str, EvidenceRepresentationProfile] = field(default_factory=dict)
     record_schemas: Mapping[tuple[str, int], CanonicalRecordSchema] = field(default_factory=dict)
     local_agent: LocalAgentCollection | None = None
-    exports_pdf: bool = False
     acquisition_contract: int | None = None
     executors: frozenset[str] = SOURCE_EXECUTORS
     device_location_fields: tuple[str, ...] = ()

@@ -1852,7 +1852,7 @@ def test_mcp_proxy_search_schema_exposes_validated_facets_not_recent_changes():
 
     document = tools["read_document"]["inputSchema"]
     assert set(document["properties"]) == {
-        "id", "url", "offset", "limit", "mode", "repository_context", "workspace_id",
+        "id", "url", "offset", "limit", "repository_context", "workspace_id",
     }
     assert "never fetches the web" in tools["read_document"]["description"]
 
@@ -2694,7 +2694,7 @@ def test_mcp_proxy_lists_the_memory_set_as_a_whole_or_not_at_all(monkeypatch):
 
     core = _listed_tools(proxy)
 
-    assert list(core) == ["list_workspaces", "search", "read_document", "list_sources"]
+    assert list(core) == ["list_workspaces", "search", "read_document", "get_attachment", "list_sources"]
     assert set(with_memory) - set(core) == proxy.MEMORY_TOOL_NAMES == {
         "search_memories",
         "get_memory",
@@ -2744,6 +2744,6 @@ def test_mcp_proxy_learns_an_open_source_edition_without_one_configured(monkeypa
 
         monkeypatch.setattr(plugin_config, "discover_target", discover)
 
-    assert list(_listed_tools(proxy)) == ["list_workspaces", "search", "read_document", "list_sources"]
+    assert list(_listed_tools(proxy)) == ["list_workspaces", "search", "read_document", "get_attachment", "list_sources"]
     if configuration == "discovered":
         assert timeouts == [proxy.TOOLS_LIST_DISCOVERY_TIMEOUT_SECONDS]

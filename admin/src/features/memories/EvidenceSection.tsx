@@ -83,16 +83,11 @@ function EvidenceGroupCard({ group, typeLabel }: { group: EvidenceGroup; typeLab
           <EvidenceItemBlock key={item.evidence_reference_id ?? `${item.role}-${index}`} item={item} />
         ))}
       </div>
-      {document?.content_url || document?.pdf_url || document?.source_updated_at ? (
+      {document?.content_url || document?.source_updated_at ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           {document.content_url ? (
             <a href={workspaceResourceUrl(document.content_url, workspace)} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
               Open content
-            </a>
-          ) : null}
-          {document.pdf_url ? (
-            <a href={workspaceResourceUrl(document.pdf_url, workspace)} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">
-              Open PDF
             </a>
           ) : null}
           {document.source_updated_at ? (

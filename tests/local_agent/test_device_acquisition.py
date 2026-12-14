@@ -20,7 +20,6 @@ from io import BytesIO
 import pytest
 from PIL import Image
 from apive.genes.notion_gene import NotionGene
-from apive.genes.toolkit.pdf import PdfMaterial
 from apive.local_agent.acquisition_daemon import acquire_document_source
 from apive.local_agent.document_acquisition import (
     ACQUIRED_BODY_REQUIRED,
@@ -427,7 +426,6 @@ def test_the_device_fails_a_listing_above_the_bound_before_it_fetches_anything(w
                 {"config": dict(CONFIG), "since": FIRST_RUN.isoformat()},
                 open_gene=lambda config: WikiGene(dict(config), SOURCE_ID),
                 transport=Untouched(),  # type: ignore[arg-type]
-                exports_pdf=False,
             )
         )
 
@@ -471,7 +469,6 @@ def test_the_device_makes_the_server_runs_calls_in_order_with_one_gene_and_repor
             {"config": dict(CONFIG), "since": None},
             open_gene=open_gene,
             transport=Recording(),  # type: ignore[arg-type]
-            exports_pdf=False,
             report=lambda phase, completed, total: reported.append((phase, completed, total)),
         )
     )
@@ -520,7 +517,6 @@ def test_a_lease_lost_while_discovering_stops_the_attempt_before_it_reads_or_sub
                 {"config": dict(CONFIG), "since": None},
                 open_gene=lambda config: WikiGene(dict(config), SOURCE_ID),
                 transport=Untouched(),  # type: ignore[arg-type]
-                exports_pdf=False,
                 report=report,
             )
         )
@@ -646,7 +642,6 @@ def test_the_daemon_lists_each_excluded_scope_with_an_instance_of_its_own_after_
             },
             open_gene=open_gene,
             transport=Recording(),  # type: ignore[arg-type]
-            exports_pdf=False,
         )
     )
 
@@ -822,42 +817,3 @@ def test_a_daemon_job_above_the_bound_fails_with_the_count_and_is_not_retried(wi
     assert f"holds {count} items" in result["error"]
     assert str(count) in (error or "")
     assert "fetch" not in wiki.calls
-
-
-@pytest.fixture
-def exporting_wiki(monkeypatch, wiki) -> list[str]:
-    """The wiki type exports a PDF of each page, which a stored input must hold; returns the titles rendered.
-
-    The export material is the page's HTML. Rendering is the server's: it
-    reads only the material.
-    """
-
-    from apive import source_types
-
-    rendered: list[str] = []
-
-    async def fetch_pdf_material(self, item):
-        wiki = self._wiki("fetch_pdf_material")
-        page_id = str(item.extra["page_id"])
-        if page_id in wiki.refused_exports:
-            raise WikiUnavailable(f"the wiki could not export page {page_id}")
-        return PdfMaterial(title=item.title, html=f"<p>{wiki.pages[page_id].body}</p>")
-
-    async def render_pdf(self, material):
-        rendered.append(material.title)
-        return b"%PDF-1.4\n" + material.html.encode() + b"\n" + b"x" * 128 + b"\n%%EOF"
-
-    def requires_pdf_artifact(self, *, item, stored_input, existing_hash, new_hash):
-        return stored_input is None or existing_hash != new_hash or not stored_input.pdf_content_uri
-
-    wiki.refused_exports = set()
-    monkeypatch.setattr(WikiGene, "fetch_pdf_material", fetch_pdf_material, raising=False)
-    monkeypatch.setattr(WikiGene, "render_pdf", render_pdf, raising=False)
-    monkeypatch.setattr(WikiGene, "requires_pdf_artifact", requires_pdf_artifact, raising=False)
-    monkeypatch.delitem(source_types._DESCRIPTORS, "wiki")
-    register_test_source_type(
-        monkeypatch, "wiki", WikiGene, unit_noun="page", scope_fields=("root_pages",), exports_pdf=True
-    )
-    return rendered
-
-

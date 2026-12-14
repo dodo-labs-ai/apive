@@ -136,6 +136,16 @@ PASSAGE_CARD = {
 # --- search ---------------------------------------------------------------
 
 
+def test_a_passage_card_lists_the_attachments_its_text_names(server) -> None:
+    named = [{"id": "rev_r1", "name": "diagram.png"}]
+    server.answer({"results": [passage_row("passage_bm25", attachments=named), passage_row("passage_bm25", attachments=[])]})
+
+    with_attachment, without = proxy._call_tool("search", {"query": "payroll closing"})["results"]
+
+    assert with_attachment == {**PASSAGE_CARD, "attachments": named}
+    assert without == PASSAGE_CARD
+
+
 def test_search_sends_its_arguments_and_answers_with_cards_and_their_sources(server) -> None:
     server.answer({
         "results": [
@@ -381,80 +391,45 @@ def test_read_document_leaves_out_next_offset_at_the_end(server, read) -> None:
     assert read(id="doc_unit-1") == {**READ, "text": DOCUMENT["text"]}
 
 
-def test_read_document_saves_the_stored_file_on_this_machine(server, read, tmp_path) -> None:
-    body = b"%PDF-1.4\n"
-    server.answer(
-        {**DOCUMENT, "text": None, "resource_url": "/api/v1/source-units/unit-1/artifacts/pdf"},
-        stored_object(body, "application/pdf", "page.pdf"),
-    )
+def test_read_document_lists_the_attachments_its_text_names(server, read) -> None:
+    server.answer({**DOCUMENT, "attachments": [{"id": "rev_r1", "name": "diagram.png"}]})
 
-    result = read(id="art_pdf:unit-1", mode="file")
-
-    saved = Path(result.pop("local_path"))
-    assert result == READ
-    assert (saved.parent, saved.suffix, saved.read_bytes()) == (tmp_path / "cache", ".pdf", body)
-    assert server.requests[1]["path"] == "/api/v1/source-units/unit-1/artifacts/pdf?workspace_id=team_alpha"
-
-
-def test_read_document_returns_an_image_as_native_content(server) -> None:
-    server.answer(
-        {**DOCUMENT, "text": None, "resource_url": "/api/v1/source-artifacts/r1"},
-        stored_object(b"\x89PNG", "image/png", "diagram.png"),
-    )
-
-    response = proxy._tool_call_response(7, "read_document", {"id": "rev_r1", "mode": "base64"})
-
-    text, image = response["result"]["content"]
-    assert json.loads(text["text"]) == {**READ, "content_type": "image/png"}
-    assert image == {"type": "image", "data": base64.b64encode(b"\x89PNG").decode(), "mimeType": "image/png"}
-    # One call counts once: only the request to the API names the tool.
-    assert [request["tool"] for request in server.requests] == ["read_document", None]
-
-
-def test_read_document_text_mode_reads_a_text_object_and_sends_a_binary_one_to_file_mode(server, read) -> None:
-    named = {**DOCUMENT, "text": None, "resource_url": "/api/v1/source-artifacts/r1"}
-    server.answer(named, stored_object(b"a,b\n1,2\n", "text/csv", "t.csv"))
-    server.answer(named, stored_object(b"\x89PNG", "image/png", "d.png"))
-
-    assert read(id="rev_r1") == {**READ, "text": "a,b\n1,2\n"}
-    assert read(id="rev_r1") == {
-        "error": "the file is not text", "next_step": "Call read_document with mode file.",
+    assert read(id="doc_unit-1") == {
+        **READ, "text": DOCUMENT["text"], "attachments": [{"id": "rev_r1", "name": "diagram.png"}],
     }
 
 
-@pytest.mark.parametrize(
-    "headers", [{"Content-Length": "999"}, {"X-Content-SHA256": "0" * 64}], ids=["truncated", "altered"],
-)
-def test_read_document_keeps_no_file_that_is_not_what_the_server_stored(server, read, tmp_path, headers) -> None:
-    server.answer(DOCUMENT, stored_object(b"body", "application/pdf", "page.pdf", **headers))
+def test_read_document_reads_the_stored_text_of_a_document_without_passages(server, read) -> None:
+    stored = {**DOCUMENT, "text": None}
+    server.answer(stored, stored_object(b"a,b\n1,2\n", "text/csv", "t.csv"))
+    server.answer(stored, stored_object(b"\x89PNG", "image/png", "d.png"))
 
-    assert "does not match" in read(id="doc_unit-1", mode="file")["error"]
-    assert list((tmp_path / "cache").iterdir()) == []
+    assert read(id="doc_unit-1") == {**READ, "text": "a,b\n1,2\n"}
+    assert read(id="doc_unit-1") == {
+        "error": "no text is stored for this document",
+        "next_step": "Call search again and use the id of a new result.",
+    }
+
+
+def test_read_document_of_a_document_without_text_lists_its_attachments(server, read) -> None:
+    held = {**DOCUMENT, "text": None, "attachments": [{"id": "rev_r1", "name": "diagram.png"}]}
+    server.answer(held, stored_object(b"\x89PNG", "image/png", "diagram.png"))
+
+    assert read(id="doc_unit-1") == {**READ, "attachments": [{"id": "rev_r1", "name": "diagram.png"}]}
+
+
+def test_read_document_sends_an_attachment_id_to_get_attachment(server, read) -> None:
+    server.refuse(400, {"detail": "the id names an attachment"})
+
+    assert read(id="rev_r1") == {
+        "error": "the id names an attachment", "next_step": "Call get_attachment with this id.",
+    }
 
 
 def test_read_document_refuses_text_whose_hash_is_wrong(server, read) -> None:
     server.answer(Response(json.dumps(DOCUMENT).encode(), {"X-Content-SHA256": "0" * 64}))
 
     assert "SHA-256" in read(id="doc_unit-1")["error"]
-
-
-@pytest.mark.parametrize(
-    "resource_url",
-    [
-        None,
-        "https://other.example.test/api/v1/source-units/unit-1/content",
-        "//other.example.test/api/v1/x",
-        "/api/v1/source-units/%2e%2e/content",
-        "/api/v1/source-units/unit%2fother/content",
-        "/api/v1/source-units/unit-1/content?workspace_id=other",
-        "/api/v1/source-units/unit-1/content#x",
-    ],
-)
-def test_read_document_opens_only_a_plain_path_of_this_server(server, read, resource_url) -> None:
-    server.answer({**DOCUMENT, "resource_url": resource_url})
-
-    assert read(id="doc_unit-1", mode="file")["error"] == "no file is stored for this document"
-    assert len(server.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -486,6 +461,140 @@ def test_read_document_says_what_to_do_when_nothing_answers(
 @pytest.mark.parametrize("arguments", [{}, {"id": "psg_1", "url": "https://wiki.example.com/x"}])
 def test_read_document_takes_exactly_one_of_id_and_url(server, read, arguments) -> None:
     assert read(**arguments)["error"] == "give exactly one of id and url"
+    assert server.requests == []
+
+
+# --- get_attachment -------------------------------------------------------
+
+ATTACHMENT = {
+    "id": "rev_r1",
+    "name": "diagram.png",
+    "title": "Payroll calendar",
+    "url": "https://wiki.example.com/pages/7",
+    "source_id": "src-wiki",
+    "resource_url": "/api/v1/source-artifacts/r1",
+}
+OPENED = {key: value for key, value in ATTACHMENT.items() if key != "resource_url"}
+
+
+@pytest.fixture(params=["proxy", "client"])
+def attachment(request, server):
+    """``get_attachment`` through the MCP proxy and through the client the CLI uses."""
+    if request.param == "proxy":
+        return lambda **args: proxy._call_tool("get_attachment", {**args, "workspace_id": "team_alpha"})
+    client = tool_client.ToolClient(
+        target=build_target(origin=ORIGIN, edition="cloud"), api_token="token", workspace_id="team_alpha",
+    )
+    return client.get_attachment
+
+
+def test_get_attachment_returns_an_image_as_native_content(server) -> None:
+    server.answer(ATTACHMENT, stored_object(b"\x89PNG", "image/png", "diagram.png"))
+
+    response = proxy._tool_call_response(7, "get_attachment", {"id": "rev_r1"})
+
+    text, image = response["result"]["content"]
+    assert json.loads(text["text"]) == {**OPENED, "content_type": "image/png"}
+    assert image == {"type": "image", "data": base64.b64encode(b"\x89PNG").decode(), "mimeType": "image/png"}
+    assert server.requests[0]["body"] == {"id": "rev_r1"}
+    assert server.requests[0]["path"].startswith("/api/v1/attachments/read")
+    # One call counts once: only the request to the API names the tool.
+    assert [request["tool"] for request in server.requests] == ["get_attachment", None]
+
+
+def test_get_attachment_saves_an_image_whose_length_the_server_does_not_state(server, tmp_path) -> None:
+    server.answer(ATTACHMENT, Response(b"\x89PNG", {"Content-Type": "image/png"}))
+
+    result = proxy._call_tool("get_attachment", {"id": "rev_r1"})
+
+    assert Path(result["local_path"]).read_bytes() == b"\x89PNG"
+
+
+def test_get_attachment_returns_no_image_that_is_not_what_the_server_stored(server) -> None:
+    server.answer(
+        ATTACHMENT, stored_object(b"\x89PNG", "image/png", "diagram.png", **{"X-Content-SHA256": "0" * 64}),
+    )
+
+    result = proxy._call_tool("get_attachment", {"id": "rev_r1"})
+
+    assert "does not match" in result["error"] and "data" not in result
+
+
+def test_get_attachment_saves_any_other_file_on_this_machine(server, attachment, tmp_path) -> None:
+    body = b"%PDF-1.4\n"
+    server.answer({**ATTACHMENT, "name": "plan.pdf"}, stored_object(body, "application/pdf", "plan.pdf"))
+
+    result = attachment(id="rev_r1")
+
+    saved = Path(result.pop("local_path"))
+    assert result == {**OPENED, "name": "plan.pdf"}
+    assert (saved.parent, saved.suffix, saved.read_bytes()) == (tmp_path / "cache", ".pdf", body)
+    assert server.requests[1]["path"] == "/api/v1/source-artifacts/r1?workspace_id=team_alpha"
+
+
+def test_the_command_line_client_saves_an_image_too(server, tmp_path) -> None:
+    server.answer(ATTACHMENT, stored_object(b"\x89PNG", "image/png", "diagram.png"))
+    client = tool_client.ToolClient(
+        target=build_target(origin=ORIGIN, edition="cloud"), api_token="token", workspace_id="team_alpha",
+    )
+
+    result = client.get_attachment(id="rev_r1")
+
+    assert Path(result["local_path"]).read_bytes() == b"\x89PNG"
+    assert "data" not in result
+
+
+def test_get_attachment_saves_an_image_too_large_to_return(server, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(proxy, "INLINE_MAX_BYTES", 3)
+    server.answer(ATTACHMENT, stored_object(b"\x89PNG", "image/png", "diagram.png"))
+
+    result = proxy._call_tool("get_attachment", {"id": "rev_r1"})
+
+    assert Path(result["local_path"]).read_bytes() == b"\x89PNG"
+
+
+@pytest.mark.parametrize(
+    "headers", [{"Content-Length": "999"}, {"X-Content-SHA256": "0" * 64}], ids=["truncated", "altered"],
+)
+def test_get_attachment_keeps_no_file_that_is_not_what_the_server_stored(server, attachment, tmp_path, headers) -> None:
+    server.answer(
+        {**ATTACHMENT, "name": "plan.pdf"}, stored_object(b"body", "application/pdf", "plan.pdf", **headers),
+    )
+
+    assert "does not match" in attachment(id="rev_r1")["error"]
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "resource_url",
+    [
+        None,
+        "https://other.example.test/api/v1/source-artifacts/r1",
+        "//other.example.test/api/v1/x",
+        "/api/v1/source-artifacts/%2e%2e",
+        "/api/v1/source-artifacts/r1%2fother",
+        "/api/v1/source-artifacts/r1?workspace_id=other",
+        "/api/v1/source-artifacts/r1#x",
+    ],
+)
+def test_get_attachment_opens_only_a_plain_path_of_this_server(server, attachment, resource_url) -> None:
+    server.answer({**ATTACHMENT, "resource_url": resource_url})
+
+    assert attachment(id="rev_r1")["error"] == "no file is stored for this attachment"
+    assert len(server.requests) == 1
+
+
+def test_get_attachment_says_what_to_do_when_the_attachment_changed(server, attachment) -> None:
+    server.refuse(410, {"detail": "the document changed"})
+
+    result = attachment(id="rev_old")
+
+    assert result["error"] == "the attachment changed"
+    assert result["next_step"].startswith("Call read_document or search again")
+
+
+def test_get_attachment_needs_an_id(server, attachment) -> None:
+    assert proxy._call_tool("get_attachment", {})["error"] == "id is required"
     assert server.requests == []
 
 
@@ -566,7 +675,6 @@ def test_get_memory_answers_with_the_claim_its_relations_and_openable_evidence(s
                 "reference": "doc_unit-1",
                 "title": "Payroll calendar",
                 "source_url": "https://wiki.example.com/pages/7",
-                "pdf_reference": "art_pdf:unit-1",
                 "source_updated_at": "2026-07-02T03:50:32.9+00:00",
             },
             "items": [
@@ -591,7 +699,7 @@ def test_get_memory_answers_with_the_claim_its_relations_and_openable_evidence(s
             "url": "https://wiki.example.com/pages/7",
             "document_time": "2026-07-02T03:50:32Z",
             "document_id": "doc_unit-1",
-            "artifacts": [{"id": "art_pdf:unit-1", "name": "PDF"}, {"id": "rev_r1", "name": "diagram.png"}],
+            "attachments": [{"id": "rev_r1", "name": "diagram.png"}],
             "current": False,
             "items": [{"role": "primary", "text": "The row."}, {"role": "required", "kind": "artifact"}],
         }],

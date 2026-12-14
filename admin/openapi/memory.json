@@ -1216,29 +1216,6 @@
             "title": "Doc Id",
             "type": "string"
           },
-          "pdf_reference": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Names the document's stored PDF.",
-            "title": "Pdf Reference"
-          },
-          "pdf_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pdf Url"
-          },
           "reference": {
             "anyOf": [
               {

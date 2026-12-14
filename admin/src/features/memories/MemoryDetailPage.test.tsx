@@ -71,10 +71,9 @@ test("a private memory in a shared workspace reads as Only me", async () => {
   expect(within(details).getByText("Only me")).toBeInTheDocument();
 });
 
-test("content, PDF and artifact links retain the selected workspace while source links stay external", async () => {
+test("content and artifact links retain the selected workspace while source links stay external", async () => {
   const memory = makeMemoryDetail();
   const group = memory.evidence![0]!;
-  group.document!.pdf_url = "/api/v1/source-units/su-1/pdf";
   group.items[0]!.artifact = {
     artifact_id: "artifact-1", content_type: "application/pdf", filename: "evidence.pdf",
     parent_observation_id: "parent-1", size_bytes: 10, url: "/api/v1/evidence-units/eu-1/artifacts/eref-1",
@@ -86,7 +85,7 @@ test("content, PDF and artifact links retain the selected workspace while source
     workspace: { ...STANDALONE_TARGET, workspaceId: "team_alpha" },
   });
   const evidence = await screen.findByRole("region", { name: "Evidence" });
-  for (const name of ["Open content", "Open PDF", "evidence.pdf"]) {
+  for (const name of ["Open content", "evidence.pdf"]) {
     const href = within(evidence).getByRole("link", { name }).getAttribute("href")!;
     expect(new URL(href).searchParams.getAll("workspace_id")).toEqual(["team_alpha"]);
   }

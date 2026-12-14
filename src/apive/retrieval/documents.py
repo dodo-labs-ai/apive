@@ -10,14 +10,16 @@ and ``limit`` of a window count passages.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import unquote
 
 from apive.source_structure.source_passages import count_tokens
 from apive.source_types import SourceTypeDescriptor, source_type_descriptor
 from apive.sources.time import parse_source_time
-from apive.storage.adapters.protocols import DocumentPassage
+from apive.storage.adapters.protocols import DocumentAttachment, DocumentPassage
 
 __all__ = [
     "DEFAULT_DOCUMENT_PASSAGES",
@@ -26,6 +28,7 @@ __all__ = [
     "DocumentWindow",
     "document_order",
     "document_window",
+    "named_attachments",
     "reader_headings",
 ]
 
@@ -238,3 +241,79 @@ def _window_text(source_type: str, title: str, passages: Sequence[DocumentPassag
         blocks.append(passage.record.body.strip("\n"))
         shown = headings
     return "\n\n".join(blocks)
+
+
+# A link's destination, with one level of parentheses inside it, as a file name such as "plan (1).png" has.
+_RE_LINK_DESTINATION = re.compile(r"\]\(((?:[^()\n]|\([^()\n]*\))*)\)")
+_RE_ATTACHMENT_NAME = re.compile(r"\[attachment: ([^\]\n]+)\]")
+_RE_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def named_attachments(text: str, attachments: Sequence[DocumentAttachment]) -> tuple[DocumentAttachment, ...]:
+    """The attachments of a document that ``text`` names, in the document's own order, which is by name.
+
+    Canonical Markdown names a stored file by the address of an image or link,
+    or as ``[attachment: name]``. An address names the attachment whose key it
+    holds: an attachment id, a file key, a repository path or the address
+    itself. An address without a scheme or root, such as ``plan.png`` or
+    ``../img/plan.png``, also names an attachment by its file name; among
+    several of that name it names the one whose key ends most like the address.
+    """
+    if not attachments:
+        return ()
+    named = {attachment.revision_id for attachment in attachments if attachment.name in _labelled(text)}
+    for address in _addresses(text):
+        by_key = [attachment for attachment in attachments if _holds(address, unquote(attachment.key))]
+        named.update(attachment.revision_id for attachment in by_key or _by_name(address, attachments))
+    return tuple(attachment for attachment in attachments if attachment.revision_id in named)
+
+
+def _labelled(text: str) -> set[str]:
+    return {name.strip() for name in _RE_ATTACHMENT_NAME.findall(text)}
+
+
+def _addresses(text: str) -> list[str]:
+    """Each link destination in ``text``, percent-decoded, without its title."""
+    return [
+        unquote(destination.strip().split(' "', 1)[0].strip("<>"))
+        for destination in _RE_LINK_DESTINATION.findall(text)
+    ]
+
+
+def _holds(address: str, key: str) -> bool:
+    """Whether ``address`` holds ``key`` as a whole run: at its start or after a separator, to its end or a separator.
+
+    A key of one path segment is too short to tell apart by that alone. An id
+    of digits is held only as a whole segment, so it is not found in a port, a
+    query or another id; a file name is held only by an address without a
+    scheme, so a file elsewhere of the same name is not taken for it.
+    """
+    if "/" not in key:
+        if not key or (not key.isdigit() and _RE_SCHEME.match(address)):
+            return False
+        return key in address.split("?", 1)[0].split("#", 1)[0].split("/")
+    start = address.find(key)
+    while start != -1:
+        end = start + len(key)
+        if (start == 0 or not address[start - 1].isalnum()) and (end == len(address) or not address[end].isalnum()):
+            return True
+        start = address.find(key, start + 1)
+    return False
+
+
+def _by_name(address: str, attachments: Sequence[DocumentAttachment]) -> list[DocumentAttachment]:
+    """The attachments a relative ``address`` names by file name, narrowed to the keys that end most like it."""
+    if _RE_SCHEME.match(address) or address.startswith("/"):
+        return []
+    path = address.split("?", 1)[0].split("#", 1)[0]
+    segments = [segment for segment in path.split("/") if segment not in {"", ".", ".."}]
+    same_name = [attachment for attachment in attachments if segments and attachment.name == segments[-1]]
+
+    def shared(attachment: DocumentAttachment) -> int:
+        key = attachment.key.split("/")
+        return next(
+            (count for count in range(min(len(key), len(segments)), 0, -1) if key[-count:] == segments[-count:]), 0
+        )
+
+    best = max((shared(attachment) for attachment in same_name), default=0)
+    return [attachment for attachment in same_name if shared(attachment) == best]

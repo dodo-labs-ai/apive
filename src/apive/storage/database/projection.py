@@ -1115,7 +1115,7 @@ class ProjectionMixin:
             # A later revision of the Unit committed first; its input stays.
             return
         async with self.db.execute(
-            """SELECT document_id, raw_content_uri, normalized_content_uri, pdf_content_uri
+            """SELECT document_id, raw_content_uri, normalized_content_uri
                  FROM source_unit_inputs WHERE source_unit_id = ?""",
             (unit_input.source_unit_id,),
         ) as cursor:
@@ -1124,8 +1124,8 @@ class ProjectionMixin:
             """INSERT INTO source_unit_inputs (
                    source_unit_id, source_id, document_id, unit_revision_id, item_json,
                    raw_content_uri, raw_content_type, raw_content_sha256,
-                   normalized_content_uri, normalized_content_hash, pdf_content_uri, address_key, recorded_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   normalized_content_uri, normalized_content_hash, address_key, recorded_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(source_unit_id) DO UPDATE SET
                    document_id = excluded.document_id,
                    unit_revision_id = excluded.unit_revision_id,
@@ -1135,7 +1135,6 @@ class ProjectionMixin:
                    raw_content_sha256 = excluded.raw_content_sha256,
                    normalized_content_uri = excluded.normalized_content_uri,
                    normalized_content_hash = excluded.normalized_content_hash,
-                   pdf_content_uri = excluded.pdf_content_uri,
                    address_key = excluded.address_key,
                    recorded_at = excluded.recorded_at""",
             (
@@ -1149,7 +1148,6 @@ class ProjectionMixin:
                 unit_input.raw_content_sha256,
                 unit_input.normalized_content_uri,
                 unit_input.normalized_content_hash,
-                unit_input.pdf_content_uri,
                 address_key(projection.source_type, unit_input.item.source_url),
                 now,
             ),
@@ -1157,16 +1155,12 @@ class ProjectionMixin:
         if replaced is not None:
             # Objects are written in place per Source and Document; one the new
             # input no longer names (a renamed or moved Document) is released.
-            kept = {unit_input.raw_content_uri, unit_input.normalized_content_uri, unit_input.pdf_content_uri}
+            kept = {unit_input.raw_content_uri, unit_input.normalized_content_uri}
             await self._release_input_objects_unlocked(
                 unit_input.source_id,
                 tuple(
                     uri
-                    for uri in (
-                        replaced["raw_content_uri"],
-                        replaced["normalized_content_uri"],
-                        replaced["pdf_content_uri"],
-                    )
+                    for uri in (replaced["raw_content_uri"], replaced["normalized_content_uri"])
                     if uri not in kept
                 ),
                 document_id=replaced["document_id"],

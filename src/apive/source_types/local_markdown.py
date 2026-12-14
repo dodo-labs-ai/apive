@@ -34,7 +34,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     project_native=adapter.project_native,
     evidence_profiles={"file_content": MARKDOWN_STRUCTURAL_PROFILE},
     alternative_evidence_profiles={"file_content": FILE_ALTERNATIVE_EVIDENCE_PROFILES},
-    acquisition_contract=3,
+    acquisition_contract=4,
     # Its files exist only on the owner's machine.
     executors=frozenset({SOURCE_EXECUTOR_DEVICE}),
     device_location_fields=("root",),

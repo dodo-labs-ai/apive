@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from apive.conversations.collections import StoredCollections
-from apive.genes import gene_class, gene_exports_pdf
+from apive.genes import gene_class
 from apive.genes.base import SourceConfigurationError
 from apive.genes.conversation_gene import CollectionAttempt, ConversationGene
 from apive.genes.document_gene import DocumentGene
@@ -247,16 +247,13 @@ class CollectionFamily(ABC):
 
         It is the last cursor minus
         :data:`DEFAULT_INCREMENTAL_SYNC_OVERLAP`. A run that must discover
-        everything, a Source that never synced or holds no Document, and a
-        family-specific reason (:meth:`_requires_full_discovery`) read from
-        the start.
+        everything, and a Source that never synced or holds no Document, read
+        from the start.
         """
 
         if full_discovery:
             return None
         last_sync_time = existing_state.last_sync_at if existing_state else None
-        if last_sync_time and await self._requires_full_discovery():
-            last_sync_time = None
         # A sync state without a held Document is a broken earlier run.
         if last_sync_time and not indexed_doc_ids:
             logger.warning(
@@ -265,9 +262,6 @@ class CollectionFamily(ABC):
             )
             return None
         return last_sync_time - DEFAULT_INCREMENTAL_SYNC_OVERLAP if last_sync_time else None
-
-    async def _requires_full_discovery(self) -> bool:
-        return False
 
     async def take_scope_listing(self) -> None:
         """Take the run's one listing of its scope, after discovery and before failed Documents are retried."""
@@ -423,18 +417,6 @@ class DocumentFamily(CollectionFamily):
         """
 
         return listing_partition(self.scope_listing, ledger_doc_ids, rediscovering=rediscovering)
-
-    async def _requires_full_discovery(self) -> bool:
-        if not gene_exports_pdf(self.gene):
-            return False
-        missing_pdf_count = await self.db.count_missing_pdf_uris(self.source_id)
-        if missing_pdf_count:
-            logger.info(
-                "Found %d documents missing required PDF provenance for %s; forcing full sync",
-                missing_pdf_count,
-                self.source_id,
-            )
-        return bool(missing_pdf_count)
 
     async def document_input(
         self,

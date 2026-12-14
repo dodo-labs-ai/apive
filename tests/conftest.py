@@ -22,7 +22,10 @@ def migrated_database_template(tmp_path_factory):
     of the result. A test that prepares its own file, such as an earlier schema
     to migrate, opens exactly the file it prepared. The template holds none of
     the objects the core retired, so a use the retired list's scan missed
-    fails as a missing table or column (OSS ADR 0063).
+    fails as a missing table or column (OSS ADR 0063). A test that applies
+    migrations itself asks for the database as a release leaves it, with the
+    retired objects still there (``database_as_released``): a migration is
+    verified against the lock file, which holds them until they are dropped.
     """
     import sqlite3
     from contextlib import closing
@@ -38,6 +41,8 @@ def migrated_database_template(tmp_path_factory):
         await database.close()
 
     asyncio.run(build())
+    released = template.with_name("released.db")
+    shutil.copyfile(template, released)
     with closing(sqlite3.connect(template)) as connection:
         hide(connection, [CORE])
     connect = Database.connect
@@ -46,12 +51,24 @@ def migrated_database_template(tmp_path_factory):
         path = Path(self.db_path).expanduser()
         if run_migrations and not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(template, path)
+            shutil.copyfile(released if _AS_RELEASED else template, path)
         await connect(self, run_migrations=run_migrations)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(Database, "connect", connect_from_template)
         yield
+
+
+# The tests now running that asked for a database as a release leaves it.
+_AS_RELEASED: list[str] = []
+
+
+@pytest.fixture
+def database_as_released(request):
+    """New test databases keep the objects the core retired, as a release's own migrations leave them."""
+    _AS_RELEASED.append(request.node.nodeid)
+    yield
+    _AS_RELEASED.remove(request.node.nodeid)
 
 
 @pytest.fixture(autouse=True)

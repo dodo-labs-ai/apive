@@ -26,6 +26,7 @@ from typing import Any
 
 import aiosqlite
 
+from apive.sources.artifacts import source_artifact_provider_key, source_artifact_revision_from_metadata
 from apive.sources.project_binding import normalize_project_key, resolve_project_key
 from apive.sources.projection import SourceObservationRevision, UnitTitle, render_unit_title
 from apive.source_structure.source_passages import (
@@ -34,7 +35,7 @@ from apive.source_structure.source_passages import (
     compile_source_passages,
     passage_id,
 )
-from apive.storage.adapters.protocols import StoredDocument
+from apive.storage.adapters.protocols import DocumentAttachment, StoredDocument
 from apive.storage.passage_terms import PASSAGE_TOKENIZER
 from apive.storage.revision_rows import revision_from_row
 
@@ -129,7 +130,32 @@ def unit_title_text(title_json: object) -> str:
     return render_unit_title(title) if title is not None else ""
 
 
-def stored_document(row: Mapping[str, Any]) -> StoredDocument:
+def document_attachment(
+    *,
+    observation_id: str,
+    provider_key: str,
+    revision_id: str,
+    source_id: str,
+    source_unit_id: str,
+    metadata_json: str | None,
+) -> DocumentAttachment | None:
+    """The attachment one current binary Artifact revision holds, or ``None`` when it cannot be opened."""
+
+    artifact = source_artifact_revision_from_metadata(
+        observation_id=observation_id,
+        observation_revision_id=revision_id,
+        source_id=source_id,
+        source_unit_id=source_unit_id,
+        metadata=json.loads(metadata_json or "{}"),
+    )
+    if artifact is None:
+        return None
+    return DocumentAttachment(
+        revision_id=revision_id, name=artifact.filename, key=source_artifact_provider_key(provider_key)
+    )
+
+
+def stored_document(row: Mapping[str, Any], attachments: Sequence[DocumentAttachment] = ()) -> StoredDocument:
     """The document of one row of a Source Unit, its Source's type and its current stored input, if it has one."""
 
     item = json.loads(row["item_json"]) if row["item_json"] else {}
@@ -144,6 +170,7 @@ def stored_document(row: Mapping[str, Any]) -> StoredDocument:
         title=title,
         source_url=str(item.get("source_url") or ""),
         modified_at=str(item["last_modified"]) if item.get("last_modified") else None,
+        attachments=tuple(sorted(attachments, key=lambda attachment: (attachment.name, attachment.revision_id))),
     )
 
 

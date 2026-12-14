@@ -31,7 +31,6 @@ async def hold_document(
     raw_content_uri: str | None = None,
     raw_content_type: str | None = None,
     normalized_content_uri: str | None = None,
-    pdf_content_uri: str | None = None,
     item_extra: dict | None = None,
     run_id: str | None = None,
 ) -> SourceUnitInput:
@@ -71,7 +70,6 @@ async def hold_document(
         raw_content_type=raw_content_type or raw.content_type,
         raw_content_uri=raw_content_uri,
         normalized_content_uri=normalized_content_uri,
-        pdf_content_uri=pdf_content_uri,
     )
     await db.record_source_projection(projection, unit_input=unit_input)
     return unit_input

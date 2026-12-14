@@ -386,6 +386,21 @@ class PassageRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentAttachment:
+    """A file stored with a document, such as an image on a page.
+
+    ``revision_id`` is the current revision of the binary Artifact that holds
+    it. ``name`` is its file name and ``key`` its provider's key for it, such
+    as an attachment id, a file key or a repository path: the document's text
+    names it by one of them.
+    """
+
+    revision_id: str
+    name: str
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
 class StoredDocument:
     """One stored document: a Source Unit as its Source last stored it.
 
@@ -393,7 +408,8 @@ class StoredDocument:
     its Source recorded, empty when the provider gives none. ``modified_at``
     is when the provider last changed it. A Unit whose current revision holds
     no stored input has its Unit Title's values as title, and neither an
-    address nor a time.
+    address nor a time. ``attachments`` are the files currently stored with
+    it, in name order.
     """
 
     source_unit_id: str
@@ -402,6 +418,7 @@ class StoredDocument:
     title: str
     source_url: str
     modified_at: str | None
+    attachments: tuple[DocumentAttachment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
