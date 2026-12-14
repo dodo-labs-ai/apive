@@ -29,7 +29,8 @@ The contract
 - Colour, font, size, alignment, layout, ids and classes are dropped. This is
   the declared set of omissions; every other element keeps its text.
 - Raw HTML is never stored, except as the last fallback below, inside a fenced
-  ``html`` block. Text that reads as a tag is escaped.
+  ``html`` block. Text that reads as a tag, or that opens a line with a block
+  marker such as ``#``, ``>``, ``-`` or a code fence, is escaped.
 
 The converter is total. An element it does not know is never an error and
 never loses its text: its children are converted in its place. Embedded media
@@ -89,6 +90,21 @@ _RE_BACKSLASH = re.compile(r"\\(?=[!-/:-@\[-`{-~])")
 _RE_INNER_SPACES = re.compile(r"(?<=\S) {2,}(?=\S)")
 _RE_TASK_GAP = re.compile(r"^(\s*- \[[ x]\]) {2,}")
 _RE_TAG_LIKE = re.compile(r"<(?=[A-Za-z/!?])")
+_RE_BRACKET = re.compile(r"(?<!\\)[\[\]]")
+# What CommonMark reads as a block when it opens a line: a heading, a quote, a list item, a code
+# fence, and a thematic break or setext underline.
+_RE_BLOCK_MARKER = re.compile(
+    r"^(?P<indent>[ \t]*\d{0,9})(?P<marker>"
+    r"#{1,6}(?=[ \t]|$)|>|[-+](?=[ \t]|$)|(?<=\d)[.)](?=[ \t]|$)|`{3,}|~{3,}"
+    r"|(?:-[ \t]*){2,}$|=+[ \t]*$|(?:_[ \t]*){3,}$"
+    r")"
+)
+_BLOCK_ELEMENTS = frozenset({
+    "address", "article", "aside", "blockquote", "body", "caption", "dd", "details", "div", "dl", "dt",
+    "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+    "html", "legend", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tbody", "td",
+    "tfoot", "th", "thead", "tr", "ul",
+})
 _RE_LANGUAGE_CLASS = re.compile(r"^(?:language|lang|code|brush|highlight-source)[-:](?P<language>[\w#+.-]+)$")
 # Characters a reader never sees: non-breaking and zero-width spaces.
 _INVISIBLE = str.maketrans({" ": " ", "​": "", "‌": "", "‍": "", "﻿": ""})
@@ -100,6 +116,26 @@ _DOCUMENT: ContextVar[str] = ContextVar("canonical_markdown_document", default="
 
 logger = logging.getLogger(__name__)
 _FENCE = "```"
+
+
+def _literal_line_start(line: str) -> str:
+    """``line`` with a leading block marker escaped, so text that opens a line stays text."""
+    return _RE_BLOCK_MARKER.sub(lambda match: match.group("indent") + "\\" + match.group("marker"), line, count=1)
+
+
+def _starts_line(text: NavigableString) -> bool:
+    """Whether ``text`` is the first thing written on its line: nothing inline precedes it since a break or block start."""
+    node = text
+    while True:
+        previous = node.previous_sibling
+        while isinstance(previous, NavigableString) and (isinstance(previous, Comment) or not str(previous).strip()):
+            previous = previous.previous_sibling
+        if previous is not None:
+            return isinstance(previous, Tag) and (previous.name == "br" or previous.name in _BLOCK_ELEMENTS)
+        parent = node.parent
+        if not isinstance(parent, Tag) or parent.name in _BLOCK_ELEMENTS or parent.parent is None:
+            return True
+        node = parent
 
 
 def leading_gap(el: Tag) -> str:
@@ -209,10 +245,20 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
         text = _RE_BACKSLASH.sub(r"\\\\", text or "")
         return _RE_TAG_LIKE.sub(r"\\<", super().escape(text, parent_tags))
 
+    def bracketed(self, text: str, parent_tags: set[str]) -> str:
+        """Plain ``text`` as Markdown that can stand between square brackets: an image's alt text, a label's parameter."""
+        return _RE_BRACKET.sub(r"\\\g<0>", self.escape(" ".join(text.split()), parent_tags))
+
     def process_text(self, el, parent_tags=None):
         if isinstance(el, Comment):
             return ""
-        return super().process_text(el, parent_tags)
+        text = super().process_text(el, parent_tags)
+        if "_noformat" in (parent_tags or ()):
+            return text
+        first, newline, rest = text.partition("\n")
+        if _starts_line(el):
+            first = _literal_line_start(first)
+        return first + newline + "\n".join(_literal_line_start(line) for line in rest.split("\n")) if newline else first
 
     def convert_a(self, el, text, parent_tags):
         if "_noformat" in parent_tags:
@@ -225,6 +271,8 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
             return prefix + text + suffix
         if text.replace(r"\_", "_") == href:
             return prefix + href + suffix
+        if "](" not in text:
+            text = _RE_BRACKET.sub(r"\\\g<0>", text)
         title = " ".join((el.get("title") or "").split())
         keep_title = title and title not in {href, text.replace(r"\_", "_")}
         title_part = ' "%s"' % title.replace('"', r"\"") if keep_title else ""
@@ -232,10 +280,15 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
 
     def convert_img(self, el, text, parent_tags):
         src = (el.get("src") or "").strip()
-        alt = " ".join((el.get("alt") or el.get("title") or "").split())
+        alt = self.bracketed(el.get("alt") or el.get("title") or "", parent_tags)
         if not src:
             return alt
         return f"![{alt}]({src})"
+
+    def convert_option(self, el, text, parent_tags):
+        # Each choice of a list is its own entry.
+        choice = text.strip()
+        return f"{choice}; " if choice and el.find_next_sibling("option") is not None else choice
 
     def convert_input(self, el, text, parent_tags):
         if (el.get("type") or "").lower() == "checkbox":
@@ -350,12 +403,10 @@ class CanonicalMarkdownConverter(markdownify.MarkdownConverter):
             return " ".join(" ".join(cell for cell in row if cell) for row in rows)
         width = max(len(row) for row in rows)
         rows = [row + [""] * (width - len(row)) for row in rows]
-        lines = [
-            "| " + " | ".join(rows[0]) + " |",
-            "| " + " | ".join(["---"] * width) + " |",
-            *("| " + " | ".join(row) + " |" for row in rows[1:]),
-        ]
-        table = "\n".join(line.replace("|  |", "| |") for line in lines)
+        table = "\n".join(
+            "|" + "".join(f" {cell} |" if cell else " |" for cell in row)
+            for row in (rows[0], ["---"] * width, *rows[1:])
+        )
         return "\n\n" + (caption_text + "\n\n" if caption_text else "") + table + "\n\n"
 
     def table_rows(self, table: Tag) -> list[list[str]]:

@@ -62,32 +62,21 @@ RECORDS = {
     },
 }
 
-# A schema version that stores canonical Markdown reads a sample in that form.
-CANONICAL_MARKDOWN_RECORDS = {
-    ("jira-issue-core", 7): {
-        **RECORDS["jira-issue-core"], "description": "A7 processing requires approval.",
-        "status": "Open", "priority": "High", "assignee": "Ana",
-    },
-    ("jira-comment", 7): {
-        **RECORDS["jira-comment"], "body": "Retain A7 for the payroll run.\n\n- Cutoff is Friday.",
-    },
-}
-# A schema version that reads inside tables and quotes reads a sample with both.
+# A schema version that stores canonical Markdown reads a sample in that form, with a table and a quote.
 _TABLE = (
     "\n\n| Run | Cutoff |\n| --- | --- |\n| Regular | Friday |\n| Off-cycle | Monday |"
     "\n\n> **Note:** Holidays\n>\n> A run due on a holiday moves to the next working day."
 )
-CANONICAL_MARKDOWN_RECORDS.update({
+CANONICAL_MARKDOWN_RECORDS = {
     ("confluence-page", 2): {**RECORDS["confluence-page"], "body": RECORDS["confluence-page"]["body"] + _TABLE},
     ("jira-issue-core", 8): {
-        **CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)],
-        "description": CANONICAL_MARKDOWN_RECORDS[("jira-issue-core", 7)]["description"] + _TABLE,
+        **RECORDS["jira-issue-core"], "description": "A7 processing requires approval." + _TABLE,
+        "status": "Open", "priority": "High", "assignee": "Ana",
     },
     ("jira-comment", 8): {
-        **CANONICAL_MARKDOWN_RECORDS[("jira-comment", 7)],
-        "body": CANONICAL_MARKDOWN_RECORDS[("jira-comment", 7)]["body"] + _TABLE,
+        **RECORDS["jira-comment"], "body": "Retain A7 for the payroll run.\n\n- Cutoff is Friday." + _TABLE,
     },
-})
+}
 
 
 def _digest(value) -> str:

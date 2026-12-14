@@ -295,3 +295,77 @@ def test_jira_monospace_and_a_mention_without_its_name():
     assert jira_markdown(
         '<p><a class="user-hover" rel="557058:abc" data-account-id="557058:abc"></a> runs <tt>make</tt></p>'
     ) == "@user:557058:abc runs `make`"
+
+_PLAIN = MarkdownIt("commonmark").enable("table")
+
+
+@pytest.mark.parametrize("html, markdown", [
+    ("<p># of users is 5</p>", "\\# of users is 5"),
+    ("<p>&gt; note</p>", "\\> note"),
+    ("<p>- a</p><p>+ b</p>", "\\- a\n\n\\+ b"),
+    ("<p>1. c</p><p>2) d</p>", "1\\. c\n\n2\\) d"),
+    ("<p>Total<br>---</p>", "Total\\\n\\---"),
+    ("<p>Total<br>===</p>", "Total\\\n\\==="),
+    ("<p>___</p>", "\\___"),
+    ("<p>```<br/>select 1</p><h2>After</h2>", "\\```\\\nselect 1\n\n## After"),
+    ("<p>first\n# second</p>", "first\n\\# second"),
+    ("<ul><li># one</li></ul>", "- \\# one"),
+    ("<table><tr><th>a</th></tr><tr><td>- x</td></tr></table>", "| a |\n| --- |\n| \\- x |"),
+])
+def test_text_that_opens_a_line_with_a_block_marker_stays_text(html, markdown):
+    converted = to_canonical_markdown(html)
+    assert converted == markdown
+    opened = {token.type for token in _PLAIN.parse(converted)}
+    assert not opened & {"fence", "code_block", "blockquote_open", "ordered_list_open", "hr"}
+    assert ("heading_open" in opened) == ("<h2>" in html)
+    assert ("bullet_list_open" in opened) == ("<ul>" in html)
+
+
+@pytest.mark.parametrize("html, markdown", [
+    ("<p>a - b, 1. later, C# is #1, 3.14 and -5</p>", "a - b, 1. later, C# is #1, 3.14 and -5"),
+    ("<p><b>x</b> # y</p>", "**x** # y"),
+    ("<p>#hashtag</p>", "#hashtag"),
+    ("<pre># code\n- x</pre>", "```\n# code\n- x\n```"),
+    ("<p><code># c</code></p>", "`# c`"),
+])
+def test_a_marker_that_opens_no_block_is_left_as_written(html, markdown):
+    assert to_canonical_markdown(html) == markdown
+
+
+def test_text_between_square_brackets_keeps_its_own_brackets():
+    assert to_canonical_markdown('<p><img alt="a]b [c" src="https://example.com/y.png"></p>') == (
+        "![a\\]b \\[c](https://example.com/y.png)"
+    )
+    assert to_canonical_markdown('<p><a href="https://example.com">te]xt [1]</a></p>') == (
+        "[te\\]xt \\[1\\]](https://example.com)"
+    )
+    assert to_canonical_markdown(
+        '<p><a href="https://example.com"><img alt="i" src="https://example.com/i.png"></a></p>'
+    ) == "[![i](https://example.com/i.png)](https://example.com)"
+
+
+def test_each_choice_of_a_list_is_its_own_entry():
+    assert to_canonical_markdown("<p><select><option>Alpha</option><option>Beta</option></select></p>") == "Alpha; Beta"
+
+
+def test_empty_cells_are_written_alike_in_every_row():
+    table = "<table><tr><th></th><th></th><th>x</th></tr><tr><td>1</td><td></td><td>2</td></tr></table>"
+    assert to_canonical_markdown(table) == "| | | x |\n| --- | --- | --- |\n| 1 | | 2 |"
+
+
+def test_a_confluence_macro_known_by_its_name_keeps_a_literal_body_as_code():
+    macro = (
+        '<ac:structured-macro ac:name="html"><ac:plain-text-body><![CDATA[<b>raw</b>\n<i>text</i>]]>'
+        "</ac:plain-text-body></ac:structured-macro>"
+    )
+    assert confluence_markdown(macro) == "> *[html]*\n>\n> ```html\n> <b>raw</b>\n> <i>text</i>\n> ```"
+    in_cell = confluence_markdown(f"<table><tr><th>a</th></tr><tr><td>{macro}</td></tr></table>")
+    assert in_cell == "| a |\n| --- |\n| *[html]* `<b>raw</b> <i>text</i>` |"
+
+
+def test_a_confluence_macro_parameter_cannot_end_its_label():
+    macro = (
+        '<ac:structured-macro ac:name="foo"><ac:parameter ac:name="k">v]* [z</ac:parameter>'
+        "<ac:rich-text-body><p>body</p></ac:rich-text-body></ac:structured-macro>"
+    )
+    assert confluence_markdown(macro) == "> *[foo: k=v\\]\\* \\[z]*\n>\n> body"

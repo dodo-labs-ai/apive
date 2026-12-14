@@ -111,8 +111,17 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         if name == "expand":
             return LabelledContainer(bold_label(title or "Expand"), body)
         if isinstance(plain, Tag) and plain.get_text().strip():
-            body = plain.get_text()
-        return LabelledContainer(named_label(name, parameters), body) if body.strip() else None
+            # A body the macro reads literally, such as HTML, SQL or a diagram's source.
+            code = plain.get_text()
+            body = "`" + " ".join(code.split()) + "`" if self.in_line(el, parent_tags) else fenced(code, name)
+        return LabelledContainer(self._named(name, parameters, parent_tags), body) if body.strip() else None
+
+    def _named(self, name: str, parameters: list[tuple[str, str]], parent_tags: set[str]) -> str:
+        """The label of a macro known by its name, its parameters read as text."""
+        return named_label(
+            self.bracketed(name, parent_tags),
+            [(self.bracketed(key, parent_tags), self.bracketed(value, parent_tags)) for key, value in parameters],
+        )
 
     def convert_ac_structured_macro(self, el, text, parent_tags):
         """A macro that is no labelled container: code, a status, a body without a label, or a macro without a body."""
@@ -132,7 +141,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
             return text if inline else f"\n\n{text.strip()}\n\n"
         if name == "status":
             return f"{leading_gap(el)}[{values.get('title') or 'status'}] "
-        line = named_label(name, parameters)
+        line = self._named(name, parameters, parent_tags)
         return f"{leading_gap(el)}{line} " if inline else f"\n\n{line}\n\n"
 
     convert_ac_macro = convert_ac_structured_macro
@@ -205,7 +214,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
     convert_ac_plain_text_link_body = convert_ac_link_body
 
     def convert_ac_image(self, el, text, parent_tags):
-        alt = " ".join(str(el.get("ac:alt") or el.get("ac:title") or "").split())
+        alt = self.bracketed(str(el.get("ac:alt") or el.get("ac:title") or ""), parent_tags)
         caption = el.find("ac:caption", recursive=False)
         caption_text = self.inline(caption) if isinstance(caption, Tag) else ""
         url = el.find("ri:url")
@@ -214,7 +223,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
             image = f"![{alt}]({url['ri:value']})"
         elif isinstance(attachment, Tag) and _resource_name(attachment):
             name = _resource_name(attachment)
-            image = f"![{alt or name}]({name})"
+            image = f"![{alt or self.bracketed(name, parent_tags)}]({name})"
         else:
             image = alt
         return f"{image} {caption_text}".strip() if caption_text else image

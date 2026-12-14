@@ -22,16 +22,6 @@ _STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
     ),
     sections=(RecordSection(("/body",)),),
 )
-# Canonical Markdown with each table and block quote one Fragment; readable
-# until every page is reprocessed.
-_WHOLE_TABLE_PAGE_SCHEMA = CanonicalRecordSchema(
-    name="confluence-page", version=1,
-    fields=(
-        CanonicalRecordField("/title", contextual=True),
-        CanonicalRecordField("/body", nested_profile="markdown-structural"),
-    ),
-    sections=(RecordSection(("/body",)),),
-)
 # The body is canonical Markdown, read inside tables and block quotes.
 PAGE_SCHEMA = CanonicalRecordSchema(
     name="confluence-page", version=2,
@@ -42,7 +32,7 @@ PAGE_SCHEMA = CanonicalRecordSchema(
     sections=(RecordSection(("/body",)),),
 )
 CANONICAL_RECORD_SCHEMAS = {
-    (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, _WHOLE_TABLE_PAGE_SCHEMA, PAGE_SCHEMA)
+    (schema.name, schema.version): schema for schema in (_STORAGE_PAGE_SCHEMA, PAGE_SCHEMA)
 }
 CURRENT_OBSERVATION_PROFILES = {"page_body": canonical_record_profile(PAGE_SCHEMA.name, PAGE_SCHEMA.version)}
 # The pre-profile writer persisted normalized Markdown; NULL-profile backfill
