@@ -882,10 +882,14 @@ class MemorySourceRef:
 
 @dataclass(frozen=True, slots=True)
 class RelatedMemory:
-    """One Memory of a Memory Relation, as the caller may see it."""
+    """One Memory of a Memory Relation, as the caller may see it.
+
+    A Memory whose text the response already holds is named by reference,
+    without its summary, so its text appears at most once in the response.
+    """
 
     memory_id: str
-    summary: str
+    summary: str | None
     content_hash: str
     sources: tuple[MemorySourceRef, ...] = ()
     # When the source recorded the Evidence the relation was decided on, in

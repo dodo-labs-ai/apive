@@ -10,15 +10,15 @@ The rotation hands over on Monday at 09:00.
 >
 > Page the secondary after 15 minutes.
 
-**Pager**
+> **Pager**
+>
+> ```shell
+> pager ack --incident $ID
+> ```
 
-```shell
-pager ack --incident $ID
-```
-
-**Phone**
-
-Call the bridge number.
+> **Phone**
+>
+> Call the bridge number.
 
 ```mermaid
 sequenceDiagram

@@ -12,17 +12,17 @@ Deploys run from the release branch every Tuesday.
 
 ## Configuration
 
-**Staging**
+> **Staging**
+>
+> ```yaml
+> replicas: 2
+> ```
 
-```yaml
-replicas: 2
-```
-
-**Production**
-
-```yaml
-replicas: 6
-```
+> **Production**
+>
+> ```yaml
+> replicas: 6
+> ```
 
 ## Flow
 

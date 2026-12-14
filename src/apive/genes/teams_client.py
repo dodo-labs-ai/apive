@@ -26,7 +26,7 @@ from apive.local_agent.teams_contract import (
     parse_teams_source_timestamp,
     validate_teams_provider_message,
 )
-from apive.pipeline.normalizer_utils import html_to_markdown
+from apive.pipeline.canonical_markdown import to_canonical_markdown
 from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES,
@@ -561,9 +561,8 @@ class TeamsChatClient:
 
         content = m["content"]
         hosted_content_ids = _teams_hosted_content_ids(content)
-        # Convert HTML to clean text via normalizer_utils
         if "<" in content:
-            content = html_to_markdown(content).strip()
+            content = to_canonical_markdown(content)
 
         # Extract sender display name — prefer imdisplayname (human-readable)
         # over from (which is often a raw API URL like https://teams.cloud.microsoft/.../contacts/8:orgid:...)

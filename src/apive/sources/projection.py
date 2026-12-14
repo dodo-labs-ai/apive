@@ -160,6 +160,16 @@ class EvidenceRepresentationProfile:
         return self.is_markdown or self.name == "plain-text"
 
     @property
+    def reads_inner_blocks(self) -> bool:
+        """Whether Markdown reads inside tables and block quotes.
+
+        A table reads row by row, each row a Fragment under the table's header;
+        a block quote reads block by block, each under the quote's first block.
+        """
+
+        return self.is_markdown and self.version >= 2
+
+    @property
     def reads_rst_titles(self) -> bool:
         """Whether a reStructuredText section title (an underlined line) reads as a Markdown heading."""
 

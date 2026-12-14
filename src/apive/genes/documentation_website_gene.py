@@ -87,7 +87,7 @@ from apive.models import (
     ScopeListingKind,
     UnlistedScopeMode,
 )
-from apive.pipeline.normalizer_utils import strip_boilerplate
+from apive.pipeline.canonical_markdown import canonicalize_markdown
 from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES,
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
@@ -965,7 +965,7 @@ class DocumentationWebsiteGene(DocumentGene):
             title, body = page.title, page.markdown
         title = title or raw.item.title.strip() or page_url
         semantics["title"] = title
-        markdown = f"# {title}\n\n{strip_boilerplate(body)}".strip() + "\n"
+        markdown = f"# {title}\n\n{canonicalize_markdown(body)}".strip() + "\n"
         return NormalizedContent(item=raw.item, markdown_body=markdown, source_semantics=semantics)
 
     async def health_check(self) -> dict:

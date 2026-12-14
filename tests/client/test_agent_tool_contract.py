@@ -289,6 +289,25 @@ def test_search_memories_ranks_memories_alone_and_answers_with_their_cards(serve
     }
 
 
+def test_a_relation_to_a_memory_on_the_same_page_names_it_without_its_text(server) -> None:
+    reference = {"label": "equivalent", "role": "peer", "decided_by": "classifier",
+                 "counterpart": {"memory_id": "mem-2", "summary": None, "content_hash": "h2", "sources": []}}
+    server.answer({
+        "results": [
+            {**memory_row("mem-1"), "kind": "memory", "score": 0.5, "contributions": [], "relations": [reference]},
+            {**memory_row("mem-2"), "kind": "memory", "score": 0.4, "contributions": []},
+        ],
+        "sources": [], "limit": 2, "offset": 0, "has_more": False,
+    })
+
+    result = proxy._call_tool("search_memories", {"query": "payroll closing", "limit": 2})
+
+    assert result["results"][0]["relations"] == [{
+        "label": "equivalent", "role": "peer", "decided_by": "classifier",
+        "counterpart": {"memory_id": "mem-2", "content_hash": "h2"},
+    }]
+
+
 @pytest.mark.parametrize(
     ("arguments", "error"),
     [

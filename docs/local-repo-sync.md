@@ -61,10 +61,10 @@ file's text. Conversion happens on the server.
 
 | Extension | Content type | Server processing |
 | --- | --- | --- |
-| `.md`, `.markdown` | `text/markdown` | passthrough |
+| `.md`, `.markdown` | `text/markdown` | embedded HTML converted and padded tables trimmed; otherwise unchanged |
 | `.txt` | `text/plain` | passthrough |
 | `.json` | `application/json` | converted to fenced JSON markdown |
-| `.html`, `.htm` | `text/html` | converted with `html_to_markdown` |
+| `.html`, `.htm` | `text/html` | converted to Markdown |
 
 A file over 1 MB, a file that is not UTF-8 and a file the daemon cannot read
 fail on their own: the run reports them as failed Documents, keeps what each

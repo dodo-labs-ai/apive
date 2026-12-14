@@ -1659,11 +1659,25 @@ def _passage_card(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _memory_card(row: dict[str, Any]) -> dict[str, Any]:
-    return _set_fields(
+    card = _set_fields(
         row,
         ("memory_id", "memory_type", "summary", "freshness", "status", "relation_notice", "relations"),
         {"freshness": "current", "status": "active"},
     )
+    if "relations" in card:
+        card["relations"] = [_relation_card(relation) for relation in card["relations"]]
+    return card
+
+
+def _relation_card(relation: dict[str, Any]) -> dict[str, Any]:
+    """A relation as a card shows it; a counterpart already on the page is its id alone."""
+    counterpart = relation.get("counterpart")
+    if not isinstance(counterpart, dict):
+        return relation
+    return {
+        **relation,
+        "counterpart": _set_fields(counterpart, ("memory_id", "summary", "content_hash", "sources", "evidence_time")),
+    }
 
 
 def _memories_result(payload: dict[str, Any]) -> dict[str, Any]:

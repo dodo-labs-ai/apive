@@ -12,15 +12,15 @@ Every release follows this checklist.
 >
 > A release without smoke evidence is rolled back.
 
-**npm**
+> **npm**
+>
+> ```bash
+> npm run release
+> npm run smoke
+> ```
 
-```bash
-npm run release
-npm run smoke
-```
-
-**Yarn**
-
-```bash
-yarn release
-```
+> **Yarn**
+>
+> ```bash
+> yarn release
+> ```

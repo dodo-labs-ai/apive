@@ -4,12 +4,18 @@ from dataclasses import replace
 import pytest
 from apive.source_structure.text_view import TextEvidenceView
 from apive.source_structure.evidence_fragments import build_revision_fragment_index, verify_text_evidence_view
-from tests.source_adapters.test_confluence_native_evidence import (
-    projection,
-)
+import json
+from apive.source_adapters.contracts import canonical_record_profile
+from tests.source_structure.test_evidence_fragments import _revision
+
+
+def _pinned_storage_revision(native):
+    """A page stored before canonical Markdown, read under its pinned storage schema."""
+    record = {"title": "Rules", "body": native, "representation": "confluence-page-storage:1"}
+    return _revision(json.dumps(record), canonical_record_profile("confluence-page-storage", 1))
 def test_header_and_inherited_cell_have_exact_origins_and_cannot_be_fabricated():
     native = '<table><tr><th>Region</th><th>Rule</th></tr><tr><td rowspan="2">US</td><td>Require approval.</td></tr><tr><td>Require two reviewers.</td></tr></table>'
-    revision = projection(native).observation_revisions[0]
+    revision = _pinned_storage_revision(native)
     index = build_revision_fragment_index(revision)
     row = next(f for f in index.fragments if 'Require two reviewers.' in f.presentation_text)
     view = row.text_view

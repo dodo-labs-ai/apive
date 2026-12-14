@@ -7,8 +7,8 @@ def project_native(*, source_id, item, native, normalized):
     """Build provider identity, immutable Observations, relations and coverage.
 
     A file is identified by its vault and relative path, and its Observation
-    is the file's own text, the stored input ``native`` decodes to, read
-    under the profile its extension chooses.
+    is the file's text as canonical Markdown, read under the profile its
+    extension chooses.
     """
     from apive.sources.projection import ProjectionCoverage
     from apive.sources.time import SOURCE_UPDATED_AT_KEY
@@ -26,7 +26,8 @@ def project_native(*, source_id, item, native, normalized):
         provider_key=f"{vault}:{path}",
         observations=(
             _ObservationInput(
-                "file_content", "content", native, native, {"path": path}, body_time,
+                "file_content", "content", normalized.markdown_body, normalized.markdown_body,
+                {"path": path}, body_time,
                 evidence_profile=file_evidence_profile(path),
             ),
         ),

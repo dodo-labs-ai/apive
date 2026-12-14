@@ -8800,6 +8800,7 @@
         "type": "object"
       },
       "RelatedMemoryDetail": {
+        "description": "A Memory of a relation; one whose text the same response already holds has no summary.",
         "properties": {
           "content_hash": {
             "title": "Content Hash",
@@ -8829,13 +8830,19 @@
             "type": "array"
           },
           "summary": {
-            "title": "Summary",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
           }
         },
         "required": [
           "memory_id",
-          "summary",
           "content_hash"
         ],
         "title": "RelatedMemoryDetail",
