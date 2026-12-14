@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b6 - 2026-12-14
 
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.6.
 - Added: a search result and `read_document` list the images and files their
   text names under `attachments`, and the new `get_attachment` tool loads one
   by its `id`: an image as the image itself, any other file saved under

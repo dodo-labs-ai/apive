@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 # The tools an agent has from the packaged MCP proxy against an open-source server.
-EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "read_document", "list_sources"})
+EXPECTED_MCP_TOOLS = frozenset({"list_workspaces", "search", "read_document", "get_attachment", "list_sources"})
 # Environment variables that would send the MCP proxy's loopback requests to a proxy.
 PROXY_VARIABLES = ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy")
 LOOPBACK = "127.0.0.1"
