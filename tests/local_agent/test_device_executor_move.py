@@ -124,24 +124,6 @@ def _isolated(monkeypatch):
     monkeypatch.setattr("apive.genes.toolkit.pacing._SHARED_LIMITERS", WeakValueDictionary())
 
 
-@pytest.fixture(autouse=True)
-def rendered(monkeypatch) -> list[str]:
-    """The server's PDF renderer, without WeasyPrint's system libraries: it reads the material's own images."""
-
-    titles: list[str] = []
-
-    def renderer():
-        async def render(document: str, fetch) -> bytes:
-            titles.append(document)
-            images = [fetch(f"apive-material:/image/{index}") for index in range(document.count("apive-material:"))]
-            return b"%PDF-1.4\n" + document.encode() + b"".join(image.body for image in images) + b"\n%%EOF"
-
-        return render
-
-    monkeypatch.setattr("apive.genes.toolkit.pdf.default_pdf_renderer", renderer)
-    return titles
-
-
 class _Runtime:
     def __init__(self, db: Database, doc_store, consumer: RecordingConsumer | None) -> None:
         self.db = db

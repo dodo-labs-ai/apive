@@ -1,4 +1,4 @@
-"""The opaque references ``read_document`` accepts for what the core stores.
+"""The opaque references ``read_document`` and ``get_attachment`` accept for what the core stores.
 
 A reference is a kind and the ids of what it names. An agent passes back the
 string it was given and never builds or reads one. The ids are percent-encoded,
@@ -12,7 +12,6 @@ from urllib.parse import quote, unquote
 
 __all__ = [
     "Reference",
-    "artifact_reference",
     "document_reference",
     "parse_reference",
     "passage_reference",
@@ -22,7 +21,6 @@ __all__ = [
 
 PASSAGE = "psg"
 DOCUMENT = "doc"
-ARTIFACT = "art"
 SOURCE_ARTIFACT = "rev"
 
 
@@ -44,11 +42,6 @@ def passage_reference(passage_id: str) -> str:
 def document_reference(source_unit_id: str) -> str:
     """A stored document, as the Source of this Unit stored it."""
     return reference(DOCUMENT, source_unit_id)
-
-
-def artifact_reference(source_unit_id: str, kind: str) -> str:
-    """A stored object of a document, such as its ``pdf``."""
-    return reference(ARTIFACT, kind, source_unit_id)
 
 
 def source_artifact_reference(observation_revision_id: str) -> str:

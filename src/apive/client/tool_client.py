@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 import json
 from typing import Any
 from http.client import HTTPException
@@ -14,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from apive.client.api_target import ApiveTarget, Edition
 from apive.client.plugin_mcp_proxy import (
     ToolError,
+    get_attachment,
     http_tool_error,
     read_document,
     read_json_response,
@@ -634,12 +636,18 @@ class ToolClient:
         url: str | None = None,
         offset: int | None = None,
         limit: int | None = None,
-        mode: str = "text",
     ) -> dict[str, Any]:
         """Read a stored document as the MCP tool of the same name does, by reference or provider address."""
-        args = {"id": id, "url": url, "offset": offset, "limit": limit, "mode": mode}
+        args = {"id": id, "url": url, "offset": offset, "limit": limit}
+        return self._tool(read_document, {key: value for key, value in args.items() if value is not None})
+
+    def get_attachment(self, *, id: str) -> dict[str, Any]:
+        """Save an image or file stored with a document on this machine, by an id a result listed it under."""
+        return self._tool(partial(get_attachment, shows_images=False), {"id": id})
+
+    def _tool(self, tool: Callable[[dict[str, Any], Any], dict[str, Any]], args: dict[str, Any]) -> dict[str, Any]:
         try:
-            return read_document({key: value for key, value in args.items() if value is not None}, _DocumentApi(self))
+            return tool(args, _DocumentApi(self))
         except ToolError as exc:
             return exc.payload()
         except ValueError as exc:
@@ -693,7 +701,7 @@ class ToolClient:
 
 
 class _DocumentApi:
-    """The requests ``read_document`` makes, through a client's own target, token and workspace."""
+    """The requests ``read_document`` and ``get_attachment`` make, through a client's own target, token and workspace."""
 
     def __init__(self, client: ToolClient) -> None:
         self._client = client

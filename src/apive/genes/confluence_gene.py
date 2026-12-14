@@ -26,9 +26,7 @@ from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.config import bearer_headers, bool_config, list_config, require_https_base_url, tls_verify
 from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
-from apive.genes.toolkit.pdf import PdfMaterial
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
-from apive.genes.confluence_pdf import fetch_confluence_pdf_material
 from apive.sources.time import SOURCE_UPDATED_AT_KEY
 from apive.models import (
     AbsenceAnswer,
@@ -44,7 +42,6 @@ from apive.models import (
     RawContent,
     ScopeListing,
     ScopeListingKind,
-    SourceUnitInput,
 )
 from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.sources.artifacts import (
@@ -923,33 +920,6 @@ class ConfluenceGene(DocumentGene):
         if next_link is not None and (not isinstance(next_link, str) or not next_link.strip()):
             raise RuntimeError(f"Confluence {context} response has an invalid next link")
         return results
-
-    async def fetch_pdf_material(self, item: ContentItem) -> PdfMaterial | None:
-        """The page's export HTML and its same-origin images, which the server renders to a PDF."""
-        page_id = item.extra.get("page_id", item.item_id.removeprefix(_PAGE_DOC_ID_PREFIX))
-        return await fetch_confluence_pdf_material(
-            client=self._client,
-            base_url=self._base_url,
-            api_prefix=self._api_prefix,
-            page_id=page_id,
-            title=item.title,
-        )
-
-    def requires_pdf_artifact(
-        self,
-        *,
-        item: ContentItem,
-        stored_input: SourceUnitInput | None,
-        existing_hash: str | None,
-        new_hash: str,
-    ) -> bool:
-        """Confluence pages require PDF provenance for user-facing source review."""
-        del item
-        return (
-            stored_input is None
-            or existing_hash != new_hash
-            or not stored_input.pdf_content_uri
-        )
 
     async def normalize(self, raw: RawContent) -> NormalizedContent:
         """Convert the page's storage format to canonical Markdown."""

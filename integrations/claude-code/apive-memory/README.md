@@ -37,13 +37,13 @@ plugin cache path after upgrades.
 
 The bundled MCP proxy does not need a local Apive CLI or local-DB MCP
 process. It forwards each tool call, and on Apive Cloud the Memory and Review calls,
-through the configured immutable target. `read_document` with
-`mode="file"` is handled locally so returned `local_path` values point to the
-agent machine.
+through the configured immutable target. `get_attachment` is
+handled locally, so an image reaches the agent as an image and a returned
+`local_path` points to the agent machine.
 
 ```text
 Claude Code MCP stdio -> plugin-local proxy -> HTTP(S) Apive API
-read_document(mode=file) -> ~/.apive-agent/artifacts -> local_path
+get_attachment -> the image itself, or ~/.apive-agent/artifacts -> local_path
 ```
 
 Claude Code may pass its exact current working directory through the optional
@@ -104,14 +104,14 @@ and writes no local state. Per-prompt memory retrieval is left to the MCP
 
 The bundled MCP proxy lists the tools the server answers. Against an
 open-source server, which has no Memory, it lists `search`, `read_document`,
-`list_sources` and `list_workspaces`, and search returns source passages.
+`get_attachment`, `list_sources` and `list_workspaces`, and search returns source passages.
 Against Apive Cloud it also lists the Memory tools, such as
 `search_memories`, `get_memory` and `create_memory`. The examples above
 that name a Memory tool need Apive Cloud. A plugin from an earlier release lists
 the Memory tools against any server; update it.
 `read_document` reads the text Apive stored, through `APIVE_API_URL`, and never
-fetches the web; in `file` mode it writes the stored file to
-`~/.apive-agent/artifacts`.
+fetches the web. `get_attachment` loads an image or file the text names: an
+image as itself, any other file saved under `~/.apive-agent/artifacts`.
 
 `read_document` and `list_memories` replace `get_resource` and
 `list_recent_memories`, and `search_memories` is new. If your permission
@@ -143,7 +143,7 @@ After the update:
 
 - You can delete `queue.sqlite`, `queue.sqlite-wal`, `queue.sqlite-shm` and
   `worker.lock` in `~/.apive-agent`; nothing reads them. Keep `~/.apive-agent/artifacts` if you use
-  `read_document` with `mode="file"`.
+  `get_attachment`.
 - A `hook_workspace_id` entry in `~/.apive/workspace-bindings.json` is
   ignored. The `apive-setup` skill reports it and can remove it.
 - Memories captured from earlier sessions belong to the Claude Code Session

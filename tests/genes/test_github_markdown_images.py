@@ -263,7 +263,6 @@ async def test_the_device_uploads_a_markdown_files_images_with_it():
             {"config": dict(CONFIG), "since": None},
             open_gene=lambda _config: gene,
             transport=transport,
-            exports_pdf=False,
         )
 
     assert transport.artifacts == {

@@ -37,6 +37,9 @@ from apive.storage.recovery_points import (
     RecoveryPoints,
 )
 
+# Each test applies migrations, which are verified against the lock file of a release.
+pytestmark = pytest.mark.usefixtures("database_as_released")
+
 # The release under test is one migration newer than the core schema of the
 # cut, so that an installation the release before it left has an upgrade to
 # run. The probe migration changes nothing an earlier start has made.

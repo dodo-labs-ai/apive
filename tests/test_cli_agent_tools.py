@@ -93,6 +93,9 @@ class FakeToolClient:
     def read_document(self, **kwargs):
         self.calls.append(("read_document", {"api_url": self.api_url, "api_token": self.api_token, **kwargs}))
         return self.response
+    def get_attachment(self, **kwargs):
+        self.calls.append(("get_attachment", {"api_url": self.api_url, "api_token": self.api_token, **kwargs}))
+        return self.response
     def start_source_processing(self, **kwargs):
         self.calls.append(
             (
@@ -304,13 +307,13 @@ def test_get_memory_cli_fetches_memory_detail(monkeypatch):
 )
 def test_read_document_cli_takes_an_id_or_an_address(monkeypatch, tmp_path: Path, document, target):
     monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
-    FakeToolClient.reset({"id": "doc_unit-1", "local_path": "/tmp/apive/page.pdf"})
+    FakeToolClient.reset({"id": "doc_unit-1", "text": "# Payroll"})
     monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
 
-    result = CliRunner().invoke(cli, ["read-document", document, "--mode", "file", "--offset", "3", "--limit", "5"])
+    result = CliRunner().invoke(cli, ["read-document", document, "--offset", "3", "--limit", "5"])
 
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["local_path"] == "/tmp/apive/page.pdf"
+    assert json.loads(result.output)["text"] == "# Payroll"
     assert FakeToolClient.calls == [
         (
             "read_document",
@@ -318,11 +321,24 @@ def test_read_document_cli_takes_an_id_or_an_address(monkeypatch, tmp_path: Path
                 "api_url": "http://127.0.0.1:8765",
                 "api_token": None,
                 **target,
-                "mode": "file",
                 "offset": 3,
                 "limit": 5,
             },
         )
+    ]
+
+
+def test_get_attachment_cli_saves_the_file_an_id_names(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("APIVE_CLI_CONFIG", str(tmp_path / "cli.toml"))
+    FakeToolClient.reset({"id": "rev_r1", "name": "diagram.png", "local_path": "/tmp/apive/diagram.png"})
+    monkeypatch.setattr(main, "ToolClient", FakeToolClient, raising=False)
+
+    result = CliRunner().invoke(cli, ["get-attachment", "rev_r1"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["local_path"] == "/tmp/apive/diagram.png"
+    assert FakeToolClient.calls == [
+        ("get_attachment", {"api_url": "http://127.0.0.1:8765", "api_token": None, "id": "rev_r1"})
     ]
 
 

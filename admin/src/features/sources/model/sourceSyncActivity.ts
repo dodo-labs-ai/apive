@@ -472,9 +472,6 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
   if (RATE_LIMIT_MARKERS.some((marker) => normalized.includes(marker))) {
     return "The source is temporarily rate limited. Wait a few minutes, then retry.";
   }
-  if (normalized.includes("pdf export") || normalized.includes("did not produce a pdf")) {
-    return "Some pages could not be exported. Check source access, then retry.";
-  }
   if (normalized.includes("certificate_verify_failed") || normalized.includes("certificate verify")) {
     return "The source certificate could not be verified. Check the connection, then retry.";
   }

@@ -15,8 +15,6 @@ you need from its module::
   refuses a configuration field by field (``SourceConfigInvalid``).
 - :mod:`apive.genes.toolkit.paging` walks a paged provider listing to its
   end, by offset or by cursor, and raises when the pages do not fit together.
-- :mod:`apive.genes.toolkit.pdf` holds a PDF export's material and renders
-  it on the server, reaching nothing but the material.
 - :mod:`apive.genes.toolkit.github_api` reads a GitHub repository: its
   default branch, a commit, its complete tree even when GitHub truncates it,
   and when a file last changed, under GitHub's rate-limit rule.

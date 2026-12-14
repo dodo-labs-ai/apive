@@ -20,8 +20,5 @@
   "raw": {
     "file": "raw.html",
     "content_type": "text/html"
-  },
-  "pdf_material": {
-    "html": "export.html"
   }
 }

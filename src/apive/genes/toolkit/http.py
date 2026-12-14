@@ -300,8 +300,7 @@ class ConnectorHttpClient:
           timeout ends by then, and otherwise the client gives up as if the
           attempts had run out. httpx applies a timeout to each phase of a
           request (connect, write, read), so an attempt can outlast it; a
-          caller that needs a hard limit enforces it around the call, as
-          the PDF image phase does. The first attempt is always sent; a
+          caller that needs a hard limit enforces it around the call. The first attempt is always sent; a
           caller that must not start one late checks the clock itself.
 
         ``params``, ``json``, ``headers`` and ``timeout`` are passed to httpx.

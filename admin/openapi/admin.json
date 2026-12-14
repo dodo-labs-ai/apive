@@ -1140,6 +1140,91 @@
         "title": "AgentHookContextRequest",
         "type": "object"
       },
+      "AttachmentDetail": {
+        "description": "An image or file stored with a document.",
+        "properties": {
+          "id": {
+            "description": "Opens the attachment (POST /api/v1/attachments/read).",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The file name the document's text names it by.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AttachmentDetail",
+        "type": "object"
+      },
+      "AttachmentReadRequest": {
+        "additionalProperties": false,
+        "description": "The attachment to open, by the id a passage card, a document or a Memory's Evidence listed it under.",
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AttachmentReadRequest",
+        "type": "object"
+      },
+      "AttachmentReadResponse": {
+        "description": "An image or file stored with a document, and where its bytes are served.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "resource_url": {
+            "description": "Serves the stored bytes.",
+            "title": "Resource Url",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "title": {
+            "description": "The title of the document that holds it.",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The document's own address at its provider.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "title",
+          "source_id",
+          "resource_url"
+        ],
+        "title": "AttachmentReadResponse",
+        "type": "object"
+      },
       "ComponentHealth": {
         "properties": {
           "detail": {
@@ -2499,8 +2584,16 @@
         "type": "object"
       },
       "DocumentReadResponse": {
-        "description": "A window of a stored document, or the stored object a reference names.",
+        "description": "A window of a stored document.",
         "properties": {
+          "attachments": {
+            "description": "The stored images and files the window's text names, each opened by its id; every one the document holds when it has no passages.",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentDetail"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "document_time": {
             "anyOf": [
               {
@@ -2538,7 +2631,7 @@
                 "type": "null"
               }
             ],
-            "description": "Serves the stored bytes: the named object's, else the document's content.",
+            "description": "Serves the document's stored content.",
             "title": "Resource Url"
           },
           "source_id": {
@@ -2554,7 +2647,7 @@
                 "type": "null"
               }
             ],
-            "description": "The window's passages; null for a stored object and for a document without passages.",
+            "description": "The window's passages; null for a document without passages.",
             "title": "Text"
           },
           "title": {
@@ -4991,29 +5084,6 @@
           "doc_id": {
             "title": "Doc Id",
             "type": "string"
-          },
-          "pdf_reference": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Names the document's stored PDF.",
-            "title": "Pdf Reference"
-          },
-          "pdf_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pdf Url"
           },
           "reference": {
             "anyOf": [
@@ -8283,6 +8353,14 @@
       "PassageCardDetail": {
         "description": "A Source Passage as a search result shows it.",
         "properties": {
+          "attachments": {
+            "description": "The stored images and files the text names, each opened by its id.",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentDetail"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "document_time": {
             "anyOf": [
               {
@@ -13765,6 +13843,48 @@
         ]
       }
     },
+    "/api/v1/attachments/read": {
+      "post": {
+        "description": "Name where an attachment's bytes are served, by the id a document's text was listed with.\n\nAn id that names no current attachment and one whose document the\ncaller may not read both answer 410, so neither reveals what is stored.",
+        "operationId": "read_attachment_api_v1_attachments_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Attachment",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/auth/jira-origins": {
       "get": {
         "description": "Known Jira origins: authenticated sessions plus configured sources.",
@@ -14116,47 +14236,6 @@
           }
         },
         "summary": "Get Document Content",
-        "tags": [
-          "documents"
-        ]
-      }
-    },
-    "/api/v1/documents/{doc_id}/pdf": {
-      "get": {
-        "description": "Serve a stored source PDF through the API for Docker/SaaS clients.",
-        "operationId": "get_document_pdf_api_v1_documents__doc_id__pdf_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "doc_id",
-            "required": true,
-            "schema": {
-              "title": "Doc Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Document Pdf",
         "tags": [
           "documents"
         ]
@@ -17047,47 +17126,6 @@
           }
         },
         "summary": "Get Source Unit Content",
-        "tags": [
-          "source-units"
-        ]
-      }
-    },
-    "/api/v1/source-units/{source_unit_id}/pdf": {
-      "get": {
-        "description": "Serve the PDF one Source stored for its Unit.",
-        "operationId": "get_source_unit_pdf_api_v1_source_units__source_unit_id__pdf_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "source_unit_id",
-            "required": true,
-            "schema": {
-              "title": "Source Unit Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Source Unit Pdf",
         "tags": [
           "source-units"
         ]

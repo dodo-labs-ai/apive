@@ -45,13 +45,7 @@ def test_every_builtin_source_type_has_one_complete_descriptor() -> None:
         assert descriptor.local_agent is None or descriptor.family is CollectionFamilyKind.CONVERSATION, source_type
 
 
-def test_a_type_exports_pdfs_exactly_when_its_gene_reads_pdf_material() -> None:
-    from apive.genes.base import Gene
 
-    for descriptor in registered_source_types():
-        renders = descriptor.gene_class().fetch_pdf_material is not Gene.fetch_pdf_material
-        assert descriptor.exports_pdf is renders, descriptor.source_type
-    assert {d.source_type for d in registered_source_types() if d.exports_pdf} == {"confluence"}
 
 
 def test_an_unknown_source_type_has_no_descriptor() -> None:

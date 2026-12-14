@@ -194,10 +194,9 @@ class SourceRemovalMixin:
         async with self.db.execute(
             """SELECT 1 FROM source_unit_inputs WHERE raw_content_uri = ?
                UNION ALL SELECT 1 FROM source_unit_inputs WHERE normalized_content_uri = ?
-               UNION ALL SELECT 1 FROM source_unit_inputs WHERE pdf_content_uri = ?
                UNION ALL SELECT 1 FROM source_sync_inputs WHERE raw_uri = ?
                LIMIT 1""",
-            (artifact_uri, artifact_uri, artifact_uri, artifact_uri),
+            (artifact_uri, artifact_uri, artifact_uri),
         ) as cursor:
             if await cursor.fetchone() is not None:
                 return True

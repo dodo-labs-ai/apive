@@ -26,7 +26,6 @@ def plan_document_file_repair(row: Mapping[str, Any], store: DocumentStore) -> D
     for field, hash_field in (
         ("raw_content_uri", "raw_content_sha256"),
         ("normalized_content_uri", "normalized_content_hash"),
-        ("pdf_content_uri", None),
     ):
         uri = row.get(field)
         if not uri or store.belongs_to_document(uri, source_id=row["source_id"], doc_id=row["document_id"]):
@@ -49,7 +48,7 @@ def plan_document_file_repair(row: Mapping[str, Any], store: DocumentStore) -> D
 def materialize_document_file_repair(plan: DocumentFileRepair, store: DocumentStore) -> dict[str, str | None]:
     """Copy proven bytes under owned keys; return file references for the transaction."""
     row = plan.recorded
-    updates = {field: row.get(field) for field in ("raw_content_uri", "normalized_content_uri", "pdf_content_uri")}
+    updates = {field: row.get(field) for field in ("raw_content_uri", "normalized_content_uri")}
     for field, digest in plan.objects.items():
         uri = None
         if digest is not None:
@@ -77,10 +76,9 @@ _REPAIR_GUARDS = (
     "raw_content_sha256",
     "normalized_content_uri",
     "normalized_content_hash",
-    "pdf_content_uri",
 )
 REPAIR_DOCUMENT_FILES_SQL = (
-    "UPDATE source_unit_inputs SET raw_content_uri = ?, normalized_content_uri = ?, pdf_content_uri = ? WHERE "
+    "UPDATE source_unit_inputs SET raw_content_uri = ?, normalized_content_uri = ? WHERE "
     + " AND ".join(f"COALESCE({field}, '') = ?" for field in _REPAIR_GUARDS)
     + " AND EXISTS (SELECT 1 FROM source_units u WHERE u.id = source_unit_inputs.source_unit_id "
     "AND u.current_revision_id = source_unit_inputs.unit_revision_id)"
@@ -89,7 +87,7 @@ REPAIR_DOCUMENT_FILES_SQL = (
 
 def record_document_file_repair(cursor: Any, plan: DocumentFileRepair, updates: Mapping[str, str | None]) -> None:
     """Record one exactly matched current input; stale or missing rows reject the plan."""
-    params = tuple(updates[field] for field in ("raw_content_uri", "normalized_content_uri", "pdf_content_uri"))
+    params = tuple(updates[field] for field in ("raw_content_uri", "normalized_content_uri"))
     params += tuple(plan.recorded.get(field) or "" for field in _REPAIR_GUARDS)
     cursor.execute(REPAIR_DOCUMENT_FILES_SQL, params)
     if cursor.rowcount != 1:

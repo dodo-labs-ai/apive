@@ -28,7 +28,7 @@ from apive.evals.source_snapshots import (
     item_dirs,
     revision_dirs,
 )
-from apive.genes import create_gene, gene_exports_pdf
+from apive.genes import create_gene
 from apive.genes.family import CollectionFamilyKind
 from apive.source_structure.evidence_fragments import build_revision_fragment_index
 from apive.pipeline.source_projection_adapters import project_source_item
@@ -125,10 +125,6 @@ async def _document_projections(source_type: str, revision: int) -> dict[str, tu
                 async with gene.open_source_artifact(artifact) as download:
                     body = b"".join([chunk async for chunk in download.chunks])
                 assert len(body) == artifact.declared_size_bytes
-            if gene_exports_pdf(gene):
-                assert await gene.fetch_pdf_material(item), (
-                    f"{source_type} exports PDFs; add pdf_material to {item.item_id}"
-                )
             read[item.item_id] = (item, raw, normalized)
     finally:
         await gene.close()

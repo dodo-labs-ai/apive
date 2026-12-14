@@ -23,7 +23,7 @@ describe("workspaceResourceUrl", () => {
   });
 
   test("requires a selected workspace for resource links", () => {
-    expect(() => workspaceResourceUrl("/api/v1/source-units/unit-1/pdf", null, ORIGIN)).toThrow(NoWorkspaceError);
+    expect(() => workspaceResourceUrl("/api/v1/source-units/unit-1/content", null, ORIGIN)).toThrow(NoWorkspaceError);
   });
 });
 

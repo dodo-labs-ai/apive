@@ -63,7 +63,6 @@ export function makeMemoryDetail(overrides: Partial<Schemas["MemoryDetailRespons
           title: "Payroll Handbook",
           source_url: "https://wiki.example.test/payroll",
           content_url: "/api/v1/source-units/su-1/content",
-          pdf_url: null,
           source_updated_at: "2026-09-22T09:14:00Z",
         },
         items: [

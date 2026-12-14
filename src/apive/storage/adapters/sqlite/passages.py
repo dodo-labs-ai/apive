@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING, Any
 from apive.storage.filters import SourceFilter, SearchTimeRange
 from apive.storage.access_predicate import readable_source_sql, visible_passage_sql
 from apive.storage.adapters.context import AccessScope
+from apive.sources.artifacts import SOURCE_ARTIFACT_OBSERVATION_TYPE
 from apive.storage.adapters.protocols import (
+    DocumentAttachment,
     DocumentPassage,
     StoredDocument,
     PassageRecord,
@@ -31,6 +33,7 @@ from apive.storage.adapters.protocols import (
 from apive.storage.passage_terms import query_words
 from apive.storage.passages import (
     count_passages,
+    document_attachment,
     stored_document,
     passage_at,
     passage_embedding_text,
@@ -175,7 +178,34 @@ class SqlitePassageStore:
                  ORDER BY i.recorded_at DESC, u.source_id, u.id""",
             (values, *readable_params),
         ) as cursor:
-            return [stored_document(row) async for row in cursor]
+            rows = [row async for row in cursor]
+        attachments = await self._attachments([str(row["source_unit_id"]) for row in rows])
+        return [stored_document(row, attachments.get(str(row["source_unit_id"]), ())) for row in rows]
+
+    async def _attachments(self, source_unit_ids: Sequence[str]) -> dict[str, list[DocumentAttachment]]:
+        """The files currently stored with each document, by Source Unit id."""
+        found: dict[str, list[DocumentAttachment]] = {}
+        async with self._db.db.execute(
+            """SELECT o.id AS observation_id, o.provider_key, o.source_id, o.source_unit_id,
+                      r.id AS revision_id, r.metadata_json
+                 FROM source_observations o
+                 JOIN source_observation_revisions r ON r.id = o.current_revision_id
+                WHERE o.observation_type = ?
+                  AND o.source_unit_id IN (SELECT value FROM json_each(?))""",
+            (SOURCE_ARTIFACT_OBSERVATION_TYPE, json.dumps(list(source_unit_ids))),
+        ) as cursor:
+            async for row in cursor:
+                attachment = document_attachment(
+                    observation_id=str(row["observation_id"]),
+                    provider_key=str(row["provider_key"]),
+                    revision_id=str(row["revision_id"]),
+                    source_id=str(row["source_id"]),
+                    source_unit_id=str(row["source_unit_id"]),
+                    metadata_json=row["metadata_json"],
+                )
+                if attachment is not None:
+                    found.setdefault(str(row["source_unit_id"]), []).append(attachment)
+        return found
 
     async def document_passages(self, source_unit_id: str, scope: AccessScope) -> list[DocumentPassage]:
         visible, visible_params = visible_passage_sql(scope, "p")

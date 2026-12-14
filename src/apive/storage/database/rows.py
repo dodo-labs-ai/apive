@@ -166,7 +166,6 @@ def _source_unit_input_from_row(row) -> SourceUnitInput:
         raw_content_sha256=row["raw_content_sha256"],
         normalized_content_uri=row["normalized_content_uri"],
         normalized_content_hash=row["normalized_content_hash"],
-        pdf_content_uri=row["pdf_content_uri"],
         recorded_at=_parse_dt(row["recorded_at"]),
     )
 

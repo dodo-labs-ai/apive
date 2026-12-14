@@ -23,7 +23,6 @@ from apive.storage.document_store import DocumentStore, LocalDocumentStore, Stor
 DocumentArtifactStore = DocumentStore
 
 NORMALIZED_MARKDOWN_MEDIA_TYPE = "text/markdown; charset=utf-8"
-PDF_MEDIA_TYPE = "application/pdf"
 
 
 def source_unit_resource_path(source_unit_id: str) -> str:
@@ -86,7 +85,6 @@ def list_stored_input_artifacts(
     candidates = (
         ("normalized_markdown", unit_input.normalized_content_uri, NORMALIZED_MARKDOWN_MEDIA_TYPE),
         ("raw_source", unit_input.raw_content_uri, unit_input.raw_content_type),
-        ("pdf", unit_input.pdf_content_uri, PDF_MEDIA_TYPE),
     )
     for kind, uri, media_type in candidates:
         if not store.belongs_to_document(uri, source_id=unit_input.source_id, doc_id=unit_input.document_id):
@@ -134,19 +132,3 @@ def source_unit_content_url(
     if select_stored_input_artifact(unit_input, "content", config, artifact_store, resource_path=resource_path) is None:
         return None
     return f"{resource_path}/content"
-
-
-def source_unit_pdf_url(
-    unit_input: SourceUnitInput | None,
-    config: AppConfig | None,
-    artifact_store: DocumentArtifactStore | None = None,
-) -> str | None:
-    """Return the Unit's PDF URL when its stored input has a readable PDF."""
-    if unit_input is None:
-        return None
-    resource_path = source_unit_resource_path(unit_input.source_unit_id)
-    if config is None and artifact_store is None:
-        return None
-    if select_stored_input_artifact(unit_input, "pdf", config, artifact_store, resource_path=resource_path) is None:
-        return None
-    return f"{resource_path}/pdf"

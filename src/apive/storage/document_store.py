@@ -1,6 +1,6 @@
 """Local filesystem document store.
 
-Stores raw content, normalized markdown, and optional PDFs for synced documents.
+Stores raw content and normalized markdown for synced documents.
 """
 
 from __future__ import annotations
@@ -56,7 +56,6 @@ class DocumentStore(Protocol):
         title: str,
         content: bytes,
         content_type: str,
-        extension: str | None = None,
     ) -> str: ...
 
     def store_normalized(
@@ -65,14 +64,6 @@ class DocumentStore(Protocol):
         doc_id: str,
         title: str,
         markdown: str,
-    ) -> str: ...
-
-    def store_pdf(
-        self,
-        source_id: str,
-        doc_id: str,
-        title: str,
-        pdf_bytes: bytes,
     ) -> str: ...
 
     def store_source_artifact(
@@ -94,7 +85,7 @@ class DocumentStore(Protocol):
     def belongs_to_document(self, uri: str | None, *, source_id: str, doc_id: str) -> bool:
         """Whether ``uri`` names an object stored under this Source's keys for this Document.
 
-        Raw, normalized and PDF objects of a Document are written under
+        Raw and normalized objects of a Document are written under
         ``{source}/{document identity}/``, and a Document uses only the objects
         stored there: an object anywhere else belongs to another Document or
         another Source.
@@ -108,7 +99,6 @@ class LocalDocumentStore:
     Directory layout:
         {docs_path}/{source_id_slug}/{document_identity}/{title_slug}.raw.html
         {docs_path}/{source_id_slug}/{document_identity}/{title_slug}.md
-        {docs_path}/{source_id_slug}/{document_identity}/{title_slug}.pdf
     """
 
     def __init__(self, docs_path: str) -> None:
@@ -156,14 +146,11 @@ class LocalDocumentStore:
         title: str,
         content: bytes,
         content_type: str,
-        extension: str | None = None,
     ) -> str:
         """Store raw document content. Returns the stored file path."""
         document_dir = self._document_dir(source_id, doc_id)
         document_dir.mkdir(parents=True, exist_ok=True)
-        if extension:
-            ext = extension
-        elif "pdf" in content_type:
+        if "pdf" in content_type:
             ext = ".pdf"
         elif "json" in content_type:
             ext = ".raw.json"
@@ -185,20 +172,6 @@ class LocalDocumentStore:
         document_dir.mkdir(parents=True, exist_ok=True)
         path = document_dir / f"{self._doc_stem(title)}.md"
         path.write_text(markdown, encoding="utf-8")
-        return str(path)
-
-    def store_pdf(
-        self,
-        source_id: str,
-        doc_id: str,
-        title: str,
-        pdf_bytes: bytes,
-    ) -> str:
-        """Store PDF export. Returns the stored file path."""
-        document_dir = self._document_dir(source_id, doc_id)
-        document_dir.mkdir(parents=True, exist_ok=True)
-        path = document_dir / f"{self._doc_stem(title)}.pdf"
-        path.write_bytes(pdf_bytes)
         return str(path)
 
     def store_source_artifact(

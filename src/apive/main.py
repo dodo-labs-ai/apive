@@ -1950,16 +1950,22 @@ def get_memory(ctx, memory_id: str, workspace_id: str | None):
 @click.argument("document")
 @click.option("--offset", default=None, type=int, help="First passage to read, counted from 0.")
 @click.option("--limit", default=None, type=int, help="How many passages to read.")
-@click.option("--mode", default="text", show_default=True, type=click.Choice(["text", "file", "base64"]))
 @_workspace_id_option
 @click.pass_context
-def read_document(ctx, document: str, offset: int | None, limit: int | None, mode: str, workspace_id: str | None):
+def read_document(ctx, document: str, offset: int | None, limit: int | None, workspace_id: str | None):
     """Read a stored document by the id a result gave, or by the page's own web address."""
     target = "url" if document.startswith(("http://", "https://")) else "id"
-    payload = _project_tool_client(ctx, workspace_id).read_document(
-        **{target: document}, offset=offset, limit=limit, mode=mode,
-    )
+    payload = _project_tool_client(ctx, workspace_id).read_document(**{target: document}, offset=offset, limit=limit)
     _emit_tool_payload(ctx, payload)
+
+
+@cli.command("get-attachment")
+@click.argument("attachment")
+@_workspace_id_option
+@click.pass_context
+def get_attachment(ctx, attachment: str, workspace_id: str | None):
+    """Save an image or file stored with a document, by an id a result listed under attachments."""
+    _emit_tool_payload(ctx, _project_tool_client(ctx, workspace_id).get_attachment(id=attachment))
 
 
 @cli.group("memory")
@@ -2777,7 +2783,6 @@ def _run_cloud_document_acquisition_job(
     from apive.local_agent.device_credentials import device_credentials
     from apive.local_agent.document_acquisition import CONFIG_PAYLOAD_FIELD
     from apive.local_agent.runner import CloudJobLeaseLost
-    from apive.source_types import source_type_descriptor
     from apive.sources.sync_progress import source_progress_unit
 
     operation = str(job.get("operation") or "").strip()
@@ -2790,7 +2795,6 @@ def _run_cloud_document_acquisition_job(
     job_id = str(job["job_id"])
     attempt_count = int(job["attempt_count"])
     gene_cls = gene_class(source_type)
-    descriptor = source_type_descriptor(source_type)
     credentials = device_credentials(client.target.origin)
 
     def open_gene(config: Mapping[str, Any]) -> Any:
@@ -2813,7 +2817,6 @@ def _run_cloud_document_acquisition_job(
             payload,
             open_gene=open_gene,
             transport=transport,
-            exports_pdf=bool(descriptor and descriptor.exports_pdf),
             report=report,
         )
 

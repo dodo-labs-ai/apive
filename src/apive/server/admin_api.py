@@ -4109,24 +4109,6 @@ def create_admin_app(
             missing_detail="Document content artifact not found",
         )
 
-    @document_router.api_route("/{doc_id}/pdf", methods=["GET", "HEAD"])
-    async def get_document_pdf(
-        doc_id: str,
-        request: Request,
-        db: Database = Depends(get_db),
-        artifact_store: DocumentArtifactStore = Depends(get_document_store),
-    ):
-        """Serve a stored source PDF through the API for Docker/SaaS clients."""
-        unit_input = await _document_artifact_input(
-            request, db, doc_id, "pdf", artifact_store, missing_detail="Document PDF artifact not found",
-        )
-        return _stored_input_artifact_response(
-            request, unit_input, "pdf",
-            resource_path=document_resource_path(doc_id),
-            artifact_store=artifact_store,
-            missing_detail="Document PDF artifact not found",
-        )
-
     @source_unit_router.get("/{source_unit_id}/artifacts")
     async def list_source_unit_artifact_manifest(
         source_unit_id: str,
@@ -4174,22 +4156,6 @@ def create_admin_app(
             resource_path=source_unit_resource_path(source_unit_id),
             artifact_store=artifact_store,
             missing_detail="Source Unit content artifact not found",
-        )
-
-    @source_unit_router.api_route("/{source_unit_id}/pdf", methods=["GET", "HEAD"])
-    async def get_source_unit_pdf(
-        source_unit_id: str,
-        request: Request,
-        db: Database = Depends(get_db),
-        artifact_store: DocumentArtifactStore = Depends(get_document_store),
-    ):
-        """Serve the PDF one Source stored for its Unit."""
-        unit_input = await _readable_source_unit_input(request, db, source_unit_id)
-        return _stored_input_artifact_response(
-            request, unit_input, "pdf",
-            resource_path=source_unit_resource_path(source_unit_id),
-            artifact_store=artifact_store,
-            missing_detail="Source Unit PDF artifact not found",
         )
 
     # ===================================================================

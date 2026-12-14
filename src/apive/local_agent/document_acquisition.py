@@ -20,8 +20,8 @@ calls from what the device handed over:
    ``rediscover``, and the failed items to ``fetch``.
 4. Each fetched item becomes one **acquired input**
    (:class:`AcquiredInputPackage`): the item as ``fetch`` left it, its bytes
-   named by their hash and their content type, its PDF export and the
-   artifacts it describes, or the error ``fetch`` raised. The device uploads
+   named by their hash and their content type and the artifacts it
+   describes, or the error ``fetch`` raised. The device uploads
    a body only when the server does not hold it for the Source. The **answers** (:class:`AcquisitionAnswers`) carry
    what ``confirm_absent`` and ``rediscover`` returned.
 
@@ -42,7 +42,6 @@ from types import MappingProxyType
 from typing import Any
 
 from apive.genes.recorded import AcquisitionFailed
-from apive.genes.toolkit.pdf import PdfMaterial
 from apive.llm.structured import failure_retryable
 from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, ExcludedScopeListing
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
@@ -496,25 +495,18 @@ class AcquiredInputPackage:
     names the bytes ``fetch`` returned by their hash (:func:`body_sha256`),
     and ``content_type`` is their type; the body is kept once per Source
     beside the inputs that name it, so a body the server already holds is not
-    uploaded again. ``pdf_material`` is what the item's PDF export renders
-    from when its type exports PDFs, or ``pdf_failure`` the error reading it
-    raised; the server renders the PDF. ``artifacts`` are the bodies
-    ``fetch`` described, in its order, each uploaded before the package that
-    names it or failed.
+    uploaded again. ``artifacts`` are the bodies ``fetch`` described, in its
+    order, each uploaded before the package that names it or failed.
     """
 
     item: ContentItem
     body_sha256: str | None = None
     content_type: str = ""
-    pdf_material: PdfMaterial | None = None
-    pdf_failure: AcquisitionError | None = None
     artifacts: tuple[AcquiredArtifact, ...] = ()
     failure: AcquisitionError | None = None
 
     def __post_init__(self) -> None:
-        if self.failure is not None and (
-            self.body_sha256 is not None or self.pdf_material is not None or self.pdf_failure or self.artifacts
-        ):
+        if self.failure is not None and (self.body_sha256 is not None or self.artifacts):
             raise ValueError("a failed fetch acquired nothing")
         if self.failure is None and self.body_sha256 is None:
             raise ValueError("a fetched item names its body")
@@ -524,22 +516,17 @@ class AcquiredInputPackage:
             "item": self.item.to_payload(),
             "body_sha256": self.body_sha256,
             "content_type": self.content_type,
-            "pdf_material": self.pdf_material.to_payload() if self.pdf_material is not None else None,
-            "pdf_failure": self.pdf_failure.to_payload() if self.pdf_failure is not None else None,
             "artifacts": [artifact.to_payload() for artifact in self.artifacts],
             "failure": self.failure.to_payload() if self.failure is not None else None,
         }
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> AcquiredInputPackage:
-        pdf_material = payload.get("pdf_material")
         body_hash = payload.get("body_sha256")
         return cls(
             item=ContentItem.from_payload(dict(payload["item"])),
             body_sha256=str(body_hash) if body_hash is not None else None,
             content_type=str(payload.get("content_type") or ""),
-            pdf_material=PdfMaterial.from_payload(pdf_material) if pdf_material is not None else None,
-            pdf_failure=_error(payload.get("pdf_failure")),
             artifacts=tuple(AcquiredArtifact.from_payload(artifact) for artifact in payload.get("artifacts") or ()),
             failure=_error(payload.get("failure")),
         )

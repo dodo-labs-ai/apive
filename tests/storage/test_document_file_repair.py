@@ -28,7 +28,6 @@ def recorded(tmp_path):
         raw_content_sha256=None,
         normalized_content_uri=normalized,
         normalized_content_hash=hashlib.sha256(b"Exact revision content").hexdigest(),
-        pdf_content_uri=raw,
     )
     return store, row
 
@@ -38,7 +37,6 @@ def test_only_recorded_hashes_prove_a_revision_and_original_files_remain(tmp_pat
     plan = plan_document_file_repair(row, store)
     updates = materialize_document_file_repair(plan, store)
     assert updates["raw_content_uri"] is None  # Matching Document ID is not a revision fingerprint.
-    assert updates["pdf_content_uri"] is None
     assert store.read_artifact(updates["normalized_content_uri"]) == b"Exact revision content"
     assert store.belongs_to_document(updates["normalized_content_uri"], source_id="source", doc_id="doc")
     assert store.read_artifact(row["raw_content_uri"])

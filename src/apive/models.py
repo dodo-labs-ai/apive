@@ -323,8 +323,8 @@ class DocumentRecord:
 class SourceUnitInput:
     """The stored input of one Source Unit revision.
 
-    A sync stores the raw provider content it projected (with the normalized
-    markdown and any PDF export) under its own Source's object keys, then
+    A sync stores the raw provider content it projected, with the normalized
+    markdown, under its own Source's object keys, then
     records the Unit revision together with this input in one transaction.
     ``unit_revision_id`` is that revision. A Unit keeps the input of its
     latest recorded revision only: objects are written in place per Source and
@@ -347,7 +347,6 @@ class SourceUnitInput:
     raw_content_sha256: str | None
     normalized_content_uri: str | None
     normalized_content_hash: str | None
-    pdf_content_uri: str | None
     recorded_at: datetime | None = None
 
 
