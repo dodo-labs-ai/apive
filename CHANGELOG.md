@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: deleting a device Source, or moving it off the device, no longer
+  signs out the other Sources that share its browser session, as Jira Sources
+  of one site do. The session is deleted with the last of them.
+
 ## 0.4.0b6 - 2026-12-14
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.6.
