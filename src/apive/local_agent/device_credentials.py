@@ -40,8 +40,8 @@ daemon releases, on that server's lease answers, only what it holds for it
 
 A browser session lives in the keyring per server, provider and origin,
 because one sign-in serves every Source of that site. The index names the
-session each Source signs in with, so the session is deleted together with
-the last Source that uses it. The device's Gene reads a Source's secrets and
+session each Source signs in with, whichever of them its owner signed in from,
+so the session is deleted together with the last Source that uses it. The device's Gene reads a Source's secrets and
 session from here (:meth:`DeviceCredentialStore.gene_config`), and the
 session is checked against the provider before each run
 (:meth:`DeviceCredentialStore.check_browser_session`), on the device, never on the server.
@@ -728,9 +728,10 @@ class DeviceCredentialStore:
 
         ``executed`` are the Sources the answer to lease request ``request``
         says this device executes, each with its id, type and configuration. A
-        Source not among them loses its own token and session; a site's token
-        goes once none of them is of its type at its origin and needs a token
-        it does not keep apart. An answer to a request numbered before the last
+        Source not among them loses its own token; a browser session goes with
+        the last Source that signs in with it, and a site's token once none of
+        them is of its type at its origin and needs a token it does not keep
+        apart. An answer to a request numbered before the last
         applied answer's or the last credential write is not applied, and
         ``None`` is returned (ADR 0059).
         """
@@ -739,6 +740,7 @@ class DeviceCredentialStore:
         with self._changing() as held:
             if not _ORDER.applies(request):
                 return None
+            self._record_sessions_used(held, named)
             released_sources = sorted(set(held.sources) - set(named))
             for source_id in released_sources:
                 recorded = held.sources.pop(source_id)
@@ -781,6 +783,23 @@ class DeviceCredentialStore:
         if not shows_token or held.sources.get(source_id, _HeldSource()).own_token_for(site):
             return None
         return site
+
+    def _record_sessions_used(self, held: _Held, named: Mapping[str, Mapping[str, Any]]) -> None:
+        """Name, for each Source in ``named``, the held session its configuration signs in with."""
+
+        sessions = {recorded.session for recorded in held.sources.values()} - {None}
+        if not sessions:
+            return
+        for source_id, source in named.items():
+            config = source.get("config")
+            try:
+                used = self._session_of(str(source.get("type") or ""), config if isinstance(config, Mapping) else {})
+            except ValueError:
+                continue
+            session = self._session_account(*used) if used is not None else None
+            if session in sessions:
+                recorded = held.sources.get(source_id, _HeldSource())
+                held.sources[source_id] = replace(recorded, session=session)
 
     def _release_unused_session(self, held: _Held, session: str | None) -> None:
         if session is not None and all(recorded.session != session for recorded in held.sources.values()):

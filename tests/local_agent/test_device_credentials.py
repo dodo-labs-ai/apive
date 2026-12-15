@@ -86,6 +86,40 @@ def test_an_origins_session_is_deleted_with_the_last_held_source_that_signs_in_w
     assert "SESSION" not in (tmp_path / "device-credentials.json").read_text(encoding="utf-8")
 
 
+def test_a_shared_session_outlives_the_source_its_owner_signed_in_from(tmp_path) -> None:
+    keyring = FakeKeyring()
+    store = DeviceCredentialStore(tmp_path / "device-credentials.json", server=SERVER, keyring_store=keyring)
+    origin = "https://jira.example.test"
+
+    def jira(source_id: str, **config) -> dict:
+        return {"id": source_id, "type": "jira", "config": {"base_url": origin, "auth_mode": "browser_cookie", **config}}
+
+    def executes(*sources: dict) -> list[str]:
+        released = store.keep_only(sources, request=store.lease_request_number())
+        assert released is not None
+        return released[0]
+
+    signed_in, sharing = jira("src-signed-in"), jira("src-sharing")
+    with_token = jira("src-token", auth_mode="pat")
+    unreadable = jira("src-unreadable", base_url="http://[")
+    store.hold_session("src-signed-in", "jira", origin, "SESSION=one")
+    assert executes(signed_in, sharing, with_token, unreadable) == []
+
+    assert executes(sharing, with_token, unreadable) == ["src-signed-in"]
+    assert store.session("jira", origin) == "SESSION=one"
+    assert store.holds_credentials("src-sharing", "jira", sharing["config"])
+
+    # A Source added later shares the session too, so it may outlive every Source that had it before.
+    added = jira("src-added")
+    assert executes(sharing, added) == []
+    assert executes(added) == ["src-sharing"]
+    assert store.session("jira", origin) == "SESSION=one"
+
+    assert executes(with_token) == ["src-added"]
+    assert store.session("jira", origin) is None
+    assert keyring.values == {}
+
+
 def test_concurrent_changes_to_the_index_each_keep_their_source(tmp_path) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
