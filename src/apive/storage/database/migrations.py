@@ -24,7 +24,7 @@ from apive.models import source_artifact_cleanup_task_id
 from apive.source_types import address_key
 from apive.storage.database.schema import _REINDEX_WRITE_REFUSAL_TRIGGERS, SCHEMA
 from apive.storage.schema.retired import Retired
-from apive.storage.schema.runner import Baseline, Migration, SchemaModule
+from apive.storage.schema.runner import CONTRACT, Baseline, Migration, SchemaModule
 from apive.storage.schema.sqlite import statements
 
 CUT_SCHEMA_VERSION = 138
@@ -93,6 +93,13 @@ CORE = SchemaModule(
             141,
             "Release the rendered PDF of each stored document",
             [_release_rendered_pdfs, "DROP INDEX IF EXISTS idx_source_unit_inputs_pdf_uri"],
+        ),
+        Migration(
+            142,
+            "Drop the rendered PDF's column from stored documents",
+            ["ALTER TABLE source_unit_inputs DROP COLUMN pdf_content_uri"],
+            kind=CONTRACT,
+            fulfils=("source_unit_inputs.pdf_content_uri",),
         ),
     ),
     directory=Path(__file__).parent,

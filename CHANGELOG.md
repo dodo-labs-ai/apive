@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0b7 - 2026-12-16
 
+- The agent plugins and the `apive-mcp` server report version 0.4.0-beta.7.
 - Fixed: deleting a device Source, or moving it off the device, no longer
   signs out the other Sources that share its browser session, as Jira Sources
   of one site do. The session is deleted with the last of them.
@@ -9,6 +10,9 @@
   instead of `@user:<id>`. A person Confluence does not name keeps the id. Run
   `apive upgrade` on each device; a page shows names once it changes or is
   collected again.
+- Removed: the stored documents' column for the rendered PDF, which 0.4.0b6
+  stopped using. An earlier release cannot open the database afterwards; the
+  upgrade keeps a recovery point of it first (`apive backup`).
 
 ## 0.4.0b6 - 2026-12-14
 

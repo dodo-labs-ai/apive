@@ -959,7 +959,6 @@
       {"default": null, "name": "item_json", "notnull": true, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "normalized_content_hash", "notnull": false, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "normalized_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
-      {"default": null, "name": "pdf_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "raw_content_sha256", "notnull": false, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "raw_content_type", "notnull": true, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "raw_content_uri", "notnull": false, "pk": 0, "type": "TEXT"},
