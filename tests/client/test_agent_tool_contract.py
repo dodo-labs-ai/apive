@@ -520,6 +520,14 @@ def test_get_attachment_returns_no_image_that_is_not_what_the_server_stored(serv
     assert "does not match" in result["error"] and "data" not in result
 
 
+def test_get_attachment_saves_an_image_of_a_type_no_model_reads(server, attachment) -> None:
+    server.answer({**ATTACHMENT, "name": "flow.svg"}, stored_object(b"<svg/>", "image/svg+xml", "flow.svg"))
+
+    result = attachment(id="rev_r1")
+
+    assert Path(result["local_path"]).read_bytes() == b"<svg/>" and "data" not in result
+
+
 def test_get_attachment_saves_any_other_file_on_this_machine(server, attachment, tmp_path) -> None:
     body = b"%PDF-1.4\n"
     server.answer({**ATTACHMENT, "name": "plan.pdf"}, stored_object(body, "application/pdf", "plan.pdf"))

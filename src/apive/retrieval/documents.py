@@ -14,8 +14,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin, urlsplit
 
+from apive.genes.toolkit.markdown_images import markdown_image_sources
 from apive.source_structure.source_passages import count_tokens
 from apive.source_types import SourceTypeDescriptor, source_type_descriptor
 from apive.sources.time import parse_source_time
@@ -249,13 +250,18 @@ _RE_ATTACHMENT_NAME = re.compile(r"\[attachment: ([^\]\n]+)\]")
 _RE_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
-def named_attachments(text: str, attachments: Sequence[DocumentAttachment]) -> tuple[DocumentAttachment, ...]:
+def named_attachments(
+    text: str, attachments: Sequence[DocumentAttachment], *, document_url: str | None = None
+) -> tuple[DocumentAttachment, ...]:
     """The attachments of a document that ``text`` names, in the document's own order, which is by name.
 
     Canonical Markdown names a stored file by the address of an image or link,
-    or as ``[attachment: name]``. An address names the attachment whose key it
-    holds: an attachment id, a file key, a repository path or the address
-    itself. An address without a scheme or root, such as ``plan.png`` or
+    or as ``[attachment: name]``; author Markdown also shows an image by
+    reference or as an HTML ``<img>``, which are found as a connector finds
+    them when it fetches the images. An address names the attachment whose key
+    it holds: an attachment id, a file key, a repository path, or the web
+    address itself, to which a relative one is resolved from ``document_url``.
+    An address without a scheme or root, such as ``plan.png`` or
     ``../img/plan.png``, also names an attachment by its file name; among
     several of that name it names the one whose key ends most like the address.
     """
@@ -263,7 +269,9 @@ def named_attachments(text: str, attachments: Sequence[DocumentAttachment]) -> t
         return ()
     named = {attachment.revision_id for attachment in attachments if attachment.name in _labelled(text)}
     for address in _addresses(text):
-        by_key = [attachment for attachment in attachments if _holds(address, unquote(attachment.key))]
+        by_key = _by_web_address(address, attachments, document_url) or [
+            attachment for attachment in attachments if _holds(address, unquote(attachment.key))
+        ]
         named.update(attachment.revision_id for attachment in by_key or _by_name(address, attachments))
     return tuple(attachment for attachment in attachments if attachment.revision_id in named)
 
@@ -273,11 +281,35 @@ def _labelled(text: str) -> set[str]:
 
 
 def _addresses(text: str) -> list[str]:
-    """Each link destination in ``text``, percent-decoded, without its title."""
-    return [
-        unquote(destination.strip().split(' "', 1)[0].strip("<>"))
-        for destination in _RE_LINK_DESTINATION.findall(text)
-    ]
+    """Each address a link or image in ``text`` points to, once, percent-decoded, without its title."""
+    links = (
+        destination.strip().split(' "', 1)[0].strip("<>") for destination in _RE_LINK_DESTINATION.findall(text)
+    )
+    return list(dict.fromkeys(unquote(address) for address in (*links, *markdown_image_sources(text))))
+
+
+def _by_web_address(
+    address: str, attachments: Sequence[DocumentAttachment], document_url: str | None
+) -> list[DocumentAttachment]:
+    """The attachments keyed by the web address that ``address`` is, read from the document's own."""
+    wanted = _web_address(urljoin(document_url or "", address))
+    return [attachment for attachment in attachments if wanted and _web_address(unquote(attachment.key)) == wanted]
+
+
+def _web_address(url: str) -> str | None:
+    """``url`` with its scheme and host in lower case, which name the same site in any case; ``None`` for another text."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in {"http", "https"} or not parts.netloc:
+        return None
+    return parts._replace(scheme=parts.scheme.lower(), netloc=parts.netloc.lower()).geturl()
+
+
+def _paths(address: str) -> tuple[str, str]:
+    """The path ``address`` is, read whole, as a file name may hold ``?`` or ``#``, and without its query and fragment."""
+    return address, address.split("?", 1)[0].split("#", 1)[0]
 
 
 def _holds(address: str, key: str) -> bool:
@@ -291,7 +323,8 @@ def _holds(address: str, key: str) -> bool:
     if "/" not in key:
         if not key or (not key.isdigit() and _RE_SCHEME.match(address)):
             return False
-        return key in address.split("?", 1)[0].split("#", 1)[0].split("/")
+        whole, path = _paths(address)
+        return key in path.split("/") or (not key.isdigit() and key in whole.split("/"))
     start = address.find(key)
     while start != -1:
         end = start + len(key)
@@ -305,9 +338,11 @@ def _by_name(address: str, attachments: Sequence[DocumentAttachment]) -> list[Do
     """The attachments a relative ``address`` names by file name, narrowed to the keys that end most like it."""
     if _RE_SCHEME.match(address) or address.startswith("/"):
         return []
-    path = address.split("?", 1)[0].split("#", 1)[0]
-    segments = [segment for segment in path.split("/") if segment not in {"", ".", ".."}]
-    same_name = [attachment for attachment in attachments if segments and attachment.name == segments[-1]]
+    for path in _paths(address):
+        segments = [segment for segment in path.split("/") if segment not in {"", ".", ".."}]
+        same_name = [attachment for attachment in attachments if segments and attachment.name == segments[-1]]
+        if same_name:
+            break
 
     def shared(attachment: DocumentAttachment) -> int:
         key = attachment.key.split("/")

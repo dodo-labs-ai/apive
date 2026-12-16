@@ -215,3 +215,30 @@ def test_a_file_name_that_several_attachments_share_names_each_of_them() -> None
 
 def test_a_document_without_attachments_names_none() -> None:
     assert named_attachments("![flow.png](flow.png)", ()) == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '<p><img alt="Flow" src="img/flow.png" width="400"></p>',
+        "![Flow][flow]\n\n[flow]: img/flow.png",
+        "![Flow](/guide/img/flow.png)",
+        "![Flow](./img/flow.png)",
+        "![Flow](https://Docs.Example.com/guide/img/flow.png)",
+    ],
+)
+def test_an_image_is_found_however_author_markdown_shows_it(text) -> None:
+    held = _attached(**{
+        "https://docs.example.com/guide/img/flow.png": "flow.png",
+        "https://docs.example.com/other/img/flow.png": "flow.png",
+    })
+
+    named = named_attachments(text, held, document_url="https://docs.example.com/guide/start")
+
+    assert [attachment.key for attachment in named] == ["https://docs.example.com/guide/img/flow.png"]
+
+
+@pytest.mark.parametrize("name", ["Q1 #2.png", "what?.png"])
+def test_a_file_name_may_hold_what_separates_a_query_or_fragment(name) -> None:
+    assert [held.name for held in named_attachments(f"![{name}]({name})", _attached(name, "Q1 "))] == [name]
+    assert [held.name for held in named_attachments("![](flow.png?v=2#top)", _attached("flow.png"))] == ["flow.png"]

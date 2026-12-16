@@ -125,6 +125,8 @@ NOT_READABLE_ERROR = "not indexed or not readable"
 ATTACHMENT_ID_ERROR = "the id names an attachment"
 # The largest stored object returned inline; a larger attachment is saved to a file.
 INLINE_MAX_BYTES = 2_000_000
+# The image types a model reads; another, such as SVG, is saved as a file.
+INLINE_IMAGE_TYPES = frozenset({"image/gif", "image/jpeg", "image/png", "image/webp"})
 INLINE_TEXT_MAX_CHARS = 120_000
 # Names the tool behind a request, so the server can count the calls of each tool.
 TOOL_HEADER = "X-Apive-Tool"
@@ -2056,10 +2058,10 @@ def _attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _returns_as_image(headers: dict[str, str]) -> bool:
-    """Whether the stored object is an image small enough to hand over as itself."""
+    """Whether the stored object is an image a model reads, small enough to hand over as itself."""
     content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
     size = headers.get("content-length", "")
-    return content_type.startswith("image/") and size.isdigit() and int(size) <= INLINE_MAX_BYTES
+    return content_type in INLINE_IMAGE_TYPES and size.isdigit() and int(size) <= INLINE_MAX_BYTES
 
 
 def _stored_object_path(resource_url: Any) -> str | None:

@@ -53,7 +53,7 @@ def passage_card(record: PassageRecord, document: StoredDocument) -> PassageCard
         heading_path=record.heading_path,
         text=record.body,
         document_time=record.document_time,
-        attachments=named_attachments(record.body, document.attachments),
+        attachments=named_attachments(record.body, document.attachments, document_url=document.source_url),
     )
 
 

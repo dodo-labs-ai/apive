@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `attachments` lists an image however its author showed it: as an
+  HTML `<img>`, by reference, by an address from the site's root, or with the
+  site's name in other letter case. A file name may hold `?` or `#`.
+- Changed: `get_attachment` shows a PNG, JPEG, GIF or WebP image as itself and
+  saves an image of any other type as a file.
+
 ## 0.4.0b7 - 2026-12-16
 
 - The agent plugins and the `apive-mcp` server report version 0.4.0-beta.7.
