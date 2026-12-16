@@ -114,7 +114,9 @@ class SourceTypeDescriptor:
     what the Gene's acquisition returns changes in a way its interpretation
     depends on, or the site a device names for the type's token
     (``credential_site_field``) changes, so a device acquires a type's runs
-    only while its contract equals the server's (ADR 0058). ``executors`` is
+    only while its contract equals the server's (ADR 0058). A detail that
+    interpretation reads where it is present and does without where it is not,
+    as a Confluence page's ``mention_names``, changes no contract. ``executors`` is
     the set of executors a document type's acquisition can run on, from
     :data:`SOURCE_EXECUTORS`; a type whose items exist only on the owner's
     machine declares the device alone. Configure offers the choice from it; a

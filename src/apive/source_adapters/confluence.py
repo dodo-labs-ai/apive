@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from apive.models import ContentItem
 from apive.source_adapters.contracts import (
     CanonicalRecordField,
     CanonicalRecordSchema,
@@ -12,6 +15,9 @@ from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.source_adapters.confluence_storage import STORAGE_FORMAT
 from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
+
+# The item's extra field that holds the names its fetch looked up.
+MENTION_NAMES_KEY = "mention_names"
 
 # Storage format read by the native parser; readable until every page is reprocessed.
 _STORAGE_PAGE_SCHEMA = CanonicalRecordSchema(
@@ -44,12 +50,17 @@ LEGACY_OBSERVATION_PROFILES = {
 }
 
 
-def page_record(title: str, storage: object) -> dict[str, str]:
-    """The page's fetched storage value, converted to canonical Markdown."""
+def mention_names(item: ContentItem) -> dict[str, str]:
+    """The display name of each person the fetched page mentions, by id, as its fetch recorded them."""
+    return dict(item.extra.get(MENTION_NAMES_KEY) or {})
+
+
+def page_record(title: str, storage: object, names: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The page's fetched storage value, converted to canonical Markdown with the ``names`` of the people it mentions."""
     if not isinstance(storage, str):
         raise ValueError("Confluence page projection requires its fetched storage value")
     return {
-        "title": title, "body": confluence_markdown(storage),
+        "title": title, "body": confluence_markdown(storage, names),
         "representation": f"{PAGE_SCHEMA.name}:{PAGE_SCHEMA.version}",
     }
 
@@ -74,7 +85,7 @@ def project_native(*, source_id, item, native, normalized):
             ),
         )
 
-    semantic_value = page_record(item.title, native)
+    semantic_value = page_record(item.title, native, mention_names(item))
     # The declared schema is part of immutable content identity, so a new
     # schema revises every page once even where its text reads the same.
     semantic_content = _canonical_json(semantic_value)

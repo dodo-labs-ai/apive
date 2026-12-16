@@ -43,7 +43,8 @@ from apive.models import (
     ScopeListing,
     ScopeListingKind,
 )
-from apive.source_adapters.confluence_markdown import confluence_markdown
+from apive.source_adapters.confluence import MENTION_NAMES_KEY, mention_names
+from apive.source_adapters.confluence_markdown import MentionedPerson, confluence_markdown, mentioned_people
 from apive.sources.artifacts import (
     RawSourceArtifact,
     SourceArtifactContractError,
@@ -66,6 +67,10 @@ _PAGE_METADATA_EXPAND = "version,metadata.labels,space"
 # The only page status discovery lists; archived and trashed pages are not current.
 _CURRENT_PAGE_STATUS = "current"
 _PAGE_DOC_ID_PREFIX = "confluence-"
+# Client errors that say nothing about the one record asked for.
+_STATUS_ABOUT_THE_CLIENT = frozenset(
+    {httpx.codes.UNAUTHORIZED, httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_MANY_REQUESTS}
+)
 # A page's attachments are listed this many at a time after the first ones,
 # which arrive inside the page itself.
 _ATTACHMENT_PAGE_LIMIT = 100
@@ -94,6 +99,11 @@ class ConfluenceGene(DocumentGene):
     """
 
     listing_kinds = frozenset({ScopeListingKind.QUERY})
+
+    def __init__(self, config: dict, source_id: str) -> None:
+        super().__init__(config, source_id)
+        # What Confluence answered for each person asked about in this run; None for one it does not name.
+        self._display_names: dict[MentionedPerson, str | None] = {}
 
     @classmethod
     def metadata(cls) -> GeneMetadata:
@@ -746,6 +756,9 @@ class ConfluenceGene(DocumentGene):
         item.extra["space_key"] = str(
             (data.get("space") or {}).get("key") or item.extra.get("space_key") or item.space_or_project
         )
+        names = await self._names_of(mentioned_people(body_html))
+        if names:
+            item.extra[MENTION_NAMES_KEY] = names
         children = data.get("children") if isinstance(data.get("children"), dict) else {}
         attachment_page = children.get("attachment")
         if not isinstance(attachment_page, dict):
@@ -772,6 +785,46 @@ class ConfluenceGene(DocumentGene):
             ),
             artifacts=artifacts,
         )
+
+    async def _names_of(self, people: Sequence[MentionedPerson]) -> dict[str, str]:
+        """The display name of each person Confluence names, by id; each person is asked about once per run."""
+        for person in people:
+            if person not in self._display_names:
+                self._display_names[person] = await self._display_name(person)
+        return {person.id: name for person in people if (name := self._display_names[person])}
+
+    async def _display_name(self, person: MentionedPerson) -> str | None:
+        """The person's display name, or ``None`` when Confluence answers that it names nobody for this id.
+
+        Any answer that is not about the person raises, so the page's fetch
+        fails and is retried instead of storing the id for good.
+        """
+        try:
+            resp = await self._get(f"{self._api_prefix}/rest/api/user", params={person.parameter: person.id})
+        except httpx.HTTPStatusError as exc:
+            if self._refuses_one_record(exc.response):
+                return None
+            raise
+        data = self._json_response(resp, "reading a mentioned person")
+        if data.get("type") == "unknown":
+            # A deleted account's display name only repeats its id.
+            return None
+        return " ".join(str(data.get("displayName") or "").split()) or None
+
+    @staticmethod
+    def _refuses_one_record(response: httpx.Response) -> bool:
+        """Whether an error is taken as an answer about the record asked for.
+
+        An expired credential (401), a timeout, a rate limit and a server
+        error are not. Neither is a 403 without Confluence's JSON body: a
+        gateway in front of the wiki answers so when it limits the client.
+        Any other client error is, whatever its body, so a wiki without the
+        endpoint keeps its pages.
+        """
+        status = response.status_code
+        if not 400 <= status < 500 or status in _STATUS_ABOUT_THE_CLIENT:
+            return False
+        return status != httpx.codes.FORBIDDEN or "json" in response.headers.get("content-type", "").lower()
 
     async def _fetch_source_artifacts(
         self,
@@ -923,7 +976,7 @@ class ConfluenceGene(DocumentGene):
 
     async def normalize(self, raw: RawContent) -> NormalizedContent:
         """Convert the page's storage format to canonical Markdown."""
-        markdown = confluence_markdown(raw.body.decode("utf-8", errors="replace"))
+        markdown = confluence_markdown(raw.body.decode("utf-8", errors="replace"), mention_names(raw.item))
 
         if raw.authoritative_empty:
             return NormalizedContent(

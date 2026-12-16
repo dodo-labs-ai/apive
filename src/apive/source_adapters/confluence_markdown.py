@@ -22,11 +22,20 @@ for it when the page is viewed belongs to no page revision, so it is never
 fetched. Template instructions shown only in the editor (``ac:placeholder``)
 and opaque task identities are omitted; layout containers and inline comment
 markers keep their content without their markup.
+
+A mention (``ri:user``) carries its person's id and no name. The names are
+looked up when the page is fetched (:func:`mentioned_people` lists whom to ask
+about) and given to the conversion beside the storage; a person without one is
+``@user:<id>``.
 """
 
 from __future__ import annotations
 
-from bs4 import Tag
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import partial
+
+from bs4 import BeautifulSoup, Tag
 
 from apive.pipeline.canonical_markdown import (
     CanonicalMarkdownConverter,
@@ -36,22 +45,51 @@ from apive.pipeline.canonical_markdown import (
 )
 from apive.pipeline.labelled_containers import LabelledContainer, bold_label, named_label
 
-__all__ = ["ConfluenceConverter", "confluence_markdown"]
+__all__ = ["ConfluenceConverter", "MentionedPerson", "confluence_markdown", "mentioned_people"]
 
 _PANELS = {"info": "Info", "note": "Note", "warning": "Warning", "tip": "Tip", "panel": "Panel"}
 _BODY_ONLY = {"excerpt", "details", "section", "column", "div", "span"}
 _CODE = {"code", "noformat"}
 _MACROS = {"ac:structured-macro", "ac:macro"}
 _OMITTED = {"ac:placeholder", "ac:task-id", "ac:task-uuid", "ac:task-status", "ac:adf-attribute"}
+# The attributes that identify a person, with the user API's parameter for each.
+_PERSON_ID = (("ri:account-id", "accountId"), ("ri:userkey", "key"), ("ri:username", "username"))
 
 
-def _parameters(macro: Tag) -> list[tuple[str, str]]:
+@dataclass(frozen=True, slots=True)
+class MentionedPerson:
+    """A person a page mentions: their id, and the user API parameter that looks it up."""
+
+    id: str
+    parameter: str
+
+
+def _person(user: Tag) -> MentionedPerson | None:
+    """The person an ``ri:user`` element names, or ``None`` when it identifies nobody."""
+
+    for attribute, parameter in _PERSON_ID:
+        if user.get(attribute):
+            return MentionedPerson(str(user[attribute]), parameter)
+    return None
+
+
+def mentioned_people(storage: str) -> tuple[MentionedPerson, ...]:
+    """Each person a page body in storage format mentions, once, in page order."""
+
+    people = (_person(user) for user in BeautifulSoup(storage, "html.parser").find_all("ri:user"))
+    return tuple(dict.fromkeys(person for person in people if person is not None))
+
+
+def _parameters(macro: Tag, names: Mapping[str, str]) -> list[tuple[str, str]]:
     """A macro's named parameters; a parameter that holds a reference reads as the name it references."""
 
     def value(parameter: Tag) -> str:
         text = " ".join(parameter.get_text().split())
         if text:
             return text
+        people = [person for user in parameter.find_all("ri:user") if (person := _person(user)) is not None]
+        if any(person.id in names for person in people):
+            return ", ".join(f"@{names.get(person.id) or f'user:{person.id}'}" for person in people)
         resource = next((child for child in parameter.find_all(True) if child.name.startswith("ri:")), None)
         return _resource_name(resource) if isinstance(resource, Tag) else ""
 
@@ -71,7 +109,15 @@ def _resource_name(resource: Tag) -> str:
 
 
 class ConfluenceConverter(CanonicalMarkdownConverter):
-    """Storage-format elements under the canonical Markdown contract."""
+    """Storage-format elements under the canonical Markdown contract.
+
+    ``mention_names`` is the display name of each mentioned person Confluence
+    names, by id.
+    """
+
+    def __init__(self, *, mention_names: Mapping[str, str] | None = None, **options) -> None:
+        super().__init__(**options)
+        self._mention_names = dict(mention_names or {})
 
     inline_elements = CanonicalMarkdownConverter.inline_elements | {
         "ac:link", "ac:emoticon", "ac:parameter", "ri:user", "ri:page", "ri:attachment", "ri:url",
@@ -103,7 +149,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         # Code, a status and a body shown without a label are converted, not labelled.
         if name == "status" or (name in _CODE and plain is not None) or (name in _BODY_ONLY and rich is not None):
             return None
-        parameters = _parameters(el)
+        parameters = _parameters(el, self._mention_names)
         title = self.escape(dict(parameters).get("title", ""), parent_tags)
         body = self.process_tag(rich, parent_tags={*parent_tags, el.name}) if isinstance(rich, Tag) else ""
         if name in _PANELS:
@@ -127,7 +173,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         """A macro that is no labelled container: code, a status, a body without a label, or a macro without a body."""
 
         name = str(el.get("ac:name") or "").strip()
-        parameters = _parameters(el)
+        parameters = _parameters(el, self._mention_names)
         values = dict(parameters)
         plain = el.find("ac:plain-text-body", recursive=False)
         rich = el.find("ac:rich-text-body", recursive=False)
@@ -189,10 +235,7 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         anchor = str(el.get("ac:anchor") or "")
         user = el.find("ri:user")
         if isinstance(user, Tag):
-            if label:
-                return f"@{label.removeprefix('@')}"
-            identity = user.get("ri:account-id") or user.get("ri:userkey") or user.get("ri:username") or ""
-            return f"@user:{identity}"
+            return f"@{label.removeprefix('@')}" if label else self._mention(user, parent_tags) or "@user:"
         attachment = el.find("ri:attachment")
         if isinstance(attachment, Tag):
             name = _resource_name(attachment)
@@ -249,8 +292,19 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
         return ""
 
     def convert_ri_user(self, el, text, parent_tags):
-        identity = el.get("ri:account-id") or el.get("ri:userkey") or el.get("ri:username") or ""
-        return f"@user:{identity}" if identity else ""
+        return self._mention(el, parent_tags)
+
+    def _mention(self, user: Tag, parent_tags: set[str]) -> str:
+        """``@Display Name`` for a person Confluence names, ``@user:<id>`` for another."""
+
+        person = _person(user)
+        if person is None:
+            return ""
+        name = self._mention_names.get(person.id)
+        if not name:
+            return f"@user:{person.id}"
+        # Inline code shows a backslash, so a name in it is written as it is.
+        return f"@{name if '_noformat' in parent_tags else self.bracketed(name, parent_tags)}"
 
     def convert_ri_page(self, el, text, parent_tags):
         return _resource_name(el)
@@ -260,7 +314,10 @@ class ConfluenceConverter(CanonicalMarkdownConverter):
     convert_ri_url = convert_ri_page
 
 
-def confluence_markdown(storage: str) -> str:
-    """A Confluence page body in storage format, as canonical Markdown."""
+def confluence_markdown(storage: str, mention_names: Mapping[str, str] | None = None) -> str:
+    """A Confluence page body in storage format, as canonical Markdown.
 
-    return to_canonical_markdown(storage, ConfluenceConverter)
+    ``mention_names`` is the display name of each mentioned person, by id.
+    """
+
+    return to_canonical_markdown(storage, partial(ConfluenceConverter, mention_names=mention_names))
