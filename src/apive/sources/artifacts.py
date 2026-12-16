@@ -7,16 +7,17 @@ Observations.
 
 from __future__ import annotations
 
+import io
 import mimetypes
 import tempfile
 from collections.abc import AsyncIterable, Callable
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 from typing import BinaryIO, Mapping, Protocol
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES = frozenset(
@@ -44,6 +45,20 @@ SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS = {
     "image/png": "PNG",
     "image/webp": "WEBP",
 }
+# An image larger than the inference budget is stored as a smaller copy so a
+# model can read it: its first frame, upright, with its long edge at most the
+# largest edge a vision model reads unscaled (Claude's high-resolution models
+# read 2576 px; its other models and OpenAI's scale larger images down anyway).
+COMPACT_SOURCE_IMAGE_ABOVE_BYTES = MAX_SOURCE_ARTIFACT_INFERENCE_BYTES
+COMPACT_SOURCE_IMAGE_MAX_EDGE = 2576
+# Each further attempt shrinks the long edge by this factor, down to the floor,
+# until the copy fits the inference budget.
+COMPACT_SOURCE_IMAGE_EDGE_STEP = 0.75
+COMPACT_SOURCE_IMAGE_MIN_EDGE = 640
+# An image with more pixels than this is not decoded to be compacted; it stays
+# as it is and is classified as over the decompression limit.
+COMPACT_SOURCE_IMAGE_MAX_PIXELS = 2 * MAX_SOURCE_ARTIFACT_IMAGE_PIXELS
+_COMPACT_JPEG_WEBP_QUALITY = 85
 SOURCE_ARTIFACT_INELIGIBILITY_REASONS = frozenset(
     {
         "inference_byte_limit",
@@ -475,7 +490,7 @@ async def _download_source_artifact(
         AbstractAsyncContextManager[SourceArtifactDownload],
     ],
 ) -> _DownloadedSourceArtifact:
-    """Stream one provider body into a bounded spool and validate exact bytes."""
+    """Stream one provider body into a bounded spool, validate exact bytes, and compact an oversized image."""
 
     media_type = normalize_source_artifact_media_type(artifact.media_type)
     if media_type not in SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES:
@@ -536,12 +551,14 @@ async def _download_source_artifact(
             raise SourceArtifactContractError("Source Artifact declared size does not match downloaded bytes")
         content.rollover()
         content.seek(0)
-        return _DownloadedSourceArtifact(
-            descriptor=artifact,
-            content=content,
-            media_type=media_type,
-            size_bytes=size_bytes,
-            sha256=digest.hexdigest(),
+        return _compacted(
+            _DownloadedSourceArtifact(
+                descriptor=artifact,
+                content=content,
+                media_type=media_type,
+                size_bytes=size_bytes,
+                sha256=digest.hexdigest(),
+            )
         )
     except Exception:
         content.close()
@@ -556,8 +573,12 @@ async def read_source_artifact_bytes(
         [RawSourceArtifact],
         AbstractAsyncContextManager[SourceArtifactDownload],
     ],
-) -> bytes:
-    """Validate one body through the shared spool, then return it to an API client."""
+) -> tuple[RawSourceArtifact, bytes]:
+    """Validate one body through the shared spool, then return it to an API client.
+
+    The descriptor returned with the body declares the body's own size, which
+    differs from the provider's when an oversized image was compacted.
+    """
 
     downloaded = await _download_source_artifact(
         artifact=artifact,
@@ -565,9 +586,93 @@ async def read_source_artifact_bytes(
         open_artifact=open_artifact,
     )
     try:
-        return downloaded.content.read()
+        return downloaded.descriptor, downloaded.content.read()
     finally:
         downloaded.content.close()
+
+
+def compact_source_image(media_type: str, body: bytes) -> bytes:
+    """A copy of an image over the inference budget that a model can read, else the body itself.
+
+    The copy keeps the image's format, so its media type does not change, and
+    is its first frame, turned upright, with its long edge at most
+    :data:`COMPACT_SOURCE_IMAGE_MAX_EDGE`, shrunk further until it fits the
+    inference budget. A body that is not such an image, cannot be decoded, has
+    too many pixels to decode, or would not get smaller is returned unchanged.
+    """
+
+    media_type = normalize_source_artifact_media_type(media_type)
+    image_format = SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS.get(media_type)
+    if image_format is None or len(body) <= COMPACT_SOURCE_IMAGE_ABOVE_BYTES:
+        return body
+    try:
+        with Image.open(io.BytesIO(body)) as image:
+            width, height = image.size
+            if image.format != image_format or width <= 0 or height <= 0:
+                return body
+            if width * height > COMPACT_SOURCE_IMAGE_MAX_PIXELS:
+                return body
+            image.seek(0)
+            frame = ImageOps.exif_transpose(image.copy())
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError, EOFError):
+        return body
+    smallest = body
+    edge = min(COMPACT_SOURCE_IMAGE_MAX_EDGE, max(frame.size))
+    while True:
+        copy = _encoded_image(frame, image_format, edge)
+        if len(copy) < len(smallest):
+            smallest = copy
+        if len(smallest) <= COMPACT_SOURCE_IMAGE_ABOVE_BYTES or edge <= COMPACT_SOURCE_IMAGE_MIN_EDGE:
+            return smallest
+        edge = max(COMPACT_SOURCE_IMAGE_MIN_EDGE, int(edge * COMPACT_SOURCE_IMAGE_EDGE_STEP))
+
+
+def _encoded_image(frame: Image.Image, image_format: str, max_edge: int) -> bytes:
+    """The frame with its long edge at most ``max_edge``, encoded in its format with no metadata."""
+
+    scaled = frame.copy()
+    scaled.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    output = io.BytesIO()
+    if image_format == "JPEG":
+        scaled.convert("RGB").save(output, "JPEG", quality=_COMPACT_JPEG_WEBP_QUALITY, optimize=True)
+    elif image_format == "WEBP":
+        scaled.save(output, "WEBP", quality=_COMPACT_JPEG_WEBP_QUALITY, method=4)
+    elif image_format == "GIF":
+        scaled.convert("RGB").quantize(colors=256).save(output, "GIF", optimize=True)
+    else:
+        scaled.save(output, "PNG", optimize=True)
+    return output.getvalue()
+
+
+def _compacted(downloaded: _DownloadedSourceArtifact) -> _DownloadedSourceArtifact:
+    """The download with an oversized image replaced by its compact copy, which its descriptor declares."""
+
+    if (
+        downloaded.size_bytes <= COMPACT_SOURCE_IMAGE_ABOVE_BYTES
+        or downloaded.media_type not in SOURCE_ARTIFACT_INFERENCE_IMAGE_FORMATS
+    ):
+        return downloaded
+    downloaded.content.seek(0)
+    body = downloaded.content.read()
+    copy = compact_source_image(downloaded.media_type, body)
+    if copy is body:
+        downloaded.content.seek(0)
+        return downloaded
+    downloaded.content.close()
+    content = tempfile.SpooledTemporaryFile(max_size=SOURCE_ARTIFACT_SPOOL_MEMORY_BYTES, mode="w+b")
+    content.write(copy)
+    content.rollover()
+    content.seek(0)
+    descriptor = downloaded.descriptor
+    if descriptor.declared_size_bytes is not None:
+        descriptor = replace(descriptor, declared_size_bytes=len(copy))
+    return _DownloadedSourceArtifact(
+        descriptor=descriptor,
+        content=content,
+        media_type=downloaded.media_type,
+        size_bytes=len(copy),
+        sha256=sha256(copy).hexdigest(),
+    )
 
 
 def _store_downloaded_source_artifact(

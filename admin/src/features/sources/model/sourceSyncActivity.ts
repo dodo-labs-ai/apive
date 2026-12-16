@@ -69,6 +69,8 @@ export interface SourceSyncPresentation {
   siteSignIn?: SiteSignIn;
   completed?: number;
   total?: number;
+  /** The error the failed or retrying sync ended with, as the source or Apive reported it. */
+  failureReason?: string;
 }
 
 /** The sync button of a source: what it says, whether it can be pressed, and what a press does. */
@@ -257,6 +259,7 @@ export function presentSourceSyncActivity(
         message: "Waiting to retry",
         detail: `Next retry ${new Date(activity.nextAttemptAt!).toLocaleString()}`
           + (activity.error?.message ? `. ${safeFailureDetail(activity.error, activity.collectedBy)}` : ""),
+        failureReason: failureReason(activity.error),
       };
     }
     if (activity.retryTarget?.execution_kind === "local_agent_job") {
@@ -281,7 +284,11 @@ export function presentSourceSyncActivity(
       detail: `Last sync matched ${limit.count} files, exceeding its configured limit of ${limit.limit}. Adjust Max Files or narrow the scope, then retry.`,
       configureScope: true,
     };
-    return { message: "Action needed", detail: safeFailureDetail(activity.error, activity.collectedBy) };
+    return {
+      message: "Action needed",
+      detail: safeFailureDetail(activity.error, activity.collectedBy),
+      failureReason: failureReason(activity.error),
+    };
   }
   if (activity.state === "partial" || activity.state === "success") {
     const presentation = withProgress(
@@ -440,6 +447,41 @@ const CONNECTIVITY_MARKERS = [
 ];
 // A sign-in the source rejects; a bare "401" is not matched, for the same reason as "429".
 const SIGN_IN_REJECTED_MARKERS = ["bad credentials", "401 unauthorized", "http 401", "status code 401"];
+// A request the source, or a gateway in front of it, refused; a company network gateway answers this way off VPN.
+const FORBIDDEN_MARKERS = ["403 forbidden", "http 403", "status code 403"];
+// The longest error text the Source page shows; the rest is cut.
+const MAX_FAILURE_REASON_CHARS = 400;
+
+/**
+ * The error a sync ended with, as one line: the run's own error, else its first item's.
+ * Hints that only point at HTTP documentation are dropped.
+ */
+export function failureReason(error: SourceSyncActivity["error"]): string | undefined {
+  const raw = [error?.message, error?.items?.[0]?.error].find((value) => value?.trim());
+  if (!raw || raw.trim() === SYNC_CANCELLED_BY_USER) return undefined;
+  const text = raw
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("For more information check:"))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const shown = redactFailureReason(text);
+  return shown.length > MAX_FAILURE_REASON_CHARS ? `${shown.slice(0, MAX_FAILURE_REASON_CHARS - 1)}…` : shown;
+}
+
+// Query parameters whose values are credentials; any other parameter is kept.
+const SECRET_PARAM = /([?&;](?:access_token|token|api_key|apikey|key|secret|password|passwd|sig|signature|code|session)=)[^&#\s'"]+/gi;
+
+/** Error text without credentials or the person's home folder, which a raw error can carry. */
+function redactFailureReason(text: string): string {
+  return text
+    .replace(SECRET_PARAM, "$1…")
+    .replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{8,}/g, "$1 …")
+    .replace(/\b(?:gh[pousr]_|github_pat_|xox[abpr]-|sk-)[A-Za-z0-9_-]{8,}/g, "…")
+    .replace(/\b(token|password|secret|cookie)=\S+/gi, "$1=…")
+    .replace(/(?:\/Users|\/home)\/[^/\s'"]+/g, "~")
+    .replace(/[A-Za-z]:\\Users\\[^\\\s'"]+/g, "~");
+}
 
 function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: SourceSyncActivity["collectedBy"]): string {
   const messages = [error?.message, ...(error?.items ?? []).map((item) => item.error)]
@@ -489,6 +531,9 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
       return "The access token has expired or was revoked. Update it in Configure, then retry.";
     }
     return "The source refused this computer's credential. Replace the token, or sign in again, in Configure, then retry.";
+  }
+  if (collectedBy === "local_agent" && FORBIDDEN_MARKERS.some((marker) => normalized.includes(marker))) {
+    return "The source refused this device. If it is only reachable on your company network, connect VPN, then retry.";
   }
   if (connectivity) {
     return collectedBy === "local_agent"

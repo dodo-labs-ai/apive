@@ -8,6 +8,7 @@ import {
   sourceSyncCanStop,
   sourceSyncControl,
   COMPLETED_SYNC_VISIBLE_MS,
+  failureReason,
   SYNC_CANCELLED_BY_USER,
 } from "./sourceSyncActivity";
 import { makeLocalAgentJob } from "@/test/sourceFixtures";
@@ -252,7 +253,11 @@ test("selects and presents source sync activity", () => {
       "Confluence",
       "pages",
     ),
-    { message: "Action needed", detail: "Sync failed. Retry when ready." },
+    {
+      message: "Action needed",
+      detail: "Sync failed. Retry when ready.",
+      failureReason: "request failed for ~/private?token=…",
+    },
   );
 
   assert.deepEqual(
@@ -276,6 +281,10 @@ test("selects and presents source sync activity", () => {
         "The documentation website reached Max pages. Increase Max pages or narrow the "
         + "scope, then retry."
       ),
+      failureReason: (
+        "Documentation website discovery reached Max pages (200) before it read every page. "
+        + "Increase Max pages, or narrow the scope to one section or with Exclude URL patterns, then retry."
+      ),
     },
   );
 
@@ -291,6 +300,7 @@ test("selects and presents source sync activity", () => {
     {
       message: "Action needed",
       detail: "The embedding provider is unavailable. Check its connection, then retry.",
+      failureReason: "Embedding provider unreachable: connection refused",
     },
   );
 
@@ -603,5 +613,50 @@ test("records who read the source", () => {
   assert.equal(
     sourceSyncActivityFromStatus({ status: "failed", run_id: "ssr-2", trigger: "local_agent", error_message: "x" } as SyncStatus).collectedBy,
     undefined,
+  );
+});
+
+test("shows the error a failed sync ended with, without credentials or HTTP documentation hints", () => {
+  const forbidden = "Client error '403 Forbidden' for url 'https://wiki.example.com/wiki/rest/api/space?limit=1'\n"
+    + "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403";
+  const presentation = presentSourceSyncActivity(
+    sourceSyncActivityFromLocalJob(makeLocalAgentJob({ status: "failed", last_error: forbidden })),
+    "Confluence",
+    "pages",
+  );
+  assert.equal(
+    presentation.detail,
+    "The source refused this device. If it is only reachable on your company network, connect VPN, then retry.",
+  );
+  assert.equal(
+    presentation.failureReason,
+    "Client error '403 Forbidden' for url 'https://wiki.example.com/wiki/rest/api/space?limit=1'",
+  );
+  assert.equal(
+    failureReason({ message: "GET https://x.example.com/a?access_token=abc123&page=2 failed with Bearer abcdefghijkl" }),
+    "GET https://x.example.com/a?access_token=…&page=2 failed with Bearer …",
+  );
+  assert.equal(failureReason({ message: "bad ghp_abcdefghijklmnop in C:\\Users\\alice\\x" }), "bad … in ~\\x");
+  assert.equal(failureReason({ message: "  ", items: [{ doc_id: "d", title: "t", error: "page 7 failed" }] }), "page 7 failed");
+  assert.equal(failureReason({ message: SYNC_CANCELLED_BY_USER }), undefined);
+  assert.equal(failureReason({ message: "x".repeat(500) })?.length, 400);
+});
+
+test("shows the error of a sync that waits to retry", () => {
+  const presentation = presentSourceSyncActivity(
+    {
+      state: "queued",
+      nextAttemptAt: "2026-12-17T01:10:05Z",
+      retryTarget: { execution_kind: "local_agent_job", execution_id: "laj-1" },
+      error: { message: "uploading artifact docs/img/a.gif failed: <urlopen error The write operation timed out>" },
+      collectedBy: "local_agent",
+    },
+    "GitHub",
+    "files",
+  );
+  assert.equal(presentation.message, "Waiting to retry");
+  assert.equal(
+    presentation.failureReason,
+    "uploading artifact docs/img/a.gif failed: <urlopen error The write operation timed out>",
   );
 });

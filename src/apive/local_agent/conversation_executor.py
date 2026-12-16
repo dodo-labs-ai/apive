@@ -31,6 +31,7 @@ from apive.conversations.manifest import (
 )
 from apive.conversations.port import ConversationProvider, MessageArtifact
 from apive.conversations.records import MESSAGE_OBSERVATION_TYPE, MessageIdentity
+from apive.sources.artifacts import compact_source_image
 from apive.sources.sync_progress import SyncProgressPhase
 
 logger = logging.getLogger(__name__)
@@ -245,7 +246,8 @@ async def _upload_artifact(
             parent_provider_key=identity.message_id,
             filename=body.filename,
             media_type=body.media_type,
-            content=body.content,
+            # An oversized image is uploaded as the compact copy a model can read.
+            content=compact_source_image(body.media_type, body.content),
             **attempt,
         ),
     )

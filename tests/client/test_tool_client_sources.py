@@ -621,6 +621,38 @@ def test_push_source_artifact_carries_the_error_code(monkeypatch):
     assert artifact["code"] == "workspace_not_found_or_inaccessible"
 
 
+def test_an_upload_has_time_to_send_its_body_at_the_slowest_upload_rate(monkeypatch):
+    timeouts: list[float] = []
+
+    class RecordingOpener:
+        def open(self, request, timeout):
+            timeouts.append(timeout)
+            raise _http_error(500, b"{}")
+
+    monkeypatch.setattr(tool_client, "build_opener", lambda *_handlers: RecordingOpener())
+    client = ToolClient(target=build_target(origin="https://apive.example.com", edition="cloud"), api_token="tok")
+    body = b"x" * (50 * 1024 * 1024)
+
+    client.push_source_artifact(
+        source_id="src-1",
+        source_unit_key="unit",
+        provider_key="docs/img/large.gif",
+        provider_revision="rev",
+        parent_observation_type="github_file",
+        parent_provider_key="docs/a.md",
+        filename="large.gif",
+        media_type="image/gif",
+        content=body,
+    )
+    client.list_sources()
+
+    assert timeouts == [
+        tool_client.DEFAULT_TIMEOUT_SECONDS + len(body) / tool_client.MIN_UPLOAD_BYTES_PER_SECOND,
+        tool_client.DEFAULT_TIMEOUT_SECONDS,
+    ]
+    assert timeouts[0] > 200
+
+
 def test_list_workspaces_never_carries_a_workspace_selector():
     client = _RecordingClient({"workspaces": []}, origin="https://apive.example.com")
     scoped = client.for_workspace("team_alpha")

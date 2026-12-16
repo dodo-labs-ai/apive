@@ -26,6 +26,10 @@ from apive.sources.sync_progress import normalize_sync_progress_snapshot
 
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
+# The slowest upload a request body is given time for. Python bounds a whole
+# body send by the socket timeout, so a fixed timeout fails every large upload
+# over a slow link, such as a 50 MB image from a device on VPN.
+MIN_UPLOAD_BYTES_PER_SECOND = 256 * 1024
 # Error bodies are small JSON documents; a larger body is kept as bounded text.
 ERROR_BODY_MAX_BYTES = 64_000
 ERROR_TEXT_MAX_CHARS = 1000
@@ -171,7 +175,7 @@ class ToolClient:
         try:
             with build_opener(NoRedirectHandler).open(
                 request,
-                timeout=self.timeout_seconds,
+                timeout=self.request_timeout(len(content)),
             ) as response:
                 raw = response.read()
                 return json.loads(raw.decode("utf-8")) if raw else {}
@@ -670,6 +674,11 @@ class ToolClient:
             return _memory_unavailable()
         return self._resource_json(method, path, body)
 
+    def request_timeout(self, body_bytes: int) -> float:
+        """Seconds a request may take: the client's timeout, plus time to send its body at the slowest upload rate."""
+
+        return self.timeout_seconds + body_bytes / MIN_UPLOAD_BYTES_PER_SECOND
+
     def _resource_json(self, method: str, path: str, body: dict[str, Any] | None) -> dict[str, Any]:
         return self._http_json(method, self._resource_url(path), body)
 
@@ -685,7 +694,9 @@ class ToolClient:
             method=method,
         )
         try:
-            with build_opener(NoRedirectHandler).open(request, timeout=self.timeout_seconds) as response:
+            with build_opener(NoRedirectHandler).open(
+                request, timeout=self.request_timeout(len(data) if data else 0)
+            ) as response:
                 raw = response.read()
                 if not raw:
                     return {}

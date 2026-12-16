@@ -327,7 +327,7 @@ class _Acquirer:
         remaining_unit_bytes = MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT
         for artifact in artifacts:
             try:
-                body = await self._again(
+                read, body = await self._again(
                     lambda artifact=artifact, remaining=remaining_unit_bytes: read_source_artifact_bytes(
                         artifact=artifact,
                         remaining_unit_bytes=remaining,
@@ -338,8 +338,10 @@ class _Acquirer:
                 acquired.append(AcquiredArtifact(artifact, failure=AcquisitionError.from_exception(exc)))
                 continue
             remaining_unit_bytes -= len(body)
-            input_sha256 = await self._transport.upload_artifact(item, artifact, body)
-            acquired.append(AcquiredArtifact(artifact, input_sha256=input_sha256))
+            # An oversized image was compacted as the server's store would; the
+            # descriptor read with it declares the copy the server keeps.
+            input_sha256 = await self._transport.upload_artifact(item, read, body)
+            acquired.append(AcquiredArtifact(read, input_sha256=input_sha256))
         return tuple(acquired)
 
     async def _again(self, call: Callable[[], Awaitable[T]]) -> T:
