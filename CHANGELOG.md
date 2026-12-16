@@ -11,6 +11,10 @@
   failed connection is retried.
 - Fixed: an upload from a device has time to send a large file over a slow
   link; a 50 MB image no longer times out after 60 seconds.
+- Changed: an image over 10 MB is stored, and uploaded from a device, as a
+  compact copy a model can read: its first frame, upright, with its long edge
+  at most 2576 px, in its own format. `get_attachment` returns that copy; the
+  original is not kept. A 52 MB animated GIF becomes a 0.3 MB still.
 - Fixed: `attachments` lists an image however its author showed it: as an
   HTML `<img>`, by reference, by an address from the site's root, or with the
   site's name in other letter case. A file name may hold `?` or `#`.

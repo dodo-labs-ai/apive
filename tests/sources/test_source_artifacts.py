@@ -575,3 +575,110 @@ async def test_materialization_bounds_bytes_without_rejecting_source_cardinality
             store=LocalDocumentStore(str(tmp_path)),
             open_artifact=_opener({"one": payload, "two": payload}),
         )
+
+
+def _noise_image(mode: str, size: tuple[int, int], seed: int) -> Image.Image:
+    import random
+
+    rng = random.Random(seed)
+    width, height = size
+    channels = len(mode)
+    return Image.frombytes(mode, size, bytes(rng.randrange(256) for _ in range(width * height * channels)))
+
+
+def _encoded(image: Image.Image, image_format: str, **params) -> bytes:
+    output = BytesIO()
+    image.save(output, image_format, **params)
+    return output.getvalue()
+
+
+def test_an_image_within_the_inference_budget_is_kept_exactly(monkeypatch) -> None:
+    body = _encoded(_noise_image("RGB", (64, 64), 1), "PNG")
+    monkeypatch.setattr(source_artifacts, "COMPACT_SOURCE_IMAGE_ABOVE_BYTES", len(body))
+
+    assert source_artifacts.compact_source_image("image/png", body) is body
+    assert source_artifacts.compact_source_image("application/pdf", b"%PDF" + body) == b"%PDF" + body
+    assert source_artifacts.compact_source_image("image/png", b"not an image" * 10_000) == b"not an image" * 10_000
+
+
+def test_an_oversized_animated_gif_becomes_its_first_frame_within_the_edge_and_budget(monkeypatch) -> None:
+    first = _noise_image("RGB", (3000, 400), 2).quantize(colors=256)
+    second = _noise_image("RGB", (3000, 400), 3).quantize(colors=256)
+    output = BytesIO()
+    first.save(output, "GIF", save_all=True, append_images=[second], duration=100, loop=0)
+    body = output.getvalue()
+    monkeypatch.setattr(source_artifacts, "COMPACT_SOURCE_IMAGE_ABOVE_BYTES", len(body) // 4)
+
+    copy = source_artifacts.compact_source_image("image/gif", body)
+
+    assert len(copy) <= len(body) // 4
+    with Image.open(BytesIO(copy)) as image:
+        assert image.format == "GIF"
+        assert getattr(image, "n_frames", 1) == 1
+        assert max(image.size) <= source_artifacts.COMPACT_SOURCE_IMAGE_MAX_EDGE
+        assert image.size[0] / image.size[1] == pytest.approx(3000 / 400, rel=0.02)
+
+
+def test_a_compacted_photo_is_upright_and_keeps_its_format(monkeypatch) -> None:
+    photo = _noise_image("RGB", (3200, 1600), 4)
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways: turned 90 degrees clockwise to view
+    body = _encoded(photo, "JPEG", quality=95, exif=exif)
+    monkeypatch.setattr(source_artifacts, "COMPACT_SOURCE_IMAGE_ABOVE_BYTES", len(body) // 2)
+
+    copy = source_artifacts.compact_source_image("image/jpeg", body)
+
+    with Image.open(BytesIO(copy)) as image:
+        assert image.format == "JPEG"
+        width, height = image.size
+        assert height > width
+        assert max(image.size) <= source_artifacts.COMPACT_SOURCE_IMAGE_MAX_EDGE
+        assert image.getexif().get(0x0112) in (None, 1)
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_image_is_stored_as_its_compact_copy_a_model_can_read(tmp_path, monkeypatch) -> None:
+    body = _encoded(_noise_image("RGB", (2800, 900), 5), "PNG")
+    monkeypatch.setattr(source_artifacts, "COMPACT_SOURCE_IMAGE_ABOVE_BYTES", len(body) // 2)
+    monkeypatch.setattr(source_artifacts, "MAX_SOURCE_ARTIFACT_INFERENCE_BYTES", len(body) // 2)
+    store = LocalDocumentStore(str(tmp_path))
+
+    (artifact,) = await materialize_source_artifacts(
+        source_id="source-a",
+        source_unit_key="page-1",
+        artifacts=(_artifact("diagram", body),),
+        store=store,
+        open_artifact=_opener({"diagram": body}),
+    )
+
+    stored = store.read_artifact(artifact.uri)
+    assert artifact.size_bytes == len(stored) <= len(body) // 2
+    assert artifact.sha256 == hashlib.sha256(stored).hexdigest()
+    assert artifact.media_type == "image/png"
+    assert artifact.inference_eligible is True
+
+
+@pytest.mark.asyncio
+async def test_a_device_uploads_the_compact_copy_the_server_then_keeps_unchanged(tmp_path, monkeypatch) -> None:
+    body = _encoded(_noise_image("RGB", (2800, 900), 6), "PNG")
+    monkeypatch.setattr(source_artifacts, "COMPACT_SOURCE_IMAGE_ABOVE_BYTES", len(body) // 2)
+    descriptor = _artifact("diagram", body)
+
+    read, copy = await source_artifacts.read_source_artifact_bytes(
+        artifact=descriptor,
+        remaining_unit_bytes=source_artifacts.MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
+        open_artifact=_opener({"diagram": body}),
+    )
+
+    assert len(copy) < len(body)
+    assert read.declared_size_bytes == len(copy)
+    assert read.provider_revision == descriptor.provider_revision
+    # The server run materializes the uploaded copy against the descriptor the device sent.
+    (artifact,) = await materialize_source_artifacts(
+        source_id="source-a",
+        source_unit_key="page-1",
+        artifacts=(read,),
+        store=LocalDocumentStore(str(tmp_path)),
+        open_artifact=_opener({"diagram": copy}),
+    )
+    assert artifact.sha256 == hashlib.sha256(copy).hexdigest()
