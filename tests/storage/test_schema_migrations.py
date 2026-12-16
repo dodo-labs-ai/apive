@@ -89,8 +89,8 @@ def test_a_new_database_gets_each_baseline_and_migration_the_core_first(tmp_path
 
     applied = _prepare(tmp_path / "db", [CORE, module])
 
-    assert applied == [("core", 138), ("core", 139), ("core", 140), ("core", 141), ("notes", 1), ("notes", 2)]
-    assert _applied(tmp_path / "db") == {"core": {138, 139, 140, 141}, "notes": {1, 2}}
+    assert applied == [("core", 138), ("core", 139), ("core", 140), ("core", 141), ("core", 142), ("notes", 1), ("notes", 2)]
+    assert _applied(tmp_path / "db") == {"core": {138, 139, 140, 141, 142}, "notes": {1, 2}}
     with closing(_connect(tmp_path / "db")) as connection:
         recorded = connection.execute("SELECT DISTINCT applied_by FROM schema_migrations WHERE module = 'notes'")
         assert recorded.fetchall() == [("test",)]
@@ -238,6 +238,7 @@ def test_two_processes_preparing_at_once_apply_each_migration_once(tmp_path) -> 
         ("core", 139),
         ("core", 140),
         ("core", 141),
+        ("core", 142),
         ("notes", 1),
         ("notes", 2),
     ]
@@ -271,7 +272,7 @@ def test_a_database_of_the_cut_migrates_to_the_structure_of_a_new_one(tmp_path) 
             "INSERT INTO sources (id, type, name, config, owner_user_id, access_policy) VALUES ('src-1', 'notion', 'Handbook', '{}', 'alice', 'workspace')"
         )
 
-    assert _prepare(path, [CORE]) == [("core", 139), ("core", 140), ("core", 141)]
+    assert _prepare(path, [CORE]) == [("core", 139), ("core", 140), ("core", 141), ("core", 142)]
     with closing(_connect(path)) as connection:
         assert catalog(connection, read_lock(CORE.lock_path).keys()) == read_lock(CORE.lock_path)
         assert connection.execute("SELECT id FROM sources").fetchall() == [("src-1",)]
@@ -311,7 +312,7 @@ def test_migration_140_indexes_the_addresses_a_database_already_stores(tmp_path)
         }
 
 
-def test_migration_141_queues_each_rendered_pdf_for_cleanup_and_forgets_it(tmp_path) -> None:
+def test_each_rendered_pdf_is_queued_for_cleanup_before_its_column_is_dropped(tmp_path) -> None:
     path = tmp_path / "cut.db"
     stored = {"unit-a": "docs/src-1/a/page.pdf", "unit-b": "docs/src-1/a/page.pdf", "unit-c": "", "unit-d": None}
     with closing(_connect(path)) as connection:
@@ -336,9 +337,9 @@ def test_migration_141_queues_each_rendered_pdf_for_cleanup_and_forgets_it(tmp_p
         assert connection.execute("SELECT source_id, artifact_uri FROM source_artifact_cleanup_tasks").fetchall() == [
             ("src-1", "docs/src-1/a/page.pdf")
         ]
-        assert connection.execute(
-            "SELECT COUNT(*) FROM source_unit_inputs WHERE pdf_content_uri IS NOT NULL"
-        ).fetchone() == (0,)
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(source_unit_inputs)")}
+        assert "pdf_content_uri" not in columns
+        assert connection.execute("SELECT COUNT(*) FROM source_unit_inputs").fetchone() == (len(stored),)
 
 
 def test_the_core_retired_list_has_no_problems() -> None:
