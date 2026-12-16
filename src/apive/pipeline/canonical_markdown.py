@@ -59,7 +59,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from types import MappingProxyType
@@ -510,9 +510,13 @@ def converting_document(document: str) -> Iterator[None]:
 
 def to_canonical_markdown(
     html: str,
-    converter: type[CanonicalMarkdownConverter] = CanonicalMarkdownConverter,
+    converter: Callable[[], CanonicalMarkdownConverter] = CanonicalMarkdownConverter,
 ) -> str:
-    """Convert a provider's HTML body to canonical Markdown; it never fails and never drops visible text."""
+    """Convert a provider's HTML body to canonical Markdown; it never fails and never drops visible text.
+
+    ``converter`` makes the converter of this one body: a class, or a call
+    that also gives it what the provider said beside the body.
+    """
 
     markdown, fallbacks = _convert(html, converter)
     if fallbacks:
@@ -520,7 +524,7 @@ def to_canonical_markdown(
     return markdown
 
 
-def _convert(html: str, converter: type[CanonicalMarkdownConverter]) -> tuple[str, list[str]]:
+def _convert(html: str, converter: Callable[[], CanonicalMarkdownConverter]) -> tuple[str, list[str]]:
     """The canonical Markdown of ``html``, and the fallbacks that produced parts of it."""
 
     if not html or not html.strip():

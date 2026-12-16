@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ssl
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
@@ -11,6 +12,7 @@ from apive.genes import confluence_gene
 from apive.genes.base import SourceConfigurationError
 from apive.genes.confluence_gene import ConfluenceGene, PREVIEW_DISCOVERY_LIMIT_CONFIG_KEY
 from apive.models import AbsenceAnswer, ConfigCondition, ContentItem
+from apive.source_adapters.confluence import project_native
 from apive.sources.artifacts import RawSourceArtifact, SourceArtifactContractError
 from tests.support.connector_http_fixture import AnsweringClient, FakeConnectorHttp
 from tests.support.tls_bundle_fixture import BUNDLE_CA_COUNT, trusted_ca_count, write_ca_bundle
@@ -207,6 +209,108 @@ async def _fetch_current_page(
         extra={"page_id": "123"},
     )
     return await gene.fetch(item)
+
+
+def _user_key(key: str) -> str:
+    return f'<ac:link><ri:user ri:userkey="{key}"/></ac:link>'
+
+
+class MentioningPages(AnsweringClient):
+    """Pages that mention people, and the user API answering ``users`` by key."""
+
+    def __init__(self, bodies: dict[str, str], users: dict[str, httpx.Response]) -> None:
+        super().__init__()
+        self.bodies, self.users, self.asked = bodies, users, []
+
+    async def answer(self, _method: str, url: str, **kwargs):
+        if url == "/wiki/rest/api/user":
+            self.asked.append(kwargs["params"])
+            return self.users[next(iter(kwargs["params"].values()))]
+        page_id = url.rsplit("/", 1)[1]
+        return JsonResponse({
+            "id": page_id, "version": {"number": 7}, "body": {"storage": {"value": self.bodies[page_id]}},
+            "ancestors": [], "space": {"key": "PAY"},
+            "children": {"attachment": {"results": [], "start": 0, "size": 0, "_links": {}}},
+        })
+
+    def gene(self) -> ConfluenceGene:
+        gene = ConfluenceGene(
+            config={"base_url": "https://wiki.example.test", "spaces": ["PAY"], "pat": "token"},
+            source_id="src-confluence",
+        )
+        gene._api_prefix, gene._client = "/wiki", self
+        return gene
+
+
+def _page_item(page_id: str) -> ContentItem:
+    return ContentItem(
+        item_id=f"confluence-{page_id}", title="Page", source_url=f"https://wiki.example.test/wiki/pages/{page_id}",
+        last_modified=datetime(2026, 7, 16, tzinfo=timezone.utc), space_or_project="PAY", version="7",
+        extra={"page_id": page_id},
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_mentioned_person_is_stored_by_name_and_asked_about_once_per_run():
+    client = MentioningPages(
+        {"1": f"<p>Ask {_user_key('ada')} or {_user_key('gone')}.</p>", "2": f"<p>{_user_key('ada')} approves.</p>"},
+        {
+            "ada": JsonResponse({"type": "known", "displayName": "Ada  Example", "email": "ada@example.test"}),
+            "gone": JsonResponse({"message": "No user found"}, 404),
+        },
+    )
+    gene = client.gene()
+
+    first, second = await gene.fetch(_page_item("1")), await gene.fetch(_page_item("2"))
+
+    assert client.asked == [{"key": "ada"}, {"key": "gone"}]
+    assert first.item.extra["mention_names"] == second.item.extra["mention_names"] == {"ada": "Ada Example"}
+    assert first.body == client.bodies["1"].encode()
+    # The server reads the page from the stored item and body, without asking Confluence.
+    stored = replace(first, item=ContentItem.from_payload(first.item.to_payload()))
+    normalized = await client.gene().normalize(stored)
+    assert normalized.source_semantics["semantic_markdown"] == "Ask @Ada Example or @user:gone."
+    projection = project_native(
+        source_id="src-confluence", item=stored.item, native=client.bodies["1"], normalized=normalized
+    )
+    assert "Ask @Ada Example or @user:gone." in projection.observations[0].content
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_mentions_nobody_confluence_names_records_no_names():
+    users = {
+        "hidden": JsonResponse({"type": "known", "displayName": None}),
+        "deleted": JsonResponse({"type": "unknown", "displayName": "Unknown User (deleted)"}),
+        "refused": JsonResponse({"message": "Not permitted"}, 403),
+    }
+    client = MentioningPages({"1": "".join(_user_key(key) for key in users)}, users)
+
+    raw = await client.gene().fetch(_page_item("1"))
+
+    assert "mention_names" not in raw.item.extra
+    assert len(client.asked) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(httpx.Response(403, html="<title>403</title>403 Forbidden"), id="gateway-limits-the-client"),
+        pytest.param(JsonResponse({}, 401), id="credential-expired"),
+        pytest.param(JsonResponse({}, 429), id="rate-limit"),
+        pytest.param(JsonResponse({}, 503), id="server-error"),
+    ],
+)
+async def test_an_answer_that_is_not_about_the_person_fails_the_page_so_it_is_fetched_again(answer):
+    client = MentioningPages({"1": _user_key("ada")}, {"ada": answer})
+    gene = client.gene()
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await gene.fetch(_page_item("1"))
+
+    client.users["ada"] = JsonResponse({"type": "known", "displayName": "Ada Example"})
+    raw = await gene.fetch(_page_item("1"))
+    assert raw.item.extra["mention_names"] == {"ada": "Ada Example"}
 
 
 @pytest.mark.asyncio

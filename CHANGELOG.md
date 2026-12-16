@@ -5,6 +5,10 @@
 - Fixed: deleting a device Source, or moving it off the device, no longer
   signs out the other Sources that share its browser session, as Jira Sources
   of one site do. The session is deleted with the last of them.
+- Added: a Confluence page names the people it mentions, as `@Display Name`,
+  instead of `@user:<id>`. A person Confluence does not name keeps the id. Run
+  `apive upgrade` on each device; a page shows names once it changes or is
+  collected again.
 
 ## 0.4.0b6 - 2026-12-14
 

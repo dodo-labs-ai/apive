@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from markdown_it import MarkdownIt
 
 from apive.pipeline.canonical_markdown import canonicalize_markdown, converting_document, to_canonical_markdown
-from apive.source_adapters.confluence_markdown import confluence_markdown
+from apive.source_adapters.confluence_markdown import MentionedPerson, confluence_markdown, mentioned_people
 from apive.source_adapters.jira_markdown import jira_markdown
 
 FIXTURES = json.loads((Path(__file__).parents[1] / "fixtures" / "native_text_v1_contract.json").read_text())["cases"]
@@ -361,6 +361,39 @@ def test_a_confluence_macro_known_by_its_name_keeps_a_literal_body_as_code():
     assert confluence_markdown(macro) == "> *[html]*\n>\n> ```html\n> <b>raw</b>\n> <i>text</i>\n> ```"
     in_cell = confluence_markdown(f"<table><tr><th>a</th></tr><tr><td>{macro}</td></tr></table>")
     assert in_cell == "| a |\n| --- |\n| *[html]* `<b>raw</b> <i>text</i>` |"
+
+
+def test_a_confluence_mention_reads_as_the_name_its_fetch_found():
+    storage = (
+        '<p>Ask <ac:link><ri:user ri:userkey="8ae1"/></ac:link>, '
+        '<ac:link><ri:user ri:account-id="557:a"/></ac:link> or '
+        '<ac:link><ri:user ri:userkey="8ae2"/></ac:link>; '
+        '<ac:link><ri:user ri:userkey="8ae1"/><ac:link-body>the lead</ac:link-body></ac:link> knows.</p>'
+        '<ac:structured-macro ac:name="profile"><ac:parameter ac:name="user"><ri:user ri:userkey="8ae1"/>'
+        "</ac:parameter></ac:structured-macro>"
+    )
+
+    assert confluence_markdown(storage, {"8ae1": "Ada Example", "557:a": "Bo <x>"}) == (
+        "Ask @Ada Example, @Bo \\<x> or @user:8ae2; @the lead knows.\n\n*[profile: user=@Ada Example]*"
+    )
+    assert "@user:8ae1" in confluence_markdown(storage)
+    assert mentioned_people(storage) == (
+        MentionedPerson("8ae1", "key"), MentionedPerson("557:a", "accountId"), MentionedPerson("8ae2", "key"),
+    )
+
+
+def test_a_mentioned_persons_name_stays_text_where_it_stands():
+    names = {"a": "Ada [ACME]", "b": "Bo *x*"}
+    user = {key: f'<ri:user ri:userkey="{key}"/>' for key in ("a", "b", "c")}
+    link = {key: f"<ac:link>{element}</ac:link>" for key, element in user.items()}
+
+    assert confluence_markdown(f"<p>{link['a']}(lead)</p>", names) == "@Ada \\[ACME\\](lead)"
+    assert confluence_markdown(f"<p><code>{link['b']}</code></p>", names) == "`@Bo *x*`"
+    macro = (
+        '<ac:structured-macro ac:name="owners"><ac:parameter ac:name="users">'
+        f"{user['a']}{user['c']}</ac:parameter></ac:structured-macro>"
+    )
+    assert confluence_markdown(macro, names) == "*[owners: users=@Ada \\[ACME\\], @user:c]*"
 
 
 def test_a_confluence_macro_parameter_cannot_end_its_label():
