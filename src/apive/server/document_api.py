@@ -237,7 +237,9 @@ def build_document_read_router(
         # A document without passages, such as a selected image file, is read from its stored
         # content by the client, and is its attachments.
         answer.attachments = attachment_details(
-            named_attachments(answer.text or "", document.attachments) if passages else document.attachments
+            named_attachments(answer.text or "", document.attachments, document_url=document.source_url)
+            if passages
+            else document.attachments
         )
         return document_read_response(answer)
 
