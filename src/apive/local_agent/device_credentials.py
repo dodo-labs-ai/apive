@@ -828,10 +828,13 @@ class DeviceCredentialStore:
         """Check the browser session a device Gene configuration carries against its provider.
 
         Does nothing for a configuration that signs in otherwise. A session the
-        provider fails to confirm raises :class:`DeviceCredentialsMissing`,
-        because only a new sign-in renews it. One the provider refuses is also
-        deleted from the device, so the device reports every Source of that
-        origin as lacking its credential and their owner is offered Sign in.
+        provider refuses raises :class:`DeviceCredentialsMissing`, because only
+        a new sign-in renews it, and is deleted from the device, so the device
+        reports every Source of that origin as lacking its credential and their
+        owner is offered Sign in. A check that fails otherwise, such as a host
+        that cannot be reached or a gateway that refuses this device off VPN,
+        says nothing about the session: its error is raised as it is, keeps the
+        session, and is as retryable as its cause.
         """
 
         from apive.auth.browser_session import (
@@ -848,9 +851,8 @@ class DeviceCredentialStore:
         cookie_header = str(gene_config[provider.cookie_config_key])
         try:
             await provider.validate_session(origin, cookie_header, dict(gene_config))
-        except Exception as exc:
-            if isinstance(exc, BrowserSessionMissingError):
-                self._forget_refused_session(provider.provider, origin, cookie_header)
+        except BrowserSessionMissingError as exc:
+            self._forget_refused_session(provider.provider, origin, cookie_header)
             raise DeviceCredentialsMissing(
                 f"The {provider.label} session for {origin} has expired; sign in to the Source again ({exc})"
             ) from exc

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fixed: a Source whose sync failed shows the error it ended with on its
+  page, under Error, without credentials or the home folder it may name. A
+  request a local sync's source refused with 403 asks to connect VPN.
+- Fixed: a device no longer reports an expired browser session when the
+  session check could not reach the site or a gateway refused the device, as
+  one does off VPN. The error is shown as it is, the session is kept, and a
+  failed connection is retried.
+- Fixed: an upload from a device has time to send a large file over a slow
+  link; a 50 MB image no longer times out after 60 seconds.
 - Fixed: `attachments` lists an image however its author showed it: as an
   HTML `<img>`, by reference, by an address from the site's root, or with the
   site's name in other letter case. A file name may hold `?` or `#`.

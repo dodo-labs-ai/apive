@@ -152,6 +152,12 @@ export function SourceDetailDrawer({
               // The attention card above already explains a problem in full.
               hint: attention ? undefined : presentation?.detail,
             },
+            ...(presentation?.failureReason
+              ? [{
+                  label: "Error",
+                  value: <span className="break-words font-mono text-xs">{presentation.failureReason}</span>,
+                }]
+              : []),
             {
               label: "Last sync",
               value: source.last_sync ? formatRelative(source.last_sync) : "Never",

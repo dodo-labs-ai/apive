@@ -6,6 +6,7 @@ import asyncio
 import json
 from dataclasses import replace
 
+import httpx
 import pytest
 
 import apive.main as main
@@ -24,6 +25,7 @@ from apive.local_agent.device_report import (
     NotReadyReason,
     declared_acquisition_contracts,
 )
+from apive.llm.structured import failure_retryable
 from apive.release import installed_version
 from tests.local_agent.test_daemon_service import FakeKeyring
 
@@ -267,7 +269,13 @@ def test_the_browser_session_is_checked_against_the_provider_on_the_device(keyri
         return {"name": "ada"}
 
     async def unreachable(origin, cookie_header, tls_config):
-        raise RuntimeError("the provider did not answer")
+        raise httpx.ConnectError("All connection attempts failed")
+
+    async def gateway_refuses(origin, cookie_header, tls_config):
+        request = httpx.Request("GET", f"{origin}/rest/api/2/myself")
+        raise httpx.HTTPStatusError(
+            "Client error '403 Forbidden'", request=request, response=httpx.Response(403, request=request)
+        )
 
     provider = browser_session.get_provider("jira")
     store.hold_session("src-cookie", "jira", JIRA_ORIGIN, "SESSION=device")
@@ -278,11 +286,17 @@ def test_the_browser_session_is_checked_against_the_provider_on_the_device(keyri
     monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=unreachable))
 
     assert checked == [(JIRA_ORIGIN, "SESSION=device")]
-    with pytest.raises(DeviceCredentialsMissing, match="has expired") as unconfirmed:
+    # A check that never reached the provider says nothing about the session:
+    # its own error is raised, stays retryable, and the session is kept.
+    with pytest.raises(httpx.ConnectError) as unreached:
         asyncio.run(store.check_browser_session("jira", config))
-    assert unconfirmed.value.retryable is False
-    # A session the provider did not answer for is kept.
+    assert failure_retryable(unreached.value)
+    # A gateway that refuses this device, as one does off VPN, is not an expired session either.
+    monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=gateway_refuses))
+    with pytest.raises(httpx.HTTPStatusError, match="403 Forbidden"):
+        asyncio.run(store.check_browser_session("jira", config))
     assert store.session("jira", JIRA_ORIGIN) == "SESSION=device"
+    assert store.holds_credentials("src-cookie", "jira", config)
 
 
 def test_a_session_the_provider_refuses_is_deleted_so_its_sources_ask_for_a_sign_in(keyring, monkeypatch) -> None:
