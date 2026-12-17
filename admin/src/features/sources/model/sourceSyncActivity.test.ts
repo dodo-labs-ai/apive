@@ -646,7 +646,7 @@ test("shows the error of a sync that waits to retry", () => {
   const presentation = presentSourceSyncActivity(
     {
       state: "queued",
-      nextAttemptAt: "2026-12-17T01:10:05Z",
+      nextAttemptAt: new Date(Date.now() + RETRY_DELAY_MS).toISOString(),
       retryTarget: { execution_kind: "local_agent_job", execution_id: "laj-1" },
       error: { message: "uploading artifact docs/img/a.gif failed: <urlopen error The write operation timed out>" },
       collectedBy: "local_agent",

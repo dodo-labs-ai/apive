@@ -32,10 +32,47 @@ plain text escapes it first.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
-__all__ = ["LabelledContainer", "bold_label", "named_label"]
+__all__ = ["ADMONITION_KINDS", "LabelledContainer", "bold_label", "named_label"]
+
+# The words that name an admonition's kind, in a class or in Markdown, and how its label names each.
+ADMONITION_KINDS: Mapping[str, str] = MappingProxyType({
+    "note": "Note",
+    "abstract": "Abstract",
+    "summary": "Summary",
+    "tldr": "TL;DR",
+    "info": "Info",
+    "todo": "To do",
+    "tip": "Tip",
+    "hint": "Hint",
+    "important": "Important",
+    "success": "Success",
+    "check": "Check",
+    "done": "Done",
+    "question": "Question",
+    "help": "Help",
+    "faq": "FAQ",
+    "warning": "Warning",
+    "caution": "Caution",
+    "attention": "Attention",
+    "failure": "Failure",
+    "fail": "Failure",
+    "missing": "Missing",
+    "danger": "Danger",
+    "error": "Error",
+    "bug": "Bug",
+    "example": "Example",
+    "quote": "Quote",
+    "cite": "Quote",
+    "seealso": "See also",
+    "new": "New",
+    "highlight": "Highlight",
+    "secondary": "Note",
+    "primary": "Note",
+})
 
 
 def bold_label(name: str, title: str = "") -> str:

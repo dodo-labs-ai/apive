@@ -43,7 +43,7 @@ from bs4 import BeautifulSoup, Tag
 from markdown_it import MarkdownIt
 
 from apive.genes.toolkit.markdown_images import markdown_image_sources
-from apive.pipeline.labelled_containers import LabelledContainer, bold_label
+from apive.pipeline.labelled_containers import ADMONITION_KINDS, LabelledContainer, bold_label
 
 __all__ = [
     "GENERATOR_POLICIES",
@@ -248,41 +248,6 @@ GENERATOR_POLICIES: tuple[GeneratorPolicy, ...] = (
     ),
 )
 
-# The words an admonition's classes name its kind by, and how its first line names it.
-_ADMONITION_KINDS = {
-    "note": "Note",
-    "abstract": "Abstract",
-    "summary": "Summary",
-    "tldr": "TL;DR",
-    "info": "Info",
-    "todo": "To do",
-    "tip": "Tip",
-    "hint": "Hint",
-    "important": "Important",
-    "success": "Success",
-    "check": "Check",
-    "done": "Done",
-    "question": "Question",
-    "help": "Help",
-    "faq": "FAQ",
-    "warning": "Warning",
-    "caution": "Caution",
-    "attention": "Attention",
-    "failure": "Failure",
-    "fail": "Failure",
-    "missing": "Missing",
-    "danger": "Danger",
-    "error": "Error",
-    "bug": "Bug",
-    "example": "Example",
-    "quote": "Quote",
-    "cite": "Quote",
-    "seealso": "See also",
-    "new": "New",
-    "highlight": "Highlight",
-    "secondary": "Note",
-    "primary": "Note",
-}
 # Classes and attributes that name a decorative image.
 _DECORATIVE_IMAGES = (
     "img[src^='data:']",
@@ -477,12 +442,12 @@ def _admonition_kind(classes: list[str], prefix: str) -> str:
         key = (
             name.removeprefix(prefix).removesuffix("-title").lower() if (not prefix or name.startswith(prefix)) else ""
         )
-        if key in _ADMONITION_KINDS:
-            return _ADMONITION_KINDS[key]
+        if key in ADMONITION_KINDS:
+            return ADMONITION_KINDS[key]
     for name in classes:
         key = name.removesuffix("-title").lower()
-        if key in _ADMONITION_KINDS:
-            return _ADMONITION_KINDS[key]
+        if key in ADMONITION_KINDS:
+            return ADMONITION_KINDS[key]
     return "Note"
 
 
