@@ -108,7 +108,8 @@ def _to_markdown(content_type: str, body: str) -> str:
     """One file's text as canonical Markdown.
 
     Markdown is brought to canonical form (its embedded HTML converted, its
-    padded tables trimmed, its MkDocs admonitions read as labelled containers); HTML is converted; JSON is wrapped in a fenced code
+    padded tables trimmed, its MkDocs admonitions read as labelled
+    containers); HTML is converted; JSON is wrapped in a fenced code
     block so its structure survives. Plain text, reStructuredText included,
     passes through unchanged.
     """

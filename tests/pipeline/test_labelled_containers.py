@@ -134,12 +134,36 @@ def test_a_container_in_a_markdown_file_runs_from_its_opening_block_to_its_closi
      "1. Open the portal.\n\n    > **Info**\n    >\n    > Select only your space.\n\n2. Request access.\n"),
     ('!!! danger highlight "Do not  restart"\n    ```sh\n    cf restart app\n    ```\n',
      "> **Danger:** Do not restart\n>\n> ```sh\n> cf restart app\n> ```\n"),
-    ("!!! pied-piper\n    Custom kind.\n", "> **Pied-piper**\n>\n> Custom kind.\n"),
+    ("!!! myKind\n    Custom kind.\n", "> **MyKind**\n>\n> Custom kind.\n"),
+    ('??? "Steps"\n    Run it.\n', "> **Steps**\n>\n> Run it.\n"),
+    # Python-Markdown reads on past two blank lines while the content stays indented.
+    ("!!! note\n    First.\n\n\n    Second.\n\nAfter.\n", "> **Note**\n>\n> First.\n>\n>\n> Second.\n\nAfter.\n"),
+    ('!!! note "Crlf"\r\n    Body.\r\n\r\nAfter.\r\n', "> **Note:** Crlf\n>\n> Body.\n\nAfter.\r\n"),
+    ("!!! note\n    <b>Bold</b> rule.\n\n    | A    | B |\n    |---|---|\n    | 1    | 2 |\n",
+     "> **Note**\n>\n> **Bold** rule.\n>\n> | A | B |\n> | --- | --- |\n> | 1 | 2 |\n"),
     # The syntax shown as code is code.
     ("```md\n!!! note\n    Shown, not used.\n```\n", "```md\n!!! note\n    Shown, not used.\n```\n"),
-], ids=["runbook-callout", "collapsible-with-a-list", "nested", "in-a-list-item", "classes-and-code", "own-kind", "in-a-fence"])
+], ids=["runbook-callout", "collapsible-with-a-list", "nested", "in-a-list-item", "classes-and-code", "own-kind",
+        "title-alone", "two-blank-lines", "crlf", "html-and-table", "in-a-fence"])
 def test_an_admonition_in_a_markdown_file_is_a_container_under_its_kind_and_title(text, expected) -> None:
-    assert canonicalize_markdown(text, admonitions=True) == expected
+    markdown = canonicalize_markdown(text, admonitions=True)
+
+    assert markdown == expected
+    assert canonicalize_markdown(markdown, admonitions=True) == markdown
+
+
+@pytest.mark.parametrize("text", [
+    "!!! IMPORTANT: do not delete the prod database\n",
+    "!!! Do not run this in production !!!\n",
+    "!!! note My unquoted title\n    Body.\n",
+    "!!! note 'Single quoted'\n    Body.\n",
+    '!!! note "Title" and more\n    Body.\n',
+    "??? why does this fail\n",
+    "- !!! note\n      Body.\n- next\n",
+    "> !!! note\n>     Body.\n",
+], ids=["colon", "exclaimed", "unquoted-title", "single-quotes", "words-after-title", "question", "list-marker", "quote"])
+def test_a_line_that_would_lose_words_as_a_label_stays_as_written(text) -> None:
+    assert canonicalize_markdown(text, admonitions=True) == text
 
 
 def test_admonition_syntax_a_person_typed_stays_text() -> None:

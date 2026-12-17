@@ -293,7 +293,7 @@ requires-dist = [
     { name = "litellm", specifier = ">=1.106.6,<1.107" },
     { name = "markdown-it-py", specifier = ">=4.0,<5" },
     { name = "markdownify", specifier = ">=0.13" },
-    { name = "mdit-py-plugins", specifier = ">=0.8,<1" },
+    { name = "mdit-py-plugins", specifier = ">=0.5,<1" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "pip-system-certs", specifier = ">=5.3" },
     { name = "playwright", specifier = ">=1.52" },

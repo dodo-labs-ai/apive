@@ -38,7 +38,7 @@ dependencies = [
     "markdown-it-py>=4.0,<5",
     # Python-Markdown admonitions in a Markdown file (`!!! note`, `???+ tip`)
     # are read as labelled containers.
-    "mdit-py-plugins>=0.8,<1",
+    "mdit-py-plugins>=0.5,<1",
     "markdownify>=0.13",
     "beautifulsoup4>=4.12",
     # A documentation website page's rendered HTML becomes Markdown with code

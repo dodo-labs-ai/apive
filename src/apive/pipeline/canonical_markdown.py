@@ -724,8 +724,9 @@ def canonicalize_markdown(markdown: str, *, admonitions: bool = False) -> str:
 
 
 _md_admonitions = MarkdownIt("commonmark", {"html": True}).enable("table").enable("strikethrough").use(admon_plugin)
-# An admonition's opening line after its marker: its type, any further classes, and an optional quoted title.
-_RE_ADMONITION = re.compile(r'^\s*([\w-]+)(?:\s+[\w-]+)*(?:\s+"(.*)")?\s*$')
+# An admonition's opening line after its marker, as Python-Markdown reads it: its kind, any further
+# classes, and an optional quoted title; a collapsible one (``???``) may have a title alone.
+_RE_ADMONITION = re.compile(r'^ ?(?:([\w-]+)((?: +[\w-]+)*))?(?: +"(.*?)"| ?"(.*?)")? *$')
 _ADMONITION_INDENT = 4
 
 
@@ -733,48 +734,72 @@ def _admonitions_as_containers(markdown: str) -> str:
     """Each Python-Markdown admonition rewritten as a labelled container, where it stands.
 
     The label is the admonition's kind with its title, ``**Warning:** Title``;
-    a kind without a title, or with an empty one (``""``), is its kind alone.
-    The content is the admonition's lines without the indent that put them
-    under it, and an admonition inside it is a container inside the container.
-    One in a list item keeps the item's indent. An admonition's syntax inside
-    a code block or fence is code and stays as written. Rewriting never fails a
-    document: Markdown it cannot rewrite is kept as written, and logged.
+    a kind without a title, or with an empty one (``""``), is its kind alone,
+    and a collapsible one with a title alone is its title. The content is every
+    line indented under the opening line, without that indent, as Python-Markdown
+    reads it, blank lines between included; an admonition inside it is a
+    container inside the container. One in a list item keeps the item's indent.
+
+    A line is rewritten only when every word of it is kept: one that Python-Markdown
+    would not read as an admonition (``!!! Do not run this !!!``), one whose
+    further words are not set off as a title (``??? why does this fail``), and one
+    that shares its line with a list marker or quote are prose and stay as
+    written, as does the syntax inside a code block or fence. Rewriting never
+    fails a document: Markdown it cannot rewrite is kept as written, and logged.
     """
 
     try:
-        tokens = _md_admonitions.parse(markdown)
         outermost, depth = [], 0
-        for token in tokens:
+        for token in _md_admonitions.parse(markdown):
             if token.type == "admonition_open":
                 if depth == 0:
                     outermost.append(token)
                 depth += 1
             elif token.type == "admonition_close":
                 depth -= 1
-        if not outermost:
-            return markdown
         lines = markdown.splitlines(keepends=True)
         for token in reversed(outermost):
-            start, end = token.map
-            lines[start:end] = [_admonition_container(lines[start:end], token.info)]
+            start = token.map[0]
+            opening = lines[start].expandtabs(_ADMONITION_INDENT)
+            label = _admonition_label(token.info)
+            if label is None or not opening.lstrip(" ").startswith(token.markup):
+                continue
+            indent = len(opening) - len(opening.lstrip(" "))
+            end = _admonition_end(lines, token.map[1], indent + _ADMONITION_INDENT)
+            lines[start:end] = [_admonition_container(lines[start + 1 : end], label, indent)]
         return "".join(lines)
     except Exception:  # noqa: BLE001 -- conversion never fails a document
         logger.warning("admonitions of %s kept as written", _DOCUMENT.get(), exc_info=True)
         return markdown
 
 
-def _admonition_container(lines: list[str], info: str) -> str:
-    """One admonition's lines, its opening line first, as a labelled container at the opening line's indent."""
+def _admonition_end(lines: list[str], end: int, width: int) -> int:
+    """Where an admonition that the parser ends at ``end`` ends for Python-Markdown.
 
-    opening = lines[0].expandtabs(_ADMONITION_INDENT)
-    indent = len(opening) - len(opening.lstrip(" "))
-    content = list(lines[1:])
-    trailing = []
-    while content and not content[-1].strip():
-        trailing.insert(0, content.pop())
-    body = _admonitions_as_containers("".join(_dedented(line, indent + _ADMONITION_INDENT) for line in content))
-    container = LabelledContainer(_admonition_label(info), body)
-    return "".join(" " * indent + line + "\n" for line in container.lines()) + "".join(trailing)
+    The parser closes an admonition at two blank lines; Python-Markdown reads on
+    while the lines after them are indented under the opening line.
+    """
+
+    for index in range(end, len(lines)):
+        line = lines[index].expandtabs(_ADMONITION_INDENT)
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip(" ")) < width:
+            break
+        end = index + 1
+    return end
+
+
+def _admonition_container(content: list[str], label: str, indent: int) -> str:
+    """An admonition's content lines as a labelled container at ``indent``, and the blank lines that end it."""
+
+    trailing = 0
+    while trailing < len(content) and not content[len(content) - 1 - trailing].strip():
+        trailing += 1
+    width = indent + _ADMONITION_INDENT
+    body = "".join(_dedented(line.rstrip("\r\n"), width) + "\n" for line in content[: len(content) - trailing])
+    container = LabelledContainer(label, _admonitions_as_containers(body))
+    return "".join(" " * indent + line + "\n" for line in container.lines()) + "\n" * trailing
 
 
 def _dedented(line: str, width: int) -> str:
@@ -784,12 +809,19 @@ def _dedented(line: str, width: int) -> str:
     return expanded[min(width, len(expanded) - len(expanded.lstrip(" "))) :]
 
 
-def _admonition_label(info: str) -> str:
-    """An admonition's label from its opening line: its kind, and its title when it has one."""
+def _admonition_label(info: str) -> str | None:
+    """An admonition's label from its opening line, or None when the line holds words a label would not keep."""
 
     match = _RE_ADMONITION.match(info)
-    kind, title = (match.group(1), match.group(2) or "") if match else ((info.split() or ["note"])[0], "")
-    return bold_label(ADMONITION_KINDS.get(kind.lower(), kind.capitalize()), title)
+    if match is None:
+        return None
+    kind, classes, title, title_alone = match.groups()
+    if kind is None:
+        return bold_label(title_alone) if title_alone and title_alone.strip() else None
+    if classes and title is None:
+        return None
+    name = ADMONITION_KINDS.get(kind.lower(), kind[:1].upper() + kind[1:])
+    return bold_label(name, title or "")
 
 
 def _top_level_blocks(tokens) -> Iterable[tuple[int, int, list]]:
