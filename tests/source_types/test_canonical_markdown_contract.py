@@ -19,7 +19,7 @@ import pytest
 from markdown_it import MarkdownIt
 
 from apive.genes import GENE_REGISTRY
-from apive.models import ContentItem, RawContent
+from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_types import registered_source_types
 from tests.support.conversation_fixture import teams_unit_payload
@@ -135,8 +135,6 @@ async def _teams():
         conversation_id="conv-1", provider_key="teams-window-1",
     )
     raw = RawContent(item=item, body=json.dumps(payload).encode(), content_type="application/json")
-    from apive.models import NormalizedContent
-
     return project_source_item(
         source_id="src", source_type="teams", run_id="r1", item=item, raw=raw,
         normalized=NormalizedContent(item=item, markdown_body=""),
@@ -208,3 +206,53 @@ async def test_stored_body_text_is_canonical_markdown(source_type: str) -> None:
                 rows = value.splitlines()[token.map[0]:token.map[1]]
                 assert not any(re.search(r"\S {2,}\||\| {2,}\S", row) for row in rows), f"{where} pads a table"
     assert any(word in joined for word in AUTHORED), f"{source_type} lost the authored text"
+
+
+ADMONITION = '# Payroll guide\n\n!!! warning "Cutoff"\n\n    Submit before Friday.\n'
+
+
+async def _authored_admonition(source_type: str) -> object:
+    """A Markdown file, or a page's published Markdown, that holds a MkDocs admonition."""
+
+    if source_type == "github_repo":
+        config = {"repo_url": "https://github.com/acme/pay", "token": "x"}
+        item = _item("github-repo-guide", repo_url="https://github.com/acme/pay", repo_owner="acme",
+                     repo_name="pay", repo_ref="main", relative_path="docs/guide.md", file_lineage_id="file-77")
+    elif source_type == "local_markdown":
+        config = {"vault_path": "/vault"}
+        item = _item("local-guide", vault_id="vault-a", relative_path="docs/guide.md")
+        item.content_type = "text/markdown"
+    else:
+        config = {"base_url": "https://docs.example.test"}
+        item = _item("web-page-guide", canonical_url="https://docs.example.test/guide")
+    return await _document(source_type, config, item, ADMONITION.encode(), "text/markdown")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_type", ["github_repo", "local_markdown", "documentation_website"])
+async def test_an_admonition_an_author_wrote_is_stored_as_a_labelled_container(source_type: str) -> None:
+    projection = await _authored_admonition(source_type)
+
+    joined = "\n".join(value for _, value in _stored_texts(projection) if isinstance(value, str))
+
+    assert "> **Warning:** Cutoff\n>\n> Submit before Friday." in joined
+    assert "!!!" not in joined
+
+
+@pytest.mark.asyncio
+async def test_admonition_syntax_in_a_chat_message_is_stored_as_typed() -> None:
+    item = _item("teams-window-1", conversation_id="conv-1", window_id="teams-window-1")
+    payload = teams_unit_payload(
+        [{"id": "m1", "from": "Ana", "content": "!!! warning \"Cutoff\"\n\n    Submit before Friday.",
+          "time": "2026-12-10T10:00:00Z"}],
+        conversation_id="conv-1", provider_key="teams-window-1",
+    )
+    raw = RawContent(item=item, body=json.dumps(payload).encode(), content_type="application/json")
+    projection = project_source_item(
+        source_id="src", source_type="teams", run_id="r1", item=item, raw=raw,
+        normalized=NormalizedContent(item=item, markdown_body=""),
+    )
+
+    joined = "\n".join(value for _, value in _stored_texts(projection) if isinstance(value, str))
+    assert '!!! warning "Cutoff"' in joined
+    assert "**Warning:**" not in joined

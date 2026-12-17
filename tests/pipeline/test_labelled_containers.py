@@ -122,6 +122,32 @@ def test_a_container_in_a_markdown_file_runs_from_its_opening_block_to_its_closi
     assert canonicalize_markdown(text) == expected
 
 
+@pytest.mark.parametrize("text, expected", [
+    # The shape of a runbook's callout: an empty title, and a blank line before the content.
+    ('Intro.\n\n!!! warning ""\n\n    Production access is read only.\n    Write access needs a ticket.\n\nAfter.\n',
+     "Intro.\n\n> **Warning**\n>\n> Production access is read only.\n> Write access needs a ticket.\n\nAfter.\n"),
+    ('??? info "When is it required?"\n    Typical scenarios:\n\n    - an incident\n    - a failed deployment\n',
+     "> **Info:** When is it required?\n>\n> Typical scenarios:\n>\n> - an incident\n> - a failed deployment\n"),
+    ("!!! note\n    Outer.\n\n    ???+ tip \"Inner\"\n        Deep.\n",
+     "> **Note**\n>\n> Outer.\n>\n> > **Tip:** Inner\n> >\n> > Deep.\n"),
+    ('1. Open the portal.\n\n    !!! info ""\n        Select only your space.\n\n2. Request access.\n',
+     "1. Open the portal.\n\n    > **Info**\n    >\n    > Select only your space.\n\n2. Request access.\n"),
+    ('!!! danger highlight "Do not  restart"\n    ```sh\n    cf restart app\n    ```\n',
+     "> **Danger:** Do not restart\n>\n> ```sh\n> cf restart app\n> ```\n"),
+    ("!!! pied-piper\n    Custom kind.\n", "> **Pied-piper**\n>\n> Custom kind.\n"),
+    # The syntax shown as code is code.
+    ("```md\n!!! note\n    Shown, not used.\n```\n", "```md\n!!! note\n    Shown, not used.\n```\n"),
+], ids=["runbook-callout", "collapsible-with-a-list", "nested", "in-a-list-item", "classes-and-code", "own-kind", "in-a-fence"])
+def test_an_admonition_in_a_markdown_file_is_a_container_under_its_kind_and_title(text, expected) -> None:
+    assert canonicalize_markdown(text, admonitions=True) == expected
+
+
+def test_admonition_syntax_a_person_typed_stays_text() -> None:
+    text = "!!! note\n    Typed in a chat.\n"
+
+    assert canonicalize_markdown(text) == text
+
+
 class _FailingConverter(CanonicalMarkdownConverter):
     """A Source whose container declaration is wrong: it raises for one element and drops the content of another."""
 
@@ -176,9 +202,12 @@ _DOCS_PAGE = (
      "> **Staging**", "> Two replicas."),
     (canonicalize_markdown("<details><summary>Staging</summary>\n\nTwo replicas.\n\n</details>\n"),
      "> **Staging**", "> Two replicas."),
+    (canonicalize_markdown('!!! note "Staging"\n    Two replicas.\n', admonitions=True),
+     "> **Note:** Staging", "> Two replicas."),
     (read_rendered_page(_DOCS_PAGE, "https://docs.example.test/deploy/").markdown,
      "> **Staging**", "> Two replicas."),
-], ids=["html", "confluence-macro", "confluence-expand", "jira-panel", "notion-toggle", "markdown-file", "docs-site-tab"])
+], ids=["html", "confluence-macro", "confluence-expand", "jira-panel", "notion-toggle", "markdown-file",
+        "markdown-file-admonition", "docs-site-tab"])
 def test_every_pipeline_writes_a_container_the_reader_reads_under_its_label(markdown, label, content) -> None:
     revision = SourceObservationRevision(
         id="obsrev-container", observation_id="obs-container",

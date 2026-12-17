@@ -36,6 +36,9 @@ dependencies = [
     # (Windows, slim images); Jira profile timezones are read with it.
     "tzdata>=2024.1",
     "markdown-it-py>=4.0,<5",
+    # Python-Markdown admonitions in a Markdown file (`!!! note`, `???+ tip`)
+    # are read as labelled containers.
+    "mdit-py-plugins>=0.8,<1",
     "markdownify>=0.13",
     "beautifulsoup4>=4.12",
     # A documentation website page's rendered HTML becomes Markdown with code

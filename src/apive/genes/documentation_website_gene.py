@@ -957,15 +957,15 @@ class DocumentationWebsiteGene(DocumentGene):
         if raw.authoritative_empty:
             semantics["title"] = raw.item.title.strip() or page_url
             return NormalizedContent(item=raw.item, markdown_body="", source_semantics=semantics)
-        if _is_markdown(raw.content_type):
-            authored = author_markdown(raw.body.decode("utf-8", errors="replace"))
-            title, body = authored.title, authored.markdown
+        authored = _is_markdown(raw.content_type)
+        if authored:
+            page = author_markdown(raw.body.decode("utf-8", errors="replace"))
         else:
             page = read_rendered_page(raw.body, str(raw.item.extra.get("body_url") or page_url))
-            title, body = page.title, page.markdown
-        title = title or raw.item.title.strip() or page_url
+        title = page.title or raw.item.title.strip() or page_url
         semantics["title"] = title
-        markdown = f"# {title}\n\n{canonicalize_markdown(body)}".strip() + "\n"
+        # The Markdown an author published is written in their generator's syntax, admonitions included.
+        markdown = f"# {title}\n\n{canonicalize_markdown(page.markdown, admonitions=authored)}".strip() + "\n"
         return NormalizedContent(item=raw.item, markdown_body=markdown, source_semantics=semantics)
 
     async def health_check(self) -> dict:

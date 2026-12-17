@@ -67,8 +67,9 @@ from types import MappingProxyType
 import markdownify
 from bs4 import BeautifulSoup, CData, Comment, NavigableString, Tag
 from markdown_it import MarkdownIt
+from mdit_py_plugins.admon import admon_plugin
 
-from apive.pipeline.labelled_containers import LabelledContainer, bold_label
+from apive.pipeline.labelled_containers import ADMONITION_KINDS, LabelledContainer, bold_label
 
 __all__ = [
     "CanonicalMarkdownConverter",
@@ -667,8 +668,15 @@ def _elements(root: Tag | str) -> str:
 _md = MarkdownIt("commonmark", {"html": True}).enable("table").enable("strikethrough")
 
 
-def canonicalize_markdown(markdown: str) -> str:
+def canonicalize_markdown(markdown: str, *, admonitions: bool = False) -> str:
     """Bring Markdown a provider returns, or an author wrote, to canonical form.
+
+    With ``admonitions``, for Markdown an author wrote as a file, an admonition
+    in the syntax of Python-Markdown and MkDocs (``!!! warning "Title"``, or
+    ``???`` and ``???+`` for a collapsible one, with its content indented under
+    it) is a labelled container, as :func:`_admonitions_as_containers`
+    describes. In text a person typed, such as a chat message, that syntax is
+    no markup and stays text.
 
     A top-level block (a paragraph, heading, list, quote, table or HTML block)
     that holds raw HTML, or a table whose cells are padded, is converted whole
@@ -685,6 +693,8 @@ def canonicalize_markdown(markdown: str) -> str:
 
     if not markdown or not markdown.strip():
         return markdown
+    if admonitions:
+        markdown = _admonitions_as_containers(markdown)
     lines = markdown.splitlines(keepends=True)
     replacements: list[tuple[int, int, str]] = []
     fallbacks: list[str] = []
@@ -711,6 +721,75 @@ def canonicalize_markdown(markdown: str) -> str:
         # A converted block keeps the blank lines around it as the author wrote them.
         lines[start:end] = [text]
     return "".join(lines)
+
+
+_md_admonitions = MarkdownIt("commonmark", {"html": True}).enable("table").enable("strikethrough").use(admon_plugin)
+# An admonition's opening line after its marker: its type, any further classes, and an optional quoted title.
+_RE_ADMONITION = re.compile(r'^\s*([\w-]+)(?:\s+[\w-]+)*(?:\s+"(.*)")?\s*$')
+_ADMONITION_INDENT = 4
+
+
+def _admonitions_as_containers(markdown: str) -> str:
+    """Each Python-Markdown admonition rewritten as a labelled container, where it stands.
+
+    The label is the admonition's kind with its title, ``**Warning:** Title``;
+    a kind without a title, or with an empty one (``""``), is its kind alone.
+    The content is the admonition's lines without the indent that put them
+    under it, and an admonition inside it is a container inside the container.
+    One in a list item keeps the item's indent. An admonition's syntax inside
+    a code block or fence is code and stays as written. Rewriting never fails a
+    document: Markdown it cannot rewrite is kept as written, and logged.
+    """
+
+    try:
+        tokens = _md_admonitions.parse(markdown)
+        outermost, depth = [], 0
+        for token in tokens:
+            if token.type == "admonition_open":
+                if depth == 0:
+                    outermost.append(token)
+                depth += 1
+            elif token.type == "admonition_close":
+                depth -= 1
+        if not outermost:
+            return markdown
+        lines = markdown.splitlines(keepends=True)
+        for token in reversed(outermost):
+            start, end = token.map
+            lines[start:end] = [_admonition_container(lines[start:end], token.info)]
+        return "".join(lines)
+    except Exception:  # noqa: BLE001 -- conversion never fails a document
+        logger.warning("admonitions of %s kept as written", _DOCUMENT.get(), exc_info=True)
+        return markdown
+
+
+def _admonition_container(lines: list[str], info: str) -> str:
+    """One admonition's lines, its opening line first, as a labelled container at the opening line's indent."""
+
+    opening = lines[0].expandtabs(_ADMONITION_INDENT)
+    indent = len(opening) - len(opening.lstrip(" "))
+    content = list(lines[1:])
+    trailing = []
+    while content and not content[-1].strip():
+        trailing.insert(0, content.pop())
+    body = _admonitions_as_containers("".join(_dedented(line, indent + _ADMONITION_INDENT) for line in content))
+    container = LabelledContainer(_admonition_label(info), body)
+    return "".join(" " * indent + line + "\n" for line in container.lines()) + "".join(trailing)
+
+
+def _dedented(line: str, width: int) -> str:
+    """``line`` without up to ``width`` columns of the indent that opens it."""
+
+    expanded = line.expandtabs(_ADMONITION_INDENT)
+    return expanded[min(width, len(expanded) - len(expanded.lstrip(" "))) :]
+
+
+def _admonition_label(info: str) -> str:
+    """An admonition's label from its opening line: its kind, and its title when it has one."""
+
+    match = _RE_ADMONITION.match(info)
+    kind, title = (match.group(1), match.group(2) or "") if match else ((info.split() or ["note"])[0], "")
+    return bold_label(ADMONITION_KINDS.get(kind.lower(), kind.capitalize()), title)
 
 
 def _top_level_blocks(tokens) -> Iterable[tuple[int, int, list]]:

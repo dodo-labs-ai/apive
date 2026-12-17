@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Changed: an admonition in a Markdown file, written as MkDocs writes one
+  (`!!! warning "Title"`, or `???` and `???+` for a collapsible one, with its
+  content indented under it), is stored as a labelled container,
+  `> **Warning:** Title`, so its content is read under its kind and title. It
+  applies to GitHub Repository and Local Repository files and to the Markdown
+  a documentation website publishes; a file already stored reads this way once
+  it changes or its Source is reprocessed. A chat message keeps the syntax as
+  typed.
 - Fixed: a Source whose sync failed shows the error it ended with on its
   page, under Error, without credentials or the home folder it may name. A
   request a local sync's source refused with 403 asks to connect VPN.
