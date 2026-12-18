@@ -626,7 +626,7 @@ test("shows the error a failed sync ended with, without credentials or HTTP docu
   );
   assert.equal(
     presentation.detail,
-    "The source refused this device. If it is only reachable on your company network, connect VPN, then retry.",
+    "The source denied access (403 Forbidden). Check that the account or token used for it can read what this source syncs, then retry.",
   );
   assert.equal(
     presentation.failureReason,

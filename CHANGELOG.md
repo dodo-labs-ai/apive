@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: the Sources list says why a sync failed or waits to retry, under its
+  status, with the error on hover; it no longer shows only "Last sync failed".
+  An error that names a connection that failed or timed out, such as a GitHub
+  request that failed to reach its host, now asks to check the network or VPN.
 - Changed: an admonition in a Markdown file, written as MkDocs writes one
   (`!!! warning "Title"`, or `???` and `???+` for a collapsible one, with its
   content indented under it), is stored as a labelled container,
@@ -12,10 +16,11 @@
   typed.
 - Fixed: a Source whose sync failed shows the error it ended with on its
   page, under Error, without credentials or the home folder it may name. A
-  request a local sync's source refused with 403 asks to connect VPN.
+  request the source refused with 403 says that it denied access and asks to
+  check that the account or token can read what the Source syncs.
 - Fixed: a device no longer reports an expired browser session when the
-  session check could not reach the site or a gateway refused the device, as
-  one does off VPN. The error is shown as it is, the session is kept, and a
+  session check could not reach the site or a proxy in front of it refused
+  the request. The error is shown as it is, the session is kept, and a
   failed connection is retried.
 - Fixed: an upload from a device has time to send a large file over a slow
   link; a 50 MB image no longer times out after 60 seconds.

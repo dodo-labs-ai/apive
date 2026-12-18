@@ -368,6 +368,41 @@ test("Retry now starts the waiting local sync job on the user's device", async (
   expect(await retryCall.clone().json()).toMatchObject({ source_id: "src-teams", retry_job_id: "laj-waiting" });
 });
 
+test("a failed or retrying local sync says why in the list, with the error on hover", async () => {
+  const local = { kind: "local_agent", operation: "document_acquisition", credential_site: null } as const;
+  const jira = makeSource({ id: "src-jira", type: "jira", name: "Payroll Jira", sync: null, execution: local });
+  const repo = makeSource({ id: "src-repo", type: "github_repo", name: "Runbooks", sync: null, execution: local });
+  const forbidden = "Client error '403 Forbidden' for url 'https://jira.example.com/rest/api/2/myself'\n"
+    + "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403";
+  const unreachable = "GitHub request failed to reach https://github.example.com/api/v3/repos/acme/runbooks/commits/main "
+    + "after 4 attempts (ConnectError)";
+  renderPage([jira, repo], {
+    "GET /api/v1/local-agent/jobs/current": () => ({
+      data: [
+        makeLocalAgentJob({ job_id: "laj-jira", source_id: "src-jira", status: "failed", last_error: forbidden }),
+        makeLocalAgentJob({
+          job_id: "laj-repo",
+          source_id: "src-repo",
+          status: "queued",
+          last_error: unreachable,
+          next_attempt_at: new Date(Date.now() + RETRY_DELAY_MS).toISOString(),
+        }),
+      ],
+    }),
+  });
+  const table = await screen.findByRole("table", { name: "Sources" });
+
+  const refused = await within(table).findByText(/The source denied access/);
+  expect(refused).toHaveAttribute(
+    "title",
+    "The source denied access (403 Forbidden). Check that the account or token used for it can read what this source syncs, then retry."
+      + "\n\nError: Client error '403 Forbidden' for url 'https://jira.example.com/rest/api/2/myself'",
+  );
+  const waiting = within(table).getByText(/could not be reached from this device/);
+  expect(waiting.textContent).toMatch(/^Next retry .*Check your network or VPN, then retry\.$/);
+  expect(waiting.getAttribute("title")).toContain(`Error: ${unreachable}`);
+});
+
 test("a queued sync shows as queued, not as syncing", async () => {
   const queued = makeSource({
     sync: { status: "pending", run_id: "ssr-queued", started_at: null, finished_at: null, error_message: null, progress: null },

@@ -291,7 +291,7 @@ def test_the_browser_session_is_checked_against_the_provider_on_the_device(keyri
     with pytest.raises(httpx.ConnectError) as unreached:
         asyncio.run(store.check_browser_session("jira", config))
     assert failure_retryable(unreached.value)
-    # A gateway that refuses this device, as one does off VPN, is not an expired session either.
+    # A proxy in front of the site that refuses the request is not an expired session either.
     monkeypatch.setitem(browser_session._PROVIDERS, "jira", replace(provider, validate_session=gateway_refuses))
     with pytest.raises(httpx.HTTPStatusError, match="403 Forbidden"):
         asyncio.run(store.check_browser_session("jira", config))

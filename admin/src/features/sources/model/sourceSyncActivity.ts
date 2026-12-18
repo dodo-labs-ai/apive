@@ -444,10 +444,14 @@ const CONNECTIVITY_MARKERS = [
   "nodename nor servname",
   "temporary failure in name resolution",
   "i/o timeout",
+  // httpx's names for a connection that failed or timed out, and the toolkit's wording after its retries.
+  "connecterror",
+  "connecttimeout",
+  "failed to reach",
 ];
 // A sign-in the source rejects; a bare "401" is not matched, for the same reason as "429".
 const SIGN_IN_REJECTED_MARKERS = ["bad credentials", "401 unauthorized", "http 401", "status code 401"];
-// A request the source, or a gateway in front of it, refused; a company network gateway answers this way off VPN.
+// A request the source, or a proxy in front of it, refused as forbidden: the credential lacks a permission, or access is blocked.
 const FORBIDDEN_MARKERS = ["403 forbidden", "http 403", "status code 403"];
 // The longest error text the Source page shows; the rest is cut.
 const MAX_FAILURE_REASON_CHARS = 400;
@@ -532,8 +536,9 @@ function safeFailureDetail(error: SourceSyncActivity["error"], collectedBy?: Sou
     }
     return "The source refused this computer's credential. Replace the token, or sign in again, in Configure, then retry.";
   }
-  if (collectedBy === "local_agent" && FORBIDDEN_MARKERS.some((marker) => normalized.includes(marker))) {
-    return "The source refused this device. If it is only reachable on your company network, connect VPN, then retry.";
+  if (FORBIDDEN_MARKERS.some((marker) => normalized.includes(marker))) {
+    return "The source denied access (403 Forbidden). Check that the account or token used for it can read what this "
+      + "source syncs, then retry.";
   }
   if (connectivity) {
     return collectedBy === "local_agent"

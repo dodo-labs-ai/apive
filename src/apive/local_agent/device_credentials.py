@@ -832,7 +832,7 @@ class DeviceCredentialStore:
         a new sign-in renews it, and is deleted from the device, so the device
         reports every Source of that origin as lacking its credential and their
         owner is offered Sign in. A check that fails otherwise, such as a host
-        that cannot be reached or a gateway that refuses this device off VPN,
+        that cannot be reached or a proxy in front of it that refuses the request,
         says nothing about the session: its error is raised as it is, keeps the
         session, and is as retryable as its cause.
         """
