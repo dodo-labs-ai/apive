@@ -9,7 +9,7 @@ source passages and document lifecycle reconciliation.
 ## Setup
 
 1. Install the host-side CLI with
-   `pipx install --python python3.12 --pip-args=--pre apive`; the
+   `pipx install --python python3.12 apive`; the
    [quickstart](quickstart.md#6-install-the-host-cli) explains the options.
 2. Run `apive setup` to configure the active API target and install the local
    daemon as a login user service.

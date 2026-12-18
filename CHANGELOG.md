@@ -1,7 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-18
 
+The first stable release of 0.4, and the first stable release under the name
+Apive. It contains everything in 0.4.0b1 to 0.4.0b7, below, and the changes in
+this section. Coming from 0.3:
+
+- **Memory moved to Apive Cloud.** The open-source edition syncs your
+  Sources and searches their passages; it no longer writes Memories. A sync
+  needs no generation model, and search needs no embedding model: without
+  one it ranks by keywords. Memories an earlier release kept are exported
+  beside the database, then removed. A database older than schema 138 must be
+  opened once with 0.4.0b3 first. [Upgrading to 0.4](docs/upgrading-to-0.4.md)
+  covers both.
+- **Agent tools that read sources.** `search` finds passages and `read_document` opens the
+  document behind one, by a result's `id` or by the page's address, with the
+  images and files it holds; `get_attachment` reads one of them.
+- **Every Source stores canonical Markdown**, so a Confluence page, a Jira
+  issue, a repository file and a documentation website read the same way.
+- **`apive-mcp`**, a package with no dependencies beyond Python, serves the
+  agent tools to any MCP client, and is listed in the MCP Registry as
+  `io.github.dodo-labs-ai/apive`.
+- **Installs without `--pre`.** `pipx install apive` and `uv tool install
+  apive` now find this release; the docs and the daemon setup skill no longer
+  ask for pre-release options.
+
+Changes since 0.4.0b7:
+
+- The agent plugins and the `apive-mcp` server report version 0.4.0.
+- Docs: the README quick start runs with no account and no API key. It
+  syncs a public documentation site and connects Claude Code, Cursor, Codex
+  or any MCP client, with an Add to Cursor button and the
+  `claude mcp add apive --scope user -- uvx apive-mcp` command.
 - Changed: a Source the server runs starts its first sync when it is created
   in the admin UI, and the message that confirms it says so. A Source a
   computer runs syncs once that computer is ready, as before.
