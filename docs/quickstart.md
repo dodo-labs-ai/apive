@@ -1,7 +1,7 @@
 # Quickstart
 
-This guide starts Apive on your machine, connects Codex or Claude Code, adds
-a first source, and shows how agents search it and open the sources behind
+This guide starts Apive on your machine, connects Claude Code, Cursor or
+Codex, adds a first source, and shows how agents search it and open the sources behind
 the results.
 
 ## 1. Start The Stack
@@ -363,11 +363,26 @@ place: the environment when it sets `APIVE_API_URL`, otherwise the `[apive]`
 table of Codex's `config.toml`. A token set in one place never goes to the
 other place's URL.
 
-### Other MCP clients
+### Cursor, and Claude Code without the plugin
 
-Any MCP client that starts a stdio server can use the same tools
-through [`apive-mcp`](https://pypi.org/project/apive-mcp/), the plugins' MCP
-server packaged alone with no dependencies beyond Python:
+Cursor, and any other MCP client that starts a stdio server, uses the same
+tools through [`apive-mcp`](https://pypi.org/project/apive-mcp/), the plugins'
+MCP server packaged alone with no dependencies beyond Python. It runs with
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+In Claude Code, add it for every project from a terminal:
+
+```bash
+claude mcp add apive --scope user -- uvx apive-mcp
+```
+
+Give the server's name before any `-e NAME=value` option, which takes every
+value up to `--`.
+
+In Cursor, use the **Add to Cursor** button in the
+[README](https://github.com/dodo-labs-ai/apive#3-connect-your-agent), or add
+the server to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in one project.
+Other clients take the same entry in their own configuration file:
 
 ```json
 {
@@ -382,8 +397,9 @@ server packaged alone with no dependencies beyond Python:
 ```
 
 It reads `APIVE_API_URL`, `APIVE_API_TOKEN` and `APIVE_EDITION` as the plugins
-do. It adds no usage guidance at
-session start; that comes with the Codex and Claude Code plugins only. Workspace
+do; `APIVE_API_URL` defaults to `http://127.0.0.1:8765`. It adds no usage
+guidance at session start; that comes with the Codex and Claude Code plugins
+only, so ask the agent to search Apive by name. Workspace
 selection works as below when the client offers MCP roots.
 
 MCP offers `list_workspaces`; every other tool accepts an optional
@@ -427,7 +443,7 @@ Examples:
 ```text
 https://team.atlassian.net/wiki
 https://team.atlassian.net/wiki/spaces/ENG
-https://wiki.company.example/wiki/spaces/PAY/pages/5695886009/Flexible+Payroll
+https://wiki.example.com/wiki/spaces/ENG/pages/123456/Release+Process
 https://confluence.example.com
 ```
 

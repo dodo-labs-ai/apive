@@ -42,7 +42,7 @@ def _facts(config: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 
 def _page_title(url: object) -> str | None:
-    """The title a Confluence page link carries after its id, such as ``/spaces/PAY/pages/123/Payroll+FAQ``."""
+    """The title a Confluence page link carries after its id, such as ``/spaces/ENG/pages/123/Team+FAQ``."""
     from urllib.parse import unquote_plus, urlsplit
 
     parts = [part for part in urlsplit(str(url or "").strip()).path.split("/") if part]

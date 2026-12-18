@@ -157,8 +157,8 @@ class GitHubRepository:
 
         GitHubRepository("https://github.com", "octo-org", "handbook").api_url
         # "https://api.github.com/repos/octo-org/handbook"
-        GitHubRepository("https://github.example.com", "payroll", "docs").api_url
-        # "https://github.example.com/api/v3/repos/payroll/docs"
+        GitHubRepository("https://github.example.com", "acme", "docs").api_url
+        # "https://github.example.com/api/v3/repos/acme/docs"
     """
 
     origin: str

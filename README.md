@@ -2,14 +2,6 @@
 
 **Give every agent your team's knowledge on day one.**
 
-> **Memory moved to Apive Cloud in 0.4.** The open-source edition now syncs
-> your sources and searches their passages; it no longer writes Memories.
-> Memories an earlier release kept are exported beside the database, then
-> removed, when a release without Memory storage first opens it. See
-> [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md).
-> If you ran MemForge, move your data once with
-> [Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md).
-
 Search for AI agents over everything your team writes down. Your docs,
 tickets and chat, synced ahead of time, searchable over MCP, and cited back
 to the source.
@@ -17,7 +9,7 @@ to the source.
 <p>
   <a href="https://github.com/dodo-labs-ai/apive/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dodo-labs-ai/apive/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="License Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue">
-  <img alt="Status beta" src="https://img.shields.io/badge/status-beta-3b82f6">
+  <a href="https://pypi.org/project/apive/"><img alt="PyPI" src="https://img.shields.io/pypi/v/apive"></a>
 </p>
 
 <p align="center">
@@ -55,85 +47,139 @@ to the source.
 
 ## Quick start
 
-> **Beta.** APIs, storage formats and plugin packaging may change. An upgrade
-> that migrates your data saves a recovery point first
-> ([Upgrading](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#upgrading)).
+Five minutes, no account and no API key. You start Apive, sync a public
+documentation site, and ask your agent a question it answers from that site,
+with a link to the page.
 
-You need Docker with Compose v2. For semantic search, also bring an API key
-for an embedding model, from OpenAI or OpenRouter for example, or run one
-locally with Ollama.
+You need [Docker](https://docs.docker.com/get-docker/) with Compose v2, and
+[uv](https://docs.astral.sh/uv/getting-started/installation/) if you connect
+Cursor or another MCP client.
 
-**Let your agent set it up.** Paste this into Claude Code or Codex:
+### 1. Start Apive
+
+```bash
+git clone https://github.com/dodo-labs-ai/apive.git && cd apive
+git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
+cp .env.example .env
+docker compose up -d --wait
+```
+
+The second line moves to the latest release. Compose pulls its prebuilt
+images, or builds them from the checkout when it cannot, which takes a few
+minutes. The admin UI is at http://localhost:5174.
+
+### 2. Sync a sample source
+
+In the admin UI, open **Sources**, choose **Add source**, then
+**Documentation website**:
+
+1. **Site URL:** `https://docs.astral.sh/uv/`, then **Next**. Once it says
+   *The site opens without a sign-in*, choose **Next** again.
+2. **Sync scope:** **One section**, with **Section URL**
+   `https://docs.astral.sh/uv/concepts/`, then **Next**.
+3. **Create source**, then **Sync now** from the source's **⋯** menu.
+
+The sync takes under a minute. A project is optional, so you can leave
+**Choose a project** for later. Any public docs site works the same way; this
+one is the documentation of [uv](https://github.com/astral-sh/uv), the Python
+package manager.
+
+### 3. Connect your agent
+
+<details open>
+<summary><b>Claude Code</b></summary>
+
+Install the plugin inside a Claude Code session. It adds the search tools and
+a short note at session start that tells the agent when to use them:
+
+```text
+/plugin marketplace add dodo-labs-ai/apive
+/plugin install memory@apive
+```
+
+Or add only the MCP server, from a terminal:
+
+```bash
+claude mcp add apive --scope user -- uvx apive-mcp
+```
+
+</details>
+
+<details>
+<summary><b>Cursor</b></summary>
+
+<a href="https://cursor.com/install-mcp?name=apive&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJhcGl2ZS1tY3AiXX0%3D"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add Apive to Cursor" height="32"></a>
+
+Or add it to `~/.cursor/mcp.json` yourself:
+
+```json
+{
+  "mcpServers": {
+    "apive": {
+      "command": "uvx",
+      "args": ["apive-mcp"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><b>Codex</b></summary>
+
+```bash
+codex plugin marketplace add dodo-labs-ai/apive
+codex plugin add memory@apive
+```
+
+</details>
+
+<details>
+<summary><b>Any other MCP client</b></summary>
+
+Start `uvx apive-mcp` as a stdio server. It talks to the Apive at
+`http://127.0.0.1:8765`; set `APIVE_API_URL` to use another. See
+[Cursor, and Claude Code without the plugin](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#cursor-and-claude-code-without-the-plugin).
+
+</details>
+
+### 4. Ask
+
+Start a new agent session and ask:
+
+```text
+Search Apive: how do I pin the Python version of a uv project?
+Cite the page you used.
+```
+
+The agent searches the passages Apive stored, answers from them, and links the
+uv page each one came from.
+
+### Next: your team's sources
+
+Add the sources your team writes in, such as Confluence, Jira, Notion, GitHub,
+Teams or a local folder, the same way, and turn on **Sync automatically** to
+keep them current. Search ranks by keywords until you choose an embedding
+model in **Settings**, from OpenAI, OpenRouter or Ollama for example; then it
+also finds passages by meaning. Your keys stay in the admin UI.
+
+**Or let your agent set it all up.** Paste this into Claude Code or Codex:
 
 ```text
 Set up Apive for me. Fetch this guide with curl and follow it exactly:
 https://raw.githubusercontent.com/dodo-labs-ai/apive/main/docs/agent-setup.md
 ```
 
-The agent starts Apive and installs its plugin, then hands you the admin UI
-to enter your model key and connect a source, so your keys never pass through
-the agent.
-
-<details>
-<summary><b>Or set it up yourself</b> with Docker Compose, in 5 steps</summary>
-
-1. **Start Apive.**
-
-   ```bash
-   git clone https://github.com/dodo-labs-ai/apive.git && cd apive
-   git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
-   cp .env.example .env
-   docker compose up
-   ```
-
-   The second line moves to the latest release. Compose pulls that release's
-   prebuilt images when it has them, and otherwise builds them from the
-   checkout, which takes several minutes. The admin UI is at
-   http://localhost:5174.
-
-2. **Choose an embedding model.** In **Settings**, choose an embedding model
-   for semantic search. After **Save and validate**, it shows **Ready**.
-   Without one, search ranks by keywords only.
-
-3. **Connect a source.** In **Sources**, add a source, such as a Confluence
-   space or a GitHub repository, and run a sync. Turn on
-   **Sync automatically** to keep it current. The source shows the documents
-   it read as the sync runs.
-
-4. **Install the agent plugin.**
-
-   ```text
-   # Claude Code (inside a session)
-   /plugin marketplace add dodo-labs-ai/apive
-   /plugin install memory@apive
-   ```
-
-   ```bash
-   # Codex
-   codex plugin marketplace add dodo-labs-ai/apive
-   codex plugin add memory@apive
-   ```
-
-5. **Ask.** Start a new agent session in your project and ask:
-
-   ```text
-   Before you change this, search Apive for decisions and conventions that
-   apply, and show the source for each one you rely on.
-   ```
-
-   The agent answers from the passages that apply and names the source of each.
-
-</details>
-
-The [quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md) covers every model provider,
-local folders, the host CLI and network details.
+The [quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md)
+covers every source and model provider, the host CLI, proxies and upgrades.
 
 ## How it works
 
 ```mermaid
 flowchart LR
   subgraph You["Your machine"]
-    CC["Claude Code / Codex"]
+    CC["Claude Code, Cursor, Codex"]
     Plugin["Apive plugin"]
     API["Apive"]
     Split["Split each document<br/>into source passages"]
@@ -166,7 +212,9 @@ agents that do the work.
 
 <p>
   <img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/claude.svg" width="18" height="18" align="absmiddle" alt="">&nbsp;Claude&nbsp;Code&nbsp;&nbsp;&nbsp;
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-dark.svg"><img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-light.svg" width="18" height="18" align="absmiddle" alt=""></picture>&nbsp;Codex
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-dark.svg"><img src="https://raw.githubusercontent.com/dodo-labs-ai/apive/main/.github/assets/icons/openai-light.svg" width="18" height="18" align="absmiddle" alt=""></picture>&nbsp;Codex&nbsp;&nbsp;&nbsp;
+  Cursor&nbsp;&nbsp;&nbsp;
+  Any&nbsp;MCP&nbsp;client
 </p>
 
 **Sources**
@@ -216,8 +264,10 @@ how to scope it. Need one that is missing?
 
 - [Quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md): setup, models, plugins, sources, CLI,
   development from source
-- [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md): what changed when Memory
-  moved to Apive Cloud, and how the Memories an earlier release kept are exported
+- [Upgrading to 0.4](https://github.com/dodo-labs-ai/apive/blob/main/docs/upgrading-to-0.4.md): Memory moved to Apive
+  Cloud in 0.4; this explains how the Memories an earlier release kept are
+  exported. Coming from MemForge, see
+  [Moving from MemForge to Apive](https://github.com/dodo-labs-ai/apive/blob/main/docs/migrating-from-memforge.md)
 - [Docs index](https://github.com/dodo-labs-ai/apive/blob/main/docs/README.md): quickstart, architecture, API and release guides
 - [How Apive compares](https://github.com/dodo-labs-ai/apive/blob/main/docs/comparison.md): when to choose Apive and when
   another tool fits better
