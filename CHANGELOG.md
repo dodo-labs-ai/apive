@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Changed: a Source the server runs starts its first sync when it is created
+  in the admin UI, and the message that confirms it says so. A Source a
+  computer runs syncs once that computer is ready, as before.
+- Fixed: one **Next** moves past Site URL. Leaving the field showed the site
+  check's status above the buttons, which moved **Next** before the click
+  ended, so the first click was lost.
+- Fixed: on the open-source edition, the admin UI's coding agent cards say the
+  plugin searches your sources; they no longer offer memory tools, which only
+  Apive Cloud has.
+- Fixed: a documentation website page is listed, searched and cited under the
+  title its readers see, such as "Creating projects", rather than the last
+  part of its URL. A heading that links to its own anchor, as a table of
+  contents' permalink wraps it, reads as its text in the passage and its
+  section path. The documentation website declares acquisition contract 3, so
+  run `apive upgrade` on a device that runs such a Source; a page stored
+  already takes its title once it changes or its Source is reprocessed.
 - Fixed: a device no longer records a token as refused when a proxy or
   gateway in front of GitHub, Jira or Confluence answered 401 or 403, as a
   company network answers a device outside it. Their HTTP client takes such an

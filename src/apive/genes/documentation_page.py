@@ -297,6 +297,14 @@ def policy_for(soup: BeautifulSoup) -> GeneratorPolicy:
     return GENERIC_POLICY
 
 
+def rendered_page_title(html: str | bytes) -> str:
+    """The title ``read_rendered_page`` reads for a page, without reading its content: its main heading, else its
+    ``og:title``, else its ``<title>``; empty when it names none."""
+
+    soup = BeautifulSoup(html, "html.parser")
+    return _title(soup, _content(soup, policy_for(soup)))
+
+
 def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
     """Read one rendered page's main content into Markdown under its generator's policy (see the module docstring)."""
 
@@ -323,6 +331,7 @@ def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
         _code_block(soup, block)
     images = _images(content, page_url)
     title = _title(soup, content)
+    _unlink_heading_anchors(content)
     blocks = _Blocks(soup)
     # A table cell holds no block, so a container in one stays in its table, led by its label.
     in_cells = [held for held in containers if held[0].find_parent(["td", "th"]) is not None]
@@ -568,6 +577,19 @@ def _images(content: Tag, page_url: str) -> tuple[str, ...]:
     return tuple(urls)
 
 
+def _unlink_heading_anchors(content: Tag) -> None:
+    """Keep a heading's text and drop a link of it to its own anchor, as a table of contents' permalink wraps it.
+
+    The heading then reads as itself, in the Markdown and in the path of
+    headings a passage is found under, rather than as ``[Title](#title)``.
+    """
+
+    for heading in content.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
+        for link in heading.find_all("a"):
+            if str(link.get("href") or "").strip().startswith("#"):
+                link.unwrap()
+
+
 def _title(soup: BeautifulSoup, content: Tag) -> str:
     heading = content.find("h1")
     if isinstance(heading, Tag):
@@ -624,6 +646,9 @@ class AuthorMarkdown:
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 _FRONT_MATTER_TITLE = re.compile(r"^title\s*:\s*(.+?)\s*$", re.MULTILINE)
 _LEADING_HEADING = re.compile(r"\A#\s+(.+?)\s*#*\s*$", re.MULTILINE)
+# A link to the page's own anchor, as a table of contents' permalink wraps a heading in it.
+_ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(#[^)\s]*\)")
+_FENCE = re.compile(r"^\s*(```|~~~)")
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 
 
@@ -666,12 +691,29 @@ def author_markdown(text: str) -> AuthorMarkdown:
         if named is not None:
             title = named.group(1).strip().strip("\"'")
         text = text[front_matter.end() :]
-    body = text.strip()
+    body = _unlink_markdown_heading_anchors(text.strip())
     heading = _LEADING_HEADING.match(body)
     if heading is not None:
         title = title or heading.group(1).strip()
         body = body[heading.end() :].strip()
     return AuthorMarkdown(title=title, markdown=body + "\n" if body else "")
+
+
+def _unlink_markdown_heading_anchors(markdown: str) -> str:
+    """Keep a heading's text and drop its links to the page's own anchors, outside code blocks.
+
+    ``# [Install](#install)`` reads as ``# Install``, as a rendered page's
+    heading does.
+    """
+
+    lines = markdown.split("\n")
+    fenced = False
+    for index, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and line.startswith("#"):
+            lines[index] = _ANCHOR_LINK.sub(r"\1", line)
+    return "\n".join(lines)
 
 
 def markdown_image_urls(markdown: str, markdown_url: str) -> tuple[str, ...]:

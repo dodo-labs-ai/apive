@@ -95,11 +95,29 @@ function useInvalidateAfterSave() {
     ]);
 }
 
+/**
+ * Creates a Source. One the server runs starts its first sync at once, so it
+ * lists what it read without a second step; one a computer runs syncs once
+ * that computer is ready. A first sync that cannot start leaves the Source
+ * created, with Sync now in its actions.
+ */
 export function useCreateSource() {
   const api = useApi();
   const invalidate = useInvalidateAfterSave();
   return useMutation({
-    mutationFn: (body: CreateSourceBody) => unwrap(api.POST("/api/v1/sources", { body })),
+    mutationFn: async (body: CreateSourceBody) => {
+      const created = await unwrap(api.POST("/api/v1/sources", { body }));
+      if (body.executor === undefined || body.executor === "server") {
+        const started = await api
+          .POST("/api/v1/sources/{source_id}/sync", {
+            params: { path: { source_id: created.id } },
+            body: { dry_run: false, force_full_sync: false },
+          })
+          .then((answer) => answer.error === undefined, () => false);
+        return { ...created, syncing: started };
+      }
+      return { ...created, syncing: false };
+    },
     onSuccess: invalidate,
   });
 }

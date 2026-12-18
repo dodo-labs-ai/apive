@@ -19,7 +19,7 @@ const LOCAL_SYNC_LABELS: Record<LocalSyncState, string> = {
 
 /**
  * `/sources/new`: the source types a person can add, each opening its setup
- * page, and the coding agents whose plugin adds Apive memory tools.
+ * page, and the coding agents whose plugin adds Apive's tools.
  */
 export function AddSourcePage() {
   const types = useSourceTypes();

@@ -151,7 +151,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     canonical_scope=_canonical_scope,
     project_native=adapter.project_native,
     evidence_profiles={"page_content": MARKDOWN_STRUCTURAL_PROFILE},
-    acquisition_contract=2,
+    acquisition_contract=3,
     config=SourceConfigPolicy(facts=_facts, suggested_name=_suggested_name, check_on_create=_site_opens),
     normalize_address=page_address,
 )

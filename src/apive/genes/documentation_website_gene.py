@@ -50,6 +50,7 @@ from apive.genes.documentation_page import (
     llms_txt_pages,
     markdown_image_urls,
     read_rendered_page,
+    rendered_page_title,
 )
 from apive.genes.documentation_site import (
     MAX_REDIRECTS,
@@ -742,9 +743,15 @@ class DocumentationWebsiteGene(DocumentGene):
         header_time = _last_modified_from_headers(response.headers)
         body_hash = hashlib.sha256(body).hexdigest()
         self._page_bodies[(body_url, body_hash)] = body
+        # The title normalize reads from the body, else the rendered page's, so the Document is listed and cited
+        # under the title its readers see rather than its URL.
+        authored = (
+            author_markdown(body.decode("utf-8", errors="replace")).title if content_type == "text/markdown" else ""
+        )
+        title = authored or rendered_page_title(response.content)
         return ContentItem(
             item_id=page_doc_id(url),
-            title=_title_from_url(url),
+            title=title or _title_from_url(url),
             source_url=served_url,
             last_modified=_discovery_time(header_time),
             content_type=content_type,

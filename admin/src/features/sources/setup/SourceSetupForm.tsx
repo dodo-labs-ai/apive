@@ -216,6 +216,8 @@ function fixedValue(field: ConfigField, state: ConfigFormState): string {
 interface SavedPage {
   to: string;
   state?: { enteredToken: EnteredToken };
+  /** A created Source whose first sync started. */
+  syncing?: boolean;
 }
 
 /** What a save sends that the page compares its fields with to tell what is unsaved. */
@@ -512,7 +514,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   // Declared after the guard, so the guard has let go of the saved page before it leaves.
   useEffect(() => {
     if (!saved) return;
-    toast.success(source ? `${name.trim()} saved` : `${name.trim()} created`);
+    toast.success(source ? `${name.trim()} saved` : `${name.trim()} created${saved.syncing ? ". Its first sync started." : ""}`);
     navigate(saved.to, { state: saved.state });
   }, [saved, source, name, navigate]);
 
@@ -683,7 +685,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     const holdsToken = device !== null && Object.keys(token).length > 0;
     const scope = fields?.scope ?? "source";
     if (holdsToken) setEntering({ device, saved: false });
-    const progress = { savedId: sourceId, moved: false };
+    const progress = { savedId: sourceId, moved: false, syncing: false };
     const moved = () => {
       progress.moved = true;
       setMoving(false);
@@ -691,7 +693,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     };
     try {
       if (source) await saveSource(payload as UpdateSourceBody, moved);
-      else progress.savedId = (await createSource.mutateAsync(payload as CreateSourceBody)).id;
+      else ({ id: progress.savedId, syncing: progress.syncing } = await createSource.mutateAsync(payload as CreateSourceBody));
     } catch (error) {
       // A Source that moved before its other settings were refused runs on the computer, which takes the token still.
       if (holdsToken && progress.moved) void enterToken(sourceId!, device, token, scope).then(showEnteredToken);
@@ -718,7 +720,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     // A save waits for a token being entered, whose result shows in the connection section.
     const running = holdsToken ? enterToken(progress.savedId!, device, token, scope) : entry.current;
     if (!running && !endsOnComputer) {
-      setSaved({ to: SOURCES_PATH });
+      setSaved({ to: SOURCES_PATH, syncing: progress.syncing });
       return;
     }
     if (running) setEntering((current) => current && { ...current, saved: true });
@@ -1501,7 +1503,15 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
           </SetupDeviceContext.Provider>
           {noticesBlock}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+          {/* Pressing a button here keeps focus in the field: leaving a field shows its check's status above, which
+              would move these buttons before the press ends and lose the click. Next and Create check what the
+              field holds themselves. */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-4"
+            onMouseDown={(event) => {
+              if ((event.target as HTMLElement).closest("button")) event.preventDefault();
+            }}
+          >
             <div>
               {previous ? (
                 <Button type="button" variant="outline" onClick={() => goToSection(previous.key)}>
