@@ -480,8 +480,6 @@ class ConnectorHttpClient:
 
             try:
                 if _sent_by_intermediary(response, self._provider_header_prefixes):
-                    if streamed:
-                        await _read_and_close(response)
                     raise _intermediary_error(response, self.product_name)
                 if self._fail_fast is not None:
                     self._fail_fast(response)

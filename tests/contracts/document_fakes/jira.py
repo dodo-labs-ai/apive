@@ -122,7 +122,10 @@ class _Provider:
         ref = request.url.path.removeprefix("/rest/api/2/issue/")
         if self.read_status is not None:
             # A wait over the client's cap on 429, and none on 503, which then backs off.
-            headers = {"Retry-After": "600"} if self.read_status == httpx.codes.TOO_MANY_REQUESTS else {}
+            # Jira names its own answers, so a refusal reads as the provider's (``provider_header_prefixes``).
+            headers = {"x-arequestid": "1x2x3"}
+            if self.read_status == httpx.codes.TOO_MANY_REQUESTS:
+                headers["Retry-After"] = "600"
             body = self._issue("PAY-1") if self.read_status == 200 else {"errorMessages": []}
             return httpx.Response(self.read_status, json=body, headers=headers)
         key = _by_ref(ref)

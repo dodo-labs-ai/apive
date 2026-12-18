@@ -193,12 +193,15 @@ async def _authenticated(config: dict, provider: _Provider) -> ConfluenceGene:
 
 
 def _wait_headers(status: int) -> dict[str, str]:
-    """A wait in seconds on 429 and as an HTTP date on 503; the stub sleep makes both instant."""
+    """Confluence's own request id, and a wait in seconds on 429 and as an HTTP date on 503; the stub sleep
+    makes both waits instant. The request id makes a refusal read as Confluence's (``provider_header_prefixes``).
+    """
+    headers = {"x-arequestid": "1x2x3"}
     if status == httpx.codes.TOO_MANY_REQUESTS:
-        return {"Retry-After": "30"}
+        headers["Retry-After"] = "30"
     if status == httpx.codes.SERVICE_UNAVAILABLE:
-        return {"Retry-After": format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True)}
-    return {}
+        headers["Retry-After"] = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True)
+    return headers
 
 
 def _stored_page(page_id: str) -> ContentItem:

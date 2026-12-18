@@ -37,7 +37,7 @@ from apive.genes.toolkit.github_api import (
     GitHubTreeSelectionExceeded,
     github_rate_limit_wait,
 )
-from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import AnsweredByIntermediary, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.github_repo import (
     DEFAULT_INCLUDE_EXTENSIONS,
     GITHUB_SYMLINK_MODE,
@@ -784,6 +784,8 @@ class GitHubRepoGene(DocumentGene):
         for path in github_content_paths(relative_path, item.extra.get("resolved_relative_path")):
             try:
                 commit_times.append(await github.latest_commit_time(path, ref=commit_sha))
+            except AnsweredByIntermediary:
+                raise
             except httpx.HTTPStatusError as exc:
                 logger.warning("GitHub commit time for %s is unknown: %s", path, exc)
                 return None

@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from apive.genes.toolkit.http import Sleep
+from apive.genes.toolkit.http import AnsweredByIntermediary, Sleep
 from apive.genes.toolkit.pacing import CrossLoopLock
 from apive.models import AbsenceAnswer
 
@@ -126,6 +126,8 @@ async def atlassian_record_state(read: Awaitable[httpx.Response]) -> AbsenceAnsw
 
     try:
         await read
+    except AnsweredByIntermediary:
+        raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status in ATLASSIAN_ABSENT_STATUS_CODES:

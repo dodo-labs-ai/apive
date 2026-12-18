@@ -16,8 +16,8 @@ from urllib.parse import parse_qs, urlsplit, urlunsplit
 import httpx
 
 from apive.genes.atlassian_auth import (
-    ATLASSIAN_RESPONSE_HEADER_PREFIXES,
     ATLASSIAN_ABSENT_STATUS_CODES,
+    ATLASSIAN_RESPONSE_HEADER_PREFIXES,
     atlassian_fail_fast,
     atlassian_record_state,
     atlassian_request_limiter,
@@ -25,7 +25,7 @@ from apive.genes.atlassian_auth import (
 from apive.genes.base import SourceConfigurationError
 from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.config import bearer_headers, bool_config, list_config, require_https_base_url, tls_verify
-from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import AnsweredByIntermediary, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
 from apive.sources.time import SOURCE_UPDATED_AT_KEY
@@ -809,6 +809,8 @@ class ConfluenceGene(DocumentGene):
         """
         try:
             resp = await self._get(f"{self._api_prefix}/rest/api/user", params={person.parameter: person.id})
+        except AnsweredByIntermediary:
+            raise
         except httpx.HTTPStatusError as exc:
             if self._refuses_one_record(exc.response):
                 return None
