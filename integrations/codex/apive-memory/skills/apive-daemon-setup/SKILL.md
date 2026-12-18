@@ -68,20 +68,18 @@ command to run locally.
 
 ## Install or upgrade the CLI
 
-Use an isolated tool environment, not system Python. Apive is in beta and
-installers skip beta releases unless asked, so keep the pre-release options, or
-the install stops at the older stable release:
+Use an isolated tool environment, not system Python:
 
 ```bash
-uv tool install --python 3.12 --prerelease allow apive
-uv tool upgrade --prerelease allow apive
+uv tool install --python 3.12 apive
+uv tool upgrade apive
 ```
 
 or, when the user already uses pipx:
 
 ```bash
-pipx install --python python3.12 --pip-args=--pre apive
-pipx upgrade --pip-args=--pre apive
+pipx install --python python3.12 apive
+pipx upgrade apive
 ```
 
 Afterward require both commands to exist:
