@@ -65,6 +65,7 @@ def test_an_unexpected_fault_points_to_the_daemon_log_which_records_it_without_t
 @pytest.mark.asyncio
 async def test_a_sign_in_a_proxy_refused_records_no_refusal() -> None:
     from apive.genes.toolkit.http import AnsweredByIntermediary
+    from apive.llm.structured import failure_retryable
     from apive.local_agent.credential_check import refused_by_provider, sign_in_with_provider
 
     request = httpx.Request("GET", "https://github.example.com/api/v3/repos/acme/runbooks")
@@ -85,7 +86,9 @@ async def test_a_sign_in_a_proxy_refused_records_no_refusal() -> None:
         async def close(self) -> None:
             return None
 
-    with pytest.raises(ProviderUnavailable, match="a proxy or gateway in front of the provider answered"):
+    with pytest.raises(ProviderUnavailable, match="a proxy or gateway in front of the provider answered") as raised:
         await sign_in_with_provider(Gene())
-    # A run that failed this way refuses no token either.
+    assert sign_in_failure(raised.value).endswith("Check this computer's network connection, then try again.")
+    # A run that failed this way refuses no token, and is retried.
     assert refused_by_provider(answered) is False
+    assert failure_retryable(answered) is True

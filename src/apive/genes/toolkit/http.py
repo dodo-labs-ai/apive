@@ -40,6 +40,10 @@ an answer means:
   raises ``httpx.HTTPStatusError`` carrying the last response. When they run
   out on a transport error, it raises :class:`ConnectorUnreachableError`. A
   listing that meets either fails, so a retry never weakens its completeness.
+- **Not the provider.** A 401 or 403 without any of the provider's own
+  response headers, for a client that names them, raises
+  :class:`AnsweredByIntermediary`: a proxy or gateway in front of the
+  provider answered.
 - **Everything else** is returned as it arrived, including 4xx, and the
   connector raises with ``response.raise_for_status()`` or reads the status
   itself, as Jira does to word an expired browser session.
@@ -213,31 +217,46 @@ class ConnectorRateLimited(httpx.HTTPStatusError):
 
 
 class AnsweredByIntermediary(httpx.HTTPStatusError):
-    """A 403 or 404 that a proxy or gateway in front of the provider sent, not the provider.
+    """A 401 or 403 that a proxy or gateway in front of the provider sent, not the provider.
 
     The answer lacks every response header the provider sets on its own
     answers, such as GitHub's ``X-GitHub-Request-Id``; a company gateway
     answers so for a device outside its network. It says nothing about the
     credential, so a sign-in that ends this way gets no answer and records no
-    refusal. Access may come back, so the failure is retryable.
+    refusal, and a run that fails this way refuses no token. Access may come
+    back, so the failure is retryable. A refusal the provider sends itself,
+    such as its own IP allow list, carries its headers and stays a refusal.
     """
 
     retryable = True
 
 
-# Headers GitHub (github.com and GitHub Enterprise Server) sets on every API answer.
-GITHUB_RESPONSE_HEADERS = ("x-github-request-id",)
-# Headers Jira and Confluence (Cloud and Data Center) set on their answers: a request id, a trace id, the
-# account the request ran as, or why a sign-in was refused.
-ATLASSIAN_RESPONSE_HEADERS = ("x-arequestid", "atl-traceid", "atl-request-id", "x-ausername", "x-seraph-loginreason")
-# The answers a proxy or gateway sends in the provider's place; 401 always comes from the provider's sign-in.
-INTERMEDIARY_STATUSES = frozenset({403, 404})
+# The refusals a proxy or gateway sends in the provider's place. A 404 is left out: providers answer it for
+# what they do not have, which a Gene asks about on purpose (an API prefix probe, a deleted page).
+INTERMEDIARY_STATUSES = frozenset({httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN})
 
 
-def answered_by_provider(response: httpx.Response, provider_headers: tuple[str, ...]) -> bool:
-    """Whether ``response`` carries a header the provider sets on its own answers, each named by a lowercase prefix."""
+def _sent_by_intermediary(response: httpx.Response, provider_header_prefixes: tuple[str, ...]) -> bool:
+    """Whether ``response`` is a refusal without any header the provider sets on its own answers.
 
-    return any(name.lower().startswith(prefix) for name in response.headers for prefix in provider_headers)
+    httpx stores header names in lowercase, and each prefix is lowercase.
+    """
+
+    return (
+        bool(provider_header_prefixes)
+        and response.status_code in INTERMEDIARY_STATUSES
+        and not any(name.startswith(provider_header_prefixes) for name in response.headers.keys())
+    )
+
+
+def _intermediary_error(response: httpx.Response, product_name: str) -> AnsweredByIntermediary:
+    return AnsweredByIntermediary(
+        f"{response.status_code} {response.reason_phrase} from {response.request.url.host} without "
+        f"{product_name}'s own response headers: a proxy or gateway in front of {product_name} answered, "
+        f"not {product_name}",
+        request=response.request,
+        response=response,
+    )
 
 
 class ConnectorHttpClient:
@@ -251,6 +270,10 @@ class ConnectorHttpClient:
     - ``verify`` is ``True`` or the ``ssl.SSLContext`` that
       :func:`apive.genes.toolkit.config.tls_verify` returns.
     - ``follow_redirects`` says whether a 3xx is followed.
+    - ``provider_header_prefixes`` name, by lowercase prefix, the response
+      headers the provider sets on its own answers. A 401 or 403 that carries
+      none of them raises :class:`AnsweredByIntermediary` instead of being
+      returned. A client that names none returns every answer.
 
     ``limiter``, ``fail_fast``, ``rate_limit`` and ``retry`` set the policy
     (module docstring). ``clock``, ``sleep`` and ``transport`` exist for tests: the
@@ -280,8 +303,10 @@ class ConnectorHttpClient:
         sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         transport: httpx.AsyncBaseTransport | None = None,
+        provider_header_prefixes: tuple[str, ...] = (),
     ) -> None:
         self.product_name = product_name
+        self._provider_header_prefixes = provider_header_prefixes
         self._limiter = limiter
         self._fail_fast = fail_fast
         self._rate_limit = rate_limit
@@ -454,6 +479,10 @@ class ConnectorHttpClient:
                 continue
 
             try:
+                if _sent_by_intermediary(response, self._provider_header_prefixes):
+                    if streamed:
+                        await _read_and_close(response)
+                    raise _intermediary_error(response, self.product_name)
                 if self._fail_fast is not None:
                     self._fail_fast(response)
                 provider_wait = self._rate_limit(response) if self._rate_limit is not None else None
@@ -601,41 +630,20 @@ async def _read_and_close(response: httpx.Response) -> None:
         await response.aclose()
 
 
-async def provider_answer(
-    request: Callable[[], Awaitable[object]],
-    *,
-    provider_headers: tuple[str, ...] = (),
-) -> dict[str, Any]:
+async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str, Any]:
     """A Gene's ``health_check`` answer from one authenticated request.
 
     ``{"healthy": True}`` when the request succeeds, and ``{"healthy": False,
     "status_code": ..., "error": ...}`` when the provider answers it with an
-    error status. Anything else, such as a provider the device cannot reach or
-    one that kept rate limiting the request, raises: the provider gave no
-    answer about the credential.
-
-    ``provider_headers`` name, by lowercase prefix, the response headers the
-    provider sets on its own answers. A 403 or 404 that carries none of them
-    came from a proxy or gateway in front of the provider and raises
-    :class:`AnsweredByIntermediary`. A Gene that names none trusts every answer.
+    error status. Anything else, such as a provider the device cannot reach,
+    one that kept rate limiting the request, or a proxy that answered in its
+    place, raises: the provider gave no answer about the credential.
     """
 
     try:
         await request()
-    except ConnectorRateLimited:
+    except (ConnectorRateLimited, AnsweredByIntermediary):
         raise
     except httpx.HTTPStatusError as exc:
-        response = exc.response
-        if (
-            provider_headers
-            and response.status_code in INTERMEDIARY_STATUSES
-            and not answered_by_provider(response, provider_headers)
-        ):
-            raise AnsweredByIntermediary(
-                f"{response.status_code} from {response.request.url.host} without the provider's own response "
-                "headers: a proxy or gateway in front of the provider answered, not the provider",
-                request=exc.request,
-                response=response,
-            ) from exc
-        return {"healthy": False, "status_code": response.status_code, "error": str(exc)}
+        return {"healthy": False, "status_code": exc.response.status_code, "error": str(exc)}
     return {"healthy": True}

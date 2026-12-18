@@ -31,6 +31,15 @@ ATLASSIAN_ABSENT_STATUS_CODES = frozenset({httpx.codes.NOT_FOUND, httpx.codes.GO
 # A refusal to show one record the credential otherwise reads: the record may
 # still exist, so it is never taken as absence.
 ATLASSIAN_RECORD_FORBIDDEN_STATUS_CODE = httpx.codes.FORBIDDEN
+# Headers Jira and Confluence, Cloud and Data Center, set on their own answers: a request id, a trace id, the
+# account a request ran as, or why a sign-in was refused.
+ATLASSIAN_RESPONSE_HEADER_PREFIXES = (
+    "x-arequestid",
+    "atl-traceid",
+    "atl-request-id",
+    "x-ausername",
+    "x-seraph-loginreason",
+)
 _ATLASSIAN_LIMITERS_LOCK = Lock()
 _ATLASSIAN_REQUEST_LIMITERS: dict[str, "AtlassianRequestLimiter"] = {}
 

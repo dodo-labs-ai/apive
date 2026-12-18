@@ -37,7 +37,7 @@ from apive.genes.toolkit.github_api import (
     GitHubTreeSelectionExceeded,
     github_rate_limit_wait,
 )
-from apive.genes.toolkit.http import GITHUB_RESPONSE_HEADERS, ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.github_repo import (
     DEFAULT_INCLUDE_EXTENSIONS,
     GITHUB_SYMLINK_MODE,
@@ -174,6 +174,9 @@ class _ScopeTree:
 
 class GitHubRepoGene(DocumentGene):
     """GitHub repository file source: the files a ref's tree selects, read through the GitHub REST API."""
+
+    # GitHub, on github.com and on GitHub Enterprise Server, names every API answer with a request id.
+    provider_header_prefixes = ("x-github-request-id",)
 
     listing_kinds = frozenset({ScopeListingKind.EXISTENCE})
     # Opened by ``authenticate``.
@@ -317,6 +320,7 @@ class GitHubRepoGene(DocumentGene):
             verify=tls_verify(self.config, honor_requests_ca_bundle=True),
             follow_redirects=True,
             rate_limit=github_rate_limit_wait,
+            provider_header_prefixes=self.provider_header_prefixes,
         )
 
     def github_api(self) -> GitHubApi:
@@ -390,7 +394,7 @@ class GitHubRepoGene(DocumentGene):
         repository, and answers 404 for a private one the token cannot read.
         ``authenticate`` first.
         """
-        return await provider_answer(self.github_api().default_branch, provider_headers=GITHUB_RESPONSE_HEADERS)
+        return await provider_answer(self.github_api().default_branch)
 
     def _connected_client(self) -> ConnectorHttpClient:
         if self._client is None:

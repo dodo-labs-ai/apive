@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit, urlunsplit
 import httpx
 
 from apive.genes.atlassian_auth import (
+    ATLASSIAN_RESPONSE_HEADER_PREFIXES,
     ATLASSIAN_ABSENT_STATUS_CODES,
     atlassian_fail_fast,
     atlassian_record_state,
@@ -24,7 +25,7 @@ from apive.genes.atlassian_auth import (
 from apive.genes.base import SourceConfigurationError
 from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.config import bearer_headers, bool_config, list_config, require_https_base_url, tls_verify
-from apive.genes.toolkit.http import ATLASSIAN_RESPONSE_HEADERS, ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
 from apive.sources.time import SOURCE_UPDATED_AT_KEY
@@ -91,12 +92,18 @@ def _page_doc_id(page_id: str) -> str:
     return f"{_PAGE_DOC_ID_PREFIX}{page_id}"
 
 
+# Confluence sets the Atlassian headers, and a clustered Data Center also names the node that answered.
+CONFLUENCE_RESPONSE_HEADER_PREFIXES = (*ATLASSIAN_RESPONSE_HEADER_PREFIXES, "x-confluence-")
+
+
 class ConfluenceGene(DocumentGene):
     """Confluence data source gene.
 
     Discovers and syncs wiki pages via Confluence REST API v1.
     Normalizes XHTML page content into comprehensive markdown.
     """
+
+    provider_header_prefixes = CONFLUENCE_RESPONSE_HEADER_PREFIXES
 
     listing_kinds = frozenset({ScopeListingKind.QUERY})
 
@@ -201,6 +208,7 @@ class ConfluenceGene(DocumentGene):
         await self.close()
         client = ConnectorHttpClient(
             product_name="Confluence",
+            provider_header_prefixes=self.provider_header_prefixes,
             base_url=base_url,
             headers=bearer_headers(self.config, "Confluence"),
             timeout=CONFLUENCE_TIMEOUT_SECONDS,
@@ -1050,10 +1058,7 @@ class ConfluenceGene(DocumentGene):
 
     async def health_check(self) -> dict:
         """Whether Confluence accepts the credential: a space listing of one; ``authenticate`` first."""
-        return await provider_answer(
-            lambda: self._get(f"{self._api_prefix}/rest/api/space", params={"limit": 1}),
-            provider_headers=(*ATLASSIAN_RESPONSE_HEADERS, "x-confluence-"),
-        )
+        return await provider_answer(lambda: self._get(f"{self._api_prefix}/rest/api/space", params={"limit": 1}))
 
     async def _get(self, url: str, *, params: dict | None = None) -> httpx.Response:
         """GET a Confluence REST path through the Gene's client, raising ``httpx.HTTPStatusError`` for an error status."""

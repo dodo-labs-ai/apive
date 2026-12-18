@@ -44,6 +44,7 @@ from apive.auth.browser_session import (
     ensure_builtin_providers,
     provider_for_source_type,
 )
+from apive.genes.toolkit.http import AnsweredByIntermediary
 from apive.local_agent.device_credentials import (
     TOKEN_INSTRUCTION,
     CredentialInUse,
@@ -169,7 +170,12 @@ def sign_in_failure(exc: Exception, secrets: Iterable[str] = ()) -> str:
         return f"{_without(str(exc), secrets)}. Enter another token."
     if isinstance(exc, ProviderUnavailable):
         busy = exc.status_code is None or exc.status_code == 429 or exc.status_code >= 500
-        advice = "Try again in a few minutes." if busy else "Check the source's connection settings, then try again."
+        if isinstance(exc.__cause__, AnsweredByIntermediary):
+            advice = "Check this computer's network connection, then try again."
+        elif busy:
+            advice = "Try again in a few minutes."
+        else:
+            advice = "Check the source's connection settings, then try again."
         return f"{_without(str(exc), secrets)}. {advice}"
     if isinstance(exc, DeviceCredentialsMissing):
         return str(exc)

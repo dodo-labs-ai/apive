@@ -233,7 +233,7 @@ async def test_a_failed_profile_read_raises_runtime_error(myself):
 
 @pytest.mark.asyncio
 async def test_an_expired_browser_session_on_myself_asks_for_a_fresh_cookie():
-    jira = FakeJira(myself=httpx.Response(401, json={}))
+    jira = FakeJira(myself=httpx.Response(401, json={}, headers={"x-arequestid": "1x2x3"}))
     config = {**CONFIG, "auth_mode": "browser_cookie", "jira_cookie": "JSESSIONID=expired"}
     config.pop("pat")
     gene = await jira.gene(config)

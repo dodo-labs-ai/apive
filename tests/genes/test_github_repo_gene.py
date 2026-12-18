@@ -165,7 +165,9 @@ _README_COMMITS = "/commits?sha=commit-main&path=Payroll%20Processing/README.md&
 
 @pytest.mark.asyncio
 async def test_cloud_pull_syncs_the_file_without_a_time_when_github_refuses_the_commit_lookup():
-    refused = httpx.Response(403, json={"message": "Resource not accessible by integration"})
+    refused = httpx.Response(
+        403, json={"message": "Resource not accessible by integration"}, headers={"x-github-request-id": "A1:B2"}
+    )
     github = FakeGitHub(API, files=FILES, answers={_README_COMMITS: refused})
     gene, item = await _discovered_cloud_pull_item(github)
 
@@ -180,7 +182,9 @@ async def test_cloud_pull_syncs_the_file_without_a_time_when_github_refuses_the_
 
 @pytest.mark.asyncio
 async def test_a_permission_refusal_of_the_tree_fails_discovery_without_retrying():
-    refused = httpx.Response(403, json={"message": "Resource not accessible by integration"})
+    refused = httpx.Response(
+        403, json={"message": "Resource not accessible by integration"}, headers={"x-github-request-id": "A1:B2"}
+    )
     github = FakeGitHub(API, files=FILES, answers={"/git/trees/tree-main?recursive=1": refused})
     gene = await _connected(github, dict(REPO_CONFIG))
 
@@ -198,7 +202,7 @@ async def test_a_rate_limit_that_resets_soon_is_waited_out():
     reset = int((datetime.now(timezone.utc) + timedelta(seconds=20)).timestamp())
     limited = httpx.Response(
         403,
-        headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset)},
+        headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(reset), "x-github-request-id": "A1:B2"},
         json={"message": "API rate limit exceeded"},
     )
     github = FakeGitHub(API, files=FILES)
@@ -228,7 +232,11 @@ async def test_a_rate_limit_that_resets_later_than_a_sync_waits_fails_with_its_r
     reset = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
     limited = httpx.Response(
         403,
-        headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(reset.timestamp()))},
+        headers={
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": str(int(reset.timestamp())),
+            "x-github-request-id": "A1:B2",
+        },
         json={"message": "API rate limit exceeded"},
     )
     github = FakeGitHub(API, files=FILES, answers={"/commits/main": limited})
