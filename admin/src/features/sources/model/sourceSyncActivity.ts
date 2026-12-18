@@ -444,6 +444,10 @@ const CONNECTIVITY_MARKERS = [
   "nodename nor servname",
   "temporary failure in name resolution",
   "i/o timeout",
+  // httpx's names for a connection that failed or timed out, and the toolkit's wording after its retries.
+  "connecterror",
+  "connecttimeout",
+  "failed to reach",
 ];
 // A sign-in the source rejects; a bare "401" is not matched, for the same reason as "429".
 const SIGN_IN_REJECTED_MARKERS = ["bad credentials", "401 unauthorized", "http 401", "status code 401"];

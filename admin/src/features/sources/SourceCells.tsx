@@ -66,6 +66,13 @@ export function LastSyncCell({ row }: { row: SourceRow }) {
   const visibleActivity = activity && sourceSyncActivityIsVisible(activity) ? activity : undefined;
   const live = visibleActivity && ["queued", "active", "recovering"].includes(visibleActivity.state);
   const presentation = live ? presentSourceSyncActivity(visibleActivity, source.name, "items") : null;
+  // What to do about a failed sync, or why one waits to retry, with the error itself on hover. Other
+  // problems are named by their badge and fixed by the row's action.
+  const failed = attention?.reason === "sync_failed";
+  const reason = failed ? attention.detail : presentation?.failureReason ? presentation.detail : undefined;
+  const failureReason = failed && activity
+    ? presentSourceSyncActivity(activity, source.name, "items").failureReason
+    : presentation?.failureReason;
 
   return (
     <div className="min-w-0 space-y-0.5">
@@ -84,6 +91,11 @@ export function LastSyncCell({ row }: { row: SourceRow }) {
           {source.last_sync ? formatRelative(source.last_sync) : "Never synced"}
         </div>
       )}
+      {reason ? (
+        <div className="max-w-80 truncate text-xs text-subtle-foreground" title={failureReason ? `${reason}\n\nError: ${failureReason}` : reason}>
+          {reason}
+        </div>
+      ) : null}
       {schedule?.enabled ? (
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <Clock aria-hidden className="size-3" />

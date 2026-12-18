@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: the Sources list says why a sync failed or waits to retry, under its
+  status, with the error on hover; it no longer shows only "Last sync failed".
+  An error that names a connection that failed or timed out, such as a GitHub
+  request that failed to reach its host, now asks to check the network or VPN.
 - Changed: an admonition in a Markdown file, written as MkDocs writes one
   (`!!! warning "Title"`, or `???` and `???+` for a collapsible one, with its
   content indented under it), is stored as a labelled container,
