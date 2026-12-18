@@ -60,7 +60,7 @@ export const Dismissible: Story = {
     tone: "ok",
     icon: CheckCircle2,
     title: undefined,
-    children: "Payroll was deleted. 12 memories moved to Unsorted.",
+    children: "Platform was deleted. 12 memories moved to Unsorted.",
     action: (
       <Button size="icon-sm" variant="ghost" aria-label="Dismiss">
         <X />

@@ -583,7 +583,7 @@
           "label": "Folders or Files",
           "namespace": false,
           "order": 1,
-          "placeholder": "Payroll Processing/, Flexible Payroll/README.md",
+          "placeholder": "docs/, README.md",
           "required": false,
           "scope": true,
           "visible_when": [],

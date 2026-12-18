@@ -107,9 +107,36 @@ curl -fsS http://127.0.0.1:8765/api/v1/health
 The embedding model is ready when `models.embedding.state` is `ready`. If it
 is not, ask the person to read the error that Settings shows for the model.
 
-## 5. The person connects a first source
+## 5. A first source
 
-Tell the person:
+Ask the person whether to start with a public sample, which needs no
+credentials, or with a tool their team uses.
+
+**The sample.** Add the concepts section of the uv documentation, a public
+site, and sync it yourself:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8765/api/v1/sources \
+  -H 'content-type: application/json' \
+  -d '{"type": "documentation_website", "name": "uv docs", "access_policy": "workspace",
+       "config": {"base_url": "https://docs.astral.sh/uv/", "page_scope": "section",
+                  "section_url": "https://docs.astral.sh/uv/concepts/"}}'
+```
+
+The answer names the source's `id`. Start its sync with that id:
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8765/api/v1/sources/<id>/sync
+```
+
+The answer names the run's `run_id`. The sync takes about a minute; it is
+done when this shows `"status": "success"`:
+
+```bash
+curl -fsS http://127.0.0.1:8765/api/v1/sources/<id>/sync-runs/<run_id>
+```
+
+**A team source.** Tell the person:
 
 > Open http://localhost:5174/sources and choose **Add source**. Pick a tool your
 > team uses, enter the credentials the form asks for, and run a sync. Turn on **Sync automatically** to keep it current.
@@ -129,8 +156,15 @@ Each source's `doc_count` grows as the sync runs.
 
 Tell the person what you set up: the checkout directory, the admin UI at
 http://localhost:5174, and that `docker compose up -d` in the checkout starts
-Apive again later. Then ask them to start a new agent session in their
-project and try:
+Apive again later. Then ask them to start a new agent session and try
+the question that fits the source they added. For the sample:
+
+```text
+Search Apive: how do I pin the Python version of a uv project?
+Cite the page you used.
+```
+
+For a team source, in their own project:
 
 ```text
 Before you change this, search Apive for decisions and conventions that

@@ -6,7 +6,7 @@ const meta = {
   component: ActionCard,
   args: {
     tone: "danger",
-    title: "Payroll Jira",
+    title: "Team Jira",
     description: "Sign-in required",
     action: (
       <Button size="sm" variant="outline">

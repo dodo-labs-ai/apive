@@ -238,7 +238,7 @@ class GitHubRepoGene(DocumentGene):
                     label="Folders or Files",
                     field_type=ConfigFieldType.TAG_LIST,
                     required=False,
-                    placeholder="Payroll Processing/, Flexible Payroll/README.md",
+                    placeholder="docs/, README.md",
                     help_text="Repo-relative folders or files to sync. Empty means the whole repository, filtered by extension.",
                     group="scope",
                     order=1,
