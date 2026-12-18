@@ -73,11 +73,10 @@ minutes. The admin UI is at http://localhost:5174.
 In the admin UI, open **Sources**, choose **Add source**, then
 **Documentation website**:
 
-1. **Site URL:** `https://docs.astral.sh/uv/`, then **Next**. Once it says
-   *The site opens without a sign-in*, choose **Next** again.
+1. **Site URL:** `https://docs.astral.sh/uv/`, then **Next**.
 2. **Sync scope:** **One section**, with **Section URL**
    `https://docs.astral.sh/uv/concepts/`, then **Next**.
-3. **Create source**, then **Sync now** from the source's **⋯** menu.
+3. **Create source**. Its first sync starts at once.
 
 The sync takes under a minute. A project is optional, so you can leave
 **Choose a project** for later. Any public docs site works the same way; this
