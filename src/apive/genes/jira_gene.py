@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from apive.genes.atlassian_auth import (
+    ATLASSIAN_RESPONSE_HEADER_PREFIXES,
     atlassian_fail_fast,
     atlassian_record_state,
     atlassian_request_limiter,
@@ -446,6 +447,8 @@ class JiraGene(DocumentGene):
     and linked issues, normalizes to comprehensive markdown.
     """
 
+    provider_header_prefixes = ATLASSIAN_RESPONSE_HEADER_PREFIXES
+
     listing_kinds = frozenset({ScopeListingKind.QUERY})
 
     _profile_zone: tzinfo | None = None
@@ -588,6 +591,7 @@ class JiraGene(DocumentGene):
         self._auth_mode = mode
         self._client = ConnectorHttpClient(
             product_name="Jira",
+            provider_header_prefixes=self.provider_header_prefixes,
             base_url=base_url,
             headers=_jira_headers(self.config),
             timeout=httpx.Timeout(JIRA_READ_TIMEOUT_SECONDS, connect=JIRA_CONNECT_TIMEOUT_SECONDS),

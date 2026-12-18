@@ -60,3 +60,30 @@ def test_an_unexpected_fault_points_to_the_daemon_log_which_records_it_without_t
     assert "test_an_unexpected_fault_points_to_the_daemon_log" in caplog.text
     assert "[redacted] missing from the response" in caplog.text
     assert "tok-123" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_a_proxy_refused_records_no_refusal() -> None:
+    from apive.genes.toolkit.http import _intermediary_error
+    from apive.llm.structured import failure_retryable
+    from apive.local_agent.credential_check import refused_by_provider, sign_in_with_provider
+
+    request = httpx.Request("GET", "https://github.example.com/api/v3/repos/acme/runbooks")
+    answered = _intermediary_error(httpx.Response(403, request=request), "GitHub")
+
+    class Gene:
+        async def authenticate(self) -> None:
+            return None
+
+        async def health_check(self) -> dict:
+            raise answered
+
+        async def close(self) -> None:
+            return None
+
+    with pytest.raises(ProviderUnavailable, match="a proxy or gateway in front of GitHub answered") as raised:
+        await sign_in_with_provider(Gene())
+    assert sign_in_failure(raised.value).endswith("Check this computer's network connection, then try again.")
+    # A run that failed this way refuses no token, and is retried.
+    assert refused_by_provider(answered) is False
+    assert failure_retryable(answered) is True

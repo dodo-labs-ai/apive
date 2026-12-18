@@ -97,6 +97,13 @@ class Gene(ABC):
     refuses a Gene of neither family at startup.
     """
 
+    provider_header_prefixes: tuple[str, ...] = ()
+    """Lowercase prefixes of the response headers the provider sets on its own answers.
+
+    A Gene passes them to its :class:`~apive.genes.toolkit.http.ConnectorHttpClient`, which then takes a 401 or
+    403 that carries none of them for a proxy's answer, not the provider's. Empty trusts every answer.
+    """
+
     # ------------------------------------------------------------------
     # Class-level metadata
     # ------------------------------------------------------------------
