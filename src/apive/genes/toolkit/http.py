@@ -212,6 +212,34 @@ class ConnectorRateLimited(httpx.HTTPStatusError):
     retryable = True
 
 
+class AnsweredByIntermediary(httpx.HTTPStatusError):
+    """A 403 or 404 that a proxy or gateway in front of the provider sent, not the provider.
+
+    The answer lacks every response header the provider sets on its own
+    answers, such as GitHub's ``X-GitHub-Request-Id``; a company gateway
+    answers so for a device outside its network. It says nothing about the
+    credential, so a sign-in that ends this way gets no answer and records no
+    refusal. Access may come back, so the failure is retryable.
+    """
+
+    retryable = True
+
+
+# Headers GitHub (github.com and GitHub Enterprise Server) sets on every API answer.
+GITHUB_RESPONSE_HEADERS = ("x-github-request-id",)
+# Headers Jira and Confluence (Cloud and Data Center) set on their answers: a request id, a trace id, the
+# account the request ran as, or why a sign-in was refused.
+ATLASSIAN_RESPONSE_HEADERS = ("x-arequestid", "atl-traceid", "atl-request-id", "x-ausername", "x-seraph-loginreason")
+# The answers a proxy or gateway sends in the provider's place; 401 always comes from the provider's sign-in.
+INTERMEDIARY_STATUSES = frozenset({403, 404})
+
+
+def answered_by_provider(response: httpx.Response, provider_headers: tuple[str, ...]) -> bool:
+    """Whether ``response`` carries a header the provider sets on its own answers, each named by a lowercase prefix."""
+
+    return any(name.lower().startswith(prefix) for name in response.headers for prefix in provider_headers)
+
+
 class ConnectorHttpClient:
     """An ``httpx.AsyncClient`` that retries and paces a connector's requests; see the module docstring.
 
@@ -573,7 +601,11 @@ async def _read_and_close(response: httpx.Response) -> None:
         await response.aclose()
 
 
-async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str, Any]:
+async def provider_answer(
+    request: Callable[[], Awaitable[object]],
+    *,
+    provider_headers: tuple[str, ...] = (),
+) -> dict[str, Any]:
     """A Gene's ``health_check`` answer from one authenticated request.
 
     ``{"healthy": True}`` when the request succeeds, and ``{"healthy": False,
@@ -581,6 +613,11 @@ async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str,
     error status. Anything else, such as a provider the device cannot reach or
     one that kept rate limiting the request, raises: the provider gave no
     answer about the credential.
+
+    ``provider_headers`` name, by lowercase prefix, the response headers the
+    provider sets on its own answers. A 403 or 404 that carries none of them
+    came from a proxy or gateway in front of the provider and raises
+    :class:`AnsweredByIntermediary`. A Gene that names none trusts every answer.
     """
 
     try:
@@ -588,5 +625,17 @@ async def provider_answer(request: Callable[[], Awaitable[object]]) -> dict[str,
     except ConnectorRateLimited:
         raise
     except httpx.HTTPStatusError as exc:
-        return {"healthy": False, "status_code": exc.response.status_code, "error": str(exc)}
+        response = exc.response
+        if (
+            provider_headers
+            and response.status_code in INTERMEDIARY_STATUSES
+            and not answered_by_provider(response, provider_headers)
+        ):
+            raise AnsweredByIntermediary(
+                f"{response.status_code} from {response.request.url.host} without the provider's own response "
+                "headers: a proxy or gateway in front of the provider answered, not the provider",
+                request=exc.request,
+                response=response,
+            ) from exc
+        return {"healthy": False, "status_code": response.status_code, "error": str(exc)}
     return {"healthy": True}

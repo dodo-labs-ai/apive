@@ -60,3 +60,32 @@ def test_an_unexpected_fault_points_to_the_daemon_log_which_records_it_without_t
     assert "test_an_unexpected_fault_points_to_the_daemon_log" in caplog.text
     assert "[redacted] missing from the response" in caplog.text
     assert "tok-123" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_sign_in_a_proxy_refused_records_no_refusal() -> None:
+    from apive.genes.toolkit.http import AnsweredByIntermediary
+    from apive.local_agent.credential_check import refused_by_provider, sign_in_with_provider
+
+    request = httpx.Request("GET", "https://github.example.com/api/v3/repos/acme/runbooks")
+    answered = AnsweredByIntermediary(
+        "403 from github.example.com without the provider's own response headers: a proxy or gateway in front of "
+        "the provider answered, not the provider",
+        request=request,
+        response=httpx.Response(403, request=request),
+    )
+
+    class Gene:
+        async def authenticate(self) -> None:
+            return None
+
+        async def health_check(self) -> dict:
+            raise answered
+
+        async def close(self) -> None:
+            return None
+
+    with pytest.raises(ProviderUnavailable, match="a proxy or gateway in front of the provider answered"):
+        await sign_in_with_provider(Gene())
+    # A run that failed this way refuses no token either.
+    assert refused_by_provider(answered) is False

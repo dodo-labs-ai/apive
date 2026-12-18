@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: a device no longer records a token as refused when a proxy or
+  gateway in front of GitHub, Jira or Confluence answered 403 or 404, as a
+  company network answers a device outside it. Only an answer that carries
+  the provider's own response headers, such as `X-GitHub-Request-Id` or
+  `X-AREQUESTID`, refuses a token; any other is retried, and the Source no
+  longer asks for a new token until a recheck or a daemon restart.
 - Fixed: the Sources list says why a sync failed or waits to retry, under its
   status, with the error on hover; it no longer shows only "Last sync failed".
   An error that names a connection that failed or timed out, such as a GitHub

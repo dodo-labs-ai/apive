@@ -37,7 +37,7 @@ from apive.genes.toolkit.github_api import (
     GitHubTreeSelectionExceeded,
     github_rate_limit_wait,
 )
-from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import GITHUB_RESPONSE_HEADERS, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.github_repo import (
     DEFAULT_INCLUDE_EXTENSIONS,
     GITHUB_SYMLINK_MODE,
@@ -390,7 +390,7 @@ class GitHubRepoGene(DocumentGene):
         repository, and answers 404 for a private one the token cannot read.
         ``authenticate`` first.
         """
-        return await provider_answer(self.github_api().default_branch)
+        return await provider_answer(self.github_api().default_branch, provider_headers=GITHUB_RESPONSE_HEADERS)
 
     def _connected_client(self) -> ConnectorHttpClient:
         if self._client is None:

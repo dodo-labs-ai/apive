@@ -24,7 +24,7 @@ from apive.genes.atlassian_auth import (
 from apive.genes.base import SourceConfigurationError
 from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.config import bearer_headers, bool_config, list_config, require_https_base_url, tls_verify
-from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import ATLASSIAN_RESPONSE_HEADERS, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
 from apive.sources.time import SOURCE_UPDATED_AT_KEY
@@ -1050,7 +1050,10 @@ class ConfluenceGene(DocumentGene):
 
     async def health_check(self) -> dict:
         """Whether Confluence accepts the credential: a space listing of one; ``authenticate`` first."""
-        return await provider_answer(lambda: self._get(f"{self._api_prefix}/rest/api/space", params={"limit": 1}))
+        return await provider_answer(
+            lambda: self._get(f"{self._api_prefix}/rest/api/space", params={"limit": 1}),
+            provider_headers=(*ATLASSIAN_RESPONSE_HEADERS, "x-confluence-"),
+        )
 
     async def _get(self, url: str, *, params: dict | None = None) -> httpx.Response:
         """GET a Confluence REST path through the Gene's client, raising ``httpx.HTTPStatusError`` for an error status."""

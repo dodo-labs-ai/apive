@@ -26,7 +26,7 @@ from apive.genes.atlassian_auth import (
 from apive.genes.base import SourceConfigurationError
 from apive.genes.document_gene import DocumentGene
 from apive.genes.toolkit.config import bearer_headers, bool_config, require_https_base_url, tls_verify
-from apive.genes.toolkit.http import ConnectorHttpClient, provider_answer
+from apive.genes.toolkit.http import ATLASSIAN_RESPONSE_HEADERS, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.local_agent.jira_contract import validate_jira_observation_identities
 from apive.sources.time import SOURCE_UPDATED_AT_KEY, WESTERNMOST_ZONE, source_time_iso
@@ -605,7 +605,9 @@ class JiraGene(DocumentGene):
 
     async def health_check(self) -> dict:
         """Whether Jira accepts the credential: ``GET /rest/api/2/myself`` answers the account; ``authenticate`` first."""
-        return await provider_answer(lambda: self._request("GET", JIRA_MYSELF_PATH))
+        return await provider_answer(
+            lambda: self._request("GET", JIRA_MYSELF_PATH), provider_headers=ATLASSIAN_RESPONSE_HEADERS
+        )
 
     async def close(self) -> None:
         """Release the client and forget the profile timezone read through it."""
