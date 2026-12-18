@@ -392,10 +392,10 @@ test("a failed or retrying local sync says why in the list, with the error on ho
   });
   const table = await screen.findByRole("table", { name: "Sources" });
 
-  const refused = await within(table).findByText(/The source refused this device/);
+  const refused = await within(table).findByText(/The source denied access/);
   expect(refused).toHaveAttribute(
     "title",
-    "The source refused this device. If it is only reachable on your company network, connect VPN, then retry."
+    "The source denied access (403 Forbidden). Check that the account or token used for it can read what this source syncs, then retry."
       + "\n\nError: Client error '403 Forbidden' for url 'https://jira.example.com/rest/api/2/myself'",
   );
   const waiting = within(table).getByText(/could not be reached from this device/);
