@@ -1,9 +1,8 @@
 /**
- * The coding agents with an Apive memory plugin, and how each one installs
- * it. The plugin gives the agent MCP memory tools: it searches Memories and
- * saves one private Memory when the user asks it to remember something and
- * confirms. It captures nothing on its own and creates no Source, so nothing
- * is configured in the admin UI beyond these commands.
+ * The coding agents with an Apive plugin, and how each one installs it. The
+ * plugin gives the agent MCP tools that search the Sources and, on a server
+ * with Memory, Memories too. It captures nothing on its own and creates no
+ * Source, so nothing is configured in the admin UI beyond these commands.
  */
 
 /** The GitHub repository that serves the Apive plugin marketplace. */

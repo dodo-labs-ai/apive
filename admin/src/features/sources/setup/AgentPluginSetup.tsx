@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useHasMemory } from "@/api";
 import { CopyableCommand } from "@/patterns";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { AGENT_PLUGIN_SETUPS, type AgentPluginSetup } from "../model/agentPlugins";
@@ -7,12 +8,21 @@ import { SourceIcon } from "../SourceIcon";
 /** The origin of a Memory an agent saves on request; its brand mark is the agent's. */
 const AGENT_MEMORY_SOURCE_TYPE = "user_memory";
 
+/** What the plugin gives an agent: search over the Sources, and on a server with Memory, Memories too. */
+function pluginToolsText(name: string, hasMemory: boolean): string {
+  return hasMemory
+    ? `The Apive plugin gives ${name} memory tools: it searches your memories while it works, and when you ask it to remember something it saves one private memory after you confirm.`
+    : `The Apive plugin lets ${name} search what your sources hold while it works, and open the document behind each passage it uses.`;
+}
+
 function PluginSetupDialog({
   setup,
+  hasMemory,
   open,
   onOpenChange,
 }: {
   setup: AgentPluginSetup;
+  hasMemory: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -22,9 +32,7 @@ function PluginSetupDialog({
         <DialogHeader>
           <DialogTitle>Set up {setup.name}</DialogTitle>
           <DialogDescription>
-            The Apive plugin gives {setup.name} memory tools: it searches your memories while it works, and when you
-            ask it to remember something it saves one private memory after you confirm. It records nothing on its own,
-            and nothing else is set up here.
+            {pluginToolsText(setup.name, hasMemory)} It records nothing on its own, and nothing else is set up here.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -49,9 +57,11 @@ function PluginSetupDialog({
 /**
  * The type picker's "Coding agent integrations": Codex and Claude Code, each
  * opening the commands that install its Apive plugin. The plugin adds MCP
- * memory tools and creates no Source, so the picker offers no setup page.
+ * tools, and creates no Source, so the picker offers no setup page. Its copy
+ * names Memory only on a server that has it.
  */
 export function AgentPluginSetupSection() {
+  const hasMemory = useHasMemory() === true;
   const [selected, setSelected] = useState<AgentPluginSetup>(AGENT_PLUGIN_SETUPS[0]!);
   const [open, setOpen] = useState(false);
   return (
@@ -61,7 +71,9 @@ export function AgentPluginSetupSection() {
           Coding agent integrations
         </h2>
         <p className="text-sm text-muted-foreground">
-          Let your coding agent search Apive and save what you ask it to remember.
+          {hasMemory
+            ? "Let your coding agent search Apive and save what you ask it to remember."
+            : "Let your coding agent search your sources and cite them."}
         </p>
       </div>
       <ul aria-label="Coding agents" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -80,13 +92,15 @@ export function AgentPluginSetupSection() {
                 <span className="font-medium text-foreground">{setup.name}</span>
               </span>
               <span className="text-sm text-muted-foreground">
-                Install the Apive plugin to give {setup.name} memory tools.
+                {hasMemory
+                  ? `Install the Apive plugin to give ${setup.name} memory tools.`
+                  : `Install the Apive plugin so ${setup.name} can search your sources.`}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <PluginSetupDialog setup={selected} open={open} onOpenChange={setOpen} />
+      <PluginSetupDialog setup={selected} hasMemory={hasMemory} open={open} onOpenChange={setOpen} />
     </section>
   );
 }

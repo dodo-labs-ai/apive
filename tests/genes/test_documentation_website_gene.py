@@ -1021,7 +1021,8 @@ async def _sitemap_discovery(lastmod: str, since: datetime, *, headers: dict[str
 async def test_a_date_only_lastmod_is_found_by_a_cursor_later_that_day():
     items = await _sitemap_discovery("2026-05-25", datetime(2026, 5, 25, 13, 50, tzinfo=timezone.utc))
 
-    assert [item.title for item in items] == ["guide"]
+    # The page's own heading, not its URL, names it.
+    assert [item.title for item in items] == ["Guide"]
     assert items[0].last_modified == datetime(2026, 5, 26, 11, 59, 59, 999_999, tzinfo=timezone.utc)
     assert items[0].extra["content_updated_at"] == "2026-05-25T00:00:00+00:00"
 

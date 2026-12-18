@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -153,6 +153,41 @@ test("creates a Confluence source in three steps: its site, its pages, then its 
     executor: "server",
   });
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
+});
+
+test("a Source the server runs starts its first sync once it is created", async () => {
+  const { toast } = await import("sonner");
+  const { calls } = renderSetup("/sources/new/confluence", {
+    routes: {
+      "POST /api/v1/sources": () => CREATED,
+      "POST /api/v1/sources/src-new/sync": () => ({ ok: true, source_id: "src-new", run_id: "ssr-1", status: "pending" }),
+    },
+  });
+
+  await fillConfluence();
+  await userEvent.type(screen.getByLabelText("Source name"), "Team wiki");
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  expect(await bodyOf(calls, "POST", "/api/v1/sources/src-new/sync")).toEqual({ dry_run: false, force_full_sync: false });
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
+  expect(toast.success).toHaveBeenCalledWith("Team wiki created. Its first sync started.");
+});
+
+test("a created Source whose first sync is refused is still created", async () => {
+  const { toast } = await import("sonner");
+  renderSetup("/sources/new/confluence", {
+    routes: {
+      "POST /api/v1/sources": () => CREATED,
+      "POST /api/v1/sources/src-new/sync": () => errorResponse(409, "A sync is already running"),
+    },
+  });
+
+  await fillConfluence();
+  await userEvent.type(screen.getByLabelText("Source name"), "Team wiki");
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+
+  expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
+  expect(toast.success).toHaveBeenCalledWith("Team wiki created");
 });
 
 test("Next is the primary button until Details, Back is an outline button, and Cancel a ghost one", async () => {
@@ -2539,6 +2574,17 @@ test("Next checks a site nobody left Site URL for before step 2 opens", async ()
 
   expect(await screen.findByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
   expect(await bodyOf(calls, "POST", "/api/v1/genes/documentation_website/site-check")).toEqual({ url: DOCS_ROOT });
+});
+
+test("pressing Next keeps focus in Site URL, so the check's status cannot move Next before the press ends", async () => {
+  renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(SITE_OPENS) });
+  await userEvent.type(await screen.findByLabelText("Site URL"), DOCS_ROOT);
+
+  // A press whose default is prevented moves no focus, so Site URL is not left and its status does not appear yet.
+  expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Next" }))).toBe(false);
+  await next();
+
+  expect(await screen.findByRole("heading", { name: "Pages to sync" })).toBeInTheDocument();
 });
 
 const SITE_SIGN_IN = { outcome: "sign_in", site_url: null, sitemap_url: null, repo_url: null, status: 401 };

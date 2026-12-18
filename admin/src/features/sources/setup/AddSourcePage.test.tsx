@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
+import { OSS_EDITION_ROUTE, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
 import { SOURCE_TYPE_FORMS } from "@/test/sourceTypeForms";
 import { AddSourcePage } from "./AddSourcePage";
@@ -15,7 +16,7 @@ function CurrentLocation() {
   return <output aria-label="Location">{location.pathname}</output>;
 }
 
-function renderPicker(localSync: "online" | "offline" = "online") {
+function renderPicker(localSync: "online" | "offline" = "online", routes: Record<string, Route> = {}) {
   return renderRoutes(
     [
       { path: "/sources/new", element: <AddSourcePage /> },
@@ -26,6 +27,7 @@ function renderPicker(localSync: "online" | "offline" = "online") {
       api: {
         "GET /api/v1/genes": () => SOURCE_TYPE_FORMS.genes,
         "GET /api/cloud/local-agent/status": () => ({ status: localSync, last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
+        ...routes,
       },
     },
   );
@@ -73,4 +75,13 @@ test("a coding agent shows the commands that install its memory-tools plugin", a
   expect(within(dialog).getByText("/plugin install memory@apive")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Copy /plugin install memory@apive" }));
   expect(writeText).toHaveBeenCalledWith("/plugin install memory@apive");
+});
+
+test("the coding agents offer search over the sources, and Memory only on a server that has it", async () => {
+  renderPicker("online", OSS_EDITION_ROUTE);
+
+  const agents = await screen.findByRole("list", { name: "Coding agents" });
+  expect(await within(agents).findByText("Install the Apive plugin so Claude Code can search your sources.")).toBeInTheDocument();
+  expect(screen.getByText("Let your coding agent search your sources and cite them.")).toBeInTheDocument();
+  expect(screen.queryByText(/memory tools|remember/i)).not.toBeInTheDocument();
 });

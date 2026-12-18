@@ -8,6 +8,7 @@ import pytest
 from bs4 import BeautifulSoup
 
 from apive.genes.documentation_page import (
+    rendered_page_title,
     author_markdown,
     author_markdown_url,
     llms_txt_markdown_url,
@@ -112,6 +113,36 @@ def test_the_title_is_the_first_heading_else_the_open_graph_title_else_the_docum
     assert (with_heading.title, with_heading.markdown) == ("Deploy", "Body\n")
     assert with_og.title == "Rollback"
     assert with_title.title == "Upgrade"
+
+
+def test_the_title_alone_is_read_as_the_page_reads_it():
+    html = '<html><head><title>Deploy | Handbook</title></head><body><main><h1><a href="#deploy">Deploy</a></h1></main></body></html>'
+
+    assert rendered_page_title(html) == read_rendered_page(html, PAGE_URL).title == "Deploy"
+    assert rendered_page_title("<html><head><title>Upgrade</title></head><body><p>Body</p></body></html>") == "Upgrade"
+    assert rendered_page_title("<p>Body</p>") == ""
+
+
+def test_a_heading_that_links_to_its_own_anchor_reads_as_its_text():
+    page = read_rendered_page(
+        '<main><h1>Deploy</h1><h2 id="roll"><a class="toclink" href="#roll">Roll back</a></h2><p>Undo it.</p>'
+        '<h2 id="see">See <a href="https://docs.example.test/ops/">operations</a></h2></main>',
+        PAGE_URL,
+    )
+
+    assert page.markdown == "## Roll back\n\nUndo it.\n\n## See [operations](https://docs.example.test/ops/)\n"
+
+
+def test_author_markdown_headings_that_link_to_their_own_anchor_read_as_their_text():
+    page = author_markdown(
+        "# [Creating projects](#creating-projects)\n\n## [Target directory](#target-directory)\n\n"
+        "See [layout](#layout).\n\n```toml\n# [tool](#not-a-heading)\n```\n"
+    )
+
+    assert page.title == "Creating projects"
+    assert page.markdown == (
+        "## Target directory\n\nSee [layout](#layout).\n\n```toml\n# [tool](#not-a-heading)\n```\n"
+    )
 
 
 def test_a_declared_markdown_alternate_is_found_relative_to_the_page():
