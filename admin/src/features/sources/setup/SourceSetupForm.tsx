@@ -39,6 +39,7 @@ import {
   useReadSources,
   useUpdateSource,
   type CreateSourceBody,
+  type FirstSync,
   type UpdateSourceBody,
 } from "./api";
 import { CheckSetupPanel } from "./CheckSetupPanel";
@@ -216,8 +217,27 @@ function fixedValue(field: ConfigField, state: ConfigFormState): string {
 interface SavedPage {
   to: string;
   state?: { enteredToken: EnteredToken };
-  /** A created Source whose first sync started. */
-  syncing?: boolean;
+  firstSync?: FirstSync;
+}
+
+const firstSyncNotices = {
+  started: ["success", "Its first sync started."],
+  active: ["success", "A sync is already in progress."],
+  completed: ["success", "Its first sync completed."],
+  partial: ["error", "The first sync finished with issues. Check Last sync for details."],
+  stopped: ["error", "The first sync stopped. Choose Sync now to start again."],
+  failed: ["error", "The first sync failed. Check Last sync for details."],
+  refused: ["error", "The first sync was refused. Check the source and choose Sync now."],
+  unconfirmed: ["error", "Could not confirm the first sync. Check Last sync before choosing Sync now."],
+} as const satisfies Record<FirstSync, readonly ["success" | "error", string]>;
+
+function showSaveNotice(name: string, editing: boolean, firstSync?: FirstSync) {
+  if (!firstSync) {
+    toast.success(editing ? `${name} saved` : `${name} created`);
+    return;
+  }
+  const [tone, message] = firstSyncNotices[firstSync];
+  toast[tone](`${name} created. ${message}`);
 }
 
 /** What a save sends that the page compares its fields with to tell what is unsaved. */
@@ -514,7 +534,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   // Declared after the guard, so the guard has let go of the saved page before it leaves.
   useEffect(() => {
     if (!saved) return;
-    toast.success(source ? `${name.trim()} saved` : `${name.trim()} created${saved.syncing ? ". Its first sync started." : ""}`);
+    showSaveNotice(name.trim(), Boolean(source), saved.firstSync);
     navigate(saved.to, { state: saved.state });
   }, [saved, source, name, navigate]);
 
@@ -685,7 +705,8 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     const holdsToken = device !== null && Object.keys(token).length > 0;
     const scope = fields?.scope ?? "source";
     if (holdsToken) setEntering({ device, saved: false });
-    const progress = { savedId: sourceId, moved: false, syncing: false };
+    const progress = { savedId: sourceId, moved: false };
+    let firstSync: FirstSync | undefined;
     const moved = () => {
       progress.moved = true;
       setMoving(false);
@@ -693,7 +714,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     };
     try {
       if (source) await saveSource(payload as UpdateSourceBody, moved);
-      else ({ id: progress.savedId, syncing: progress.syncing } = await createSource.mutateAsync(payload as CreateSourceBody));
+      else ({ id: progress.savedId, firstSync } = await createSource.mutateAsync(payload as CreateSourceBody));
     } catch (error) {
       // A Source that moved before its other settings were refused runs on the computer, which takes the token still.
       if (holdsToken && progress.moved) void enterToken(sourceId!, device, token, scope).then(showEnteredToken);
@@ -720,7 +741,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     // A save waits for a token being entered, whose result shows in the connection section.
     const running = holdsToken ? enterToken(progress.savedId!, device, token, scope) : entry.current;
     if (!running && !endsOnComputer) {
-      setSaved({ to: SOURCES_PATH, syncing: progress.syncing });
+      setSaved({ to: SOURCES_PATH, firstSync });
       return;
     }
     if (running) setEntering((current) => current && { ...current, saved: true });

@@ -31,7 +31,8 @@ export default defineConfig(({ mode }) => ({
       "/.well-known/apive": { target: DEV_API_TARGET, changeOrigin: true },
     },
   },
-  preview: { port: DEV_PORT },
+  // Preview normally inherits the development proxy. Browser tests supply their own API.
+  preview: { port: DEV_PORT, proxy: mode === E2E_MODE ? {} : undefined },
   build:
     mode === E2E_MODE
       ? {

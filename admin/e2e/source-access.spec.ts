@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 /** The harness page that renders the app in a workspace other people use (see `vite.config.ts`). */
 function sharedWorkspacePath(page: string): string {

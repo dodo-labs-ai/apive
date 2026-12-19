@@ -1,7 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { makeOverview } from "../src/test/evaluationFixtures";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const RESPONSES: Record<string, unknown> = {
   "/api/v1/agent-evaluations/online-overview": makeOverview(),

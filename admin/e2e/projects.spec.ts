@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const SOURCE = {
   id: "src-jira",

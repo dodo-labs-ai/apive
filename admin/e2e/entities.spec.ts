@@ -1,5 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
+
+test.use({ edition: "cloud" });
 
 interface Alias {
   alias: string;

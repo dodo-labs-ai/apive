@@ -1,24 +1,8 @@
+import { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
+export { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
 import { vi } from "vitest";
 
 export type Route = (request: Request) => unknown;
-
-/** The capability document of a server with the Memory module, which every fake server answers unless a test routes its own. */
-export const CLOUD_CAPABILITY = {
-  protocol: "apive",
-  protocol_version: 1,
-  edition: "cloud",
-  api_base: "/api/v1",
-  health_path: "/healthz",
-  authentication: { required: true, scheme: "bearer" },
-};
-
-/** The capability document of an open-source server, which has no Memory. */
-export const OSS_CAPABILITY = {
-  ...CLOUD_CAPABILITY,
-  edition: "oss",
-  health_path: "/api/v1/health",
-  authentication: { required: false, scheme: "none" },
-};
 
 /** The route of the capability document, to pass for a test that needs the open-source edition. */
 export const OSS_EDITION_ROUTE: Record<string, Route> = { "GET /.well-known/apive": () => OSS_CAPABILITY };

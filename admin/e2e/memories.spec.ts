@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const HANDBOOK = { source_id: "src-handbook", source_type: "confluence", name: "Payroll handbook" };
 const BOARD = { source_id: "src-board", source_type: "jira", name: "PAYR board" };
