@@ -1,5 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
+
+test.use({ edition: "cloud" });
 
 interface Alias {
   alias: string;
@@ -90,7 +92,7 @@ async function stubApi(page: Page) {
     const detailMatch = /^\/api\/v1\/entities\/(\d+)$/.exec(pathname);
     const entity = detailMatch ? entities.get(Number(detailMatch[1])) : undefined;
     if (request.method() === "GET" && entity) return route.fulfill({ json: entity });
-    return route.fulfill({ status: 404, json: { detail: "Not stubbed" } });
+    return route.fallback();
   });
 }
 

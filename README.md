@@ -76,7 +76,9 @@ In the admin UI, open **Sources**, choose **Add source**, then
 1. **Site URL:** `https://docs.astral.sh/uv/`, then **Next**.
 2. **Sync scope:** **One section**, with **Section URL**
    `https://docs.astral.sh/uv/concepts/`, then **Next**.
-3. **Create source**. Its first sync starts at once.
+3. **Create source**. Apive requests the first sync automatically.
+   If the start is unconfirmed, check **Last sync** on the Sources page.
+   If no sync started, choose **Sync now** from the source’s actions.
 
 The sync takes under a minute. A project is optional, so you can leave
 **Choose a project** for later. Any public docs site works the same way; this

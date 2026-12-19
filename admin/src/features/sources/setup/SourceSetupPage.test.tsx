@@ -73,6 +73,7 @@ function renderSetup(
         "GET /api/v1/sources": () => ({ data: sources }),
         "POST /api/v1/genes/confluence/config-check": siteCheck,
         "POST /api/v1/genes/jira/config-check": siteCheck,
+        "POST /api/v1/sources/src-new/sync": () => ({ ok: true, source_id: "src-new", run_id: "ssr-1", status: "pending" }),
         ...routes,
       },
     },
@@ -155,12 +156,15 @@ test("creates a Confluence source in three steps: its site, its pages, then its 
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
 });
 
-test("a Source the server runs starts its first sync once it is created", async () => {
+test.each([
+  [false, "Team wiki created. Its first sync started."],
+  [true, "Team wiki created. A sync is already in progress."],
+] as const)("a server source receives its first sync receipt (coalesced %s)", async (coalesced, message) => {
   const { toast } = await import("sonner");
   const { calls } = renderSetup("/sources/new/confluence", {
     routes: {
       "POST /api/v1/sources": () => CREATED,
-      "POST /api/v1/sources/src-new/sync": () => ({ ok: true, source_id: "src-new", run_id: "ssr-1", status: "pending" }),
+      "POST /api/v1/sources/src-new/sync": () => ({ ok: true, source_id: "src-new", run_id: "ssr-1", status: "pending", coalesced }),
     },
   });
 
@@ -170,15 +174,40 @@ test("a Source the server runs starts its first sync once it is created", async 
 
   expect(await bodyOf(calls, "POST", "/api/v1/sources/src-new/sync")).toEqual({ dry_run: false, force_full_sync: false });
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
-  expect(toast.success).toHaveBeenCalledWith("Team wiki created. Its first sync started.");
+  expect(toast.success).toHaveBeenCalledWith(message);
 });
 
-test("a created Source whose first sync is refused is still created", async () => {
+test.each([
+  [409, "running", "success", "Team wiki created. A sync is already in progress."],
+  [409, null, "error", "Team wiki created. The first sync was refused. Check the source and choose Sync now."],
+  [503, "malformed", "error", "Team wiki created. Could not confirm the first sync. Check Last sync before choosing Sync now."],
+  [503, null, "error", "Team wiki created. Could not confirm the first sync. Check Last sync before choosing Sync now."],
+  [0, "pending", "success", "Team wiki created. A sync is already in progress."],
+  [0, "success", "success", "Team wiki created. Its first sync completed."],
+  [0, "partial", "error", "Team wiki created. The first sync finished with issues. Check Last sync for details."],
+  [0, "stopped", "error", "Team wiki created. The first sync stopped. Choose Sync now to start again."],
+  [0, "failed", "error", "Team wiki created. The first sync failed. Check Last sync for details."],
+  [0, null, "error", "Team wiki created. Could not confirm the first sync. Check Last sync before choosing Sync now."],
+] as const)("first sync response %s and reported state %s never repeat creation or sync", async (status, reported, tone, message) => {
   const { toast } = await import("sonner");
-  renderSetup("/sources/new/confluence", {
+  let attempted = false;
+  const { calls } = renderSetup("/sources/new/confluence", {
     routes: {
       "POST /api/v1/sources": () => CREATED,
-      "POST /api/v1/sources/src-new/sync": () => errorResponse(409, "A sync is already running"),
+      "POST /api/v1/sources/src-new/sync": () => {
+        attempted = true;
+        if (!status) throw new TypeError("Network error");
+        return errorResponse(status, "Request failed");
+      },
+      "GET /api/v1/sources": () => {
+        if (!attempted) return { data: [] };
+        if (!status && !reported) throw new TypeError("Offline");
+        if (reported === "malformed") return {};
+        const sync = reported === "stopped"
+          ? { status: "failed", error_message: "cancelled_by_user" }
+          : reported && { status: reported, run_id: "ssr-new" };
+        return { data: [makeSource(), { ...CREATED, sync }] };
+      },
     },
   });
 
@@ -187,7 +216,10 @@ test("a created Source whose first sync is refused is still created", async () =
   await userEvent.click(screen.getByRole("button", { name: "Create source" }));
 
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent(/^\/sources$/);
-  expect(toast.success).toHaveBeenCalledWith("Team wiki created");
+  expect(toast[tone]).toHaveBeenCalledWith(message);
+  expect(toast[tone === "success" ? "error" : "success"]).not.toHaveBeenCalled();
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(1);
+  expect(requestsTo(calls, "POST", "/api/v1/sources/src-new/sync")).toHaveLength(1);
 });
 
 test("Next is the primary button until Details, Back is an outline button, and Cancel a ghost one", async () => {
@@ -198,7 +230,9 @@ test("Next is the primary button until Details, Back is an outline button, and C
   expect(screen.getByRole("button", { name: "Next" })).toHaveClass("bg-primary");
   expect(screen.getByRole("button", { name: "Back" })).toHaveClass("border-border");
   expect(screen.getByRole("button", { name: "Back" })).not.toHaveClass("bg-primary");
-  expect(screen.getByText("Cancel", { selector: "a" })).not.toHaveClass("bg-primary", "border-border");
+  const cancel = screen.getByText("Cancel", { selector: "a" });
+  expect(cancel).not.toHaveClass("bg-primary");
+  expect(cancel).not.toHaveClass("border-border");
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByLabelText("Wiki URL")).toHaveValue("https://wiki.example.com");
   expect(screen.getByRole("navigation", { name: "Setup steps" })).toBeInTheDocument();
@@ -490,7 +524,10 @@ test("an untouched mode field is sent absent", async () => {
 
 test("a new Jira source can choose a browser session instead of a token", async () => {
   const { calls } = renderSetup("/sources/new/jira", {
-    routes: { "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }) },
+    routes: {
+      "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }),
+      "GET /api/v1/auth/jira-session": () => ({ origin: "https://jira.example.com", status: "active", provider: "jira" }),
+    },
   });
 
   await userEvent.click(await screen.findByRole("radio", { name: "Browser session" }));
@@ -1781,6 +1818,7 @@ test("a new source created on My computer with a token opens its settings with t
   expect(created.map((job) => job.operation)).toEqual(["credential_key", "credential_store"]);
   expect(created[1]).toMatchObject({ source_id: "src-new", device_id: "dev-1", payload: { scope: "site" } });
   const body = (await bodyOf(calls, "POST", "/api/v1/sources")) as { config: Record<string, unknown> };
+  expect(requestsTo(calls, "POST", "/api/v1/sources/src-new/sync")).toHaveLength(0);
   expect(body.config).not.toHaveProperty("pat");
 });
 
@@ -1790,6 +1828,7 @@ test("a device source moves to the server with the secret the form requires", as
     sources: [source],
     routes: {
       "POST /api/v1/genes/confluence/config-check": deviceSourceConfigCheck,
+      "PUT /api/v1/sources/src-wiki": () => ({ ok: true, id: "src-wiki" }),
       "PUT /api/v1/sources/src-wiki/executor": () => ({ executor: "server", cancelled_jobs: 0 }),
     },
   });

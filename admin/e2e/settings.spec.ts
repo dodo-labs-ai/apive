@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const SETTINGS_ROUTE = "/api/v1/model-settings";
 
@@ -344,7 +346,7 @@ async function stubApi(page: Page, state: Settings, script: Script = {}) {
     if (pathname === `${SETTINGS_ROUTE}/providers`) return route.fulfill({ json: { providers: PROVIDERS } });
     if (!pathname.startsWith(`${SETTINGS_ROUTE}/`)) {
       const body = RESPONSES[pathname];
-      return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+      return body === undefined ? route.fallback() : route.fulfill({ json: body });
     }
 
     writes.push({ request: `${request.method()} ${pathname}`, body: request.postDataJSON() });
@@ -431,7 +433,7 @@ async function stubApi(page: Page, state: Settings, script: Script = {}) {
         },
       });
     }
-    return route.fulfill({ status: 404, json: { detail: "Not stubbed" } });
+    return route.fallback();
   });
   return writes;
 }
@@ -503,6 +505,7 @@ test("a model that fails validation is not put to use, and the page says which m
   await expect(failure).toContainText("Apive keeps using OpenAI gpt-5.4.");
   await expect(generation.getByText("Ready", { exact: true })).toBeVisible();
   await expect(generation.getByRole("group", { name: "In use" })).toContainText("gpt-5.4");
+  await expect(generation.getByLabel("API key", { exact: true })).toHaveValue("");
   await expect(page.getByText("sk-ant-wrong-key")).toHaveCount(0);
 });
 
@@ -801,4 +804,28 @@ test("a generation model without known token limits is asked for them, and passe
       token_limits: { context_window_tokens: 32768, max_output_tokens: 4096 },
     },
   ]);
+});
+
+test.describe("OSS Settings", () => {
+  test.use({ edition: "oss" });
+
+  test("a fresh installation offers embedding setup without generation guidance", async ({ page }) => {
+    await stubApi(page, settings({
+      generation: { active: null, candidate: null },
+      embedding: { active: null, candidate: null },
+      vector_index: NO_INDEX,
+    }));
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === SETTINGS_ROUTE && response.ok()),
+      page.goto(appPath()),
+    ]);
+    await expect(page).toHaveURL(appUrl("sources"));
+    await expect(page.getByRole("heading", { name: "Sources", exact: true })).toBeVisible();
+    await expect(page.getByText("No generation model is set up")).toHaveCount(0);
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(appUrl("settings"));
+    const embedding = page.getByRole("region", { name: "Embedding model" });
+    await expect(embedding.getByText("Not set up")).toBeVisible();
+    await expect(embedding.getByRole("button", { name: "Save and validate" })).toBeVisible();
+  });
 });

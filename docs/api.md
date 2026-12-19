@@ -6,7 +6,9 @@ The Admin API is served by:
 uv run apive api
 ```
 
-Default base URL: `http://127.0.0.1:8765`.
+The native API listens on `http://127.0.0.1:8765` by default. Use `--port` to
+change the port or `--host ::1` for IPv6 loopback. The API has no login.
+Keep it on this computer. Compose publishes both ports on IPv4 loopback.
 
 ## Core Endpoints
 

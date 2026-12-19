@@ -1,6 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { makeOverview } from "../src/test/evaluationFixtures";
+import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 /** The harness page that renders the app in a workspace other people use (see `vite.config.ts`). */
 function sharedWorkspacePath(page: string): string {
@@ -53,6 +56,8 @@ const TRANSITION = {
 
 const RESPONSES: Record<string, unknown> = {
   "/api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true },
+  "/api/v1/agent-evaluations/online-overview": makeOverview({ sources: [] }),
+  "/api/v1/sources/src-wiki/memory-generation": { source_id: "src-wiki", enabled: true },
   "/api/v1/genes": [{ name: "confluence", display_name: "Confluence" }],
   "/api/v1/source-list/preferences": { sort_mode: "name" },
   "/api/cloud/local-agent/status": localSyncStatus(true),
@@ -80,7 +85,7 @@ test("a private source is shared with the workspace and the page follows the cha
       return route.fulfill({ json: { data: [source] } });
     }
     const body = RESPONSES[path];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 
   await page.goto(sharedWorkspacePath("sources"));
@@ -130,7 +135,7 @@ test("a failed access change offers retry and revert to the owner", async ({ pag
       return route.fulfill({ json: { data: [source] } });
     }
     const body = RESPONSES[path];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 
   await page.goto(sharedWorkspacePath("sources"));

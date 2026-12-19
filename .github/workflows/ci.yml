@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      mcp: ${{ steps.classify.outputs.mcp }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,10 +35,16 @@ jobs:
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] \
             || ! changed=$(git diff --name-only "$BASE...$HEAD"); then
             echo "code=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$changed" | grep -Eqv "$documentation"; then
+            echo "mcp=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -Eqv "$documentation" <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Eq '^(packages/apive-mcp/|src/apive/client/|integrations/|server\.json$|pyproject\.toml$|tests/scripts/test_apive_mcp_package\.py$|\.github/workflows/(ci|publish-pypi)\.yml$)' <<< "$changed"; then
+            echo "mcp=true" >> "$GITHUB_OUTPUT"
           fi
 
   # Runs on every change, documentation included, so that no commit after a
@@ -67,7 +74,20 @@ jobs:
       - run: uv build
       - run: uv run python scripts/verify_release_artifacts.py dist
       - run: make lint
+      - name: Require the checkout and Compose checks
+        run: |
+          git ls-files > /dev/null
+          docker compose version
+      - name: Install the MCP wheel on its minimum Python version
+        if: needs.changes.outputs.mcp == 'true'
+        run: |
+          uv build packages/apive-mcp --out-dir "$RUNNER_TEMP/mcp-dist"
+          uv venv --python 3.10 "$RUNNER_TEMP/mcp"
+          uv pip install --no-deps --python "$RUNNER_TEMP/mcp/bin/python" "$RUNNER_TEMP"/mcp-dist/*.whl
+          echo "APIVE_TEST_MCP_BIN=$RUNNER_TEMP/mcp/bin/apive-mcp" >> "$GITHUB_ENV"
       - run: make test
+        env:
+          PYTEST_ADDOPTS: "-ra --durations=25"
 
   admin:
     needs: changes

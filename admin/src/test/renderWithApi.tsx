@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { ApiProvider, createApiClient, createWorkspaceController } from "@/api";
+import { ApiProvider, clearWorkspaceData, createApiClient, createWorkspaceController } from "@/api";
 import { TooltipProvider } from "@/ui/tooltip";
 import { fakeFetch, type Route } from "./fakeApi";
 
@@ -14,7 +14,7 @@ import { fakeFetch, type Route } from "./fakeApi";
 export function renderWithApi(ui: ReactElement, api: Record<string, Route>) {
   const fetch = fakeFetch(api);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const workspace = createWorkspaceController(() => queryClient.clear());
+  const workspace = createWorkspaceController(() => clearWorkspaceData(queryClient));
   const client = createApiClient(workspace, "http://admin.test");
   const view = render(ui, {
     wrapper: ({ children }) => (

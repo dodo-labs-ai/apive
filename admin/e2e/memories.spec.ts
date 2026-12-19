@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const HANDBOOK = { source_id: "src-handbook", source_type: "confluence", name: "Payroll handbook" };
 const BOARD = { source_id: "src-board", source_type: "jira", name: "PAYR board" };
@@ -97,7 +99,7 @@ async function stubApi(page: Page) {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     const respond = RESPONSES[url.pathname];
-    return respond ? route.fulfill({ json: respond(url) }) : route.fulfill({ status: 404, json: { detail: "Not stubbed" } });
+    return respond ? route.fulfill({ json: respond(url) }) : route.fallback();
   });
 }
 

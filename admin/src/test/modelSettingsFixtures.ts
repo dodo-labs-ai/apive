@@ -1,4 +1,9 @@
-import type { ModelBinding, ModelKindSettings, ModelSettings, VectorIndex, components } from "@/api";
+import type { components } from "../api/schema.gen";
+
+type ModelBinding = components["schemas"]["ModelBindingResponse"];
+type ModelKindSettings = components["schemas"]["ModelKindSettingsResponse"];
+type ModelSettings = components["schemas"]["ModelSettingsResponse"];
+type VectorIndex = components["schemas"]["VectorIndexResponse"];
 
 type ModelProvider = components["schemas"]["ModelProviderResponse"];
 type ModelValidation = components["schemas"]["ModelValidationResult"];
