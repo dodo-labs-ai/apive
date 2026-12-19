@@ -14,6 +14,10 @@
 - See `docs/architecture.md` for the system overview.
 - Design records (the full architecture, ADRs, subsystem designs, research and the domain glossary) live in the Apive Cloud repository under `docs/oss/`. Do not add them to this repository.
 
+## Version compatibility
+
+When changing a client, server, shared format or release, follow [Version compatibility](VERSION_COMPATIBILITY.md) before implementation and again on the final diff. Explain whether existing users must update and what they can install.
+
 ## Situational Procedures
 
 Long procedures for specific tasks live in skills under `.agents/skills/`, linked from `.claude/skills/`; load the matching skill before starting such a task.
