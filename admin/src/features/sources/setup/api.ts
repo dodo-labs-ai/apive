@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { projectQueryKeys, unwrap, useApi, type components } from "@/api";
+import { projectQueryKeys, unwrap, useApi, type ApiClient, type components } from "@/api";
 import { localSyncKeys } from "@/features/local-sync";
 import { sourceKeys, sourcesQuery } from "../api";
+import { sourceSyncActivityFromStatus } from "../model/sourceSyncActivity";
 import type { SourceExecutor } from "../model/localAgentSources";
 
 type Schemas = components["schemas"];
@@ -95,28 +96,44 @@ function useInvalidateAfterSave() {
     ]);
 }
 
-/**
- * Creates a Source. One the server runs starts its first sync at once, so it
- * lists what it read without a second step; one a computer runs syncs once
- * that computer is ready. A first sync that cannot start leaves the Source
- * created, with Sync now in its actions.
- */
+export type FirstSync = "started" | "active" | "completed" | "partial" | "stopped" | "failed" | "refused" | "unconfirmed";
+
+/** A lost receipt can hide an accepted job. Read the new source once, never repeat either POST. */
+async function startFirstSync(api: ApiClient, sourceId: string): Promise<FirstSync> {
+  const result = await api.POST("/api/v1/sources/{source_id}/sync", {
+    params: { path: { source_id: sourceId } },
+    body: { dry_run: false, force_full_sync: false },
+  }).catch(() => null);
+  if (result?.data?.ok) return result.data.coalesced ? "active" : "started";
+
+  const latest = await api.GET("/api/v1/sources").catch(() => null);
+  const sources = latest?.data?.data;
+  const sync = Array.isArray(sources) ? sources.find((row) => row?.id === sourceId)?.sync : null;
+  const state = sync && sourceSyncActivityFromStatus(sync).state;
+  switch (state) {
+    case "queued":
+    case "active":
+    case "recovering":
+      return "active";
+    case "success":
+      return "completed";
+    case "partial":
+    case "stopped":
+    case "failed":
+      return state;
+  }
+  const status = result?.response.status;
+  return status && status >= 400 && status < 500 && status !== 408 ? "refused" : "unconfirmed";
+}
+
 export function useCreateSource() {
   const api = useApi();
   const invalidate = useInvalidateAfterSave();
   return useMutation({
     mutationFn: async (body: CreateSourceBody) => {
       const created = await unwrap(api.POST("/api/v1/sources", { body }));
-      if (body.executor === undefined || body.executor === "server") {
-        const started = await api
-          .POST("/api/v1/sources/{source_id}/sync", {
-            params: { path: { source_id: created.id } },
-            body: { dry_run: false, force_full_sync: false },
-          })
-          .then((answer) => answer.error === undefined, () => false);
-        return { ...created, syncing: started };
-      }
-      return { ...created, syncing: false };
+      const firstSync = body.executor === "device" ? undefined : await startFirstSync(api, created.id);
+      return { ...created, firstSync };
     },
     onSuccess: invalidate,
   });
