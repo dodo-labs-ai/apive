@@ -41,6 +41,7 @@ from urllib.parse import urljoin, urlsplit
 import html_to_markdown
 from bs4 import BeautifulSoup, Tag
 from markdown_it import MarkdownIt
+from mdit_py_plugins.anchors import anchors_plugin
 
 from apive.genes.toolkit.markdown_images import markdown_image_sources
 from apive.pipeline.labelled_containers import ADMONITION_KINDS, LabelledContainer, bold_label
@@ -57,6 +58,7 @@ __all__ = [
     "llms_txt_pages",
     "markdown_image_urls",
     "read_rendered_page",
+    "rendered_page_title",
 ]
 
 
@@ -297,17 +299,8 @@ def policy_for(soup: BeautifulSoup) -> GeneratorPolicy:
     return GENERIC_POLICY
 
 
-def rendered_page_title(html: str | bytes) -> str:
-    """The title ``read_rendered_page`` reads for a page, without reading its content: its main heading, else its
-    ``og:title``, else its ``<title>``; empty when it names none."""
-
-    soup = BeautifulSoup(html, "html.parser")
-    return _title(soup, _content(soup, policy_for(soup)))
-
-
-def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
-    """Read one rendered page's main content into Markdown under its generator's policy (see the module docstring)."""
-
+def _prepare_page(html: str | bytes) -> tuple[BeautifulSoup, GeneratorPolicy, Tag, list[tuple[Tag, str]]]:
+    """Apply generator and visibility rules before discovery or conversion reads the heading."""
     soup = BeautifulSoup(html, "html.parser")
     policy = policy_for(soup)
     content = _content(soup, policy)
@@ -321,6 +314,21 @@ def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
         for tab_set in reversed(content.select(rule.tab_set)):
             containers.extend(_content_tabs(soup, tab_set, rule))
     _drop(content, _ALWAYS_DROP)
+    return soup, policy, content, containers
+
+
+def rendered_page_title(html: str | bytes) -> str:
+    """The title ``read_rendered_page`` reads for a page, without reading its content: its main heading, else its
+    ``og:title``, else its ``<title>``; empty when it names none."""
+
+    soup, _, content, _ = _prepare_page(html)
+    return _title(soup, content)
+
+
+def read_rendered_page(html: str | bytes, page_url: str) -> RenderedPage:
+    """Read one rendered page's main content into Markdown under its generator's policy (see the module docstring)."""
+
+    soup, policy, content, containers = _prepare_page(html)
     for diagram in content.select(_MERMAID):
         _mermaid(soup, diagram)
     for table in content.select("table.highlighttable, table.rouge-table"):
@@ -585,8 +593,8 @@ def _unlink_heading_anchors(content: Tag) -> None:
     """
 
     for heading in content.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
-        for link in heading.find_all("a"):
-            if str(link.get("href") or "").strip().startswith("#"):
+        if anchor := heading.get("id"):
+            for link in heading.find_all("a", href=f"#{anchor}"):
                 link.unwrap()
 
 
@@ -646,9 +654,9 @@ class AuthorMarkdown:
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|\Z)", re.DOTALL)
 _FRONT_MATTER_TITLE = re.compile(r"^title\s*:\s*(.+?)\s*$", re.MULTILINE)
 _LEADING_HEADING = re.compile(r"\A#\s+(.+?)\s*#*\s*$", re.MULTILINE)
-# A link to the page's own anchor, as a table of contents' permalink wraps a heading in it.
-_ANCHOR_LINK = re.compile(r"\[([^\]]+)\]\(#[^)\s]*\)")
-_FENCE = re.compile(r"^\s*(```|~~~)")
+# The anchors plugin assigns heading IDs in document order, including suffixes on duplicate headings.
+_HEADING_MARKDOWN = MarkdownIt("commonmark").use(anchors_plugin, max_level=6)
+_LINKED_HEADING = re.compile(r"( {0,3}#{1,6}[ \t]+)\[([^\]]+)\]\(#([^)\s]+)\)([ \t]*(?:#+[ \t]*)?)")
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 
 
@@ -700,20 +708,23 @@ def author_markdown(text: str) -> AuthorMarkdown:
 
 
 def _unlink_markdown_heading_anchors(markdown: str) -> str:
-    """Keep a heading's text and drop its links to the page's own anchors, outside code blocks.
+    """Unwrap a whole heading linked to its own generated ID. Leave links to other sections intact.
 
     ``# [Install](#install)`` reads as ``# Install``, as a rendered page's
     heading does.
     """
 
-    lines = markdown.split("\n")
-    fenced = False
-    for index, line in enumerate(lines):
-        if _FENCE.match(line):
-            fenced = not fenced
-        elif not fenced and line.startswith("#"):
-            lines[index] = _ANCHOR_LINK.sub(r"\1", line)
-    return "\n".join(lines)
+    if "](#" not in markdown:
+        return markdown
+    lines = re.split(r"(\r\n?|\n)", markdown)
+    for token in _HEADING_MARKDOWN.parse(markdown):
+        if token.type != "heading_open" or not token.map:
+            continue
+        index = token.map[0] * 2  # The intervening line endings are kept exactly as written.
+        match = _LINKED_HEADING.fullmatch(lines[index])
+        if match and match[3] == token.attrGet("id"):
+            lines[index] = match[1] + match[2] + match[4]
+    return "".join(lines)
 
 
 def markdown_image_urls(markdown: str, markdown_url: str) -> tuple[str, ...]:

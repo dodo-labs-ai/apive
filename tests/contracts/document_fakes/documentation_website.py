@@ -68,7 +68,11 @@ class _Provider:
             image = '<p><img src="diagram.png" alt="Deploy flow"></p>' if page_path == "guides/setup" else ""
             return httpx.Response(
                 200,
-                text=f"<html><body><main><h1>{page_path}</h1><p>Body</p>{image}</main></body></html>",
+                text=(
+                    '<html><head><meta name="generator" content="mkdocs"></head><body><main class="md-content">'
+                    f'<h1 id="page">{page_path}<a class="headerlink" href="#page">¶</a></h1>'
+                    f"<p>Body</p>{image}</main></body></html>"
+                ),
                 headers={"Content-Type": "text/html", "Last-Modified": format_datetime(PAGES[page_path], usegmt=True)},
             )
         if url == f"{SITE}/":
