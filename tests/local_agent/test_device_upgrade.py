@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -116,6 +117,34 @@ def test_upgrade_installs_the_servers_version_and_restarts_the_daemon_through_it
     assert manager.replacements[0].committed is True
 
 
+def test_upgrade_waits_past_a_heartbeat_sent_during_installation(upgrade, monkeypatch) -> None:
+    run, manager, installs = upgrade
+    status = _Server.get_local_agent_status
+    heartbeats = iter([
+        (installed_version(), "2026-11-26T09:00:00+00:00"),
+        (installed_version(), "2026-11-26T09:00:20+00:00"),
+        (SERVER_VERSION, "2026-11-26T09:00:40+00:00"),
+    ])
+
+    def report(server):
+        response = status(server)
+        version, timestamp = next(heartbeats)
+        device = device_identity.DeviceIdentityStore(device_identity.device_identity_path()).ensure()
+        response["devices"] = [
+            {"device_id": device.device_id, "status": "online", "version": version, "last_seen_at": timestamp}
+        ]
+        return response
+
+    monkeypatch.setattr(_Server, "get_local_agent_status", report)
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None))
+
+    result = run()
+
+    assert result.exit_code == 0, result.output
+    assert manager.replacements[0].committed is True
+    assert len(installs) == 1
+
+
 def test_upgrade_does_nothing_on_a_device_that_runs_the_servers_version(upgrade) -> None:
     run, manager, installs = upgrade
     _Server.version = installed_version()
@@ -130,11 +159,8 @@ def test_upgrade_does_nothing_on_a_device_that_runs_the_servers_version(upgrade)
 def test_upgrade_restores_the_service_when_the_daemon_does_not_report_the_new_version(upgrade, monkeypatch) -> None:
     run, manager, installs = upgrade
     _Server.reported_version = "0.0.1"
-    monkeypatch.setattr(
-        main,
-        "_wait_for_local_agent_online",
-        lambda client, **kwargs: {**client.get_local_agent_status()["devices"][0], "fresh": True},
-    )
+    clock = iter([0, 36])
+    monkeypatch.setattr(main, "time", SimpleNamespace(monotonic=lambda: next(clock)))
 
     result = run()
 

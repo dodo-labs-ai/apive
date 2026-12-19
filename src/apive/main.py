@@ -1525,9 +1525,10 @@ def _wait_for_local_agent_online(
     *,
     device_id: str,
     after_last_seen_at: str | None,
+    expected_version: str | None = None,
     timeout_seconds: float = 35.0,
 ) -> dict[str, Any]:
-    """Wait for a report from this installation's own device newer than ``after_last_seen_at``."""
+    """Wait for a fresh report from this device, matching the requested version on upgrade."""
     deadline = time.monotonic() + timeout_seconds
     baseline = _status_timestamp(after_last_seen_at)
     latest: dict[str, Any] = {"status": "offline"}
@@ -1542,7 +1543,9 @@ def _wait_for_local_agent_online(
         }
         observed = _status_timestamp(device.get("last_seen_at"))
         fresh = observed is not None and (baseline is None or observed > baseline)
-        if device.get("status") == "online" and fresh:
+        # The previous daemon can still send heartbeats while the package installs.
+        matches = expected_version is None or device.get("version") == expected_version
+        if device.get("status") == "online" and fresh and matches:
             return {**device, "fresh": True}
         if time.monotonic() >= deadline:
             return {**device, "fresh": False}
@@ -1605,6 +1608,7 @@ def upgrade_command(ctx):
         client,
         device_id=device.device_id,
         after_last_seen_at=(_reported_device(status, device.device_id) or {}).get("last_seen_at"),
+        expected_version=version,
     )
     if daemon_status.get("fresh") is not True or daemon_status.get("version") != version:
         restore_command = method.install_command(previous_version)

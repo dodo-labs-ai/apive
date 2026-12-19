@@ -1,14 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-19
 
 - Documentation websites use the same cleaned title during discovery and
   conversion. Links to other sections and examples inside code fences are
   preserved. Device sync for these sites requires acquisition contract 4.
-  Upgrade the local CLI to the same new release as the server. Until then,
-  the affected jobs wait. Server-side collection needs no device update.
+  After the server updates, upgrade each device that syncs these sites.
+  Pending jobs wait for the updated daemon. Server-side collection needs
+  no device update.
+  - **Upgrading from 0.4.0 with pipx** — Run `apive daemon stop` before
+    `apive upgrade`. This prevents the old client from rolling back the
+    update when the previous daemon reports during installation.
+  - **Upgrading with uv** — Run `uv tool install --force apive==0.4.1`,
+    then `apive daemon restart`.
+  - Run `apive daemon check` to verify the connection. If the daemon
+    stayed stopped, run `apive daemon start` and check again.
+- Starting with 0.4.1, the upgrade command waits for the requested
+  version to report online before confirming the replacement.
 - A running sync retry retains progress and clears the previous error when
   the next worker takes the lease.
+- When a first sync fails or its status is uncertain, the admin UI shows
+  how to retry the saved source without creating a second one.
+- `apive api --host` now accepts only `127.0.0.1`, `::1` or `localhost`.
+  Remove any `--host 0.0.0.0` override before starting the native API.
+  Compose continues to publish the API and admin UI on loopback.
+- Schema migrations check that exports cover the data being retired.
 
 ## 0.4.0 - 2026-12-18
 
