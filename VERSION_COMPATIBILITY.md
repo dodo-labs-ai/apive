@@ -25,7 +25,7 @@ For added or removed types, account for existing devices and queued work.
 
 Recheck the final diff. Recommend a patch for a compatible fix or a minor
 release for compatible new functionality. Flag any public API break explicitly.
-Keep package version edits in the [release PR](releasing-python-distribution.md).
+Keep package version edits in the [release PR](docs/releasing-python-distribution.md).
 Align packages, images and manifests that ship together. Check bundled plugins
 against their own release rules. Never change an already published release.
 

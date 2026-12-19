@@ -16,7 +16,7 @@
 
 ## Version compatibility
 
-When changing a client, server, shared format or release, follow [Version compatibility](docs/version-compatibility.md) before implementation and again on the final diff. Explain whether existing users must update and what they can install.
+When changing a client, server, shared format or release, follow [Version compatibility](VERSION_COMPATIBILITY.md) before implementation and again on the final diff. Explain whether existing users must update and what they can install.
 
 ## Situational Procedures
 
