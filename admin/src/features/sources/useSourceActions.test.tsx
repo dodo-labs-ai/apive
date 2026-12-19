@@ -23,6 +23,7 @@ afterEach(() => {
 });
 
 const ACTIONS: SourceAttentionAction[] = [
+  "update_device",
   "start_local_sync",
   "sign_in",
   "configure",
@@ -34,8 +35,11 @@ const ACTIONS: SourceAttentionAction[] = [
   "assign_project",
 ];
 
+const onUpdateDevice = vi.fn();
+const onViewDetails = vi.fn();
+
 function Harness({ source, action, repoUrl }: { source: Source; action: SourceAttentionAction; repoUrl?: string }) {
-  const actions = useSourceActions({ onViewDetails: () => undefined, onUpdateDevice: () => undefined });
+  const actions = useSourceActions({ onViewDetails, onUpdateDevice });
   const location = useLocation();
   const control = actions.attentionControl(action, source, "Act");
   return (
@@ -130,25 +134,38 @@ test("Use the repository opens a new GitHub repository source for the site, wher
   });
 });
 
-/** Records each time the page tries to leave the app, which jsdom reports as a navigation it cannot carry out. */
-function watchPageNavigation(): string[] {
-  const attempts: string[] = [];
-  const dom = (globalThis as { jsdom?: { virtualConsole: { on: (event: string, listener: (error: Error) => void) => void } } }).jsdom;
-  dom?.virtualConsole.on("jsdomError", (error) => {
-    if (error.message.includes("navigation")) attempts.push(error.message);
-  });
-  return attempts;
-}
-
-test.each(ACTIONS)("no action navigates outside the app (%s)", async (action) => {
+test.each(ACTIONS)("performs %s without leaving the app", async (action) => {
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
-  const attempts = watchPageNavigation();
-  const { router } = renderAction(makeSource(), action);
+  const source = makeSource();
+  const { router, calls } = renderAction(source, action);
 
   await userEvent.click(screen.getByRole("button", { name: "Act" }));
 
-  await waitFor(() => expect(router.state.location.pathname.startsWith("/sources")).toBe(true));
-  expect(attempts).toEqual([]);
+  switch (action) {
+    case "retry":
+    case "sync_now":
+      await waitFor(() => expect(calls.filter((r) => r.method === "POST").map((r) => new URL(r.url).pathname))
+        .toEqual(["/api/v1/sources/src-wiki/sync"]));
+      break;
+    case "view_details":
+      expect(onViewDetails).toHaveBeenCalledExactlyOnceWith(source);
+      break;
+    case "update_device":
+      expect(onUpdateDevice).toHaveBeenCalledExactlyOnceWith(source);
+      break;
+    case "start_local_sync":
+      expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("apive adapter daemon run");
+      break;
+    case "use_repository":
+      expect(router.state.location.pathname).toBe("/sources/new/github_repo");
+      break;
+    default: {
+      const step = { sign_in: "connection", configure: "connection", configure_scope: "scope", assign_project: "details" }[action];
+      expect(router.state.location.pathname).toBe("/sources/src-wiki/settings");
+      expect(router.state.location.search).toBe(`?step=${step}`);
+    }
+  }
+  expect(window.location.pathname).toBe("/");
 });
 
 /** A source's row menu wired to the Process again dialog, as the Sources page wires them. */

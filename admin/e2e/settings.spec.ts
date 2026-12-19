@@ -505,6 +505,7 @@ test("a model that fails validation is not put to use, and the page says which m
   await expect(failure).toContainText("Apive keeps using OpenAI gpt-5.4.");
   await expect(generation.getByText("Ready", { exact: true })).toBeVisible();
   await expect(generation.getByRole("group", { name: "In use" })).toContainText("gpt-5.4");
+  await expect(generation.getByLabel("API key", { exact: true })).toHaveValue("");
   await expect(page.getByText("sk-ant-wrong-key")).toHaveCount(0);
 });
 
