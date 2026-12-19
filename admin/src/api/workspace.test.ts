@@ -1,3 +1,5 @@
+import { QueryClient } from "@tanstack/react-query";
+import { clearWorkspaceData, editionQueryKeys } from "./edition";
 import { expect, test, vi } from "vitest";
 import { createWorkspaceController, type WorkspaceTarget } from "./workspace";
 
@@ -69,4 +71,26 @@ test("a target that does not say it has one user is shared", () => {
   controller.setTarget(unmarked as WorkspaceTarget);
 
   expect(controller.current()?.shared).toBe(true);
+});
+
+
+test("switching workspace clears prior reads and writes, including a late response, and keeps the edition", async () => {
+  const client = new QueryClient();
+  const controller = createWorkspaceController(() => clearWorkspaceData(client), WORKSPACE_A);
+  client.setQueryData(editionQueryKeys.capability, { edition: "oss" });
+  client.setQueryData(["sources"], ["private A"]);
+  client.getMutationCache().build(client, { mutationKey: ["write A"] });
+  let complete!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => { complete = resolve; });
+  const oldRequest = client.fetchQuery({ queryKey: ["detail"], queryFn: () => pending });
+
+  controller.setTarget({ ...WORKSPACE_A, workspaceId: "ws-b" });
+  expect(client.getQueryData(["sources"])).toBeUndefined();
+  expect(client.getMutationCache().getAll()).toHaveLength(0);
+  expect(client.getQueryData(editionQueryKeys.capability)).toEqual({ edition: "oss" });
+  client.setQueryData(["detail"], "B");
+  complete("A");
+  await expect(oldRequest).rejects.toThrow("CancelledError");
+  expect(client.getQueryData(["detail"])).toBe("B");
+  client.clear();
 });

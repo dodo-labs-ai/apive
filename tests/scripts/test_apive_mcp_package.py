@@ -10,15 +10,17 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from apive.client import plugin_mcp_proxy
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "packages" / "apive-mcp"
 
 
-def _rpc(lines: list[dict]) -> list[dict]:
+def _rpc(lines: list[dict], binary: str | None) -> list[dict]:
     # -S keeps site-packages out of reach, so the server cannot lean on the apive package.
     completed = subprocess.run(
-        [
+        [binary] if binary else [
             sys.executable,
             "-I",
             "-S",
@@ -36,12 +38,20 @@ def _rpc(lines: list[dict]) -> list[dict]:
     return [json.loads(line) for line in completed.stdout.splitlines() if line.strip()]
 
 
-def test_apive_mcp_serves_the_plugin_tools_without_the_apive_package():
+# Packaging CI supplies the entry point from an isolated minimum-version environment.
+_INSTALLED = os.environ.get("APIVE_TEST_MCP_BIN")
+
+
+@pytest.mark.parametrize("binary", [pytest.param(None, id="source")] + (
+    [pytest.param(_INSTALLED, id="installed")] if _INSTALLED else []
+))
+def test_apive_mcp_serves_the_plugin_tools_without_the_apive_package(binary):
     responses = _rpc(
         [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        ]
+        ],
+        binary,
     )
 
     by_id = {response["id"]: response for response in responses}

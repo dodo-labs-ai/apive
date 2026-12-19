@@ -1,3 +1,5 @@
+import { makeOverview } from "../src/test/evaluationFixtures";
+import { FORMS } from "./support/sourceTypeForms";
 import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
@@ -26,6 +28,7 @@ const SOURCE = {
 const RESPONSES: Record<string, unknown> = {
   "/api/v1/sources": { data: [SOURCE] },
   "/api/v1/projects": { data: [{ id: "p1", key: "PAY", name: "Payroll" }], can_manage: true },
+  "/api/v1/genes/confluence/config-schema": FORMS.schemas.confluence,
   "/api/v1/genes": [{ name: "confluence", display_name: "Confluence" }],
   "/api/v1/source-list/preferences": { sort_mode: "name" },
   "/api/cloud/local-agent/status": localSyncStatus(false),
@@ -35,7 +38,7 @@ const RESPONSES: Record<string, unknown> = {
 test("the Sources page renders in the shell", async ({ page }) => {
   await page.route("**/api/**", (route) => {
     const body = RESPONSES[new URL(route.request().url()).pathname];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 
   await page.goto(appPath());
@@ -82,7 +85,7 @@ test("a source's scope change in progress shows in its drawer and restores the p
       return route.fulfill({ json: { ok: true, id: "src-wiki" } });
     }
     const body = path === "/api/v1/sources" ? { data: [source] } : RESPONSES[path];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 
   await page.goto(appPath("sources"));
@@ -110,8 +113,11 @@ test.describe("Cloud deletion", () => {
         deleted = true;
         return route.fulfill({ json: { status: "deleted" } });
       }
+      if (new URL(route.request().url()).pathname === "/api/v1/agent-evaluations/online-overview") {
+        return route.fulfill({ json: makeOverview({ sources: [] }) });
+      }
       const body = path === "/api/v1/sources" ? { data: [{ ...SOURCE, name }] } : RESPONSES[path];
-      return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+      return body === undefined ? route.fallback() : route.fulfill({ json: body });
     });
 
     await page.goto(appPath("sources"));

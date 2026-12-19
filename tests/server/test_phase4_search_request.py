@@ -52,7 +52,7 @@ def test_workspace_mode_passes_through_without_active_project():
 
 
 def test_invalid_scope_mode_rejected_by_literal():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="scope_mode"):
         MemorySearchRequest(query="test", scope_mode="bogus")  # type: ignore[arg-type]
 
 
@@ -84,7 +84,7 @@ def test_source_filter_accepts_exact_source_ids():
 
 
 def test_source_filter_rejects_empty_source_ids():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="source_ids"):
         MemorySearchRequest(
             source_filter={"source_ids": []},
             time_range={"start_date": "2026-06-19"},
@@ -92,12 +92,12 @@ def test_source_filter_rejects_empty_source_ids():
 
 
 def test_queryless_search_requires_deterministic_filter():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="query may be omitted"):
         MemorySearchRequest()
 
 
 def test_search_request_rejects_legacy_top_level_sources_filter():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="sources"):
         MemorySearchRequest(query="jira defects", sources=["Gamma Defects"])  # type: ignore[call-arg]
 
 
@@ -119,7 +119,7 @@ def test_search_request_accepts_admin_project_query_source_body():
 
 
 def test_source_filter_rejects_source_type_selector():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="source_types"):
         MemorySearchRequest(
             query="agent memory last week",
             source_filter={"source_types": ["agent_session"]},
@@ -135,12 +135,12 @@ def test_source_filter_rejects_the_removed_clients_facet():
 
 
 def test_search_request_rejects_unknown_memory_type():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="memory_types"):
         MemorySearchRequest(query="test", memory_types=["bug"])  # type: ignore[list-item]
 
 
 def test_search_request_rejects_unknown_status():
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="status"):
         MemorySearchRequest(query="test", status="resolved")
 
 
@@ -184,7 +184,7 @@ def test_time_range_defaults_to_source_updated_at_and_converts_end_date_half_ope
     ],
 )
 def test_time_range_rejects_invalid_shapes(time_range):
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="time_range"):
         MemorySearchRequest(query="test", time_range=time_range)
 
 

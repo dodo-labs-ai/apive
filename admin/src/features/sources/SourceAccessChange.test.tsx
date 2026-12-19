@@ -52,6 +52,7 @@ function renderPage(sources: () => Source[], routes: Record<string, Route> = {},
       "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
       "GET /api/v1/local-agent/jobs/current": () => ({ data: [] }),
       "GET /api/v1/agent-evaluations/online-overview": () => makeOverview({ sources: [] }),
+      "GET /api/v1/sources/src-wiki/memory-generation": () => ({ source_id: "src-wiki", enabled: true }),
       ...routes,
     },
   });

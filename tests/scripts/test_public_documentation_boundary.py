@@ -28,6 +28,8 @@ def _tracked_files(relative_path: str) -> list[str]:
         check=False,
     )
     if result.returncode != 0:
+        if (REPO_ROOT / ".git").exists():
+            pytest.fail(result.stderr)
         pytest.skip("not a Git checkout")
     return result.stdout.split()
 

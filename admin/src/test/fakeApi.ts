@@ -1,6 +1,6 @@
 import { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
 export { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
-import { vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 
 export type Route = (request: Request) => unknown;
 
@@ -17,12 +17,20 @@ export const OSS_EDITION_ROUTE: Record<string, Route> = { "GET /.well-known/apiv
 export function fakeFetch(testRoutes: Record<string, Route>) {
   const routes: Record<string, Route> = { "GET /.well-known/apive": () => CLOUD_CAPABILITY, ...testRoutes };
   const calls: Request[] = [];
+  // Application code can catch a rejected fetch. Check the route log independently.
+  const unmatched: string[] = [];
+  onTestFinished(() => {
+    expect(unmatched, `Unexpected requests: ${unmatched.join(", ")}`).toEqual([]);
+  });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
     calls.push(request);
     const key = `${request.method} ${new URL(request.url).pathname}`;
     const route = routes[key];
-    if (!route) throw new Error(`Unexpected request: ${key}`);
+    if (!route) {
+      unmatched.push(key);
+      throw new Error(`Unexpected request: ${key}`);
+    }
     const body = await route(request);
     if (body instanceof Response) return body;
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });

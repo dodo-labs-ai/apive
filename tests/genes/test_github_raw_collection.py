@@ -339,7 +339,8 @@ async def test_stream_stops_before_buffering_more_than_declared_size(cloud_colle
 @pytest.mark.asyncio
 async def test_text_larger_than_four_mib_keeps_existing_input_range(cloud_collection):
     gene, session = cloud_collection
-    session.body = b"valid text\n" * 500_000
+    # Cross the byte boundary with 5.5 MB of text while keeping the line count modest.
+    session.body = (b"v" * 999 + b"\n") * 5_500
     session.size = len(session.body)
     session.sha = hashlib.sha1(b"blob " + str(session.size).encode() + b"\0" + session.body).hexdigest()
     item = [item async for item in gene.discover()][0]

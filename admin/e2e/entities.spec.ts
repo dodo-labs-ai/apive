@@ -92,7 +92,7 @@ async function stubApi(page: Page) {
     const detailMatch = /^\/api\/v1\/entities\/(\d+)$/.exec(pathname);
     const entity = detailMatch ? entities.get(Number(detailMatch[1])) : undefined;
     if (request.method() === "GET" && entity) return route.fulfill({ json: entity });
-    return route.fulfill({ status: 404, json: { detail: "Not stubbed" } });
+    return route.fallback();
   });
 }
 

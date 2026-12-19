@@ -690,7 +690,7 @@ def _rows_for(kind: ModelKind, feature: Feature) -> list[Any]:
         if row.contract(kind) is None or (kind, feature) in row.excluded:
             continue
         gap = row.known_gaps.get((kind, feature))
-        marks = [pytest.mark.xfail(strict=True, reason=gap)] if gap else []
+        marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=gap)] if gap else []
         params.append(pytest.param(row, id=row.id, marks=marks))
     return params
 

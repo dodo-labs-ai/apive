@@ -73,6 +73,7 @@ function renderSetup(
         "GET /api/v1/sources": () => ({ data: sources }),
         "POST /api/v1/genes/confluence/config-check": siteCheck,
         "POST /api/v1/genes/jira/config-check": siteCheck,
+        "POST /api/v1/sources/src-new/sync": () => ({ ok: true, source_id: "src-new", run_id: "ssr-1", status: "pending" }),
         ...routes,
       },
     },
@@ -229,7 +230,9 @@ test("Next is the primary button until Details, Back is an outline button, and C
   expect(screen.getByRole("button", { name: "Next" })).toHaveClass("bg-primary");
   expect(screen.getByRole("button", { name: "Back" })).toHaveClass("border-border");
   expect(screen.getByRole("button", { name: "Back" })).not.toHaveClass("bg-primary");
-  expect(screen.getByText("Cancel", { selector: "a" })).not.toHaveClass("bg-primary", "border-border");
+  const cancel = screen.getByText("Cancel", { selector: "a" });
+  expect(cancel).not.toHaveClass("bg-primary");
+  expect(cancel).not.toHaveClass("border-border");
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(await screen.findByLabelText("Wiki URL")).toHaveValue("https://wiki.example.com");
   expect(screen.getByRole("navigation", { name: "Setup steps" })).toBeInTheDocument();
@@ -521,7 +524,10 @@ test("an untouched mode field is sent absent", async () => {
 
 test("a new Jira source can choose a browser session instead of a token", async () => {
   const { calls } = renderSetup("/sources/new/jira", {
-    routes: { "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }) },
+    routes: {
+      "POST /api/v1/sources": () => ({ ...CREATED, type: "jira" }),
+      "GET /api/v1/auth/jira-session": () => ({ origin: "https://jira.example.com", status: "active", provider: "jira" }),
+    },
   });
 
   await userEvent.click(await screen.findByRole("radio", { name: "Browser session" }));
@@ -1822,6 +1828,7 @@ test("a device source moves to the server with the secret the form requires", as
     sources: [source],
     routes: {
       "POST /api/v1/genes/confluence/config-check": deviceSourceConfigCheck,
+      "PUT /api/v1/sources/src-wiki": () => ({ ok: true, id: "src-wiki" }),
       "PUT /api/v1/sources/src-wiki/executor": () => ({ executor: "server", cancelled_jobs: 0 }),
     },
   });
