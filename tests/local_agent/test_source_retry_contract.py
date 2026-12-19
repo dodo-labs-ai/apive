@@ -123,7 +123,11 @@ async def test_exact_server_retry_preserves_snapshot_and_attempt_budget(db):
     run = await db.enqueue_source_sync_run(source_id="src-server", input_snapshot_id="snapshot-1")
     leased = await db.lease_next_source_sync_run(worker_id="worker", lease_seconds=60, now=now)
     assert leased is not None
-    await db.fail_source_sync_run(
+    progress = {"schema_version": 1, "phase": "processing", "progress": {"completed": 2, "total": 3, "unit": "file"}}
+    assert await db.report_source_sync_run_progress(
+        run.run_id, worker_id="worker", lease_attempt_count=leased.lease_attempt_count, progress=progress, now=now
+    )
+    assert await db.fail_source_sync_run(
         run.run_id,
         worker_id="worker",
         lease_attempt_count=leased.lease_attempt_count,
@@ -148,6 +152,15 @@ async def test_exact_server_retry_preserves_snapshot_and_attempt_budget(db):
         "error_message",
     ):
         assert getattr(retried, field) == getattr(before, field)
+    assert retried.error_message == "provider unavailable"
+
+    second = await db.lease_next_source_sync_run(worker_id="worker-b", lease_seconds=60, now=now + timedelta(seconds=1))
+    assert second is not None and second.run_id == run.run_id
+    assert second.lease_attempt_count == 2
+    assert second.progress == progress
+    assert second.progress_revision == 1
+    assert second.progress_updated_at == now
+    assert second.error_message is None
 
 
 @pytest.mark.asyncio

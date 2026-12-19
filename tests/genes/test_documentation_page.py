@@ -25,8 +25,10 @@ GENERATORS = ("mkdocs_material", "docusaurus", "sphinx", "hugo_docsy", "jekyll_j
 
 @pytest.mark.parametrize("generator", GENERATORS)
 def test_each_generators_page_reads_to_its_expected_markdown(generator):
-    page = read_rendered_page((FIXTURES / f"{generator}.html").read_bytes(), PAGE_URL)
+    html = (FIXTURES / f"{generator}.html").read_bytes()
+    page = read_rendered_page(html, PAGE_URL)
 
+    assert rendered_page_title(html) == page.title
     assert page.policy == generator
     assert f"# {page.title}\n\n{page.markdown}" == (FIXTURES / f"{generator}.md").read_text()
 
@@ -121,6 +123,46 @@ def test_the_title_alone_is_read_as_the_page_reads_it():
     assert rendered_page_title(html) == read_rendered_page(html, PAGE_URL).title == "Deploy"
     assert rendered_page_title("<html><head><title>Upgrade</title></head><body><p>Body</p></body></html>") == "Upgrade"
     assert rendered_page_title("<p>Body</p>") == ""
+
+
+def test_discovery_and_rendering_drop_the_same_title_decorations():
+    html = (
+        '<meta name="generator" content="mkdocs-1.6.1"><main class="md-content">'
+        '<h1 id="deploy">Deploy<span aria-hidden="true">icon</span><a class="headerlink" href="#deploy">¶</a></h1>'
+        '<p>Body</p></main>'
+    )
+
+    assert rendered_page_title(html) == read_rendered_page(html, PAGE_URL).title == "Deploy"
+
+
+def test_a_rendered_heading_keeps_a_link_to_another_section():
+    page = read_rendered_page(
+        '<main><h1>Deploy</h1><h2 id="next">See <a href="#requirements">requirements</a></h2></main>',
+        PAGE_URL,
+    )
+
+    assert page.markdown == "## See [requirements](#requirements)\n"
+
+
+def test_authored_headings_keep_cross_references_and_inline_code():
+    markdown = (
+        "## See [requirements](#requirements)\n\n## [Next](#requirements)\n\n"
+        "## `[Example](#example)`\n\n## [Requirements](#requirements)\n\n## [Requirements](#requirements)\n"
+    )
+
+    assert author_markdown(markdown).markdown == markdown.replace("## [Requirements](#requirements)", "## Requirements", 1)
+
+
+def test_heading_cleanup_preserves_the_authors_code_line_endings():
+    example = "~~~md\r\n# [Literal](#literal)\r\n~~~\r\n\r\n"
+    assert author_markdown(example + "## [After](#after)\r\n").markdown == example + "## After\n"
+
+
+@pytest.mark.parametrize("outer, inner", [("~~~~", "```"), ("````", "```"), ("```", "~~~")])
+def test_a_heading_inside_an_example_is_literal_until_its_matching_fence(outer, inner):
+    example = f"{outer}markdown\n{inner}\n# [Sample](#sample)\n{inner}\n{outer}\n\n"
+
+    assert author_markdown(example + "## [After](#after)\n").markdown == example + "## After\n"
 
 
 def test_a_heading_that_links_to_its_own_anchor_reads_as_its_text():

@@ -1006,7 +1006,7 @@ async def _sitemap_discovery(lastmod: str, since: datetime, *, headers: dict[str
         {
             f"{SITE}sitemap.xml": sitemap(f"{SITE}guide/", lastmod=lastmod),
             f"{SITE}guide/": lambda _request: httpx.Response(
-                200, text="<main><h1>Guide</h1></main>", headers={"Content-Type": "text/html", **(headers or {})}
+                200, text="<main><h1>Deployment guide</h1></main>", headers={"Content-Type": "text/html", **(headers or {})}
             ),
         }
     )
@@ -1022,7 +1022,7 @@ async def test_a_date_only_lastmod_is_found_by_a_cursor_later_that_day():
     items = await _sitemap_discovery("2026-05-25", datetime(2026, 5, 25, 13, 50, tzinfo=timezone.utc))
 
     # The page's own heading, not its URL, names it.
-    assert [item.title for item in items] == ["Guide"]
+    assert [item.title for item in items] == ["Deployment guide"]
     assert items[0].last_modified == datetime(2026, 5, 26, 11, 59, 59, 999_999, tzinfo=timezone.utc)
     assert items[0].extra["content_updated_at"] == "2026-05-25T00:00:00+00:00"
 

@@ -6,8 +6,8 @@ sensitive.
 
 ## Supported Versions
 
-The public project is in alpha. Security fixes target the current `main`
-branch until versioned releases are introduced.
+Security fixes target the current `main` branch. Include the installed release
+number or commit in your report so maintainers can identify affected builds.
 
 ## Reporting A Vulnerability
 

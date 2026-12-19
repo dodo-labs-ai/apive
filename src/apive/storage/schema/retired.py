@@ -64,6 +64,12 @@ def problems(module: SchemaModule, *, release: str) -> list[str]:
             found.append(
                 f"{module.name} contract migration {migration.version} fulfils no retired entry: declare what it drops first"
             )
+        # SQL and callable steps can both remove data. Require exports first.
+        exported: set[str] = set()
+        for step in migration.steps:
+            if not isinstance(step, Export):
+                break
+            exported.update(step.covers)
         for name in migration.fulfils:
             entry = entries.get(name)
             if entry is None:
@@ -76,7 +82,7 @@ def problems(module: SchemaModule, *, release: str) -> list[str]:
                 found.append(
                     f"{name} is dropped before {entry.drop_from}: ship the drop a release after its code stopped using it"
                 )
-            if not entry.derivable and not any(isinstance(step, Export) for step in migration.steps):
+            if not entry.derivable and name not in exported:
                 found.append(
                     f"{name} cannot be derived again: add an export step before migration {migration.version} drops it"
                 )

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Documentation websites use the same cleaned title during discovery and
+  conversion. Links to other sections and examples inside code fences are
+  preserved. Device sync for these sites requires acquisition contract 4.
+  Upgrade the local CLI to the same new release as the server. Until then,
+  the affected jobs wait. Server-side collection needs no device update.
+- A running sync retry retains progress and clears the previous error when
+  the next worker takes the lease.
+
 ## 0.4.0 - 2026-12-18
 
 The first stable release of 0.4, and the first stable release under the name

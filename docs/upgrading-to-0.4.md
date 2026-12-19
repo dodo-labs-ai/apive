@@ -29,9 +29,8 @@ Sources, sync and its schedules, source passages, keyword and semantic search
 over them, projects, the local daemon, recovery points and
 the embedding model settings work as before. The agent plugins keep their
 names (`memory@apive`), so an installed plugin keeps working; update it to
-the 0.4 release. The tools `get_resource` and `list_recent_memories` are now
-`read_document` and `list_memories`, and Apive Cloud also has the new tool
-`search_memories`. If your agent's permission settings allow Apive's tools by
+the 0.4 release. The tool `get_resource` is now `read_document`. In Apive Cloud,
+`list_recent_memories` is now `list_memories`, and `search_memories` is new. If your agent's permission settings allow Apive's tools by
 name, list the new names there.
 
 ## Your data
