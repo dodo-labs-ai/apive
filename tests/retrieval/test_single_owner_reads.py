@@ -336,3 +336,14 @@ async def test_a_memory_search_over_sources_without_memories_is_empty(owner_depl
 )
 async def test_a_memory_route_this_server_lacks_is_no_missing_record(owner_deployment, tool, arguments):
     assert plugin_mcp_proxy._call_tool(tool, arguments)["error"] == "this server does not support this call"
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_client_identity_and_preserves_owner_scope(owner_deployment):
+    response = owner_deployment.client.post("/api/v1/memories/search", json={"query": QUERY, "user_id": "other"})
+    assert response.status_code == 422
+    assert any(
+        error["loc"] == ["body", "user_id"] and error["type"] == "extra_forbidden"
+        for error in response.json()["detail"]
+    )
+    assert await _search_api_passages(owner_deployment) == OWNER_READABLE_PASSAGES
