@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Source } from "@/api";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes } from "@/test/setupJobs";
@@ -134,8 +134,24 @@ test("Use the repository opens a new GitHub repository source for the site, wher
   });
 });
 
+/** jsdom reports attempts to leave the app without changing its address. */
+function watchPageNavigation() {
+  const console = (globalThis as unknown as { jsdom: { virtualConsole: {
+    on(event: string, listener: (error: Error) => void): void;
+    off(event: string, listener: (error: Error) => void): void;
+  } } }).jsdom.virtualConsole;
+  const attempts: string[] = [];
+  const record = (error: Error) => {
+    if (error.message.includes("navigation")) attempts.push(error.message);
+  };
+  console.on("jsdomError", record);
+  onTestFinished(() => console.off("jsdomError", record));
+  return attempts;
+}
+
 test.each(ACTIONS)("performs %s without leaving the app", async (action) => {
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  const attempts = watchPageNavigation();
   const source = makeSource();
   const { router, calls } = renderAction(source, action);
 
@@ -165,7 +181,7 @@ test.each(ACTIONS)("performs %s without leaving the app", async (action) => {
       expect(router.state.location.search).toBe(`?step=${step}`);
     }
   }
-  expect(window.location.pathname).toBe("/");
+  expect(attempts).toEqual([]);
 });
 
 /** A source's row menu wired to the Process again dialog, as the Sources page wires them. */

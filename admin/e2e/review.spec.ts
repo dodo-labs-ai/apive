@@ -89,7 +89,7 @@ async function stubApi(page: Page, detail: Record<string, unknown>) {
   };
   await page.route("**/api/**", (route) => {
     const body = responses[new URL(route.request().url()).pathname];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 }
 
