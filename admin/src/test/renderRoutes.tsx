@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter, type RouteObject } from "react-router-dom";
-import { ApiProvider, createApiClient, createWorkspaceController, type WorkspaceTarget } from "@/api";
+import { ApiProvider, clearWorkspaceData, createApiClient, createWorkspaceController, type WorkspaceTarget } from "@/api";
 import { TooltipProvider } from "@/ui/tooltip";
 import { fakeFetch, type Route as FakeRoute } from "./fakeApi";
 
@@ -30,7 +30,7 @@ export function renderRoutes(
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: queryStaleMs }, mutations: { retry: false } },
   });
-  const workspace = createWorkspaceController(() => queryClient.clear(), target);
+  const workspace = createWorkspaceController(() => clearWorkspaceData(queryClient), target);
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <QueryClientProvider client={queryClient}>

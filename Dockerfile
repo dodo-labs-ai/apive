@@ -61,4 +61,5 @@ USER apive
 
 EXPOSE 8765
 
-CMD ["apive", "api", "--host", "0.0.0.0", "--port", "8765"]
+# The container listens on its network interface. Compose restricts host access to loopback.
+CMD ["uvicorn", "apive.main:create_container_app", "--factory", "--host", "0.0.0.0", "--port", "8765"]

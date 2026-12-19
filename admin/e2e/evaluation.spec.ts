@@ -1,7 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { makeOverview } from "../src/test/evaluationFixtures";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const RESPONSES: Record<string, unknown> = {
   "/api/v1/agent-evaluations/online-overview": makeOverview(),
@@ -17,7 +19,7 @@ const RESPONSES: Record<string, unknown> = {
 test("the Evaluation page renders in the shell and scopes to a source", async ({ page }) => {
   await page.route("**/api/**", (route) => {
     const body = RESPONSES[new URL(route.request().url()).pathname];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 
   await page.goto(appPath("evaluation"));

@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { appPath } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
+
+test.use({ edition: "cloud" });
 
 const SOURCE = {
   id: "src-jira",
@@ -48,7 +50,7 @@ async function stubApi(page: Page) {
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const body = RESPONSES[`${request.method()} ${new URL(request.url()).pathname}`];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 }
 

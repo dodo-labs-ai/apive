@@ -90,12 +90,7 @@ def _words(text: str) -> set[str]:
 @pytest.mark.parametrize("case", FIXTURES, ids=lambda case: case["source"])
 def test_every_fixture_converts_without_html_and_keeps_its_authored_words(case):
     convert = confluence_markdown if case["source"] == "confluence" else jira_markdown
-    try:
-        markdown = convert(case["input"])
-    except ValueError:
-        # Confluence storage that is not well formed is rejected as a whole.
-        assert case["source"] == "confluence"
-        return
+    markdown = convert(case["input"])
     assert not _html_in(markdown)
     authored = " ".join(BeautifulSoup(case["input"], "html.parser").find_all(string=True))
     # A status macro's colour is presentation, declared as dropped.

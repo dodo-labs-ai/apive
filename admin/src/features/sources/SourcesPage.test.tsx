@@ -39,7 +39,10 @@ function renderPage(
     "GET /api/v1/source-list/preferences": () => ({ sort_mode: "name" }),
     "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
     "GET /api/v1/local-agent/jobs/current": () => ({ data: [] }),
-    "GET /api/v1/agent-evaluations/online-overview": () => makeOverview({ sources: [] }),
+    [`GET ${workspace?.resourceBaseUrl ?? "/api/v1"}/agent-evaluations/online-overview`]: () => makeOverview({ sources: [] }),
+    ...Object.fromEntries(sources.map(({ id }) => [
+      `GET /api/v1/sources/${id}/memory-generation`, () => ({ source_id: id, enabled: true }),
+    ])),
     "POST /api/v1/sources/src-wiki/sync": () => ({ status: "pending", run_id: "run-2" }),
     ...routes,
   };
@@ -805,6 +808,9 @@ test("a source with issues links to its evaluation", async () => {
 
 test("the drawer shows the evaluation chip and offers Process again", async () => {
   renderPage([makeSource()], {
+    "POST /api/v1/sources/src-wiki/reprocess": () => ({
+      source_id: "src-wiki", units: [], available_unit_count: 0, unavailable_unit_count: 0, estimated_model_calls: 0,
+    }),
     "GET /api/v1/agent-evaluations/online-overview": () =>
       makeOverview({
         sources: [makeSourceHealth({ source_id: "src-wiki", evaluation_status: "review", action_issue_group_count: 0, review_issue_group_count: 1 })],

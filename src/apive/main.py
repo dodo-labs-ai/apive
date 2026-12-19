@@ -2054,9 +2054,23 @@ def memory_get(ctx, memory_id: str, workspace_id: str | None):
     _emit_tool_payload(ctx, payload)
 
 
+def create_container_app():
+    """Uvicorn factory for the image, whose network binding belongs to Docker."""
+    from apive.server.admin_api import create_admin_app
+
+    setup_logging()
+    return create_admin_app(config=load_config())
+
+
 @cli.command()
 @click.option("--port", default=None, type=int, help="Port to listen on (default: from config)")
-@click.option("--host", default="127.0.0.1", show_default=True, help="Host interface to bind")
+@click.option(
+    "--host",
+    type=click.Choice(["127.0.0.1", "::1", "localhost"]),
+    default="127.0.0.1",
+    show_default=True,
+    help="Loopback address for the local Admin API.",
+)
 @click.pass_context
 def api(ctx, port: int | None, host: str):
     """Start the Admin REST API server."""
@@ -2068,7 +2082,11 @@ def api(ctx, port: int | None, host: str):
     from apive.server.admin_api import create_admin_app
 
     app = create_admin_app(config=config)
-    click.echo(f"Starting Admin API on http://{host}:{listen_port}")
+    # Keep the bind independent of name resolution on the host.
+    if host == "localhost":
+        host = "127.0.0.1"
+    address = f"[{host}]" if host == "::1" else host
+    click.echo(f"Starting Admin API on http://{address}:{listen_port}")
     uvicorn.run(app, host=host, port=listen_port, log_level="info")
 
 

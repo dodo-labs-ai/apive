@@ -7,6 +7,10 @@ import shutil
 
 import pytest
 
+# LiteLLM imports python-dotenv. A Compose .env in this checkout must not
+# redirect fixtures to shared storage or change the test server's settings.
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+
 # litellm loads its model table when it is first imported. A test module may
 # import litellm before apive.llm, which selects the packaged copy for the
 # product, so the suite selects it here as well.

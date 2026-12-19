@@ -1,24 +1,8 @@
-import { vi } from "vitest";
+import { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
+export { CLOUD_CAPABILITY, OSS_CAPABILITY } from "./capabilities";
+import { expect, onTestFinished, vi } from "vitest";
 
 export type Route = (request: Request) => unknown;
-
-/** The capability document of a server with the Memory module, which every fake server answers unless a test routes its own. */
-export const CLOUD_CAPABILITY = {
-  protocol: "apive",
-  protocol_version: 1,
-  edition: "cloud",
-  api_base: "/api/v1",
-  health_path: "/healthz",
-  authentication: { required: true, scheme: "bearer" },
-};
-
-/** The capability document of an open-source server, which has no Memory. */
-export const OSS_CAPABILITY = {
-  ...CLOUD_CAPABILITY,
-  edition: "oss",
-  health_path: "/api/v1/health",
-  authentication: { required: false, scheme: "none" },
-};
 
 /** The route of the capability document, to pass for a test that needs the open-source edition. */
 export const OSS_EDITION_ROUTE: Record<string, Route> = { "GET /.well-known/apive": () => OSS_CAPABILITY };
@@ -33,12 +17,20 @@ export const OSS_EDITION_ROUTE: Record<string, Route> = { "GET /.well-known/apiv
 export function fakeFetch(testRoutes: Record<string, Route>) {
   const routes: Record<string, Route> = { "GET /.well-known/apive": () => CLOUD_CAPABILITY, ...testRoutes };
   const calls: Request[] = [];
+  // Application code can catch a rejected fetch. Check the route log independently.
+  const unmatched: string[] = [];
+  onTestFinished(() => {
+    expect(unmatched, `Unexpected requests: ${unmatched.join(", ")}`).toEqual([]);
+  });
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
     calls.push(request);
     const key = `${request.method} ${new URL(request.url).pathname}`;
     const route = routes[key];
-    if (!route) throw new Error(`Unexpected request: ${key}`);
+    if (!route) {
+      unmatched.push(key);
+      throw new Error(`Unexpected request: ${key}`);
+    }
     const body = await route(request);
     if (body instanceof Response) return body;
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });

@@ -1,13 +1,7 @@
-import { readFileSync } from "node:fs";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { FORMS } from "./support/sourceTypeForms";
+import { expect, test, type Page, type Route } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
-
-/** The server's real `GET /genes` and config-schema answers, as the unit tests read them. */
-const FORMS = JSON.parse(readFileSync(new URL("../src/test/fixtures/sourceTypeForms.json", import.meta.url), "utf8")) as {
-  genes: unknown[];
-  schemas: Record<string, unknown>;
-};
 
 const CONFLUENCE_CONFIG = { base_url: "https://wiki.example.com", sync_mode: "space", spaces: ["PAY"], pat_configured: true };
 
@@ -51,7 +45,7 @@ async function stubApi(page: Page, routes: Record<string, (route: Route) => unkn
     const handler = routes[key];
     if (handler) return handler(route);
     const body = RESPONSES[key];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
   });
 }
 
@@ -59,6 +53,7 @@ test("a Confluence source is created from the type picker", async ({ page }) => 
   const created: unknown[] = [];
   await stubApi(page, {
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: created.length > 0 ? [SOURCE] : [] } }),
+    "POST /api/v1/sources/src-wiki/sync": (route) => route.fulfill({ status: 202, json: { ok: true, coalesced: false } }),
     "POST /api/v1/sources": (route) => {
       created.push(route.request().postDataJSON());
       return route.fulfill({ json: { id: "src-wiki", name: "Payroll wiki", type: "confluence", access_policy: "private" } });
@@ -159,6 +154,8 @@ test("a Teams source is created with the conversations its session lists", async
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
     "GET /api/v1/genes/teams/config-schema": (route) => route.fulfill({ json: FORMS.schemas.teams }),
     "POST /api/v1/genes/teams/config-check": (route) => route.fulfill({ json: { derived: {}, facts: [], issues: [], credential_site: null } }),
+    "POST /api/v1/sources/src-teams/sync": (route) =>
+      route.fulfill({ status: 202, json: { ok: true, coalesced: false } }),
     "POST /api/v1/sources": (route) => {
       created.push(route.request().postDataJSON());
       return route.fulfill({ json: { id: "src-teams", name: "Team chats", type: "teams", access_policy: "private" } });
@@ -207,6 +204,7 @@ test("a Teams source is created with the conversations its session lists", async
 
 test("a GitHub repository source syncs the folder chosen from its tree", async ({ page }) => {
   const created: unknown[] = [];
+  const syncs: unknown[] = [];
   await stubApi(page, {
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
     "GET /api/v1/genes/github_repo/config-schema": (route) => route.fulfill({ json: FORMS.schemas.github_repo }),
@@ -229,6 +227,10 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
           ],
         },
       }),
+    "POST /api/v1/sources/src-repo/sync": (route) => {
+      syncs.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { ok: true, coalesced: false } });
+    },
     "POST /api/v1/sources": (route) => {
       created.push(route.request().postDataJSON());
       return route.fulfill({ json: { id: "src-repo", name: "Docs repo", type: "github_repo", access_policy: "private" } });
@@ -256,6 +258,7 @@ test("a GitHub repository source syncs the folder chosen from its tree", async (
     },
   ]);
   await expect(page).toHaveURL(appUrl("sources"));
+  expect(syncs).toEqual([{ dry_run: false, force_full_sync: false }]);
 });
 
 const NO_ISSUES = { derived: {}, facts: [], issues: [], credential_site: null };
@@ -264,6 +267,7 @@ test("a documentation site is created from a pasted page, with the site's root a
   const created: unknown[] = [];
   const checked: unknown[] = [];
   await stubApi(page, {
+    "POST /api/v1/sources/src-docs/sync": (route) => route.fulfill({ status: 503, json: { detail: "Unavailable" } }),
     "GET /api/v1/sources": (route) => route.fulfill({ json: { data: [] } }),
     "GET /api/v1/genes/documentation_website/config-schema": (route) => route.fulfill({ json: FORMS.schemas.documentation_website }),
     "POST /api/v1/genes/documentation_website/config-check": (route) => route.fulfill({ json: NO_ISSUES }),
@@ -306,6 +310,7 @@ test("a documentation site is created from a pasted page, with the site's root a
     },
   ]);
   expect(checked).toEqual([{ url: "https://docs.example.com/handbook/guides/deploy/" }]);
+  await expect(page.getByText(/Handbook created. Could not confirm the first sync/)).toBeVisible();
   await expect(page).toHaveURL(appUrl("sources"));
 });
 
