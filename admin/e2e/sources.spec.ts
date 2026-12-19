@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/test";
 import { appPath, appUrl } from "./support/appPath";
 import { localSyncStatus } from "./support/localSync";
 
@@ -44,6 +44,7 @@ test("the Sources page renders in the shell", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sources" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Sources" }).getByText("Payroll wiki")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sources" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Memories" })).toHaveCount(0);
   await expect(page.getByText("Local sync offline")).toBeVisible();
 });
 
@@ -96,30 +97,34 @@ test("a source's scope change in progress shows in its drawer and restores the p
   await expect.poll(() => saved).toEqual([{ config: restoreConfig, expected_scope_transition_id: "scope-transition-1" }]);
 });
 
-test("deleting a source is one confirmation with nothing to type", async ({ page }) => {
-  const name = "Teams - Flexible Payroll Dev Group";
-  let deleted = false;
-  await page.route("**/api/**", (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "DELETE" && path === `/api/v1/sources/${SOURCE.id}`) {
-      deleted = true;
-      return route.fulfill({ json: { status: "deleted" } });
-    }
-    const body = path === "/api/v1/sources" ? { data: [{ ...SOURCE, name }] } : RESPONSES[path];
-    return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+test.describe("Cloud deletion", () => {
+  test.use({ edition: "cloud" });
+
+  test("deleting a source is one confirmation with nothing to type", async ({ page }) => {
+    const name = "Engineering handbook";
+    let deleted = false;
+    await page.route("**/api/**", (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "DELETE" && path === `/api/v1/sources/${SOURCE.id}`) {
+        deleted = true;
+        return route.fulfill({ json: { status: "deleted" } });
+      }
+      const body = path === "/api/v1/sources" ? { data: [{ ...SOURCE, name }] } : RESPONSES[path];
+      return body === undefined ? route.fulfill({ status: 404, json: { detail: "Not stubbed" } }) : route.fulfill({ json: body });
+    });
+
+    await page.goto(appPath("sources"));
+    await page.getByRole("button", { name: `More actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete source" }).click();
+
+    const dialog = page.getByRole("dialog", { name: `Delete ${name}?` });
+    await expect(dialog).toContainText("412 items it synced");
+    await expect(dialog).toContainText("96 memories");
+    await expect(dialog.getByRole("textbox")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Delete source" }).click();
+
+    await expect(dialog).toBeHidden();
+    expect(deleted).toBe(true);
   });
-
-  await page.goto(appPath("sources"));
-  await page.getByRole("button", { name: `More actions for ${name}` }).click();
-  await page.getByRole("menuitem", { name: "Delete source" }).click();
-
-  const dialog = page.getByRole("dialog", { name: `Delete ${name}?` });
-  await expect(dialog).toContainText("412 items it synced");
-  await expect(dialog).toContainText("96 memories");
-  await expect(dialog.getByRole("textbox")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Delete source" }).click();
-
-  await expect(dialog).toBeHidden();
-  expect(deleted).toBe(true);
 });
