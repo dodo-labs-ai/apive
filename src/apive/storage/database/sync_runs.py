@@ -559,6 +559,7 @@ class SyncRunsMixin:
                        lease_expires_at = ?,
                        lease_attempt_count = lease_attempt_count + 1,
                        recovery_count = recovery_count + ?,
+                       error_message = NULL,
                        next_attempt_at = NULL,
                        started_at = COALESCE(started_at, ?),
                        updated_at = ?

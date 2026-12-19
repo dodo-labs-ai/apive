@@ -59,6 +59,8 @@ class Export:
     """A step that writes data a contract migration is about to drop where an operator can restore it from."""
 
     run: Callable[[Any], None]
+    covers: tuple[str, ...]
+    """Retired object names preserved by this step, for the retirement check."""
 
 
 Step = str | Callable[[Any], None] | Export

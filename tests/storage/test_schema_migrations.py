@@ -415,8 +415,46 @@ def test_data_that_cannot_be_derived_is_exported_before_the_drop(tmp_path) -> No
     assert retired_objects.problems(_retiring(tmp_path, kept, DROP_TAGS), release="2027-01-02") == [
         "notes.tags cannot be derived again: add an export step before migration 2 drops it"
     ]
-    exported = replace(DROP_TAGS, steps=[Export(lambda connection: None), *DROP_TAGS.steps])
+    export = Export(lambda connection: None, covers=("notes.tags",))
+    exported = replace(DROP_TAGS, steps=[export, *DROP_TAGS.steps])
     assert retired_objects.problems(_retiring(tmp_path, kept, exported), release="2027-01-02") == []
+
+
+def test_only_leading_exports_cover_the_named_retired_objects(tmp_path) -> None:
+    tags = replace(TAGS, derivable=False)
+    body = replace(tags, name="notes.body")
+    drop = replace(DROP_TAGS, fulfils=(tags.name, body.name), steps=[*DROP_TAGS.steps, "ALTER TABLE notes DROP COLUMN body"])
+    module = replace(_retiring(tmp_path, tags), retired=(tags, body))
+
+    def problems(*steps):
+        migration = replace(drop, steps=steps)
+        return retired_objects.problems(replace(module, migrations=(migration,)), release="0.6.0")
+
+    both = Export(lambda connection: None, covers=drop.fulfils)
+    assert problems(both, *drop.steps) == []
+    assert len(problems(*drop.steps, both)) == 2
+    assert len(problems(replace(both, covers=("other.tags",)), *drop.steps)) == 2
+    [missing] = problems(replace(both, covers=(tags.name,)), *drop.steps)
+    assert body.name in missing
+
+
+def test_failed_export_leaves_the_column_and_its_values_intact(tmp_path) -> None:
+    path = tmp_path / "db"
+    module = _module(tmp_path, ADD_TAGS)
+    _prepare(path, [CORE, module])
+    with closing(_connect(path)) as connection:
+        connection.execute("INSERT INTO notes VALUES ('one', 'text', 'keep')")
+
+    def fail(connection):
+        raise RuntimeError("export unavailable")
+
+    export = Export(fail, covers=(TAGS.name,))
+    drop = replace(DROP_TAGS, version=3, steps=[export, *DROP_TAGS.steps])
+    with pytest.raises(MigrationFailed, match="export unavailable"):
+        _prepare(path, [CORE, replace(module, migrations=(ADD_TAGS, drop))])
+    with closing(_connect(path)) as connection:
+        assert connection.execute("SELECT tags FROM notes").fetchall() == [("keep",)]
+    assert _applied(path)["notes"] == {1, 2}
 
 
 def test_hiding_drops_what_is_retired_and_not_yet_dropped(tmp_path) -> None:
