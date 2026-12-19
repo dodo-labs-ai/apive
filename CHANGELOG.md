@@ -14,8 +14,9 @@
   the next worker takes the lease.
 - When a first sync fails or its status is uncertain, the admin UI shows
   how to retry the saved source without creating a second one.
-- The native API listens on loopback by default. Compose continues to
-  publish the API and admin UI on loopback.
+- `apive api --host` now accepts only `127.0.0.1`, `::1` or `localhost`.
+  Remove any `--host 0.0.0.0` override before starting the native API.
+  Compose continues to publish the API and admin UI on loopback.
 - Schema migrations check that exports cover the data being retired.
 
 ## 0.4.0 - 2026-12-18
