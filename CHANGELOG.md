@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-19
 
 - Documentation websites use the same cleaned title during discovery and
   conversion. Links to other sections and examples inside code fences are
   preserved. Device sync for these sites requires acquisition contract 4.
-  Upgrade the local CLI to the same new release as the server. Until then,
-  the affected jobs wait. Server-side collection needs no device update.
+  After the server updates, upgrade each device that syncs these sites.
+  For pipx installs, run `apive upgrade`. For uv installs, run
+  `uv tool install --force apive==0.4.1`, then `apive daemon restart`.
+  Pending jobs wait for the updated daemon. Server-side collection needs
+  no device update.
 - A running sync retry retains progress and clears the previous error when
   the next worker takes the lease.
+- When a first sync fails or its status is uncertain, the admin UI shows
+  how to retry the saved source without creating a second one.
+- The native API listens on loopback by default. Compose continues to
+  publish the API and admin UI on loopback.
+- Schema migrations check that exports cover the data being retired.
 
 ## 0.4.0 - 2026-12-18
 
