@@ -6,10 +6,17 @@
   conversion. Links to other sections and examples inside code fences are
   preserved. Device sync for these sites requires acquisition contract 4.
   After the server updates, upgrade each device that syncs these sites.
-  For pipx installs, run `apive upgrade`. For uv installs, run
-  `uv tool install --force apive==0.4.1`, then `apive daemon restart`.
   Pending jobs wait for the updated daemon. Server-side collection needs
   no device update.
+  - **Upgrading from 0.4.0 with pipx** — Run `apive daemon stop` before
+    `apive upgrade`. This prevents the old client from rolling back the
+    update when the previous daemon reports during installation.
+  - **Upgrading with uv** — Run `uv tool install --force apive==0.4.1`,
+    then `apive daemon restart`.
+  - Run `apive daemon check` to verify the connection. If the daemon
+    stayed stopped, run `apive daemon start` and check again.
+- Starting with 0.4.1, the upgrade command waits for the requested
+  version to report online before confirming the replacement.
 - A running sync retry retains progress and clears the previous error when
   the next worker takes the lease.
 - When a first sync fails or its status is uncertain, the admin UI shows
