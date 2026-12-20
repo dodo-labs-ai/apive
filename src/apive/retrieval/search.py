@@ -261,8 +261,8 @@ async def _checked_and_merged(
     readable = readable[:window]
     merged = merge_near_duplicates(
         readable,
-        await passages.embeddings([pid for pid in passage_ids if pid in records]),
-        {pid: record.document_time for pid, record in records.items()},
+        await passages.embeddings([item.passage_id for item in readable if item.passage_id is not None]),
+        records,
     )
     return merged, records
 

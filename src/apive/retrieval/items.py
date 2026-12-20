@@ -4,7 +4,7 @@ An item is a Source Passage, with the Memories whose Evidence it holds, or a
 Memory alone. The Memory ranking takes part as one channel whose items are
 the Memories' items, each at the best rank of its Memories. Weighted
 reciprocal rank fusion then ranks the items over that channel and the two
-passage channels, and near-duplicate passages merge into one item.
+passage channels. Near-duplicate passages merge within their document.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import numpy as np
 
 from apive.retrieval.passage_ranking import PASSAGE_BM25_CHANNEL, PASSAGE_VECTOR_CHANNEL
 from apive.retrieval.rank_fusion import RankContribution, RankedChannelItem, weighted_reciprocal_rank_fusion
-from apive.storage.adapters.protocols import RangeRef
+from apive.storage.adapters.protocols import PassageRecord, RangeRef
 from apive.storage.passage_time import passage_time_key
 
 __all__ = [
@@ -32,8 +32,6 @@ __all__ = [
 MEMORY_CHANNEL = "memory"
 ITEM_FUSION_K = 20
 _ITEM_WEIGHTS = {MEMORY_CHANNEL: 1.0, PASSAGE_VECTOR_CHANNEL: 1.0, PASSAGE_BM25_CHANNEL: 1.0}
-# Passages this close in the index's vector space are one text, such as a page
-# copied between spaces or an unchanged section of a new version.
 NEAR_DUPLICATE_SIMILARITY = 0.95
 
 
@@ -92,46 +90,52 @@ def fuse_items(
 def merge_near_duplicates(
     items: Sequence[Item],
     embeddings: Mapping[str, Sequence[float]],
-    document_times: Mapping[str, str | None],
+    records: Mapping[str, PassageRecord],
 ) -> list[Item]:
-    """Merge each passage into the earlier kept passage it nearly duplicates.
-
-    A group keeps its first member's position, score and contributions, shows
-    the member with the latest document time, and holds every member's
-    Memories. Memory items, and passages without a vector yet, are not merged.
-    """
-    kept: list[Item] = []
-    groups: dict[int, list[Item]] = {}
+    """Group readable passages within each document, preserving global rank order."""
+    groups: list[_MergeGroup] = []
+    by_document: dict[tuple[str, str], list[_MergeGroup]] = {}
     for item in items:
-        group = _group_of(item, kept, embeddings)
-        if group is None:
-            groups[len(kept)] = [item]
-            kept.append(item)
+        pid = item.passage_id
+        vector = embeddings.get(pid) if pid is not None else None
+        if pid is None or vector is None:
+            groups.append(_MergeGroup(None, [item]))
+            continue
+
+        record = records[pid]
+        document = (record.source_id, record.source_unit_id)
+        candidates = by_document.setdefault(document, [])
+        match = next((group for group in candidates if group.matches(vector)), None)
+        if match is not None:
+            match.members.append(item)
         else:
-            groups[group].append(item)
-    return [_merged(kept[index], groups[index], document_times) for index in range(len(kept))]
+            group = _MergeGroup(vector, [item])
+            candidates.append(group)
+            groups.append(group)
+
+    return [group.representative(records) for group in groups]
 
 
-def _group_of(item: Item, kept: Sequence[Item], embeddings: Mapping[str, Sequence[float]]) -> int | None:
-    vector = embeddings.get(item.passage_id) if item.passage_id is not None else None
-    if vector is None:
-        return None
-    for index, other in enumerate(kept):
-        other_vector = embeddings.get(other.passage_id) if other.passage_id is not None else None
-        if other_vector is not None and _cosine(vector, other_vector) >= NEAR_DUPLICATE_SIMILARITY:
-            return index
-    return None
+@dataclass
+class _MergeGroup:
+    """Compare with the rank leader even when a later passage represents the group."""
 
+    leader_vector: Sequence[float] | None
+    members: list[Item]
 
-def _merged(first: Item, members: Sequence[Item], document_times: Mapping[str, str | None]) -> Item:
-    if len(members) == 1:
-        return first
-    shown = max(
-        members,
-        key=lambda member: passage_time_key(document_times.get(member.passage_id or "")),
-    )
-    memory_ids = tuple(dict.fromkeys(memory_id for member in members for memory_id in member.memory_ids))
-    return replace(first, passage_id=shown.passage_id, memory_ids=memory_ids)
+    def matches(self, vector: Sequence[float]) -> bool:
+        return self.leader_vector is not None and _cosine(vector, self.leader_vector) >= NEAR_DUPLICATE_SIMILARITY
+
+    def representative(self, records: Mapping[str, PassageRecord]) -> Item:
+        first = self.members[0]
+        if len(self.members) == 1:
+            return first
+        shown = max(
+            (member.passage_id for member in self.members if member.passage_id is not None),
+            key=lambda pid: passage_time_key(records[pid].document_time),
+        )
+        memory_ids = tuple(dict.fromkeys(memory_id for member in self.members for memory_id in member.memory_ids))
+        return replace(first, passage_id=shown, memory_ids=memory_ids)
 
 
 def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
