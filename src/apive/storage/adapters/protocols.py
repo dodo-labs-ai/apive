@@ -455,8 +455,9 @@ class PassageStore(Protocol):
         with k1 1.2 and b 0.75, and reads its term and length statistics over
         every stored passage, whoever may read it, as SQLite FTS5's ``bm25()``
         does. Scores compare only within one answer, to 9 decimal places, so
-        sums that differ only by floating-point rounding tie; ties go by
-        passage id.
+        sums that differ only by floating-point rounding tie. Break ties by
+        original document time descending (unknown last), then passage id
+        ascending, before the limit. The order is authoritative for fusion.
         The Source and time facets apply before the limit, so fewer than
         ``limit`` passages come back only when no more match; a facet a
         passage does not carry (a repository, or the Memory update time)
@@ -564,7 +565,8 @@ class PassageVectorStore(Protocol):
     ) -> list[tuple[str, float]]:
         """The passages nearest ``embedding`` that the caller's visibility, project mode and facets admit, best first.
 
-        Every bound applies before ``limit``, by the rules of ``PassageStore.search_bm25``.
+        Equal similarities use the same document time and id order as
+        ``PassageStore.search_bm25``. Apply the order and every bound before ``limit``.
         Source readability is not applied here; the caller checks every
         candidate against relational truth.
         """
