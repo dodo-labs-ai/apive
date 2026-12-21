@@ -8,6 +8,11 @@ source passages and document lifecycle reconciliation.
 
 ## Setup
 
+Docker Compose starts the API and admin UI. For local sync, run
+`apive setup` once on the host. All folders on that computer share the
+same login service for the active server. You can skip setup when the
+computer is already connected. This installation does not require `uv`.
+
 1. Open **Sources → Add source → Local Repository**. If your computer is
    already connected, choose it and skip to step 4. Additional folders
    can use the same service.
@@ -76,13 +81,10 @@ Setup reads `/.well-known/apive` from the exact origin to discover whether
 the service is self-hosted or Cloud and which health/authentication contract it
 uses. Custom domains therefore require no client-side DNS allowlist.
 
-When developing Apive from a checkout, keep using the foreground command
-`uv run apive adapter daemon run` instead of the installed command.
-
-The daemon authenticates with the user's Apive API key. Self-hosted OSS and
-Cloud both use `/api/v1`; self-hosted resolves the readable singleton workspace
-`local`. Hosted jobs persist the workspace resolved when the job is admitted,
-and the daemon scopes every later job API call to that stored workspace.
+The default self-hosted OSS installation uses the local workspace
+`local` and requires no Apive API token. Cloud requires an Apive API
+token. Both use `/api/v1`. Hosted jobs keep the workspace selected when
+the job starts, and subsequent job requests use that workspace.
 
 ## Supported file types
 

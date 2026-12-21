@@ -579,21 +579,22 @@ builds for. Move an earlier install to the newest release with
 `apive` is the Python distribution name; the installed command and import
 package remain `apive`.
 
-Configure the current target and install the local collection daemon as a login
-user service with one guided command:
+### Connect this computer for local sync
+
+Skip this step for CLI searches and sources that run on the server.
+Docker Compose starts the API and admin UI. When a source needs a
+computer, follow the form to install one login service on that host.
+Reuse it for additional sources. For the default self-hosted address, run
 
 ```bash
-# Guided setup; press Enter to use the local self-hosted target
-apive setup
-
-# Or configure a hosted target; the token is prompted and saved in the OS keyring
-apive setup --api-url https://apive.example.com
+apive setup --api-url http://127.0.0.1:8765
 ```
 
-With no active target, the guided command prompts for the API URL and offers
-the local self-hosted endpoint as its default. Apive discovers the exact
-origin's edition, authentication requirement, API base, and health path from
-`/.well-known/apive`; it does not infer service type from the hostname.
+Use the API address confirmed in the form if it differs. The default
+self-hosted server needs no Apive API token. For a hosted server,
+setup asks for the token and stores it in the OS keyring. Apive discovers
+the server's edition and authentication requirements from
+`/.well-known/apive`. See [Local repository sync](local-repo-sync.md).
 
 Check the server address before running setup. It changes the active CLI
 target and replaces the existing Apive user service. The current checkout
