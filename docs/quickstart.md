@@ -418,9 +418,17 @@ automatically** and choose a frequency. Scheduled runs use the same backend
 queue and source permissions as a manual sync; an already-running source is
 skipped until the next interval.
 
-To sync a local folder or repository, choose **Add source -> Local Repository**,
-choose your computer in **Where it runs** and pick the folder. See
-[local-repo-sync.md](local-repo-sync.md).
+**Apive server** uses the server you already run in Docker. For a local
+folder, choose **Add source → Local Repository**. For a site that only your
+computer can reach, choose **Local sync** where the source offers a choice.
+Follow the [computer setup steps](local-repo-sync.md#setup) in the form.
+The computer reads the selected content and sends it to your Apive server.
+
+**Projects are optional.** Open **Sources → Manage projects** to create
+one. Choose it under **Configure → Details** for related sources. Search
+the source list by project name to see, for example, the wiki, tickets and
+repository for one product together. Grouping does not grant access or
+automatically boost results when an agent works in a matching repository.
 
 | Source | What is synced |
 | --- | --- |
@@ -463,10 +471,12 @@ daemon.
 
 Choose **Browser session** instead for deployments where a personal access
 token is not available. Apive then reads Jira with your signed-in browser's
-session: **Sign in**, in the source's Configure page, captures it through the
-local daemon on your computer. A source that runs on **My computer** takes
-either: enter its token in Configure, where it is sealed to that computer, or
-Sign in.
+session. For **Apive server**, the sign-in instructions in Configure let
+you share that session once from the CLI without installing a login service.
+Check the destination first. The server stores the session for Jira sources
+on that site in the workspace. Repeat when the session expires.
+For **Local sync**, the chosen computer holds the credential and must be
+available for each sync. Enter a token in Configure or sign in there.
 
 ### Notion
 
@@ -584,6 +594,12 @@ With no active target, the guided command prompts for the API URL and offers
 the local self-hosted endpoint as its default. Apive discovers the exact
 origin's edition, authentication requirement, API base, and health path from
 `/.well-known/apive`; it does not infer service type from the hostname.
+
+Check the server address before running setup. It changes the active CLI
+target and replaces the existing Apive user service. The current checkout
+asks before changing servers. Older clients, including 0.4.1, can switch
+without prompting. An exported `APIVE_API_URL` still overrides the saved
+target for commands in that shell.
 
 The setup command manages launchd on macOS and the systemd user manager on
 Linux. Use `apive daemon status`, `check`, `restart`, `logs`, `stop`,

@@ -59,6 +59,7 @@ test("shows the open review count and caps at 99+", async () => {
   const { calls } = renderSidebar(undefined, 120);
 
   const review = await within(screen.getByRole("navigation", { name: "Main" })).findByRole("link", { name: /Review/ });
+  expect(screen.getByRole("link", { name: "Projects" })).toHaveAttribute("href", "/projects");
   expect(await within(review).findByText("99+")).toBeInTheDocument();
   const request = new URL(calls.find((call) => call.url.includes("/memory-reviews"))!.url);
   expect(request.searchParams.get("status")).toBe("open");
@@ -89,6 +90,6 @@ test("an open-source server, which has no Memory module, shows no Memory pages a
     expect(within(nav).queryByRole("link", { name: new RegExp(label) })).not.toBeInTheDocument();
   }
   expect(within(nav).getByRole("link", { name: "Sources" })).toBeInTheDocument();
-  expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
+  expect(within(nav).queryByRole("link", { name: "Projects" })).not.toBeInTheDocument();
   expect(calls.some((call) => call.url.includes("/memory-reviews"))).toBe(false);
 });

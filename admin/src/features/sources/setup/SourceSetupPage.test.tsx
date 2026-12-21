@@ -4,7 +4,7 @@ import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { STANDALONE_TARGET, type Source, type WorkspaceTarget } from "@/api";
 import type { SourceExecutionDevice } from "../model/types";
-import { errorResponse, type Route } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes, type FakeSetupJob } from "@/test/setupJobs";
 import { makeDevice, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
@@ -247,7 +247,7 @@ test("the namespace field comes first and says it cannot be changed after creati
   const url = await screen.findByLabelText("Jira Base URL");
   expect(url).toHaveAccessibleDescription(expect.stringContaining("Cannot be changed after creation."));
   expect(screen.getByLabelText("Personal Access Token")).not.toHaveAccessibleDescription(expect.stringContaining("Cannot be changed"));
-  const whereItRuns = screen.getByRole("radio", { name: /Server/ });
+  const whereItRuns = screen.getByRole("radio", { name: /Apive server/ });
   const authentication = screen.getByRole("radio", { name: "Personal access token" });
   expect(url.compareDocumentPosition(whereItRuns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(whereItRuns.compareDocumentPosition(authentication) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -353,6 +353,22 @@ test("Create source asks for a name when none is suggested or typed", async () =
   expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
 });
 
+test("an OSS user with only built-in projects can create a source without a project step", async () => {
+  const { calls } = renderSetup("/sources/new/confluence", {
+    routes: {
+      ...OSS_EDITION_ROUTE,
+      "GET /api/v1/projects": () => ({ data: [SHARED], can_manage: true }),
+      "POST /api/v1/sources": () => CREATED,
+    },
+  });
+  await fillConfluence();
+  await userEvent.type(screen.getByLabelText("Source name"), "Runbooks");
+  expect(screen.queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "New project" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Create source" }));
+  expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({ project_binding: null });
+});
+
 test("inline project creation selects the new project", async () => {
   let projects = [SHARED, PAYROLL];
   const payments = { id: "p-new", key: "PAYMENTS", name: "Payments", created_at: null };
@@ -402,17 +418,64 @@ test("Check setup lists the first five items", async () => {
   });
 });
 
-test("a new local folder opens its folder picker on the computer chosen in Where it runs", async () => {
+test("first local sync reveals install commands only for a confirmed API address", async () => {
+  const { calls } = renderSetup("/sources/new/local_markdown", {
+    routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
+  });
+  const api = await screen.findByLabelText("Apive API address");
+  await waitFor(() => expect(api).toHaveValue("http://127.0.0.1:8765"));
+  expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Choose folder" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
+  expect(screen.getByText("pipx install --python python3.12 apive")).toBeInTheDocument();
+  expect(screen.getByText("apive setup --api-url 'http://127.0.0.1:8765'")).toBeInTheDocument();
+  fireEvent.change(api, { target: { value: "https://wiki.example.com' extra" } });
+  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
+  expect(api).toHaveAttribute("aria-invalid", "true");
+  expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
+  fireEvent.change(api, { target: { value: "http://localhost:8876" } });
+  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
+  expect(screen.getByText("apive setup --api-url 'http://localhost:8876'")).toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+});
+
+test("a status error offers a retry and reuses a connected computer without setup", async () => {
+  let retry = false;
+  renderSetup("/sources/new/local_markdown", {
+    routes: {
+      "GET /api/cloud/local-agent/status": () => retry ? makeLocalSyncStatus() : errorResponse(503, "Unavailable"),
+    },
+  });
+  expect(await screen.findByText("Could not check your computers.")).toBeInTheDocument();
+  expect(screen.queryByText("Set up local sync")).not.toBeInTheDocument();
+  retry = true;
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("radio", { name: /Alex's MacBook/ })).toBeChecked();
+  expect(await screen.findByRole("button", { name: "Choose folder" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirm address" })).not.toBeInTheDocument();
+});
+
+test("Teams with no registered computer explains setup before asking for browser access", async () => {
+  const { calls } = renderSetup("/sources/new/teams", {
+    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
+  });
+  expect(await screen.findByText("Set up local sync")).toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
+});
+
+test("a new local folder uses the chosen computer for both the folder picker and sync", async () => {
   const created: Parameters<typeof setupJobRoutes>[1] = [];
-  renderSetup("/sources/new/local_markdown?step=connection", {
+  const { calls } = renderSetup("/sources/new/local_markdown?step=connection", {
     routes: {
       "POST /api/v1/genes/local_markdown/config-check": () => NO_ISSUES,
+      "POST /api/v1/sources": () => ({ ...CREATED, type: "local_markdown" }),
       ...setupJobRoutes({ local_markdown_pick_root: { status: "succeeded", result: { operation: "local_markdown_pick_root", root: "/Users/alex/notes" } } }, created),
       "GET /api/cloud/local-agent/status": () =>
         makeLocalSyncStatus([makeDevice(), makeDevice({ device_id: "dev-desktop", name: "Alex's desktop" })]),
     },
   });
 
+  expect(await screen.findByRole("button", { name: "Choose folder" })).toBeDisabled();
   await userEvent.click(await screen.findByRole("radio", { name: /Alex's desktop/ }));
   await userEvent.click(await screen.findByRole("button", { name: "Choose folder" }));
 
@@ -429,6 +492,13 @@ test("a new local folder opens its folder picker on the computer chosen in Where
   await next();
   expect(await screen.findByRole("heading", { name: "Files to sync" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Check setup" })).not.toBeInTheDocument();
+  await createNamed("Notes");
+  expect(await bodyOf(calls, "POST", "/api/v1/sources")).toMatchObject({
+    executor: "device",
+    execution_device_id: "dev-desktop",
+    config: { root: "/Users/alex/notes" },
+  });
+  expect(requestsTo(calls, "POST", "/api/v1/sources/src-new/sync")).toHaveLength(0);
 });
 
 test("a connection step draws its group's panel after its fields", async () => {
@@ -520,6 +590,29 @@ test("an untouched mode field is sent absent", async () => {
 
   const body = (await bodyOf(calls, "POST", "/api/v1/sources")) as { config: Record<string, unknown> };
   expect(body.config).toEqual({ base_url: "https://jira.example.com", pat: "jira-pat", projects: ["PAY"] });
+});
+
+test("server Jira sign-in uses one session for the confirmed API and current workspace without daemon setup", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const { calls } = renderSetup("/sources/new/jira", {
+    routes: {
+      ...OSS_EDITION_ROUTE,
+      "GET /api/v1/auth/jira-session": () => ({ origin: "https://jira.example.com", status: "expired", provider: "jira" }),
+    },
+  });
+  await userEvent.click(await screen.findByRole("radio", { name: "Browser session" }));
+  fireEvent.change(screen.getByLabelText("Jira Base URL"), { target: { value: "https://jira.example.com" } });
+  await screen.findByDisplayValue("http://127.0.0.1:8765");
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm address" }));
+  await userEvent.click(screen.getByRole("button", { name: /Copy .*apive adapter auth jira refresh/ }));
+  expect(writeText).toHaveBeenCalledWith(
+    "env -u APIVE_API_TOKEN -u APIVE_EDITION APIVE_API_URL='http://127.0.0.1:8765' apive adapter auth jira refresh --base-url 'https://jira.example.com' --workspace-id 'local'",
+  );
+  expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Jira Base URL"), { target: { value: "https://jira.example.com' extra" } });
+  expect(screen.queryByText(/apive adapter auth jira refresh/)).not.toBeInTheDocument();
+  expect(requestsTo(calls, "GET", "/api/cloud/local-agent/status")).toHaveLength(0);
 });
 
 test("a new Jira source can choose a browser session instead of a token", async () => {
@@ -737,6 +830,20 @@ test("a member who cannot configure the connection is told once, in its section,
   expect(within(content).queryByLabelText("Spaces to Sync")).not.toBeInTheDocument();
 });
 
+test("editing details without connection access never binds a missing computer", async () => {
+  const source = deviceSource("secret");
+  source.execution!.device = null;
+  source.capabilities = { ...source.capabilities!, can_configure_connection: false };
+  const { calls } = renderSetup("/sources/src-wiki/settings", {
+    sources: [source],
+    routes: { "PUT /api/v1/sources/src-wiki": () => ({ ok: true }) },
+  });
+  fireEvent.change(await screen.findByLabelText("Source name"), { target: { value: "Reference" } });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki")).toMatchObject({ name: "Reference" });
+  expect(requestsTo(calls, "GET", "/api/cloud/local-agent/status")).toHaveLength(0);
+});
+
 function refusedSave(fields: { key: string | null; message: string }[]): Record<string, Route> {
   return { "PUT /api/v1/sources/src-wiki": () => errorResponse(400, { code: "config_invalid", message: "Refused.", fields }) };
 }
@@ -952,7 +1059,7 @@ async function deviceSourceConfigCheck(request: Request) {
 }
 
 async function chooseMyComputer() {
-  await userEvent.click(await screen.findByRole("radio", { name: /My computer/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Local sync/ }));
 }
 
 /** From a create page's content step: moves on to Details, names the source and creates it. */
@@ -980,7 +1087,7 @@ test("Where it runs on My computer creates the source on the chosen computer wit
     },
   });
 
-  expect(await screen.findByRole("radio", { name: /Server/ })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: /Apive server/ })).toBeChecked();
   await chooseMyComputer();
   // A single computer is chosen already, and its card holds the token fields, with no other computer to change to.
   const card = await screen.findByRole("region", { name: "Your computer" });
@@ -1009,7 +1116,7 @@ test("Where it runs on My computer creates the source on the chosen computer wit
 });
 
 test.each([
-  ["no device", [], "Set up Apive on your computer", "apive setup"],
+  ["no device", [], "Set up local sync", "Confirm address"],
   ["an offline device chosen", [makeDevice({ status: "offline" })], "Start Apive on that computer", "apive daemon start"],
   ["a device that needs an update chosen", [makeDevice({ acquisition_contracts: { confluence: 1 } })], "Update Apive on that computer", "apive upgrade"],
 ])("Where it runs disables Create source with %s and shows the step that makes it ready", async (_, devices, step, command) => {
@@ -1028,7 +1135,7 @@ test.each([
   expect(screen.getByText("Create source waits for the computer that runs this source. Its status is in the Confluence site step.")).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /^Confluence site/ }));
-  await userEvent.click(await screen.findByRole("radio", { name: /Server/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Apive server/ }));
   expect(screen.getByLabelText("Personal Access Token")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /^Details/ }));
   expect(await screen.findByRole("button", { name: "Create source" })).toBeEnabled();
@@ -1117,7 +1224,7 @@ test("a server source moving to My computer shows the computer's card in the tok
   await userEvent.type(field, "token-3");
 
   // Back on the server, the field holds what was typed, and Save changes sends it to the server as before.
-  await userEvent.click(screen.getByRole("radio", { name: /Server/ }));
+  await userEvent.click(screen.getByRole("radio", { name: /Apive server/ }));
   expect(screen.queryByRole("region", { name: "Your computer" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Personal Access Token")).toHaveValue("token-3");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -1207,7 +1314,7 @@ test("Save changes says what it waits for while it enters the typed token", asyn
 
   expect(await screen.findByRole("button", { name: "Waiting for Alex's MacBook…" })).toBeDisabled();
   // Where it runs holds while the token is entered on the chosen computer.
-  expect(screen.getByRole("radio", { name: /Server/ })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("radio", { name: /Apive server/ })).toHaveAttribute("aria-disabled", "true");
   await waitFor(() => expect(release.credential_key).toBeDefined());
   release.credential_key!();
   expect(await screen.findByRole("button", { name: "Checking the token…" })).toBeDisabled();
@@ -1785,7 +1892,7 @@ test("a new source whose token the provider refuses opens its settings with the 
   expect(within(step).getByRole("button", { name: "Save token" })).toBeInTheDocument();
 
   // Shown once: back from the server choice, the computer shows what it reports.
-  await userEvent.click(screen.getByRole("radio", { name: /Server/ }));
+  await userEvent.click(screen.getByRole("radio", { name: /Apive server/ }));
   await chooseMyComputer();
   const again = await screen.findByRole("region", { name: "Your computer" });
   expect(within(again).getByText("Waiting for Alex's MacBook")).toBeInTheDocument();
@@ -1833,7 +1940,7 @@ test("a device source moves to the server with the secret the form requires", as
     },
   });
 
-  await userEvent.click(await screen.findByRole("radio", { name: /Server/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Apive server/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText("Personal Access Token is required.")).toBeInTheDocument();
   expect(requestsTo(calls, "PUT", "/api/v1/sources/src-wiki/executor")).toHaveLength(0);
@@ -1854,7 +1961,7 @@ test("a device source moving to the server checks its setup through the server w
     },
   });
 
-  await userEvent.click(await screen.findByRole("radio", { name: /Server/ }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Apive server/ }));
   await userEvent.type(screen.getByLabelText("Personal Access Token"), "token-2");
   await userEvent.click(await screen.findByRole("button", { name: "Check setup" }));
 
@@ -2424,11 +2531,32 @@ test("a device source without a computer shows Finish setup by choosing one", as
     },
   });
 
-  expect(await screen.findByRole("radio", { name: /My computer/ })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: /Local sync/ })).toBeChecked();
   expect(await screen.findByRole("radio", { name: /Alex's MacBook/ })).toBeChecked();
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
   expect(await bodyOf(calls, "PUT", "/api/v1/sources/src-wiki/executor")).toEqual({ executor: "device", execution_device_id: "dev-1" });
+});
+
+test("cancelling a computer change restores the folder on the original device", async () => {
+  const source = deviceSource("secret", { type: "local_markdown", config: { root: "/Users/alex/notes" } });
+  const { calls } = renderSetup("/sources/src-wiki/settings", {
+    sources: [source],
+    routes: {
+      "POST /api/v1/genes/local_markdown/config-check": () => NO_ISSUES,
+      "GET /api/cloud/local-agent/status": () =>
+        makeLocalSyncStatus([makeDevice(), makeDevice({ device_id: "dev-2", name: "Desktop" })]),
+    },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Change computer" }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Desktop/ }));
+  expect(screen.getByText(/Files missing from the new folder/)).toBeInTheDocument();
+  expect(await screen.findByLabelText("Folder Path")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Folder Path"), { target: { value: "/home/alex/new" } });
+  await userEvent.click(within(screen.getByRole("region", { name: "Your computers" })).getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByLabelText("Folder Path")).toHaveValue("/Users/alex/notes");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(calls.some((call) => call.method === "PUT")).toBe(false);
 });
 
 test("a device source whose folder is missing shows Finish setup with the folder and the computer", async () => {
@@ -2576,7 +2704,7 @@ test("a site that needs a GitHub sign-in stops step 1, and Use the repository op
 
   expect(await screen.findByRole("heading", { name: "Add GitHub Repository" })).toBeInTheDocument();
   expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
-  expect(screen.getByRole("radio", { name: /Server/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /Apive server/ })).toBeChecked();
   expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
 });
@@ -2712,7 +2840,7 @@ test("on My computer the site is checked by the chosen computer, and a GitHub si
   await userEvent.click(screen.getByRole("button", { name: "Use the repository" }));
 
   expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
-  expect(screen.getByRole("radio", { name: /My computer/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /Local sync/ })).toBeChecked();
   expect(await screen.findByRole("region", { name: "Your computer" })).toBeInTheDocument();
 });
 
@@ -2794,9 +2922,9 @@ test("a check the server could not run says so in plain words, never the server'
 test("Where it runs on a documentation website says which network reads the site, since it has no credential", async () => {
   renderSetup("/sources/new/documentation_website", { routes: documentationSiteRoutes(SITE_OPENS) });
 
-  expect(await screen.findByRole("radio", { name: /Server/ })).toHaveAccessibleDescription("The server reads the site.");
-  expect(screen.getByRole("radio", { name: /My computer/ })).toHaveAccessibleDescription(
-    "Your computer reads the site, for a site only its network reaches.",
+  expect(await screen.findByRole("radio", { name: /Apive server/ })).toHaveAccessibleDescription("Use your existing Apive server to read the site.");
+  expect(screen.getByRole("radio", { name: /Local sync/ })).toHaveAccessibleDescription(
+    "Use your computer when only its network can reach the site.",
   );
   expect(screen.queryByText(/credential/)).not.toBeInTheDocument();
 });
@@ -2903,7 +3031,7 @@ test("a GitHub repository opened for a sign-in site on My computer prefills only
   });
 
   expect(await screen.findByLabelText("Repository URL")).toHaveValue("https://github.example.com/acme/handbook");
-  expect(screen.getByRole("radio", { name: /My computer/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /Local sync/ })).toBeChecked();
   const card = await screen.findByRole("region", { name: "Your computer" });
   expect(within(card).getByText("Alex's desktop")).toBeInTheDocument();
   await next();

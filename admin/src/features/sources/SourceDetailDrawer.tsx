@@ -1,10 +1,12 @@
 import { Info, MoreHorizontal, RefreshCw } from "lucide-react";
 import { useHasMemory, useSharedWorkspace } from "@/api";
 import { formatCount, formatDateTime, formatInterval, formatRelative, formatUntil } from "@/lib/format";
-import { ActionCard, DetailDrawer, DrawerSection, Notice, PropertyList, StatusBadge } from "@/patterns";
+import { ActionCard, CopyableCommand, DetailDrawer, DrawerSection, Notice, PropertyList, StatusBadge } from "@/patterns";
 import { Button } from "@/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
 import { canChangeSourceAccess } from "./model/sourceAccess";
+import { DAEMON_START_COMMAND, DAEMON_STATUS_COMMAND } from "./model/deviceCommands";
+import { sourceExecutor } from "./model/localAgentSources";
 import { sourceAttentionTone } from "./model/sourceAttention";
 import { failedItemsTitle, retryingAfterUpgradeTitle } from "./model/sourceFailedItems";
 import { presentSourceSyncActivity } from "./model/sourceSyncActivity";
@@ -22,7 +24,7 @@ import type { SourceActions } from "./useSourceActions";
 interface SourceDetailDrawerProps {
   row: SourceRow | null;
   typeLabel: string;
-  projectName: string;
+  projectName: string | undefined;
   actions: SourceActions;
   onChangeAccess: (source: Source) => void;
   onProcessAgain: (source: Source, ways: readonly ProcessAgainWay[]) => void;
@@ -102,7 +104,7 @@ export function SourceDetailDrawer({
           ...(sharedWorkspace
             ? [{ label: "Access", value: <SourceAccessLabel source={source} /> }]
             : []),
-          { label: "Saves to", value: projectName },
+          ...(projectName ? [{ label: "Project", value: projectName }] : []),
         ]}
       />
 
@@ -126,6 +128,19 @@ export function SourceDetailDrawer({
       {sharedWorkspace ? <SourceAccessTransitionSection source={source} /> : null}
 
       <SourceScopeTransitionSection source={source} activity={activity} />
+
+      {source.status !== "paused" && row.readiness === "local_sync_unavailable" &&
+      (sourceExecutor(source) !== "device" || source.ownership.viewer_is_execution_owner) ? (
+        <DrawerSection title="Check connection">
+          <p className="text-sm">
+            Check local sync in a terminal on {source.execution?.device?.name ?? "your computer"}.
+            Previously indexed content remains searchable.
+          </p>
+          <CopyableCommand command={DAEMON_STATUS_COMMAND} />
+          <p className="text-sm">If the installed service is stopped, start it.</p>
+          <CopyableCommand command={DAEMON_START_COMMAND} />
+        </DrawerSection>
+      ) : null}
 
       <DrawerSection title="Sync">
         <PropertyList

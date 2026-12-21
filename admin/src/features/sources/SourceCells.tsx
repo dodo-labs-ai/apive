@@ -60,8 +60,7 @@ function nextRunLabel(nextRunAt: string): string {
 
 export function LastSyncCell({ row }: { row: SourceRow }) {
   const { source, activity } = row;
-  // The group header already says a source has no project; the row keeps its sync status.
-  const attention = row.attention?.reason === "unmapped" ? null : row.attention;
+  const attention = row.attention;
   const schedule = source.sync_schedule;
   const visibleActivity = activity && sourceSyncActivityIsVisible(activity) ? activity : undefined;
   const live = visibleActivity && ["queued", "active", "recovering"].includes(visibleActivity.state);
@@ -91,6 +90,11 @@ export function LastSyncCell({ row }: { row: SourceRow }) {
           {source.last_sync ? formatRelative(source.last_sync) : "Never synced"}
         </div>
       )}
+      {source.status !== "paused" && row.readiness === "local_sync_unavailable" ? (
+        <div className="text-xs text-muted-foreground">
+          {attention ? (source.last_sync ? "Last sync " + formatRelative(source.last_sync) : "Never synced") : "Computer offline"}
+        </div>
+      ) : null}
       {reason ? (
         <div className="max-w-80 truncate text-xs text-subtle-foreground" title={failureReason ? `${reason}\n\nError: ${failureReason}` : reason}>
           {reason}

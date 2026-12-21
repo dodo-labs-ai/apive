@@ -1,8 +1,8 @@
 import { Files, Laptop, Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useHasMemory, useProjects, useSharedWorkspace } from "@/api";
-import { localSyncState, useLocalSyncStatus } from "@/features/local-sync";
+import { isReservedProjectKey, useHasMemory, useProjects, useSharedWorkspace } from "@/api";
+import { useLocalSyncStatus } from "@/features/local-sync";
 import { pluralize } from "@/lib/format";
 import {
   ActionCard,
@@ -19,7 +19,7 @@ import {
 import { Button } from "@/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { errorMessage } from "@/lib/errors";
-import { newSourcePath } from "@/lib/paths";
+import { newSourcePath, PROJECTS_PATH } from "@/lib/paths";
 import {
   useDeleteSource,
   useLocalSyncJobs,
@@ -30,8 +30,10 @@ import {
   useSourceTypeLabels,
 } from "./api";
 import { deviceUpdateOf, viewerDeviceUpdates, type DeviceUpdate } from "./model/deviceUpdates";
+import { UNMAPPED_GROUP_KEY } from "./model/projectGrouping";
 import { sourceAttentionTone } from "./model/sourceAttention";
 import type { SourceListSortMode } from "./model/sourceListOrganization";
+import { isLocalAgentBackedSource, sourceExecutor } from "./model/localAgentSources";
 import type { LocalDaemonReadiness } from "./model/sourceReadiness";
 import {
   buildSourceRowGroups,
@@ -64,7 +66,11 @@ export function SourcesPage() {
   const preferences = useSourceListPreferences();
   const setSortMode = useSetSortMode();
   const deleteSource = useDeleteSource();
-  const daemonQuery = useLocalSyncStatus();
+  // Document sources report their own execution device in the source list.
+  const needsDaemonStatus = sourcesQuery.sources.some(
+    (source) => source.status !== "paused" && isLocalAgentBackedSource(source) && sourceExecutor(source) !== "device",
+  );
+  const daemonQuery = useLocalSyncStatus(needsDaemonStatus);
   const typeLabels = useSourceTypeLabels();
   const resolvedBySource = useResolvedProjects(sourcesQuery.sources);
   const sharedWorkspace = useSharedWorkspace();
@@ -84,13 +90,12 @@ export function SourcesPage() {
   const [openUpdate, setOpenUpdate] = useState<DeviceUpdate | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
 
-  const daemonState = localSyncState(daemonQuery);
   const daemon: LocalDaemonReadiness =
-    daemonState === "online" ? "ready" : daemonState === "offline" ? "unavailable" : "checking";
+    !daemonQuery.isSuccess ? "checking" : daemonQuery.data.status === "online" ? "ready" : "unavailable";
   const sortMode = preferences.data?.sort_mode ?? DEFAULT_SORT;
   const projects = projectsQuery.data ?? [];
 
-  const groups = buildSourceRowGroups({
+  const list = {
     sources: sourcesQuery.sources,
     projects,
     resolvedBySource,
@@ -100,15 +105,22 @@ export function SourcesPage() {
     filter,
     sortMode,
     typeLabels,
-  });
+  };
+  const groups = buildSourceRowGroups(list);
   const attention = sourcesNeedingAttention(sourcesQuery.sources, jobs, daemon);
   const pinnedCount = sourcesQuery.sources.filter((source) => source.pinned_for_me).length;
   const rows = groups.flatMap((group) => group.rows);
-  const openRow = rows.find((row) => row.key === openRowKey) ?? null;
-  const openGroup = groups.find((group) => group.rows.some((row) => row.key === openRowKey));
+  // Attention cards span all sources. Keep their drawer live even when the table is filtered.
+  const detailGroups = openRowKey && !rows.some((row) => row.key === openRowKey) ? allGroups() : groups;
+  const openGroup = detailGroups.find((group) => group.rows.some((row) => row.key === openRowKey));
+  const openRow = openGroup?.rows.find((row) => row.key === openRowKey) ?? null;
 
+  function allGroups() {
+    return buildSourceRowGroups({ ...list, query: "", filter: "all" });
+  }
   function viewDetails(source: Source) {
-    const row = rows.find((candidate) => candidate.source.id === source.id);
+    const matches = (row: SourceRow) => row.source.id === source.id;
+    const row = rows.find(matches) ?? allGroups().flatMap((group) => group.rows).find(matches);
     if (row) setOpenRowKey(row.key);
   }
   function updateDevice(source: Source) {
@@ -156,10 +168,17 @@ export function SourcesPage() {
             : "Sources are the places Apive reads from, such as wikis, issue trackers, chat and repositories. Each sync indexes new and changed content for your agents to search."
         }
         actions={
-          <Button nativeButton={false} render={<Link to={newSourcePath()} />}>
-            <Plus />
-            Add source
-          </Button>
+          <>
+            {!hasMemory ? (
+              <Button variant="outline" nativeButton={false} render={<Link to={PROJECTS_PATH} />}>
+                Manage projects
+              </Button>
+            ) : null}
+            <Button nativeButton={false} render={<Link to={newSourcePath()} />}>
+              <Plus />
+              Add source
+            </Button>
+          </>
         }
       />
 
@@ -168,6 +187,12 @@ export function SourcesPage() {
           title="Could not load sources"
           message={errorMessage(sourcesQuery.error)}
           onRetry={() => void sourcesQuery.refetch()}
+        />
+      ) : needsDaemonStatus && daemonQuery.isError ? (
+        <ErrorNotice
+          title="Could not check local sync"
+          message="Try again to check whether your computer is connected."
+          onRetry={() => void daemonQuery.refetch()}
         />
       ) : null}
 
@@ -228,14 +253,13 @@ export function SourcesPage() {
               ? "Add a wiki, issue tracker, repository or folder, and Apive will turn its content into memories."
               : "Add a wiki, issue tracker, repository or folder, and Apive will index its content for search."
           }
-          action={<Button nativeButton={false} render={<Link to={newSourcePath()} />}>Add source</Button>}
         />
       ) : (
         <div ref={tableRef} className="scroll-mt-6 space-y-3">
           <FilterBar
             search={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search sources"
+            searchPlaceholder={projects.some((project) => !isReservedProjectKey(project.key)) ? "Search sources or projects" : "Search sources"}
             filters={[
               { value: "all", label: "All", count: sourcesQuery.sources.length },
               { value: "needs_you", label: "Needs you", count: attention.length },
@@ -276,7 +300,7 @@ export function SourcesPage() {
             <DataTable
               aria-label="Sources"
               columns={sourceColumns(sharedWorkspace, hasMemory)}
-              data={tableGroups}
+              data={groups.length === 1 && groups[0]?.key === UNMAPPED_GROUP_KEY ? rows : tableGroups}
               getRowId={(row) => row.key}
               onRowClick={(row) => setOpenRowKey(row.key)}
               selectedRowId={openRowKey}
@@ -291,7 +315,7 @@ export function SourcesPage() {
       <SourceDetailDrawer
         row={openRow}
         typeLabel={openRow ? (typeLabels[openRow.source.type] ?? openRow.source.type) : ""}
-        projectName={openGroup?.title ?? ""}
+        projectName={openGroup?.key === UNMAPPED_GROUP_KEY ? undefined : openGroup?.title}
         actions={actions}
         onChangeAccess={setPendingAccessChange}
         onProcessAgain={processAgain}

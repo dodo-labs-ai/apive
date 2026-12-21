@@ -49,11 +49,10 @@ interface BuildInput {
 }
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {
-  [SHARED_PROJECT_KEY]: "Team-wide knowledge, ranked the same in every project.",
+  [SHARED_PROJECT_KEY]: "Knowledge shared across projects.",
   [UNSORTED_PROJECT_KEY]: "Content that matched none of the source's project rules.",
 };
-const UNMAPPED_TITLE = "No project";
-const UNMAPPED_DESCRIPTION = "Sources without a project. What they sync is not assigned to one.";
+const UNMAPPED_TITLE = "Other sources";
 
 function latestJobBySource(jobs: readonly LocalAgentJob[]): Map<string, LocalAgentJob> {
   const latest = new Map<string, LocalAgentJob>();
@@ -92,7 +91,7 @@ function groupTitle(group: SourceProjectGroup): string {
 }
 
 function groupDescription(group: SourceProjectGroup): string | null {
-  if (group.project === null) return UNMAPPED_DESCRIPTION;
+  if (group.project === null) return null;
   return GROUP_DESCRIPTIONS[group.project.key] ?? null;
 }
 

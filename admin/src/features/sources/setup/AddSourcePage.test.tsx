@@ -16,7 +16,7 @@ function CurrentLocation() {
   return <output aria-label="Location">{location.pathname}</output>;
 }
 
-function renderPicker(localSync: "online" | "offline" = "online", routes: Record<string, Route> = {}) {
+function renderPicker(routes: Record<string, Route> = {}) {
   return renderRoutes(
     [
       { path: "/sources/new", element: <AddSourcePage /> },
@@ -26,7 +26,6 @@ function renderPicker(localSync: "online" | "offline" = "online", routes: Record
       path: "/sources/new",
       api: {
         "GET /api/v1/genes": () => SOURCE_TYPE_FORMS.genes,
-        "GET /api/cloud/local-agent/status": () => ({ status: localSync, last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
         ...routes,
       },
     },
@@ -48,16 +47,16 @@ test("lists every registered type", async () => {
 });
 
 test("each type names where its syncs can run", async () => {
-  renderPicker("offline");
+  const { calls } = renderPicker(OSS_EDITION_ROUTE);
 
   const types = await screen.findByRole("list", { name: "Source types" });
   const local = within(types).getByRole("link", { name: /Local Repository/ });
   expect(within(local).getByText("Local sync")).toBeInTheDocument();
-  expect(await within(local).findByText("Local sync offline")).toBeInTheDocument();
   expect(within(within(types).getByRole("link", { name: /Microsoft Teams/ })).getByText("Local sync")).toBeInTheDocument();
   const jira = within(types).getByRole("link", { name: /Jira/ });
-  expect(within(jira).getByText("Cloud or local sync")).toBeInTheDocument();
-  expect(within(jira).getByText("Local sync offline")).toBeInTheDocument();
+  expect(within(jira).getByText("Apive server or local sync")).toBeInTheDocument();
+  expect(within(types).queryByText(/Local sync (online|offline)|Cloud/)).not.toBeInTheDocument();
+  expect(calls.some((request) => request.url.includes("/local-agent/status"))).toBe(false);
 });
 
 test("a coding agent shows the commands that install its memory-tools plugin", async () => {
@@ -78,7 +77,7 @@ test("a coding agent shows the commands that install its memory-tools plugin", a
 });
 
 test("the coding agents offer search over the sources, and Memory only on a server that has it", async () => {
-  renderPicker("online", OSS_EDITION_ROUTE);
+  renderPicker(OSS_EDITION_ROUTE);
 
   const agents = await screen.findByRole("list", { name: "Coding agents" });
   expect(await within(agents).findByText("Install the Apive plugin so Claude Code can search your sources.")).toBeInTheDocument();

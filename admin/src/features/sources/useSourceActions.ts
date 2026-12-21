@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { LOCAL_SYNC_START_COMMAND } from "@/features/local-sync";
 import { errorMessage } from "@/lib/errors";
 import { repositorySetupPath, sourceSettingsPath } from "@/lib/paths";
 import { useSetPaused, useSetPinned, useSetUsedInSearches, useStopSync, useSyncSource } from "./api";
@@ -158,9 +157,6 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
         case "update_device":
           onUpdateDevice(source);
           return;
-        case "start_local_sync":
-          report(navigator.clipboard.writeText(LOCAL_SYNC_START_COMMAND), "Start command copied", "Could not copy");
-          return;
         case "view_details":
           onViewDetails(source);
           return;
@@ -200,9 +196,6 @@ export function useSourceActions({ onViewDetails, onUpdateDevice }: SourceAction
           );
           return;
         }
-        case "assign_project":
-          navigate(sourceSettingsPath(source.id, "details"));
-          return;
       }
     },
   };

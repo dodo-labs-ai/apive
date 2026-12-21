@@ -1,6 +1,5 @@
 import { pluralize } from "@/lib/format";
 import { sourceExecutor } from "./localAgentSources";
-import { sourceProjectBinding } from "./projectBinding";
 import { failedItemsTitle, sourceFailedItems } from "./sourceFailedItems";
 import type { SourceReadiness } from "./sourceReadiness";
 import { presentSourceSyncActivity, type SourceSyncActivity } from "./sourceSyncActivity";
@@ -19,12 +18,10 @@ export type SourceAttentionReason =
   | "site_sign_in"
   | "sync_failed"
   | "partially_synced"
-  | "overdue"
-  | "unmapped";
+  | "overdue";
 
 /** What resolves the problem. The page decides how each action is carried out. */
 export type SourceAttentionAction =
-  | "start_local_sync"
   | "update_device"
   | "sign_in"
   | "configure"
@@ -32,8 +29,7 @@ export type SourceAttentionAction =
   | "use_repository"
   | "retry"
   | "view_details"
-  | "sync_now"
-  | "assign_project";
+  | "sync_now";
 
 /** What the user can do about the problem; null when it waits on someone else. */
 export interface SourceAttentionFix {
@@ -49,7 +45,7 @@ export type SourceAttention = {
   detail: string;
 } & (SourceAttentionFix | { action: null; actionLabel: null });
 
-const WARNING_REASONS: ReadonlySet<SourceAttentionReason> = new Set(["update_local_sync", "overdue", "unmapped"]);
+const WARNING_REASONS: ReadonlySet<SourceAttentionReason> = new Set(["local_sync_unavailable", "update_local_sync", "overdue"]);
 
 /** How strongly a problem is shown: a warning for what only waits, danger for what fails. */
 export function sourceAttentionTone(reason: SourceAttentionReason): "warn" | "danger" {
@@ -146,14 +142,26 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
   if (source.status === "paused") return null;
 
   switch (readiness) {
-    case "local_sync_unavailable":
+    case "local_sync_unavailable": {
+      // Sleeping between syncs is normal. Only ask for help when work is blocked.
+      if (!isActive(activity) && activity?.state !== "failed" && !isOverdue(source, activity, now)) break;
+      if (sourceExecutor(source) === "device" && !source.ownership.viewer_is_execution_owner) {
+        return {
+          reason: "local_sync_unavailable",
+          title: "Waiting for the source owner’s computer",
+          detail: "The owner’s computer needs to reconnect before this source can sync.",
+          action: null,
+          actionLabel: null,
+        };
+      }
       return {
         reason: "local_sync_unavailable",
-        title: "Local sync is offline",
-        detail: "This source syncs from your computer. Start local sync to continue.",
-        action: "start_local_sync",
-        actionLabel: "Copy start command",
+        title: "Waiting for " + (source.execution?.device?.name ?? "your computer"),
+        detail: "Wake the computer and check that local sync is running.",
+        action: "view_details",
+        actionLabel: "Check connection",
       };
+    }
     case "update_local_sync":
       return updateLocalSyncAttention(source);
     case "sign_in_required":
@@ -251,16 +259,6 @@ export function sourceAttention({ source, readiness, activity, now = new Date() 
       detail: "The scheduled sync did not start on time.",
       action: "sync_now",
       actionLabel: "Sync now",
-    };
-  }
-
-  if (!sourceProjectBinding(source)) {
-    return {
-      reason: "unmapped",
-      title: "No project",
-      detail: "What this source syncs is not assigned to a project.",
-      action: "assign_project",
-      actionLabel: "Choose a project",
     };
   }
 

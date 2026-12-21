@@ -14,9 +14,7 @@ afterEach(() => {
 const BASE_URL = "https://jira.example.com";
 const ACTIVE = { origin: BASE_URL, status: "active", principal_name: "Ada Lovelace", browser: "chrome", principal_changed: false, provider: "jira", sources_reset: [] };
 
-test("shows the stored session and the command that captures one", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+test("an active session needs no installation or refresh", async () => {
   const { calls } = renderWithApi(<JiraSessionPanel sourceType="jira" config={{ base_url: BASE_URL }} />, {
     "GET /api/v1/auth/jira-session": () => ACTIVE,
   });
@@ -24,8 +22,7 @@ test("shows the stored session and the command that captures one", async () => {
   expect(await screen.findByText("Active")).toBeInTheDocument();
   expect(screen.getByText("Signed in as Ada Lovelace through chrome.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Copy" }));
-  expect(writeText).toHaveBeenCalledWith(`apive adapter auth jira refresh --base-url ${BASE_URL}`);
+  expect(screen.queryByRole("button", { name: "Confirm address" })).not.toBeInTheDocument();
   expect(new URL(calls[0]!.url).searchParams.get("base_url")).toBe(BASE_URL);
 });
 

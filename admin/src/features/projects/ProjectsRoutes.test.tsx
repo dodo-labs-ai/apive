@@ -243,6 +243,7 @@ test("on an open-source server the detail page lists the project's sources witho
   const sources = await screen.findByRole("region", { name: "Sources in this project" });
   const items = await within(sources).findAllByRole("listitem");
   expect(items[0]).toHaveTextContent("Payroll Jira");
+  expect(within(items[0]!).getByRole("link")).toHaveAttribute("href", "/sources/src-jira/settings?step=details");
   expect(items[0]).not.toHaveTextContent(/memor/i);
   expect(screen.queryByRole("link", { name: "View memories" })).not.toBeInTheDocument();
   expect(screen.queryByText("Active memories you can see")).not.toBeInTheDocument();
@@ -250,6 +251,7 @@ test("on an open-source server the detail page lists the project's sources witho
 
 test("on an open-source server the list offers no way to memories, and deleting speaks only of sources", async () => {
   renderAt("/projects", OSS_EDITION_ROUTE);
+  expect(await screen.findByRole("link", { name: "Sources" })).toHaveAttribute("href", "/sources");
 
   await userEvent.click(await screen.findByRole("button", { name: "Actions for Payroll" }));
   expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeInTheDocument();

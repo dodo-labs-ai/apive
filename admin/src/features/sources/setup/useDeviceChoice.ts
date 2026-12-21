@@ -20,7 +20,7 @@ export function useDeviceChoice(sourceType: string, enabled: boolean, executionD
   const api = useApi();
   const status = useQuery({ ...localSyncStatusQuery(api), enabled, refetchInterval: DEVICE_CHOICE_REFETCH_MS });
   const [picked, setPicked] = useState<string | null>(null);
-  const devices = status.data ? chooserDevices(status.data, sourceType) : [];
+  const devices = status.isSuccess ? chooserDevices(status.data, sourceType) : [];
   const chosenId = picked ?? initialChosenDevice(devices, executionDeviceId);
   const chosen = devices.find((device) => device.id === chosenId) ?? null;
   const step = status.data ? deviceChoiceStep(devices, chosenId) : null;
@@ -31,7 +31,8 @@ export function useDeviceChoice(sourceType: string, enabled: boolean, executionD
     step,
     pending: status.isPending,
     error: status.error,
-    ready: Boolean(status.data) && step === null,
+    retry: () => void status.refetch(),
+    ready: status.isSuccess && step === null,
   };
 }
 

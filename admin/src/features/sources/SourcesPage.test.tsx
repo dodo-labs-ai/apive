@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
@@ -53,18 +53,45 @@ function renderPage(
   });
 }
 
-test("lists sources by project and surfaces the ones that need the user", async () => {
+test("groups related sources without treating ungrouped ones as problems", async () => {
   renderPage();
 
   const table = await screen.findByRole("table", { name: "Sources" });
   expect(await within(table).findByText("Payroll wiki")).toBeInTheDocument();
   expect(within(table).getByText("Payroll")).toBeInTheDocument();
-  expect(within(table).getByText("No project")).toBeInTheDocument();
+  expect(within(table).getByText("Other sources")).toBeInTheDocument();
   expect(within(table).getByText("Payroll Jira")).toBeInTheDocument();
 
-  const needsYou = screen.getByRole("region", { name: "Needs you" });
-  expect(within(needsYou).getByText("Payroll Jira")).toBeInTheDocument();
-  expect(within(needsYou).getByRole("button", { name: "Choose a project" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+});
+
+test("searching by project name keeps all its sources regardless of their names", async () => {
+  renderPage([
+    makeSource({ name: "Runbooks" }),
+    makeSource({ id: "src-jira", name: "Tickets", type: "jira" }),
+    makeSource({ id: "src-site", name: "Other docs", project_binding: null }),
+  ], OSS_EDITION_ROUTE);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.type(await screen.findByRole("searchbox", { name: "Search sources or projects" }), "Payroll");
+  expect(within(table).getByText("Runbooks")).toBeInTheDocument();
+  expect(within(table).getByText("Tickets")).toBeInTheDocument();
+  expect(within(table).queryByText("Other docs")).not.toBeInTheDocument();
+});
+
+test("OSS keeps a first ungrouped source flat, ready to sync, with project management under Sources", async () => {
+  renderPage([makeSource({ project_binding: null })], {
+    ...OSS_EDITION_ROUTE,
+    "GET /api/v1/projects": () => ({ data: [{ id: "shared", key: "SHARED", name: "Shared" }], can_manage: true }),
+  });
+  const table = await screen.findByRole("table", { name: "Sources" });
+  expect(await within(table).findByRole("button", { name: "Sync now" })).toBeInTheDocument();
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
+  expect(screen.getByRole("searchbox", { name: "Search sources" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Manage projects" })).toHaveAttribute("href", "/projects");
+  await userEvent.click(within(table).getByText("Payroll wiki"));
+  const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
+  expect(within(drawer).queryByText("Project")).not.toBeInTheDocument();
 });
 
 test("a workspace of one leaves out who can use each source", async () => {
@@ -153,7 +180,6 @@ const REPO_OVER_LIMIT = makeSource({
 
 test.each([
   ["Configure in the menu", undefined, "/sources/src-wiki/settings"],
-  ["Choose a project", undefined, "/sources/src-jira/settings?step=details"],
   ["Configure", [makeSource({ connection_status: { state: "action_required", reason: "configuration" } })], "/sources/src-wiki/settings?step=connection"],
   ["Configure file scope", [REPO_OVER_LIMIT], "/sources/src-repo/settings?step=scope"],
 ])("%s opens the source's settings in the app", async (entry, sources, target) => {
@@ -265,7 +291,7 @@ test.each(["daemon", "job", "permission", "timeout"])("reports %s failure withou
   const table = await screen.findByRole("table", { name: "Sources" });
   await userEvent.click(await within(table).findByRole("button", { name: "Sign in" }));
   await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Jira sign-in failed", {
-    description: failure === "daemon" ? "Start local sync on your computer, then try signing in again."
+    description: failure === "daemon" ? "Open Configure for sign-in steps, or start local sync and try again."
       : failure === "timeout" ? "Still waiting for sign-in. Check the browser on your computer, then try again."
       : failure === "job" ? "Signed in with a different account. Use the account this source was set up with, then try again."
         : "You do not have permission to renew this connection. Ask a workspace admin for help.",
@@ -291,29 +317,29 @@ test("retrying a failed status request resumes the admitted sign-in job", async 
   expect(statusReads).toBe(2);
 });
 
-function unmappedSource(index: number) {
-  return makeSource({ id: `src-jira-${index}`, type: "jira", name: `Jira ${index}`, project_binding: null });
+function incompleteSource(index: number) {
+  return makeSource({ id: `src-jira-${index}`, type: "jira", name: `Jira ${index}`, connection_status: { state: "action_required", reason: "configuration" } });
 }
 
 test("View all shows every source that needs the user when the cards cannot", async () => {
   const scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
-  renderPage([makeSource(), ...[1, 2, 3, 4].map(unmappedSource)]);
+  renderPage([makeSource(), ...[1, 2, 3, 4].map(incompleteSource)]);
 
   const needsYou = await screen.findByRole("region", { name: "Needs you" });
-  expect(within(needsYou).getAllByRole("button", { name: "Choose a project" })).toHaveLength(3);
-  await userEvent.type(screen.getByRole("searchbox", { name: "Search sources" }), "Payroll");
+  expect(within(needsYou).getAllByRole("button", { name: "Configure" })).toHaveLength(3);
+  await userEvent.type(screen.getByRole("searchbox", { name: /^Search sources/ }), "Payroll");
   await userEvent.click(within(needsYou).getByRole("button", { name: "View all 4" }));
 
   const table = screen.getByRole("table", { name: "Sources" });
-  expect(screen.getByRole("searchbox", { name: "Search sources" })).toHaveValue("");
+  expect(screen.getByRole("searchbox", { name: /^Search sources/ })).toHaveValue("");
   for (const index of [1, 2, 3, 4]) expect(within(table).getByText(`Jira ${index}`)).toBeInTheDocument();
   expect(within(table).queryByText("Payroll wiki")).not.toBeInTheDocument();
   expect(scrollIntoView).toHaveBeenCalled();
 });
 
 test("does not offer View all when every source that needs the user has a card", async () => {
-  renderPage([makeSource(), ...[1, 2, 3].map(unmappedSource)]);
+  renderPage([makeSource(), ...[1, 2, 3].map(incompleteSource)]);
   const needsYou = await screen.findByRole("region", { name: "Needs you" });
   expect(within(needsYou).queryByRole("button", { name: /View all/ })).not.toBeInTheDocument();
 });
@@ -1078,4 +1104,51 @@ test("another member's device Source opens the connection step, since only the e
 
   expect(await screen.findByRole("status", { name: "Location" })).toHaveTextContent("/sources/src-jira/settings?step=connection");
   expect(calls.some((request) => request.method === "POST")).toBe(false);
+});
+
+test("a sleeping computer stays quiet between syncs while a blocked sync offers recovery through filtered views", async () => {
+  const waiting = onDevice("src-runbooks", "Runbooks", "offline", { device: "Studio Mac" });
+  renderPage([
+    onDevice("src-notes", "Notes", "offline"),
+    { ...waiting, sync_schedule: { enabled: true, interval_minutes: 60, next_run_at: "2020-01-01T00:00:00Z", updated_at: null } },
+    makeSource({ id: "src-site", name: "Public site" }),
+  ], { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice()]) });
+
+  const table = await screen.findByRole("table", { name: "Sources" });
+  const notes = await within(table).findByRole("row", { name: /Notes/ });
+  expect(within(notes).getByText("Computer offline")).toBeInTheDocument();
+  expect(within(notes).getByRole("button", { name: "Sync now" })).toBeEnabled();
+  expect(within(table).getByText("Waiting for Studio Mac")).toBeInTheDocument();
+  const query = screen.getByRole("searchbox", { name: /^Search sources/ });
+  await userEvent.type(query, "Public site");
+  expect(within(table).queryByText("Runbooks")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  const drawer = await screen.findByRole("dialog", { name: /Runbooks/ });
+  expect(within(drawer).getByText("apive daemon status")).toBeInTheDocument();
+  expect(within(drawer).getByText("apive daemon start")).toBeInTheDocument();
+});
+
+test("a non-owner sees no instructions to start another computer", async () => {
+  const source = onDevice("src-remote", "Remote notes", "offline", { viewerOwns: false, owner: "user-2" });
+  renderPage([{ ...source, sync_schedule: { enabled: true, interval_minutes: 60, next_run_at: "2020-01-01T00:00:00Z", updated_at: null } }]);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  expect(await within(table).findByText("Waiting for the source owner’s computer")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Check connection" })).not.toBeInTheDocument();
+});
+
+test("a sleeping device reconnects without reloading the list or starting a sync", async () => {
+  let state: DeviceState = "offline";
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    renderPage([], {
+      "GET /api/v1/sources": () => ({ data: [onDevice("src-sleep", "Notes", state)] }),
+    });
+    expect(await screen.findByText("Computer offline")).toBeInTheDocument();
+    state = "online";
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    await vi.waitFor(() => expect(screen.queryByText("Computer offline")).not.toBeInTheDocument());
+    expect(screen.getByText("Notes")).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

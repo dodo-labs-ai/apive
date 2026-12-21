@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
-import { isReservedProjectKey, useProjectListQuery } from "@/api";
+import { isReservedProjectKey, useHasMemory, useProjectListQuery } from "@/api";
 import { ChoiceGroup, FormField } from "@/patterns";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
@@ -88,11 +88,7 @@ export function AccessField({
 
 const NO_PROJECT = "";
 
-/**
- * The project the Source's memories go to, chosen from the workspace's own
- * projects or created here. No project leaves the Source to be mapped later,
- * and it asks for a project until then.
- */
+/** Optional grouping, available once a project exists or when managing memories. */
 export function ProjectField({
   projectKey,
   onChange,
@@ -104,17 +100,19 @@ export function ProjectField({
   routedByField: boolean;
 }) {
   const projectList = useProjectListQuery();
+  const hasMemory = useHasMemory() === true;
   const [createOpen, setCreateOpen] = useState(false);
   if (routedByField) {
     return <p className="text-sm text-muted-foreground">This source puts each item in the project its repository maps to.</p>;
   }
   const projects = (projectList.data?.data ?? []).filter((project) => !isReservedProjectKey(project.key));
+  if (!hasMemory && !projectKey && projects.length === 0) return null;
   const names = new Map(projects.map((project) => [project.key, project.name]));
   const canCreate = projectList.data?.can_manage ?? false;
 
   return (
     <div className="space-y-3">
-      <FormField label="Project" htmlFor="source-project" hint="What this source syncs belongs to this project." hintId="source-project-hint">
+      <FormField label="Project" htmlFor="source-project" hint="Optional. Group this source with others on the same topic." hintId="source-project-hint">
         <Select
           value={projectKey ?? NO_PROJECT}
           onValueChange={(next) => {
@@ -123,11 +121,11 @@ export function ProjectField({
         >
           <SelectTrigger id="source-project" aria-describedby="source-project-hint" className="w-full sm:w-80">
             <SelectValue>
-              {(value: string) => (value === NO_PROJECT ? "No project yet" : (names.get(value) ?? value))}
+              {(value: string) => (value === NO_PROJECT ? "No project" : (names.get(value) ?? value))}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NO_PROJECT}>No project yet</SelectItem>
+            <SelectItem value={NO_PROJECT}>No project</SelectItem>
             {projects.map((project) => (
               <SelectItem key={project.key} value={project.key}>
                 {project.name}

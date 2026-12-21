@@ -80,10 +80,9 @@ In the admin UI, open **Sources**, choose **Add source**, then
    If the start is unconfirmed, check **Last sync** on the Sources page.
    If no sync started, choose **Sync now** from the source’s actions.
 
-The sync takes under a minute. A project is optional, so you can leave
-**Choose a project** for later. Any public docs site works the same way; this
-one is the documentation of [uv](https://github.com/astral-sh/uv), the Python
-package manager.
+The sync usually takes under a minute. The Apive server reads this public
+site directly. You can search the results without creating a project,
+installing a background service or configuring a model.
 
 ### 3. Connect your agent
 

@@ -48,7 +48,7 @@ test("the Sources page renders in the shell", async ({ page }) => {
   await expect(page.getByRole("table", { name: "Sources" }).getByText("Payroll wiki")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sources" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: "Memories" })).toHaveCount(0);
-  await expect(page.getByText("Local sync offline")).toBeVisible();
+  await expect(page.getByText("Local sync offline")).toHaveCount(0);
 });
 
 test("a source's scope change in progress shows in its drawer and restores the previous scope", async ({ page }) => {

@@ -14,11 +14,6 @@ function runPlaces(type: GeneMetadata): { server: boolean; local: boolean } {
 /** Where a type's syncs can run, as the type picker's badge names it: on the server, through local sync, or either. */
 export function runBadge(type: GeneMetadata): string {
   const { server, local } = runPlaces(type);
-  if (server && local) return "Cloud or local sync";
-  return local ? "Local sync" : "Cloud";
-}
-
-/** Whether a type can sync through local sync, so its card shows whether local sync is running. */
-export function canRunOnLocalSync(type: GeneMetadata): boolean {
-  return runPlaces(type).local;
+  if (server && local) return "Apive server or local sync";
+  return local ? "Local sync" : "Apive server";
 }

@@ -6,7 +6,7 @@ import { SourceIcon, useProjectSources, useSourceTypeLabels } from "@/features/s
 import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { formatCount, pluralize } from "@/lib/format";
-import { PROJECTS_PATH, SOURCES_PATH, projectMemoriesPath } from "@/lib/paths";
+import { PROJECTS_PATH, SOURCES_PATH, projectMemoriesPath, sourceSettingsPath } from "@/lib/paths";
 import { BackLink, EmptyState, ErrorNotice, StatCard, StatusBadge } from "@/patterns";
 import { Button, buttonVariants } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
@@ -26,9 +26,10 @@ function BackToProjects() {
 }
 
 function SourceRowLink({ row, typeLabel, hasMemory }: { row: ProjectSourceRow; typeLabel: string; hasMemory: boolean }) {
+  const destination = row.source.capabilities?.can_configure ? sourceSettingsPath(row.source.id, "details") : SOURCES_PATH;
   return (
     <li>
-      <Link to={SOURCES_PATH} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50">
+      <Link to={destination} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/50">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-surface-subtle">
           <SourceIcon type={row.source.type} className="size-4" />
         </span>
@@ -73,8 +74,8 @@ function ProjectSources({ rows, loading, error, onRetry }: {
           </h2>
           <p className="text-xs text-muted-foreground">
             {hasMemory
-              ? "Change where a source sends its memories in that source’s Configure dialog."
-              : "Change a source’s project in that source’s Configure dialog."}
+              ? "Choose a source you can configure to change where its memories go."
+              : "Choose a source you can configure to change its project under Details."}
           </p>
         </div>
         {rows.length > 0 ? goToSources : null}
@@ -91,7 +92,7 @@ function ProjectSources({ rows, loading, error, onRetry }: {
         <EmptyState
           icon={Files}
           title={hasMemory ? "No sources send memories here" : "No sources in this project"}
-          description="Open a source’s Configure dialog and pick this project."
+          description="On the Sources page, open Configure for a source and choose this project under Details."
           action={goToSources}
         />
       ) : (

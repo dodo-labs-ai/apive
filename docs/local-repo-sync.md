@@ -8,19 +8,49 @@ source passages and document lifecycle reconciliation.
 
 ## Setup
 
-1. Install the host-side CLI with
-   `pipx install --python python3.12 apive`; the
-   [quickstart](quickstart.md#6-install-the-host-cli) explains the options.
-2. Run `apive setup` to configure the active API target and install the local
-   daemon as a login user service.
-3. In the Sources UI, add a Local Repository source. In **Where it runs**,
-   choose the computer that has the folder; with one computer it is chosen
-   already.
-4. Choose the folder with the folder picker, which opens on that computer.
-5. Configure include and exclude patterns, then save the source.
+1. Open **Sources → Add source → Local Repository**. If your computer is
+   already connected, choose it and skip to step 4. Additional folders
+   can use the same service.
+2. On the computer running Docker, open a terminal outside the container.
+   With pipx and Python 3.12 available, install the CLI if needed.
+
+   ```bash
+   pipx install --python python3.12 apive
+   ```
+
+3. Confirm the Apive **API** address shown in the form. The default Docker
+   API listens on port 8765. The admin page uses a different port. If you
+   changed the API port, use the configured value. Check the target before
+   running setup, which switches the active CLI profile and replaces the
+   installed background service. This command uses the default address.
+
+   ```bash
+   apive setup --api-url http://127.0.0.1:8765
+   ```
+
+   The service starts at login on macOS or Linux with systemd user
+   services. Windows service installation is unsupported. Wait for your
+   computer to appear online in the form.
+4. Pick the folder on that computer or enter its path. Review the file
+   patterns, computer and folder, then choose **Create source**. Moving an
+   existing source to a different computer can remove indexed files
+   missing from the new folder on its first sync.
+5. When the computer is ready, choose **Sync now** on the Sources page
+   or wait for a scheduled sync. Check **Last sync** before searching.
+
+If the computer sleeps, previously indexed content remains available.
+When a sync is waiting, choose **Check connection**. Wake the computer,
+check Docker, then run `apive daemon status` there. Use `apive daemon start`
+if the installed service is stopped. A failed status check can be retried.
+
+Pausing a source leaves the service available to other sources. To stop
+the service for all its sources, run `apive daemon stop`. To remove it,
+run `apive daemon uninstall`. Removing the device record alone allows a
+running service to reconnect. None of these actions deletes the indexed
+content.
 
 A checked-out GitHub repository can also be read from GitHub itself: add a
-GitHub Repository source and choose **My computer** in **Where it runs** when
+GitHub Repository source and choose **Local sync** in **Where it runs** when
 only your computer can reach the repository, then enter its token in the
 source's Configure page. The page seals it to that computer, which keeps it in
 its keyring; the server never holds it. Every GitHub Repository source of the

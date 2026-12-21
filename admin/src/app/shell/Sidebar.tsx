@@ -2,7 +2,6 @@ import { NavLink } from "react-router-dom";
 import { useHasMemory } from "@/api";
 import { cn } from "@/lib/cn";
 import { Separator } from "@/ui/separator";
-import { LocalSyncStatus } from "@/features/local-sync";
 import { BrandMark } from "@/patterns";
 import { findReservedRedirect, type ExtensionNavItem } from "../extension/contract";
 import { useExtension } from "../extension/ExtensionProvider";
@@ -103,9 +102,6 @@ export function Sidebar() {
           </>
         ) : null}
       </nav>
-      <div className="border-t border-sidebar-border p-3">
-        <LocalSyncStatus />
-      </div>
     </aside>
   );
 }

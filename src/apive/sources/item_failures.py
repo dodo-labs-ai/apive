@@ -30,6 +30,9 @@ from typing import Protocol
 from apive.models import ContentItem
 from apive.sources.activity import SourceActivityLease
 
+# Attempts for one item within one run, shared by server and device collection.
+MAX_RETRIES = 3
+
 # Consecutive runs of one release in which a Document may fail at the same
 # stage with the same error class before only a manual sync or a later release
 # retries it.

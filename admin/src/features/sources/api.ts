@@ -30,12 +30,15 @@ const EMPTY_JOBS: LocalAgentJob[] = [];
 const ACTIVE_SYNC_STATES = new Set(["pending", "running", "recovering"]);
 const ACTIVE_JOB_STATES = new Set(["queued", "leased"]);
 
-function sourcesAreChanging(sources: Source[]): boolean {
-  return sources.some(
+/** A device can sleep or reconnect between jobs without a change to the last sync. */
+function sourceRefreshInterval(sources: Source[]): number | false {
+  const active = sources.some(
     (source) =>
       ACTIVE_SYNC_STATES.has(source.sync?.status ?? "") ||
       (source.access_state === "changing" && source.access_transition?.status !== "failed"),
   );
+  if (active) return ACTIVE_POLL_MS;
+  return sources.some((source) => source.status === "active" && source.execution?.device) ? 30_000 : false;
 }
 
 /** The Sources list, as the rows show it and a page reads it once, such as right after a save. */
@@ -48,8 +51,7 @@ export function useSources() {
   const query = useQuery({
     ...sourcesQuery(api),
     select: (response) => response.data,
-    refetchInterval: (current) =>
-      sourcesAreChanging(current.state.data?.data ?? EMPTY_SOURCES) ? ACTIVE_POLL_MS : false,
+    refetchInterval: (current) => sourceRefreshInterval(current.state.data?.data ?? EMPTY_SOURCES),
   });
   return { ...query, sources: query.data ?? EMPTY_SOURCES };
 }

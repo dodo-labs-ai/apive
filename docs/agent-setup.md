@@ -141,6 +141,12 @@ curl -fsS http://127.0.0.1:8765/api/v1/sources/<id>/sync-runs/<run_id>
 > Open http://localhost:5174/sources and choose **Add source**. Pick a tool your
 > team uses, enter the credentials the form asks for, and run a sync. Turn on **Sync automatically** to keep it current.
 
+A public website needs no local helper or project. If the chosen source
+requires local sync, explain that it installs a login service on the host
+and sends selected content to the Apive server. Let the person confirm
+the destination and follow the instructions in the form. Do not switch
+their existing service or ask them to paste credentials into chat.
+
 Link them to
 [Add a source](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#4-add-a-source)
 for where each source's credentials come from. To follow the sync, list the
