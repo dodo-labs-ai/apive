@@ -1,10 +1,10 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { STANDALONE_TARGET, type Source, type WorkspaceTarget } from "@/api";
 import type { SourceExecutionDevice } from "../model/types";
-import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
+import { OSS_CAPABILITY, OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes, type FakeSetupJob } from "@/test/setupJobs";
 import { makeDevice, makeLocalSyncStatus, makeScopeTransition, makeSource } from "@/test/sourceFixtures";
@@ -418,25 +418,96 @@ test("Check setup lists the first five items", async () => {
   });
 });
 
-test("first local sync reveals install commands only for a confirmed API address", async () => {
+test("first local folder setup shows one action at a time and waits for a real device", async () => {
   const { calls } = renderSetup("/sources/new/local_markdown", {
     routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
   });
-  const api = await screen.findByLabelText("Apive API address");
-  await waitFor(() => expect(api).toHaveValue("http://127.0.0.1:8765"));
-  expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
-  expect(await screen.findByRole("button", { name: "Choose folder" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
+  const start = await screen.findByRole("button", { name: "Start setup" });
+  expect(screen.queryByText(/127\.0\.0\.1|pipx|apive setup|Waiting for this computer/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Folder Path")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+
+  await userEvent.click(start);
+  expect(await screen.findByText("http://127.0.0.1:8765")).toBeInTheDocument();
+  expect(screen.getByText(/starts when you sign in/)).toBeInTheDocument();
+  expect(screen.queryByText(/pipx|apive setup/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
   expect(screen.getByText("pipx install --python python3.12 apive")).toBeInTheDocument();
+  expect(screen.queryByText(/apive setup|Waiting for this computer/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText("apive setup --api-url 'http://127.0.0.1:8765'")).toBeInTheDocument();
-  fireEvent.change(api, { target: { value: "https://wiki.example.com' extra" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
-  expect(api).toHaveAttribute("aria-invalid", "true");
+  expect(screen.queryByText(/pipx/)).not.toBeInTheDocument();
+  expect(screen.getByText("Waiting for this computer…")).toBeInTheDocument();
+  const help = screen.getByText("Still waiting?");
+  expect(help.closest("details")).not.toHaveAttribute("open");
+  await userEvent.click(help);
+  expect(screen.getByText("apive daemon status")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Back to installation" }));
   expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Choose folder" })).not.toBeInTheDocument();
+  expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+  expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
+});
+
+test("changing the server hides commands until the new address is valid and confirmed", async () => {
+  const { calls } = renderSetup("/sources/new/local_markdown", {
+    routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this server" }));
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await userEvent.click(screen.getByRole("button", { name: "Change" }));
+  const api = screen.getByLabelText("Apive API address");
+  expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
+  fireEvent.change(api, { target: { value: "https://wiki.example.com' extra" } });
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(api).toHaveAttribute("aria-invalid", "true");
+  expect(screen.queryByText(/apive setup|pipx/)).not.toBeInTheDocument();
   fireEvent.change(api, { target: { value: "http://localhost:8876" } });
-  await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
+  fireEvent.keyDown(api, { key: "Enter" });
+  expect(screen.queryByText(/apive setup|pipx/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText("apive setup --api-url 'http://localhost:8876'")).toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/sources")).toHaveLength(0);
+});
+
+test("a late edition response keeps the server address being entered", async () => {
+  let resolveEdition!: (value: typeof OSS_CAPABILITY) => void;
+  const edition = new Promise<typeof OSS_CAPABILITY>((resolve) => { resolveEdition = resolve; });
+  renderSetup("/sources/new/local_markdown", {
+    routes: {
+      "GET /.well-known/apive": () => edition,
+      "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]),
+    },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+  const address = "http://localhost:9999";
+  fireEvent.change(await screen.findByLabelText("Apive API address"), { target: { value: address } });
+  resolveEdition(OSS_CAPABILITY);
+  await screen.findByText(/Check the API port/);
+  expect(screen.getByLabelText("Apive API address")).toHaveValue(address);
+});
+
+test.each(["local_markdown", "teams"])("%s resumes the confirmed connection after a failed poll", async (type) => {
+  let offline = false;
+  const { queryClient } = renderSetup(`/sources/new/${type}`, {
+    routes: {
+      "GET /api/cloud/local-agent/status": () => offline ? errorResponse(503, "Unavailable") : makeLocalSyncStatus([]),
+    },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+  fireEvent.change(await screen.findByLabelText("Apive API address"), { target: { value: "https://apive.example.com" } });
+  await userEvent.click(screen.getByRole("button", { name: "Review address" }));
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  offline = true;
+  await act(async () => { await queryClient.invalidateQueries(); });
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("button", { name: /Copy apive setup/ })).not.toBeInTheDocument();
+  offline = false;
+  await userEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "Copy apive setup --api-url 'https://apive.example.com'" })).toBeVisible();
 });
 
 test("a status error offers a retry and reuses a connected computer without setup", async () => {
@@ -447,20 +518,47 @@ test("a status error offers a retry and reuses a connected computer without setu
     },
   });
   expect(await screen.findByText("Could not check your computers.")).toBeInTheDocument();
-  expect(screen.queryByText("Set up local sync")).not.toBeInTheDocument();
+  expect(screen.queryByText("Connect your computer")).not.toBeInTheDocument();
   retry = true;
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("radio", { name: /Alex's MacBook/ })).toBeChecked();
   expect(await screen.findByRole("button", { name: "Choose folder" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Confirm address" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start setup" })).not.toBeInTheDocument();
 });
 
 test("Teams with no registered computer explains setup before asking for browser access", async () => {
   const { calls } = renderSetup("/sources/new/teams", {
     routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
   });
-  expect(await screen.findByText("Set up local sync")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+  const api = await screen.findByLabelText("Apive API address");
+  expect(api).toHaveValue("");
+  fireEvent.change(api, { target: { value: "https://apive.example.com" } });
+  await userEvent.click(screen.getByRole("button", { name: "Review address" }));
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText("apive setup --api-url 'https://apive.example.com'")).toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
+});
+
+test("adding another computer skips the introduction and leaves the existing selection in place", async () => {
+  renderSetup("/sources/new/local_markdown", {
+    routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus() },
+  });
+  const selected = await screen.findByRole("radio", { name: /Alex's MacBook/ });
+  expect(selected).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "Connect another computer" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this server" }));
+  await userEvent.click(screen.getByRole("button", { name: "Change" }));
+  const field = screen.getByLabelText("Apive API address");
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "http://localhost:9999" } });
+  await userEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+  expect(screen.getByText("http://127.0.0.1:8765")).toBeInTheDocument();
+  expect(screen.queryByText(/pipx|apive setup/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Hide setup" }));
+  expect(selected).toBeChecked();
+  expect(screen.getByRole("button", { name: "Choose folder" })).toBeEnabled();
 });
 
 test("a new local folder uses the chosen computer for both the folder picker and sync", async () => {
@@ -1116,7 +1214,7 @@ test("Where it runs on My computer creates the source on the chosen computer wit
 });
 
 test.each([
-  ["no device", [], "Set up local sync", "Confirm address"],
+  ["no device", [], "Connect your computer", "Start setup"],
   ["an offline device chosen", [makeDevice({ status: "offline" })], "Start Apive on that computer", "apive daemon start"],
   ["a device that needs an update chosen", [makeDevice({ acquisition_contracts: { confluence: 1 } })], "Update Apive on that computer", "apive upgrade"],
 ])("Where it runs disables Create source with %s and shows the step that makes it ready", async (_, devices, step, command) => {

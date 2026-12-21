@@ -41,5 +41,5 @@ export function renderRoutes(
       </ApiProvider>
     </QueryClientProvider>,
   );
-  return { ...fetch, router };
+  return { ...fetch, router, queryClient };
 }

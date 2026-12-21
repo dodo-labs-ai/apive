@@ -134,3 +134,41 @@ test.describe("Cloud deletion", () => {
     expect(deleted).toBe(true);
   });
 });
+
+test("first folder setup fits a narrow window and reveals the picker on a device report", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.clock.install();
+  let connected = false;
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/cloud/local-agent/status") return route.fulfill({ json: localSyncStatus(connected) });
+    if (path === "/api/v1/genes") return route.fulfill({ json: FORMS.genes });
+    if (path === "/api/v1/genes/local_markdown/config-schema") return route.fulfill({ json: FORMS.schemas.local_markdown });
+    const body = RESPONSES[path];
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
+  });
+
+  await page.goto(appPath("sources/new/local_markdown"));
+  const panel = page.getByRole("region", { name: "Your computers" });
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  await expect(button("Start setup")).toBeVisible();
+  const main = page.getByRole("main");
+  const fitsWindow = () => main.evaluate((node) => node.scrollWidth <= node.clientWidth);
+  expect(await fitsWindow()).toBe(true);
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Folder Path")).toHaveCount(0);
+  await button("Start setup").click();
+  await button("Use this server").click();
+  await expect(panel.getByRole("button", { name: /^Copy pipx install/ })).toBeInViewport({ ratio: 1 });
+  await button("Continue").click();
+  await expect(panel.getByRole("button", { name: /^Copy apive setup/ })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Waiting for this computer…")).toBeVisible();
+  expect(await fitsWindow()).toBe(true);
+  connected = true;
+  await page.clock.fastForward(10_000);
+  await expect(page.getByRole("button", { name: "Choose folder" })).toBeEnabled();
+  await expect(page.getByRole("radio", { name: /Alex's MacBook/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Next" })).toBeVisible();
+  await expect(panel.getByText("Waiting for this computer…")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Computer connected. Choose a folder to sync." })).toHaveCount(1);
+});

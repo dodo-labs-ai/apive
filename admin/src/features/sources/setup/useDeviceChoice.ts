@@ -23,7 +23,8 @@ export function useDeviceChoice(sourceType: string, enabled: boolean, executionD
   const devices = status.isSuccess ? chooserDevices(status.data, sourceType) : [];
   const chosenId = picked ?? initialChosenDevice(devices, executionDeviceId);
   const chosen = devices.find((device) => device.id === chosenId) ?? null;
-  const step = status.data ? deviceChoiceStep(devices, chosenId) : null;
+  // During a failed refresh keep an existing first connection mounted, without trusting stale devices.
+  const step = status.isSuccess || status.data?.devices.length === 0 ? deviceChoiceStep(devices, chosenId) : null;
   return {
     devices,
     chosen,

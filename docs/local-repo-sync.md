@@ -16,18 +16,19 @@ computer is already connected. This installation does not require `uv`.
 1. Open **Sources → Add source → Local Repository**. If your computer is
    already connected, choose it and skip to step 4. Additional folders
    can use the same service.
-2. On the computer running Docker, open a terminal outside the container.
-   With pipx and Python 3.12 available, install the CLI if needed.
+2. Select **Start setup**. Check the Apive server address and choose
+   **Use this server**. If you changed the Docker API port, select
+   **Change** and enter the API address. The default port is 8765.
+3. Open a terminal on the computer running Docker. If the CLI is not
+   installed, use pipx with Python 3.12 to install it.
 
    ```bash
    pipx install --python python3.12 apive
    ```
 
-3. Confirm the Apive **API** address shown in the form. The default Docker
-   API listens on port 8765. The admin page uses a different port. If you
-   changed the API port, use the configured value. Check the target before
-   running setup, which switches the active CLI profile and replaces the
-   installed background service. This command uses the default address.
+   Select **Continue** and run the command shown for your server. This
+   replaces any existing Apive login service and changes the active CLI
+   target. The default installation uses the following command.
 
    ```bash
    apive setup --api-url http://127.0.0.1:8765
@@ -35,7 +36,8 @@ computer is already connected. This installation does not require `uv`.
 
    The service starts at login on macOS or Linux with systemd user
    services. Windows service installation is unsupported. Wait for your
-   computer to appear online in the form.
+   computer to appear online in the form. Open **Still waiting?** if it
+   does not appear.
 4. Pick the folder on that computer or enter its path. Review the file
    patterns, computer and folder, then choose **Create source**. Moving an
    existing source to a different computer can remove indexed files

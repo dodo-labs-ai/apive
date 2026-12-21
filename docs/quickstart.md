@@ -583,8 +583,10 @@ package remain `apive`.
 
 Skip this step for CLI searches and sources that run on the server.
 Docker Compose starts the API and admin UI. When a source needs a
-computer, follow the form to install one login service on that host.
-Reuse it for additional sources. For the default self-hosted address, run
+computer, select **Start setup** and confirm the server. If you installed
+the CLI above, select **Continue**. Run the command shown in the form to
+set up one login service on that host. Reuse it for additional sources.
+For the default self-hosted address, run
 
 ```bash
 apive setup --api-url http://127.0.0.1:8765

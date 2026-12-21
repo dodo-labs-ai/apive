@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, RefreshCw } from "lucide-react";
-import { unwrap, useApi, useWorkspaceTarget } from "@/api";
+import { unwrap, useApi, useHasMemory, useWorkspaceTarget } from "@/api";
 import { errorMessage } from "@/lib/errors";
-import { StatusBadge, type Tone } from "@/patterns";
+import { CopyableCommand, StatusBadge, type Tone } from "@/patterns";
 import { Button } from "@/ui/button";
 import { useCredentialCheck } from "../../useCredentialCheck";
-import { HostCommands } from "../LocalSyncSetup";
+import { CLI_INSTALL_COMMAND } from "../../model/deviceCommands";
+import { ApiAddressField, LOCAL_API_ORIGIN } from "../ApiAddressField";
 import { cliOrigin } from "../model/cliOrigin";
 import type { ConfigPanelProps } from "../panels";
 
@@ -74,7 +76,7 @@ export default function JiraSessionPanel({ sourceType, sourceId, config }: Confi
       <p className="text-xs text-muted-foreground">Your Apive server stores this session for Jira sources on this site in this workspace.</p>
       {!session.isPending && session.data?.status !== "active" ? (
         origin && workspace && /^[a-zA-Z0-9._-]+$/.test(workspace) ? (
-          <HostCommands key={origin} jira={{ origin, workspace }} />
+          <JiraSessionCommands key={origin} origin={origin} workspace={workspace} />
         ) : (
           <p className="text-xs text-muted-foreground">Enter the Jira site's HTTPS address without a path to see the sign-in commands.</p>
         )
@@ -85,5 +87,42 @@ export default function JiraSessionPanel({ sourceType, sourceId, config }: Confi
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** Sharing a server-side session does not install a service on the computer. */
+function JiraSessionCommands({ origin, workspace }: { origin: string; workspace: string }) {
+  const oss = useHasMemory() === false;
+  const [address, setAddress] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
+  const value = address ?? (oss ? LOCAL_API_ORIGIN : "");
+  const target = cliOrigin(value);
+  return (
+    <div className="space-y-3">
+      <ApiAddressField
+        oss={oss}
+        value={value}
+        invalid={confirmed && !target}
+        onChange={(next) => {
+          setAddress(next);
+          setConfirmed(false);
+        }}
+        onConfirm={() => setConfirmed(true)}
+      />
+      {confirmed && target ? (
+        <div role="status" className="space-y-3">
+          <p className="text-sm font-medium">Install the CLI</p>
+          <p className="text-xs text-muted-foreground">Requires pipx and Python 3.12. Skip this step if the CLI is already installed.</p>
+          <CopyableCommand command={CLI_INSTALL_COMMAND} />
+          <p className="text-sm font-medium">Share the Jira session</p>
+          <CopyableCommand command={`${oss ? "env -u APIVE_API_TOKEN -u APIVE_EDITION " : ""}APIVE_API_URL='${target}' apive adapter auth jira refresh --base-url '${origin}' --workspace-id '${workspace}'`} />
+          <p className="text-xs text-muted-foreground">Run this where you signed in to Jira, then choose Check again.</p>
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="sm" onClick={() => setConfirmed(true)}>
+          Confirm address
+        </Button>
+      )}
+    </div>
   );
 }

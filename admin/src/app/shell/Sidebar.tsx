@@ -50,7 +50,7 @@ function ExtensionNavLink({ item }: { item: ExtensionNavItem }) {
 
 function GroupTitle({ children }: { children: string }) {
   return (
-    <div className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+    <div className="max-sm:sr-only px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
       {children}
     </div>
   );
@@ -71,28 +71,28 @@ export function Sidebar() {
   );
 
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar">
-      <div className="flex h-14 items-center gap-2.5 px-4">
+    <aside className="flex shrink-0 items-center border-b border-sidebar-border bg-sidebar sm:h-full sm:w-60 sm:flex-col sm:items-stretch sm:border-r sm:border-b-0">
+      <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
         <BrandMark className="size-7" />
-        <span className="text-[15px] font-semibold tracking-tight text-foreground">{APP_NAME}</span>
+        <span className="text-[15px] font-semibold tracking-tight text-foreground max-sm:sr-only">{APP_NAME}</span>
       </div>
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-5 overflow-y-auto px-2.5 py-3">
+      <nav aria-label="Main" className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-2.5 py-3 sm:flex-col sm:gap-5 sm:overflow-x-hidden sm:overflow-y-auto">
         {navGroups.map((group) => (
-          <div key={group.title} className="flex flex-col gap-px">
+          <div key={group.title} className="flex shrink-0 gap-px sm:flex-col">
             <GroupTitle>{group.title}</GroupTitle>
             {group.items.map((item) => (
               <ProductNavLink key={item.segment} item={item} />
             ))}
           </div>
         ))}
-        <div className="mt-auto flex flex-col gap-px">
+        <div className="flex shrink-0 gap-px sm:mt-auto sm:flex-col">
           <ProductNavLink item={SETTINGS_NAV_ITEM} />
         </div>
         {extensionGroups.length > 0 ? (
           <>
-            <Separator className="bg-sidebar-border" />
+            <Separator className="bg-sidebar-border max-sm:hidden" />
             {extensionGroups.map(([title, items]) => (
-              <div key={title} className="flex flex-col gap-px">
+              <div key={title} className="flex shrink-0 gap-px sm:flex-col">
                 <GroupTitle>{title}</GroupTitle>
                 {items.map((item) => (
                   <ExtensionNavLink key={item.to} item={item} />

@@ -24,16 +24,22 @@ function Spinner({ className }: { className?: string }) {
 export default function TeamsSessionPanel(props: ConfigPanelProps) {
   const sync = useLocalSyncStatus();
   if (sync.isPending) return <p role="status">Checking local sync…</p>;
-  if (sync.isError) {
+  const error = sync.isError ? (
+    <div className="space-y-2">
+      <p role="alert">Could not check local sync.</p>
+      <Button type="button" variant="outline" size="sm" onClick={() => void sync.refetch()}>Try again</Button>
+    </div>
+  ) : null;
+  if (sync.data?.status === "offline" && !sync.data.devices.length) {
     return (
-      <div className="space-y-2">
-        <p role="alert">Could not check local sync.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void sync.refetch()}>Try again</Button>
-      </div>
+      <>
+        {error}
+        <div hidden={sync.isError}><LocalSyncSetup /></div>
+      </>
     );
   }
+  if (sync.isError) return error;
   if (sync.data.status === "offline") {
-    if (!sync.data.devices.length) return <LocalSyncSetup />;
     return (
       <div className="space-y-2 text-sm">
         <p>Wake the computer with your Teams session. Check <code>{DAEMON_STATUS_COMMAND}</code> and run <code>{DAEMON_START_COMMAND}</code> if stopped.</p>

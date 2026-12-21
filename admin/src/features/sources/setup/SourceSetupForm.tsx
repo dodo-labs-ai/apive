@@ -359,6 +359,8 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const pickerDeviceId = choosesDevice ? (deviceChoice.ready ? chosenDeviceId : undefined) : storedDeviceId ?? undefined;
   const deviceChanged = choosesDevice && savedOnDevice && (chosenDeviceId ?? null) !== storedDeviceId;
   const awaitsDevice = choosesDevice && !deviceChoice.ready;
+  const needsFirstComputer =
+    creating && choosesDevice && runsOnlyOnDevice && gene.device_location_fields.length > 0 && deviceChoice.devices.length === 0;
   // A save that puts the Source on the chosen computer: a create there, a move from the server, or another computer.
   const putsOnComputer = choosesDevice && (!source || executorChanged || deviceChanged);
 
@@ -980,7 +982,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   async function nextStep() {
     const step = current;
     const following = sections[currentIndex + 1];
-    if (!following) return;
+    if (!following || (step.key === "connection" && needsFirstComputer)) return;
     setAttempted((keys) => new Set(keys).add(step.key));
     setCheckError(null);
     if (canEditConfig) {
@@ -1299,6 +1301,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
    * plain values; Where it runs; the sign-in fields and panels; then the computer that runs the Source.
    */
   function connectionSection(section: SetupSection): ReactNode {
+    if (needsFirstComputer) return executorStep();
     const visible = new Set(visibleFields(schema, state).map((field) => field.key));
     const namespaceFields = sectionFields(schema, section).filter((field) => field.namespace && visible.has(field.key));
     return (
@@ -1547,6 +1550,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           }}
         >
           {sectionHeading(current)}
+          {runsOnlyOnDevice && gene.device_location_fields.length > 0 ? (
+            <span className="sr-only" role="status">
+              {current.key === "connection" && deviceChoice.ready ? "Computer connected. Choose a folder to sync." : null}
+            </span>
+          ) : null}
           <SetupDeviceContext.Provider value={pickerDeviceId}>
             <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
           </SetupDeviceContext.Provider>
@@ -1575,7 +1583,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
                 <p className="text-xs text-muted-foreground">Next waits for the computer that checks the site. Its status is above.</p>
               ) : null}
               {cancel}
-              {last ? (
+              {current.key === "connection" && needsFirstComputer ? null : last ? (
                 <Button type="submit" disabled={saving || awaitsDevice}>
                   {saveLabel}
                 </Button>

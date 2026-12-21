@@ -125,7 +125,6 @@ export function DeviceChoicePanel({
   signsIn: boolean;
   onCancel?: () => void;
 }) {
-  const [adding, setAdding] = useState(false);
   const step = choice.step && choice.step !== "set_up" ? DEVICE_STEPS[choice.step] : null;
   return (
     <section aria-label="Your computers" className="space-y-3 rounded-lg border p-4">
@@ -141,6 +140,11 @@ export function DeviceChoicePanel({
           Files missing from the new folder are removed from the index after its first sync.
         </Notice>
       ) : null}
+      {choice.step === "set_up" ? (
+        <div hidden={!!choice.error}>
+          <LocalSyncSetup folder={namesDeviceFolder} />
+        </div>
+      ) : null}
       {choice.pending ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 aria-hidden className="size-4 animate-spin" />
@@ -151,9 +155,7 @@ export function DeviceChoicePanel({
           <p role="alert" className="text-sm text-tone-danger-foreground">Could not check your computers.</p>
           <Button type="button" size="sm" variant="outline" onClick={choice.retry}>Try again</Button>
         </div>
-      ) : choice.step === "set_up" ? (
-        <LocalSyncSetup />
-      ) : (
+      ) : choice.step === "set_up" ? null : (
         <>
           {choice.devices.length > 0 ? (
             <div className="space-y-1.5">
@@ -181,10 +183,7 @@ export function DeviceChoicePanel({
               {step.command ? <CopyableCommand command={step.command} /> : null}
             </div>
           ) : null}
-          <Button type="button" variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            {adding ? "Hide setup" : "Connect another computer"}
-          </Button>
-          {adding ? <LocalSyncSetup /> : null}
+          <AddComputer key={choice.devices.length} />
           {choice.devices
             .filter((device) => device.state === "offline")
             .map((device) => (
@@ -200,6 +199,19 @@ export function DeviceChoicePanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** A new registration closes the instructions and leaves the actual device choice to the owner. */
+function AddComputer() {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        {adding ? "Hide setup" : "Connect another computer"}
+      </Button>
+      {adding ? <LocalSyncSetup additional /> : null}
+    </>
   );
 }
 

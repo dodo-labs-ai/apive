@@ -1,91 +1,186 @@
-import { useId, useState } from "react";
+import { Laptop, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useHasMemory } from "@/api";
 import { CopyableCommand } from "@/patterns";
 import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 import { CLI_INSTALL_COMMAND, DAEMON_STATUS_COMMAND } from "../model/deviceCommands";
+import { ApiAddressField, LOCAL_API_ORIGIN } from "./ApiAddressField";
 import { cliOrigin } from "./model/cliOrigin";
 
-/** The admin proxy and host CLI can use different ports. Ask the person who knows the installation. */
-export function HostCommands({ jira }: { jira?: { origin: string; workspace: string } }) {
+type Step =
+  | { name: "intro" }
+  | { name: "server"; origin?: string }
+  | { name: "edit" | "install" | "connect"; origin: string };
+
+/** Only a device report in the parent can finish setup. Changing the server discards the confirmed commands. */
+export function LocalSyncSetup({ folder = false, additional = false }: { folder?: boolean; additional?: boolean }) {
   const oss = useHasMemory() === false;
-  const id = useId();
-  const [address, setAddress] = useState<string>();
-  const [confirmed, setConfirmed] = useState(false);
-  const value = address ?? (oss ? "http://127.0.0.1:8765" : "");
-  const target = cliOrigin(value);
-  const error = confirmed && !target;
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <Label htmlFor={id}>Apive API address</Label>
-        <Input
-          id={id}
-          value={value}
-          placeholder="https://apive.example.com"
-          autoComplete="off"
-          aria-invalid={error || undefined}
-          aria-describedby={id + "-hint"}
-          onChange={(event) => {
-            setAddress(event.target.value);
-            setConfirmed(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              setConfirmed(true);
-            }
-          }}
-        />
-        <p id={id + "-hint"} className={error ? "text-xs text-tone-danger-foreground" : "text-xs text-muted-foreground"}>
-          {error
-            ? "Enter the HTTPS server address or an HTTP loopback address, without a path or credentials."
-            : oss
-              ? "Check the API port on the computer running Docker. The default is 8765."
-              : "Use the address of your trusted Apive server."}
-        </p>
-      </div>
-      {!jira ? (
-        <p className="text-sm">Setup switches the active CLI target and replaces any existing Apive background service.</p>
-      ) : null}
-      {confirmed && target ? (
-        <div role="status" className="space-y-3">
-          <p className="text-sm font-medium">Install the CLI</p>
-          <p className="text-xs text-muted-foreground">Requires pipx and Python 3.12. Skip this step if the CLI is already installed.</p>
-          <CopyableCommand command={CLI_INSTALL_COMMAND} />
-          <p className="text-sm font-medium">{jira ? "Share the Jira session" : "Connect the computer"}</p>
-          {jira ? (
-            <>
-              <CopyableCommand command={`${oss ? "env -u APIVE_API_TOKEN -u APIVE_EDITION " : ""}APIVE_API_URL='${target}' apive adapter auth jira refresh --base-url '${jira.origin}' --workspace-id '${jira.workspace}'`} />
-              <p className="text-xs text-muted-foreground">Run this where you signed in to Jira, then choose Check again.</p>
-            </>
-          ) : (
-            <>
-              <CopyableCommand command={`apive setup --api-url '${target}'`} />
-              <p className="text-xs text-muted-foreground">If the computer does not appear, check the connection with <code>{DAEMON_STATUS_COMMAND}</code>.</p>
-            </>
-          )}
+  const [step, setStep] = useState<Step>(additional ? { name: "server" } : { name: "intro" });
+  const panel = useRef<HTMLDivElement>(null);
+  const previous = useRef(step);
+  useEffect(() => {
+    if (previous.current !== step) {
+      previous.current = step;
+      const node = panel.current;
+      (node?.querySelector("input") ?? node)?.focus();
+    }
+  }, [step]);
+
+  function destination(origin: string) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium">Apive server</p>
+          <p className="break-all">{origin}</p>
         </div>
-      ) : (
-        <Button type="button" variant="outline" size="sm" onClick={() => setConfirmed(true)}>
-          Confirm address
+        <Button type="button" variant="ghost" size="sm" onClick={() => setStep({ name: "edit", origin })}>
+          Change
         </Button>
-      )}
+      </div>
+    );
+  }
+
+  function content() {
+    if (step.name === "intro") {
+      return (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Laptop aria-hidden className="size-5 shrink-0" />
+            <div>
+              <h3 className="font-medium">Connect your computer</h3>
+              <p className="text-muted-foreground">
+                {folder ? "Set up once, then choose which folders to sync." : "Set up once and use this computer for more sources."}
+              </p>
+            </div>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => setStep({ name: "server" })}>
+            Start setup
+          </Button>
+        </div>
+      );
+    }
+
+    if (step.name === "server" || step.name === "edit") {
+      const origin = step.origin ?? (oss ? LOCAL_API_ORIGIN : "");
+      const back = additional ? undefined : () => setStep({ name: "intro" });
+      const disclosure = <p>Apive starts when you sign in and sends the content you select to this server.</p>;
+      if (!origin || step.name === "edit") {
+        return (
+          <>
+            {disclosure}
+            <ServerInput
+              initial={origin}
+              onBeginEdit={step.name === "server" ? () => setStep({ name: "edit", origin }) : undefined}
+              oss={oss}
+              onSave={(next) => setStep({ name: "server", origin: next })}
+              onCancel={origin ? () => setStep({ name: "server", origin }) : back}
+            />
+          </>
+        );
+      }
+      return (
+        <>
+          {destination(origin)}
+          {disclosure}
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setStep({ name: "install", origin })}>
+              Use this server
+            </Button>
+            {back ? <Button type="button" variant="ghost" size="sm" onClick={back}>Back</Button> : null}
+          </div>
+        </>
+      );
+    }
+
+    const { origin } = step;
+    return (
+      <>
+        {step.name === "install" ? (
+          <InstallStep oss={oss} onContinue={() => setStep({ name: "connect", origin })} />
+        ) : (
+          <ConnectStep origin={origin} onBack={() => setStep({ name: "install", origin })} />
+        )}
+        <div className="border-t pt-3">{destination(origin)}</div>
+      </>
+    );
+  }
+
+  return (
+    <div ref={panel} tabIndex={-1} className="space-y-3 text-sm outline-none">
+      {content()}
     </div>
   );
 }
 
-export function LocalSyncSetup() {
+function InstallStep({ oss, onContinue }: { oss: boolean; onContinue: () => void }) {
   return (
-    <div className="space-y-3">
-      <h3 className="text-sm font-medium">Set up local sync</h3>
-      <p className="text-sm">
-        Run the commands in a terminal on the computer that has access to the source. A background service starts at login and sends selected content to your Apive server.
+    <>
+      <h3 className="font-medium">Install Apive in Terminal</h3>
+      <p>{oss ? "Run this on the computer running Docker." : "Run this on the computer with access to the source."} You’ll need pipx and Python 3.12.</p>
+      <CopyableCommand command={CLI_INSTALL_COMMAND} />
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Which computers are supported?</summary>
+        <p className="mt-1">Use macOS or Linux with systemd user services.</p>
+      </details>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={onContinue}>Continue</Button>
+        <p className="text-xs text-muted-foreground">Skip the command if Apive is already installed.</p>
+      </div>
+    </>
+  );
+}
+
+function ConnectStep({ origin, onBack }: { origin: string; onBack: () => void }) {
+  return (
+    <>
+      <h3 className="font-medium">Run this in Terminal to connect</h3>
+      <p>If you already use Apive, this replaces your current connection for local sync and terminal commands.</p>
+      <CopyableCommand command={`apive setup --api-url '${origin}'`} />
+      <p role="status" className="flex items-center gap-2 text-muted-foreground">
+        <Loader2 aria-hidden className="size-4 animate-spin" />
+        Waiting for this computer…
       </p>
-      <p className="text-xs text-muted-foreground">Supported on macOS and Linux with systemd user services.</p>
-      <HostCommands />
-      <p role="status" className="text-sm text-muted-foreground">Waiting for a computer to connect…</p>
-    </div>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Still waiting?</summary>
+        <p className="mt-1">Run <code>{DAEMON_STATUS_COMMAND}</code> in Terminal. Check that the server address matches and the service is running.</p>
+      </details>
+      <Button type="button" variant="ghost" size="sm" onClick={onBack}>Back to installation</Button>
+    </>
+  );
+}
+
+function ServerInput({ initial, oss, onSave, onCancel, onBeginEdit }: {
+  onBeginEdit?: () => void;
+  initial: string;
+  oss: boolean;
+  onSave: (origin: string) => void;
+  onCancel?: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  const [invalid, setInvalid] = useState(false);
+  function save() {
+    const origin = cliOrigin(value);
+    if (origin) onSave(origin);
+    else setInvalid(true);
+  }
+  return (
+    <>
+      <ApiAddressField
+        value={value}
+        oss={oss}
+        invalid={invalid}
+        onChange={(next) => {
+          // Once typing begins, a late edition response must not replace the draft.
+          onBeginEdit?.();
+          setValue(next);
+          setInvalid(false);
+        }}
+        onConfirm={save}
+      />
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={save}>{initial ? "Save" : "Review address"}</Button>
+        {onCancel ? <Button type="button" variant="ghost" size="sm" onClick={onCancel}>{initial ? "Cancel edit" : "Back"}</Button> : null}
+      </div>
+    </>
   );
 }
