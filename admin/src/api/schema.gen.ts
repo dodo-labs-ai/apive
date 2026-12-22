@@ -1441,7 +1441,7 @@ export interface paths {
         };
         /**
          * Read Model Settings
-         * @description Read the active and candidate bindings of both kinds. No key is returned.
+         * @description Read the bindings this server uses. No key is returned.
          */
         get: operations["read_model_settings_api_v1_model_settings_get"];
         put?: never;
@@ -4151,7 +4151,7 @@ export interface components {
                 [key: string]: components["schemas"]["ComponentHealth"];
             };
             index_consistency?: components["schemas"]["ComponentHealth"] | null;
-            /** @description Whether a generation model and an embedding model are configured, and the state of each. No generation model is ready unless generation.state is 'ready'. */
+            /** @description Configuration and validation status. A server that only indexes passages reports generation as unconfigured and has no generation state. */
             models: components["schemas"]["ModelHealthResponse"];
             /** Status */
             status: string;
@@ -5916,6 +5916,7 @@ export interface components {
         /** ModelSettingsResponse */
         ModelSettingsResponse: {
             embedding: components["schemas"]["ModelKindSettingsResponse"];
+            /** @description Both slots are empty when the server does not use generation. */
             generation: components["schemas"]["ModelKindSettingsResponse"];
             /** Litellm Version */
             litellm_version: string;

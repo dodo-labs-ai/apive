@@ -218,7 +218,11 @@ def _provider_descriptors() -> list[dict]:
     from apive.llm.providers import PROVIDER_DESCRIPTORS
     from apive.server.model_settings_api import _descriptor_response
 
-    return [_descriptor_response(descriptor).model_dump(mode="json") for descriptor in PROVIDER_DESCRIPTORS]
+    return [
+        _descriptor_response(descriptor, ("embedding",)).model_dump(mode="json")
+        for descriptor in PROVIDER_DESCRIPTORS
+        if "embedding" in descriptor.kinds
+    ]
 
 
 class FakeSettingsApi:
@@ -286,7 +290,7 @@ def test_a_model_the_provider_does_not_list_is_refused(tmp_path: Path, monkeypat
     ("kind", "plan", "message"),
     [
         ("embedding", smoke.KindPlan("openai_compatible", "m", None), "pass --embedding-endpoint"),
-        ("embedding", smoke.KindPlan("anthropic", "m", None), "Anthropic serves no embedding models"),
+        ("embedding", smoke.KindPlan("anthropic", "m", None), "anthropic is not a provider Settings offers"),
         ("embedding", smoke.KindPlan("openrouter", "m", None), "set OPENROUTER_API_KEY"),
         ("embedding", smoke.KindPlan("bedrock", "m", None), "bedrock is not a provider Settings offers"),
     ],

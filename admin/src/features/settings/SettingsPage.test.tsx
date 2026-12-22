@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Outlet } from "react-router-dom";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ModelBinding, ModelSettings } from "@/api";
-import { errorResponse, type Route } from "@/test/fakeApi";
+import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import {
   NO_MODELS,
   PROVIDERS,
@@ -1109,7 +1109,45 @@ describe("the model in use", () => {
   });
 });
 
-test("a fresh installation says no model is in use and asks for one before saving", async () => {
+test("OSS offers only optional embeddings on a server that lists only embedding providers", async () => {
+  renderPage(makeModelSettings(NO_MODELS), {
+    ...OSS_EDITION_ROUTE,
+    [`GET ${SETTINGS_ROUTE}/providers`]: () => ({
+      providers: PROVIDERS.filter((provider) => provider.kinds.includes("embedding")).map((provider) => ({
+        ...provider,
+        kinds: ["embedding"],
+        token_limits: { embedding: [] },
+        parameters: { embedding: provider.parameters.embedding },
+      })),
+    }),
+  });
+
+  const embedding = await card("Embedding model");
+  expect(within(embedding).getByText("Optional. Adds semantic search to keyword search.")).toBeInTheDocument();
+  expect(within(embedding).getByText("Search currently ranks by matching words.")).toBeInTheDocument();
+  expect(within(embedding).getByRole("combobox", { name: "Provider" })).toHaveTextContent("OpenAI");
+  expect(screen.queryByRole("region", { name: "Generation model" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Save and validate" })).toHaveLength(1);
+});
+
+test("a previous OSS server's generation model never appears alongside the active embedding model", async () => {
+  renderPage(makeModelSettings(), OSS_EDITION_ROUTE);
+  const embedding = await card("Embedding model");
+  expect(within(inUse(embedding)).getByText("768")).toBeInTheDocument();
+  expect(screen.queryByText("****a91f")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Generation model" })).not.toBeInTheDocument();
+  await userEvent.click(within(embedding).getByRole("combobox", { name: "Provider" }));
+  expect(await screen.findByRole("option", { name: "OpenAI" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Anthropic" })).not.toBeInTheDocument();
+});
+
+test("a failed capability request cannot expose generation settings", async () => {
+  renderPage(makeModelSettings(), { "GET /.well-known/apive": () => errorResponse(503, "Offline") });
+  expect(await card("Embedding model")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Generation model" })).not.toBeInTheDocument();
+});
+
+test("a fresh Memory installation says no model is in use and asks for one before saving", async () => {
   const { calls } = renderPage(makeModelSettings(NO_MODELS));
   const generation = await card("Generation model");
 
@@ -1118,7 +1156,7 @@ test("a fresh installation says no model is in use and asks for one before savin
   expect(within(generation).queryByRole("group", { name: "In use" })).not.toBeInTheDocument();
   expect(within(generation).queryByText(/is in use/)).not.toBeInTheDocument();
   const embedding = await card("Embedding model");
-  expect(within(embedding).getByText("Until one is set up, search ranks by matching words.")).toBeInTheDocument();
+  expect(within(embedding).getByText("Search currently ranks by matching words.")).toBeInTheDocument();
   expect(within(embedding).queryByRole("group", { name: "In use" })).not.toBeInTheDocument();
   expect(within(generation).getByText("Stored encrypted on the server and never shown again.")).toBeInTheDocument();
   await userEvent.click(within(generation).getByRole("button", { name: "Save and validate" }));
@@ -1129,18 +1167,14 @@ test("a fresh installation says no model is in use and asks for one before savin
   expect(writes(calls)).toEqual([]);
 });
 
-test("when the deployment manages the models, the page only shows them and can still validate them", async () => {
-  const deployed = makeDeploymentBinding();
+test("deployment-managed models show status without forms or validation controls", async () => {
   const { calls } = renderPage(
-    makeModelSettings({ writable: false, generation: kindSettings(deployed), embedding: kindSettings(null) }),
-    {
-      [`POST ${SETTINGS_ROUTE}/generation/active/validate`]: () => ({
-        passed: true,
-        promoted: false,
-        validation: makeValidation(),
-        settings: kindSettings(deployed),
-      }),
-    },
+    makeModelSettings({
+      writable: false,
+      generation: kindSettings(makeDeploymentBinding()),
+      embedding: kindSettings(makeEmbeddingBinding({ config_source: "deployment" })),
+      vector_index: makeVectorIndex({ status: "not_managed", index: null }),
+    }),
   );
 
   expect(await screen.findByText("Managed by the deployment environment.")).toBeInTheDocument();
@@ -1151,8 +1185,9 @@ test("when the deployment manages the models, the page only shows them and can s
   expect(screen.queryByRole("button", { name: "Save and validate" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Base URL")).not.toBeInTheDocument();
 
-  await userEvent.click(within(generation).getByRole("button", { name: "Validate again" }));
-  expect(writes(calls)).toEqual([`POST ${SETTINGS_ROUTE}/generation/active/validate`]);
+  expect(within(inUse(await card("Embedding model"))).getByText("768")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Validate again" })).not.toBeInTheDocument();
+  expect(writes(calls)).toEqual([]);
 });
 
 test("a settings request that fails can be tried again", async () => {

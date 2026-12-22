@@ -188,6 +188,9 @@ class RuntimeHealthComponent:
     status: str
     detail: str | None = None
     payload: dict[str, Any] | None = None
+    # A vector store may include provider identities in its diagnostics.
+    # In that case it supplies a safe summary for callers without model access.
+    public_summary: RuntimeHealthComponent | None = None
 
 
 @dataclass
@@ -493,17 +496,12 @@ class DefaultRuntimeProvider:
         db: "Database",
         config: AppConfig,
     ) -> Any:
-        models = await resolve_models(db, config)
-        structured_llm_client = self.build_structured_llm_client(
-            models,
-            max_concurrent=config.llm.enrichment_max_concurrent,
-        )
-        return _build_default_search_engine(
-            db=db,
-            config=config,
-            models=models,
-            structured_llm_client=structured_llm_client,
-            first_index=first_index_settler(self, db, config),
+        embedding = await build_active_embedding_runtime(db, config, self)
+        return SearchEngine(
+            memories=None,
+            embedder=QueryEmbedder(embedding, _vector_store_in_use(db, config.storage.chroma_path, PASSAGE_CORPUS)),
+            config=config.retrieval,
+            passages=sqlite_passage_ranking(db, config, self.passage_store(db, config)),
         )
 
     async def build_sync_runtime(
@@ -514,7 +512,7 @@ class DefaultRuntimeProvider:
         extraction_pool: ExtractionWorkPool | None = None,
         document_lifecycle_admission: DocumentLifecycleAdmission | None = None,
     ) -> SyncRuntime:
-        models = await resolve_models(db, config)
+        models = await resolve_models(db, config, include_generation=sync_needs_generation_model(self))
         structured_llm_client = self.build_structured_llm_client(
             models,
             max_concurrent=config.llm.enrichment_max_concurrent,
@@ -569,14 +567,17 @@ class DefaultRuntimeProvider:
         )
 
 
-async def resolve_models(db: "Database", config: AppConfig) -> ResolvedModels:
+async def resolve_models(
+    db: "Database", config: AppConfig, *, include_generation: bool = True
+) -> ResolvedModels:
     """Resolve the generation and embedding models a runtime calls with ``db``.
 
     Each is the active binding of its kind for this database, compiled with its
     credential. The decision model comes from ``config``, and so do the request
-    limits the generation binding does not state itself.
+    limits the generation binding does not state itself. A passage-only
+    runtime leaves any generation binding and its credential untouched.
     """
-    generation_binding = await resolve_active_binding(db, config, "generation")
+    generation_binding = await resolve_active_binding(db, config, "generation") if include_generation else None
     generation = await usable_invocation(db, config, generation_binding)
     decision_route: str | None = None
     if generation_binding is not None and generation is not None:
@@ -817,29 +818,6 @@ def _default_vector_indexes(db: "Database", config: AppConfig) -> "VectorIndexes
 async def build_search_engine(db: "Database", config: AppConfig) -> Any:
     """Build the service-owned retrieval engine used by HTTP and agent-proxy clients."""
     return await DefaultRuntimeProvider().build_search_engine(db, config)
-
-
-def _build_default_search_engine(
-    *,
-    db: "Database",
-    config: AppConfig,
-    models: ResolvedModels,
-    structured_llm_client: LiteLlmStructuredClient | None,
-    first_index: ProfileObserver | None = None,
-) -> Any:
-    adapters = build_sqlite_adapters(db)
-    embedding = build_embedding_runtime(
-        models.embedding,
-        config,
-        identity=models.embedding_identity,
-        profile_observer=first_index,
-    )
-    return SearchEngine(
-        memories=None,
-        embedder=QueryEmbedder(embedding, _vector_store_in_use(db, config.storage.chroma_path, PASSAGE_CORPUS)),
-        config=retrieval_config_for_models(config, models),
-        passages=sqlite_passage_ranking(db, config, adapters.passages),
-    )
 
 
 def sqlite_passage_ranking(db: "Database", config: AppConfig, passages: PassageStore) -> PassageRanking:

@@ -25,6 +25,7 @@ from tests.support.vector_index_fixture import (
     use_collection_as_index,
 )
 from tests.support.generation_model_fixture import (
+    DerivingProvider,
     runtime_with_model,
 )
 async def _collection_complete(*args, **kwargs) -> None:
@@ -173,6 +174,26 @@ async def test_direct_sync_runtime_uses_process_extraction_pool(
 
 
 @pytest.mark.asyncio
+async def test_default_runtime_never_resolves_a_generation_binding(db, tmp_path, monkeypatch):
+    """A pre-upgrade generation binding or environment key must stay unused."""
+    from apive import runtime
+
+    config = _config(tmp_path)
+    get_binding = db.get_model_binding
+
+    async def read_binding(kind, slot):
+        assert kind == "embedding"
+        return await get_binding(kind, slot)
+
+    monkeypatch.setattr(db, "get_model_binding", read_binding)
+    await runtime.build_search_engine(db, config)
+    sync_runtime = await runtime.build_sync_runtime(db, config)
+    assert sync_runtime.structured_llm_client is None
+    assert sync_runtime.llm_model == ""
+    assert sync_runtime.embedding.configured
+
+
+@pytest.mark.asyncio
 async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monkeypatch):
     """Long-running sync model calls should fail as document errors, not hang forever."""
     from apive import runtime
@@ -186,7 +207,7 @@ async def test_sync_runtime_bounds_structured_request_timeout(db, tmp_path, monk
     monkeypatch.setattr(runtime.DefaultRuntimeProvider, "structured_llm_client_type", RecordingStructuredClient)
     use_collection_as_index(monkeypatch, FakeCollection())
 
-    sync_runtime = await runtime.build_sync_runtime(db, _config(tmp_path))
+    sync_runtime = await DerivingProvider().build_sync_runtime(db, _config(tmp_path))
 
     assert sync_runtime.structured_llm_client is not None
     assert configs
@@ -2828,6 +2849,25 @@ def test_config_env_overrides_startup_runtime_values(monkeypatch, tmp_path):
     assert cfg.llm.enrichment_base_url == "http://localhost:4000/anthropic"
     assert cfg.llm.embedding_base_url == "http://localhost:4000/openai/v1"
     assert cfg.server.admin_api_port == 9876
+
+
+def test_passage_only_config_ignores_old_generation_settings(tmp_path, monkeypatch):
+    from apive.config import load_config
+
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[llm]\nenrichment_api_key = "old-key"\nrequest_timeout_s = "invalid"\n'
+        'embedding_model = "text-embedding-3-large"\nenrichment_max_concurrent = 7\n'
+    )
+    monkeypatch.setenv("APIVE_LLM_MAX_OUTPUT_TOKENS", "invalid")
+    monkeypatch.setenv("APIVE_ENRICHMENT_MODEL", "provider/old-model")
+    monkeypatch.delenv("APIVE_EMBEDDING_MODEL", raising=False)
+
+    cfg = load_config(config_path=path, include_generation=False)
+    assert cfg.llm.enrichment_api_key == ""
+    assert cfg.llm.enrichment_model != "provider/old-model"
+    assert cfg.llm.embedding_model == "text-embedding-3-large"
+    assert cfg.llm.enrichment_max_concurrent == 7
 
 
 def test_cli_logging_uses_stderr_for_stdio_safety(monkeypatch):

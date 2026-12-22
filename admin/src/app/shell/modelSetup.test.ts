@@ -60,7 +60,7 @@ describe("modelSetupMessage", () => {
       body: "The model answered, but Apive has no token limits for it. Enter them in Settings.",
     });
     expect(message({ config_source: "deployment" })?.body).toBe(
-      "The model answered, but Apive has no token limits for it. Set them on the server; Settings names the variables.",
+      "Set the model’s token limits in the deployment environment and restart the service.",
     );
   });
 });

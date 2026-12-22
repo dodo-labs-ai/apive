@@ -36,19 +36,23 @@ export function modelSetupMessage(settings: ModelSettings): ModelSetupMessage | 
       title: "One more step: set the token limits of the generation model",
       body:
         model.config_source === "deployment"
-          ? "The model answered, but Apive has no token limits for it. Set them on the server; Settings names the variables."
+          ? "Set the model’s token limits in the deployment environment and restart the service."
           : "The model answered, but Apive has no token limits for it. Enter them in Settings.",
     };
   }
   if (!model.validation.passed) {
     return {
       title: "The generation model failed its latest validation",
-      body: "It stays in use, so writing memories may fail until this is fixed. Settings shows the reason.",
+      body: settings.writable
+        ? "It stays in use, so writing memories may fail until this is fixed. Settings shows the reason."
+        : "Writing memories may fail. Check the model configuration in the deployment environment.",
     };
   }
   return {
     title: "The generation model needs revalidation",
-    body: "Its settings or the installed model library changed since it last passed. Validate it again in Settings.",
+    body: settings.writable
+      ? "Its settings or the installed model library changed since it last passed. Validate it again in Settings."
+      : "Restart the service to validate the model with the current deployment settings.",
   };
 }
 

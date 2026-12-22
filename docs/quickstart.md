@@ -21,9 +21,8 @@ cp .env.example .env
 ```
 
 The `git checkout` line moves to the latest release. Leave the model settings
-in `.env` empty: you choose the model and enter its key in the admin UI
-(step 2). To name them in `.env` instead, see
-[Configuring models in `.env`](#configuring-models-in-env).
+empty to start. For semantic search, you can add an embedding model later
+in Settings or [configure it in `.env`](#configuring-models-in-env).
 
 Then start the stack:
 
@@ -133,18 +132,14 @@ docker compose build \
 docker compose up
 ```
 
-## 2. Configure Models
+## 2. Optional Embedding Model
 
-The open-source edition uses one model:
+For keyword search, [install the agent plugin](#3-install-agent-plugins)
+and [try the public uv docs](../README.md#2-sync-a-sample-source).
 
-- An **embedding model** turns source passages into vectors for semantic
-  search. It is optional: without one, search falls back to full-text ranking.
-
-Settings also lists a **generation model**. The open-source edition does not
-use it; it is there for a server that runs the Memory module of Apive Cloud.
-
-Open `http://localhost:5174/settings`. For the embedding model, choose a
-provider and fill in what it asks for:
+An embedding model adds semantic search by turning passages and queries into
+vectors. Open `http://localhost:5174/settings`, choose a provider and fill
+in what it asks for:
 
 | Provider | Use it for | You enter |
 | --- | --- | --- |
@@ -300,8 +295,8 @@ Restart the stack after editing `.env`:
 docker compose up
 ```
 
-`apive config show` prints the model each kind is using, where its settings
-come from and its state. It never prints a key.
+`apive config show` prints the embedding model, its configuration source
+and its state. It never prints a key.
 
 ## 3. Install Agent Plugins
 

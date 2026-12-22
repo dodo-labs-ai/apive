@@ -368,7 +368,9 @@ class ModelSettingsResponse(BaseModel):
         ),
     )
     litellm_version: str
-    generation: ModelKindSettingsResponse
+    generation: ModelKindSettingsResponse = Field(
+        description="Both slots are empty when the server does not use generation."
+    )
     embedding: ModelKindSettingsResponse
     vector_index: VectorIndexResponse
 
@@ -506,10 +508,11 @@ class ModelHealthResponse(BaseModel):
 async def model_health_response(settings: ModelSettings, db: Any) -> ModelHealthResponse:
     report = await settings.health(db)
     vector_index = report["embedding"].vector_index or "not_managed"
+    generation = report.get("generation")
     return ModelHealthResponse(
         generation=ModelKindHealthResponse(
-            configured=report["generation"].configured,
-            state=report["generation"].state,
+            configured=generation is not None and generation.configured,
+            state=generation.state if generation else None,
         ),
         embedding=EmbeddingModelHealthResponse(
             configured=report["embedding"].configured,
@@ -532,10 +535,14 @@ def build_model_settings_router(
     )
 
     @router.get("/providers", response_model=ModelProviderListResponse)
-    async def list_model_providers():
+    async def list_model_providers(settings: ModelSettings = Depends(get_model_settings)):
         """List the provider descriptors a binding can name."""
         return ModelProviderListResponse(
-            providers=[_descriptor_response(descriptor) for descriptor in PROVIDER_DESCRIPTORS]
+            providers=[
+                _descriptor_response(descriptor, kinds)
+                for descriptor in PROVIDER_DESCRIPTORS
+                if (kinds := tuple(kind for kind in descriptor.kinds if kind in settings.kinds))
+            ]
         )
 
     @router.get("", response_model=ModelSettingsResponse)
@@ -543,11 +550,16 @@ def build_model_settings_router(
         db: Any = Depends(get_db),
         settings: ModelSettings = Depends(get_model_settings),
     ):
-        """Read the active and candidate bindings of both kinds. No key is returned."""
+        """Read the bindings this server uses. No key is returned."""
         return ModelSettingsResponse(
             writable=settings.writable,
             litellm_version=installed_litellm_version(),
-            generation=_kind_response(await settings.view(db, "generation")),
+            # The v1 Admin client reads both slots even when only embedding is served.
+            generation=(
+                _kind_response(await settings.view(db, "generation"))
+                if "generation" in settings.kinds
+                else ModelKindSettingsResponse(active=None, candidate=None)
+            ),
             embedding=_kind_response(await settings.view(db, "embedding")),
             vector_index=_vector_index_response(await settings.vector_index(db, count_vectors=True)),
         )
@@ -641,7 +653,11 @@ def build_model_settings_router(
         settings: ModelSettings = Depends(get_model_settings),
     ):
         """Check the active binding again. It stays in use whatever the outcome."""
-        outcome = await settings.validate_active(db, kind)
+        try:
+            settings.require_editable(kind)
+            outcome = await settings.validate_active(db, kind)
+        except ModelConfigError as exc:
+            raise _http_error(exc) from exc
         if outcome is None:
             raise _http_error(
                 ModelConfigError("model_not_configured", f"No {kind} model is configured.")
@@ -657,6 +673,7 @@ def build_model_settings_router(
     ):
         """List the models an endpoint offers, for choosing a candidate's model."""
         try:
+            settings.require_editable(kind)
             descriptor = provider_descriptor(req.provider)
         except ModelConfigError as exc:
             raise _http_error(exc) from exc
@@ -727,21 +744,23 @@ def _discard_runtimes_of_the_replaced_binding(app: Any) -> None:
         sync_worker.models_changed()
 
 
-def _descriptor_response(descriptor: ProviderDescriptor) -> ModelProviderResponse:
+def _descriptor_response(
+    descriptor: ProviderDescriptor, kinds: tuple[ModelKind, ...]
+) -> ModelProviderResponse:
     return ModelProviderResponse(
         id=descriptor.id,
         label=descriptor.label,
-        kinds=list(descriptor.kinds),
+        kinds=list(kinds),
         auth_strategies=list(descriptor.auth_strategies),
         default_endpoint=descriptor.default_endpoint,
         endpoint_required=descriptor.endpoint_required,
         model_is_route=descriptor.model_is_route,
         lists_models=descriptor.lists_models,
-        lists_token_limits=descriptor.lists_token_limits,
-        sets_context_window=descriptor.context_window is not None,
+        lists_token_limits="generation" in kinds and descriptor.lists_token_limits,
+        sets_context_window="generation" in kinds and descriptor.context_window is not None,
         options=list(descriptor.options),
-        parameters={kind: list(parameters_for_kind(kind)) for kind in descriptor.kinds},
-        token_limits={kind: list(token_limits_for_kind(kind)) for kind in descriptor.kinds},
+        parameters={kind: list(parameters_for_kind(kind)) for kind in kinds},
+        token_limits={kind: list(token_limits_for_kind(kind)) for kind in kinds},
     )
 
 

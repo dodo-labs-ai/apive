@@ -10,22 +10,21 @@ function LoadError({ query }: { query: { error: unknown; refetch: () => unknown 
 }
 
 export function SettingsPage() {
-  const settings = useModelSettings();
+  const { query: settings, kinds } = useModelSettings("page");
   const providers = useModelProviders();
   return (
     <div className="max-w-3xl space-y-5">
-      <PageHeader title="Settings" description="The models Apive uses to read your sources and to search them." />
+      <PageHeader title="Settings" />
       {settings.isError ? (
         <LoadError query={settings} />
       ) : providers.isError ? (
         <LoadError query={providers} />
       ) : settings.isPending || providers.isPending ? (
         <div aria-busy className="space-y-4">
-          <Skeleton className="h-80 rounded-xl" />
-          <Skeleton className="h-64 rounded-xl" />
+          {kinds.map((kind) => <Skeleton key={kind} className="h-80 rounded-xl" />)}
         </div>
       ) : (
-        <ModelSettingsView settings={settings.data} providers={providers.data} />
+        <ModelSettingsView kinds={kinds} settings={settings.data} providers={providers.data} />
       )}
     </div>
   );

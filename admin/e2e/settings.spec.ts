@@ -596,7 +596,7 @@ test("Settings managed by the deployment is read-only", async ({ page }) => {
   const generation = page.getByRole("region", { name: "Generation model" });
   await expect(generation.getByRole("group", { name: "In use" })).toContainText("openai/gpt-5.4");
   await expect(generation.getByRole("group", { name: "In use" })).toContainText("****9d1e");
-  await expect(generation.getByRole("button", { name: "Validate again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Validate again" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save and validate" })).toHaveCount(0);
   await expect(page.getByLabel("Base URL")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Search index" })).toHaveCount(0);
@@ -826,6 +826,8 @@ test.describe("OSS Settings", () => {
     await expect(page).toHaveURL(appUrl("settings"));
     const embedding = page.getByRole("region", { name: "Embedding model" });
     await expect(embedding.getByText("Not set up")).toBeVisible();
+    await expect(embedding.getByText(/optional.*semantic search/i)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Generation model" })).toHaveCount(0);
     await expect(embedding.getByRole("button", { name: "Save and validate" })).toBeVisible();
   });
 });
