@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Settings now offers only the optional embedding model in the open-source
+  edition. Update the API and admin UI together. Existing embedding settings,
+  indexes and devices need no changes. Saved generation settings stay unused.
+  Integrations should stop sending generation configuration requests, which
+  return HTTP 422. The v1 settings response keeps both generation slots empty.
+
 ## 0.4.2 - 2026-12-22
 
 - In the open-source edition, manage optional projects from Sources.
