@@ -33,9 +33,9 @@ to the source.
   keyword, and by meaning if you add an embedding model, and get the best
   passages with a link to the source. A whole document enters the context only
   when the agent asks for it.
-- **Stays current with your sources.** Each sync, on demand or on a schedule,
-  reads only what changed, replaces the passages of a changed document and
-  removes those of a deleted one.
+- **Stays current with your sources.** Sync on demand or on a schedule.
+  Apive replaces passages when a document changes and removes a document
+  when the source confirms its deletion.
 - **Cites every result.** Each passage names the document it came from and,
   where one exists, links to the original page, ticket or file. The agent can
   open the text before and after a passage, or the whole document, to check it.
@@ -47,13 +47,21 @@ to the source.
 
 ## Quick start
 
-Five minutes, no account and no API key. You start Apive, sync a public
-documentation site, and ask your agent a question it answers from that site,
-with a link to the page.
+Run Apive locally for one user. Sync a public documentation site and ask
+your coding agent for an answer with a link to the page. Keyword search
+needs no Apive account or model API key. Your coding agent may require its
+own sign-in.
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose v2, and
-[uv](https://docs.astral.sh/uv/getting-started/installation/) if you connect
-Cursor or another MCP client.
+**Let your agent set it up.** Paste this into Claude Code or Codex.
+
+```text
+Set up Apive for me. Follow this guide and try the public sample.
+https://raw.githubusercontent.com/dodo-labs-ai/apive/main/docs/agent-setup.md
+```
+
+When setup finishes, start a new session and [try a question](#4-ask).
+For manual setup, follow the steps below with [Docker](https://docs.docker.com/get-docker/)
+and Compose v2.
 
 ### 1. Start Apive
 
@@ -80,11 +88,15 @@ In the admin UI, open **Sources**, choose **Add source**, then
    If the start is unconfirmed, check **Last sync** on the Sources page.
    If no sync started, choose **Sync now** from the source’s actions.
 
-The sync usually takes under a minute. The Apive server reads this public
+The Apive server reads this public
 site directly. You can search the results without creating a project,
 installing a background service or configuring a model.
 
 ### 3. Connect your agent
+
+For manual installation, the Claude Code and Codex plugins use the host’s
+`python3`. The `uvx` option for other MCP clients uses
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 <details open>
 <summary><b>Claude Code</b></summary>
@@ -162,14 +174,7 @@ Add the sources your team writes in, such as Confluence, Jira, Notion, GitHub,
 Teams or a local folder, the same way, and turn on **Sync automatically** to
 keep them current. Search ranks by keywords until you choose an embedding
 model in **Settings**, from OpenAI, OpenRouter or Ollama for example; then it
-also finds passages by meaning. Your keys stay in the admin UI.
-
-**Or let your agent set it all up.** Paste this into Claude Code or Codex:
-
-```text
-Set up Apive for me. Fetch this guide with curl and follow it exactly:
-https://raw.githubusercontent.com/dodo-labs-ai/apive/main/docs/agent-setup.md
-```
+also finds passages by meaning. Enter provider keys in Settings. A hosted embedding provider receives text for indexing and search.
 
 The [quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md)
 covers every source and model provider, the host CLI, proxies and upgrades.
