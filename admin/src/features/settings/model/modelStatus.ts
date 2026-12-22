@@ -141,7 +141,9 @@ export function validationSummary(binding: ModelBinding, role: "active" | "candi
     return {
       tone: "warn",
       headline: `Passed validation ${when}, before the latest change.`,
-      detail: "The settings or the installed model library changed since then. Validate again.",
+      detail: binding.config_source === "deployment"
+        ? "Restart the service to validate the model with the current deployment settings."
+        : "The settings or the installed model library changed since then. Validate again.",
     };
   }
   return { tone: "ok", headline: `Passed validation ${when}.`, detail: null };

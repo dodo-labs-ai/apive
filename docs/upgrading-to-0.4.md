@@ -11,8 +11,11 @@ This page says what stops, what stays, and how what you wrote is kept.
 ## What stops
 
 - **Memory extraction.** A sync no longer asks a model to write Memories, so
-  it needs no generation model. Settings still lists one, for a server that
-  runs the Memory module, and says the open-source edition does not use it.
+  it needs no generation model. When upgrading from 0.4.2, update the API
+  and admin UI together. The server leaves saved generation settings and
+  encrypted credentials in place but no longer uses or validates them.
+  Generation configuration requests now return HTTP 422. Your embedding
+  settings, search index and agent plugins need no changes.
 - **Memory search and reads.** Search returns source passages only. The MCP
   tools `get_memory`, `create_memory`, `propose_memory_correction`,
   `retire_memory` and the Review and Relation tools are gone from an

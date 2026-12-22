@@ -27,6 +27,18 @@ export function editionOf(document: unknown): string | null {
   return typeof edition === "string" ? edition : null;
 }
 
+/** The confirmed edition, undefined while loading and null when unavailable. */
+export function useServerEdition(): string | null | undefined {
+  const api = useApi();
+  const query = useQuery({
+    queryKey: editionQueryKeys.capability,
+    queryFn: () => unwrap(api.GET("/.well-known/apive")),
+    select: editionOf,
+    staleTime: Infinity,
+  });
+  return query.isError ? null : query.data;
+}
+
 /**
  * Whether the server has the Memory module, which the open-source edition
  * has not: `undefined` while its capability document loads. A server whose
@@ -34,13 +46,6 @@ export function editionOf(document: unknown): string | null {
  * their own failures instead of vanishing.
  */
 export function useHasMemory(): boolean | undefined {
-  const api = useApi();
-  const query = useQuery({
-    queryKey: editionQueryKeys.capability,
-    queryFn: () => unwrap(api.GET("/.well-known/apive")),
-    select: (document) => editionOf(document) !== "oss",
-    staleTime: Infinity,
-  });
-  if (query.isError) return true;
-  return query.data;
+  const edition = useServerEdition();
+  return edition === undefined ? undefined : edition !== "oss";
 }

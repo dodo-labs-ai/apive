@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Outlet } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
-import type { ModelSettings } from "@/api";
+import { modelSettingsQueryKeys, type ModelSettings } from "@/api";
 import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { NO_MODELS, makeModelSettings, makeVectorIndex } from "@/test/modelSettingsFixtures";
 import { renderRoutes } from "@/test/renderRoutes";
@@ -104,15 +104,34 @@ test("the link opens the extension's settings page when it redirects Settings", 
     reservedRouteRedirects: [{ from: "settings", to: "/cloud/settings" }],
   });
 
-  expect(await screen.findByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/cloud/settings");
+  expect(await screen.findByRole("link", { name: "View settings" })).toHaveAttribute("href", "/cloud/settings");
 });
 
-test("a user who cannot open the extension's settings page gets the notice without a link", async () => {
-  openApp("/sources", makeModelSettings({ ...NO_MODELS, writable: false }), {
+test("a workspace refusal clears cached model notices without retrying", async () => {
+  let reads = 0;
+  const { queryClient } = openApp("/sources", () => {
+    reads += 1;
+    return reads === 1 ? makeModelSettings({ ...NO_MODELS, writable: false }) : errorResponse(403, "Forbidden");
+  });
+  expect(await screen.findByRole("status")).toHaveTextContent("No generation model is set up");
+
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: modelSettingsQueryKeys.settings });
+  });
+
+  await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  expect(reads).toBe(2);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a user who cannot open the extension's settings page never requests model settings", async () => {
+  const { calls } = openApp("/sources", makeModelSettings({ ...NO_MODELS, writable: false }), {
     id: "cloud",
     reservedRouteRedirects: [{ from: "settings", to: "/cloud/settings", visibleWhen: () => false }],
   });
 
-  expect(await screen.findByRole("status")).toHaveTextContent("until the deployment environment names one");
+  expect(await screen.findByRole("heading", { name: "Sources page" })).toBeInTheDocument();
+  expect(calls).toEqual([]);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open Settings" })).not.toBeInTheDocument();
 });

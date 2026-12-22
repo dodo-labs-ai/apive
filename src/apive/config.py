@@ -7,7 +7,7 @@ import logging
 import os
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -174,7 +174,9 @@ class AppConfig:
     sync: SyncConfig = field(default_factory=SyncConfig)
     agent_evaluation: AgentEvaluationConfig = field(default_factory=AgentEvaluationConfig)
 
-    def __post_init__(self) -> None:
+    include_generation: InitVar[bool] = True
+
+    def __post_init__(self, include_generation: bool = True) -> None:
         if os.environ.get("APIVE_BASE_DIR"):
             self.base_dir = Path(os.environ["APIVE_BASE_DIR"]).expanduser()
         if os.environ.get("APIVE_STORAGE_DB_PATH"):
@@ -188,43 +190,8 @@ class AppConfig:
         def env_override(name: str, fallback: str) -> str:
             return os.environ[name] if name in os.environ else fallback
 
-        self.llm.enrichment_model = env_override(
-            "APIVE_ENRICHMENT_MODEL",
-            self.llm.enrichment_model,
-        )
-        self.llm.decision_model = env_override(
-            "APIVE_DECISION_MODEL",
-            self.llm.decision_model,
-        )
-        self.llm.enrichment_base_url = env_override(
-            "APIVE_ENRICHMENT_BASE_URL",
-            self.llm.enrichment_base_url,
-        )
-        self.llm.enrichment_api_key = env_override(
-            "APIVE_ENRICHMENT_API_KEY",
-            self.llm.enrichment_api_key,
-        )
-        for variable in _RETIRED_OUTPUT_LIMIT_VARIABLES:
-            if os.environ.get(variable):
-                logger.warning(
-                    "%s has no effect: every model request asks for the route's output capacity, "
-                    "which APIVE_LLM_MAX_OUTPUT_TOKENS or the model's token limits bound",
-                    variable,
-                )
-        for name in ("max_input_tokens", "context_window_tokens", "max_output_tokens"):
-            raw_value = os.environ.get(f"APIVE_LLM_{name.upper()}") or getattr(self.llm, name)
-            value = int(raw_value) if raw_value is not None else None
-            if value is not None and value < 1:
-                raise ValueError(f"llm.{name} must be positive")
-            setattr(self.llm, name, value)
-        parse_metadata_models(os.environ.get(METADATA_MODELS_VARIABLE, ""))
-        self.llm.input_budget_fraction = float(os.environ.get("APIVE_LLM_INPUT_BUDGET_FRACTION") or self.llm.input_budget_fraction)
-        if not 0 < self.llm.input_budget_fraction <= 1:
-            raise ValueError("llm.input_budget_fraction must be in (0, 1]")
-        self.llm.request_timeout_s = float(
-            os.environ.get("APIVE_LLM_REQUEST_TIMEOUT_SECONDS")
-            or self.llm.request_timeout_s
-        )
+        if include_generation:
+            self._apply_generation_settings()
         self.llm.embedding_model = env_override(
             "APIVE_EMBEDDING_MODEL",
             self.llm.embedding_model,
@@ -357,6 +324,46 @@ class AppConfig:
             or "dev-secret-change-me"
         )
 
+    def _apply_generation_settings(self) -> None:
+        """Read and validate settings only a generation-capable runtime uses."""
+        self.llm.enrichment_model = os.environ.get(
+            "APIVE_ENRICHMENT_MODEL",
+            self.llm.enrichment_model,
+        )
+        self.llm.decision_model = os.environ.get(
+            "APIVE_DECISION_MODEL",
+            self.llm.decision_model,
+        )
+        self.llm.enrichment_base_url = os.environ.get(
+            "APIVE_ENRICHMENT_BASE_URL",
+            self.llm.enrichment_base_url,
+        )
+        self.llm.enrichment_api_key = os.environ.get(
+            "APIVE_ENRICHMENT_API_KEY",
+            self.llm.enrichment_api_key,
+        )
+        for variable in _RETIRED_OUTPUT_LIMIT_VARIABLES:
+            if os.environ.get(variable):
+                logger.warning(
+                    "%s has no effect: every model request asks for the route's output capacity, "
+                    "which APIVE_LLM_MAX_OUTPUT_TOKENS or the model's token limits bound",
+                    variable,
+                )
+        for name in ("max_input_tokens", "context_window_tokens", "max_output_tokens"):
+            raw_value = os.environ.get(f"APIVE_LLM_{name.upper()}") or getattr(self.llm, name)
+            value = int(raw_value) if raw_value is not None else None
+            if value is not None and value < 1:
+                raise ValueError(f"llm.{name} must be positive")
+            setattr(self.llm, name, value)
+        parse_metadata_models(os.environ.get(METADATA_MODELS_VARIABLE, ""))
+        self.llm.input_budget_fraction = float(os.environ.get("APIVE_LLM_INPUT_BUDGET_FRACTION") or self.llm.input_budget_fraction)
+        if not 0 < self.llm.input_budget_fraction <= 1:
+            raise ValueError("llm.input_budget_fraction must be in (0, 1]")
+        self.llm.request_timeout_s = float(
+            os.environ.get("APIVE_LLM_REQUEST_TIMEOUT_SECONDS")
+            or self.llm.request_timeout_s
+        )
+
 
 # ---------------------------------------------------------------------------
 # TOML loader
@@ -381,12 +388,18 @@ def _set_nested(obj: object, keys: list[str], value: object) -> None:
         setattr(obj, field_name, value)
 
 
-def load_config(config_path: Path | None = None, base_dir: Path | None = None) -> AppConfig:
+def load_config(
+    config_path: Path | None = None,
+    base_dir: Path | None = None,
+    *,
+    include_generation: bool = True,
+) -> AppConfig:
     """Load configuration from TOML file with environment variable overrides.
 
-    Priority: env vars > TOML file > defaults.
+    Priority: env vars > TOML file > defaults. Passage-only installations
+    ignore generation settings, including obsolete or invalid limits.
     """
-    cfg = AppConfig(base_dir=base_dir or DEFAULT_BASE_DIR)
+    cfg = AppConfig(base_dir=base_dir or DEFAULT_BASE_DIR, include_generation=include_generation)
 
     if base_dir is not None:
         cfg.base_dir = base_dir
@@ -399,6 +412,10 @@ def load_config(config_path: Path | None = None, base_dir: Path | None = None) -
         for section_name, section_data in data.items():
             if isinstance(section_data, dict):
                 for key, value in section_data.items():
+                    if section_name == "llm" and not include_generation:
+                        # The sync worker count still defaults to enrichment_max_concurrent.
+                        if not key.startswith("embedding_") and key != "enrichment_max_concurrent":
+                            continue
                     _set_nested(cfg, [section_name, key], value)
             else:
                 if hasattr(cfg, section_name):
@@ -407,6 +424,6 @@ def load_config(config_path: Path | None = None, base_dir: Path | None = None) -
     # Re-resolve paths after TOML overrides
     cfg.storage.resolve(cfg.base_dir)
     # Re-apply env var overrides (they take priority over TOML)
-    cfg.__post_init__()
+    cfg.__post_init__(include_generation)
 
     return cfg

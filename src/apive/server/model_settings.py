@@ -74,6 +74,7 @@ from apive.runtime import (
     ResolvedModels,
     RuntimeProvider,
     generation_token_limits,
+    sync_needs_generation_model,
     vector_indexes,
 )
 from apive.storage.vector_index_errors import (
@@ -252,8 +253,11 @@ class ModelSettings:
         # Asks a provider's model listing what it declares about a model
         # answering in a JSON schema; ``None`` refreshes nothing.
         self._listed_native_schema = listed_native_schema
+        self.kinds: tuple[ModelKind, ...] = (
+            MODEL_KINDS if sync_needs_generation_model(runtime_provider) else ("embedding",)
+        )
         self._check_queues: dict[tuple[ModelKind, BindingSlot], _CheckQueue] = {
-            (kind, slot): _CheckQueue() for kind in MODEL_KINDS for slot in ("active", "candidate")
+            (kind, slot): _CheckQueue() for kind in self.kinds for slot in ("active", "candidate")
         }
         # The rebuilds of the vector index this server is running.
         self._reindex_tasks: set[asyncio.Task[Any]] = set()
@@ -265,6 +269,7 @@ class ModelSettings:
 
     async def view(self, db: "Database", kind: ModelKind) -> KindView:
         """Return the active and the candidate binding of ``kind`` as Settings shows them."""
+        self._require_kind(kind)
         active = await self._active(db, kind)
         candidate = await self._candidate(db, kind)
         waits = False
@@ -283,7 +288,7 @@ class ModelSettings:
     async def health(self, db: "Database") -> dict[ModelKind, ModelHealth]:
         """Report, for each kind, whether a binding is in use and its state."""
         report: dict[ModelKind, ModelHealth] = {}
-        for kind in MODEL_KINDS:
+        for kind in self.kinds:
             active = await self._active(db, kind)
             vector_index = (await self.vector_index(db)).status if kind == "embedding" else None
             report[kind] = (
@@ -366,7 +371,7 @@ class ModelSettings:
         key again. A draft that takes its credentials from the process
         environment is accepted only for its provider's own endpoint.
         """
-        self._require_writable()
+        self.require_editable(kind)
         await self._refuse_embedding_change_during_reindex(db, kind)
         binding = build_binding(
             kind=kind,
@@ -397,7 +402,7 @@ class ModelSettings:
 
     async def discard_candidate(self, db: "Database", kind: ModelKind) -> KindView:
         """Delete the candidate of ``kind``; the active binding is untouched."""
-        self._require_writable()
+        self.require_editable(kind)
         await self._refuse_embedding_change_during_reindex(db, kind)
         await db.delete_model_binding(kind, "candidate")
         return await self.view(db, kind)
@@ -417,7 +422,7 @@ class ModelSettings:
         no index yet and can start one for it. Otherwise it stays the
         candidate, validated, until the index is rebuilt for it.
         """
-        self._require_writable()
+        self.require_editable(kind)
         await self._refuse_embedding_change_during_reindex(db, kind)
 
         async def read() -> ModelBinding:
@@ -478,6 +483,8 @@ class ModelSettings:
         kind has no active binding.
         """
 
+        self._require_kind(kind)
+
         async def read() -> ModelBinding | None:
             return await self._active(db, kind)
 
@@ -503,6 +510,8 @@ class ModelSettings:
 
     async def _ask_image_input(self, db: "Database", kind: ModelKind) -> ValidationOutcome | None:
         """Ask whether the model of the ready active binding reads images, and add the answer to its check."""
+
+        self._require_kind(kind)
 
         async def read() -> ModelBinding | None:
             return await self._active(db, kind)
@@ -622,7 +631,7 @@ class ModelSettings:
         images is asked that alone, and the answer joins the check on record.
         A failure of one kind does not stop the check of the other.
         """
-        for kind in MODEL_KINDS:
+        for kind in self.kinds:
             try:
                 active = await self._active(db, kind)
                 if active is None:
@@ -832,6 +841,7 @@ class ModelSettings:
         Returns the key and whether the operator has to enter one: a key saved
         for another origin is never sent to this one.
         """
+        self.require_editable(kind)
         holders = await self._key_holders(db, kind)
         for holder in holders:
             if holder.origin == origin:
@@ -841,7 +851,13 @@ class ModelSettings:
                     continue
         return None, bool(holders)
 
-    def _require_writable(self) -> None:
+    def _require_kind(self, kind: ModelKind) -> None:
+        if kind not in self.kinds:
+            raise ModelConfigError("model_kind_unavailable", "This server does not use that model kind.")
+
+    def require_editable(self, kind: ModelKind) -> None:
+        """Guard operator requests. Automatic startup checks also run on managed deployments."""
+        self._require_kind(kind)
         if not self.writable:
             raise ModelConfigError(
                 "model_settings_read_only",

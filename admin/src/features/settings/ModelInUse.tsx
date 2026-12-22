@@ -58,6 +58,7 @@ function modelProperties(model: ModelBinding, providers: readonly ModelProvider[
 
 interface ModelInUseProps {
   kind: ModelKind;
+  writable: boolean;
   /** The model the server uses. */
   model: ModelBinding;
   providers: readonly ModelProvider[];
@@ -67,7 +68,7 @@ interface ModelInUseProps {
  * The model Apive is using and what its latest validation found. The model
  * stays in use whatever a validation finds, so validating again is always safe.
  */
-export function ModelInUse({ kind, model, providers }: ModelInUseProps) {
+export function ModelInUse({ kind, model, providers, writable }: ModelInUseProps) {
   const validate = useValidateActive(kind);
   const headingId = useId();
 
@@ -91,10 +92,12 @@ export function ModelInUse({ kind, model, providers }: ModelInUseProps) {
             </p>
           ) : null}
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => validate.mutate()} disabled={validate.isPending}>
-          {validate.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-          {validate.isPending ? "Validating…" : "Validate again"}
-        </Button>
+        {writable ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => validate.mutate()} disabled={validate.isPending}>
+            {validate.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+            {validate.isPending ? "Validating…" : "Validate again"}
+          </Button>
+        ) : null}
       </div>
       {validate.isError ? <ErrorNotice title="Couldn't validate" message={errorMessage(validate.error)} /> : null}
     </div>

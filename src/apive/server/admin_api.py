@@ -686,8 +686,8 @@ class HealthResponse(BaseModel):
     )
     models: ModelHealthResponse = Field(
         description=(
-            "Whether a generation model and an embedding model are configured, and the "
-            "state of each. No generation model is ready unless generation.state is 'ready'."
+            "Configuration and validation status. A server that only indexes passages "
+            "reports generation as unconfigured and has no generation state."
         ),
     )
 
@@ -3453,6 +3453,7 @@ def create_admin_app(
     langfuse_annotation_adapter: object | None = None,
     workspace_id: str = SELF_HOSTED_WORKSPACE_ID,
     extensions: Sequence[AdminRouterFactory] = (),
+    model_admin_resolver: Callable[[Request], bool] | None = None,
 ) -> FastAPI:
     """Create and configure the Apive Admin API FastAPI application.
 
@@ -3462,6 +3463,10 @@ def create_admin_app(
         Connected Database instance for all storage operations.
     config:
         Application configuration (paths, LLM settings, server settings).
+    model_admin_resolver:
+        Checks access to model settings and detailed vector diagnostics for
+        each request. Only the single self-hosted owner has access by default.
+        A custom principal or workspace role requires an explicit grant.
     local_agent_jobs:
         The store of the workspace's local-agent jobs and devices; ``db``
         itself when omitted. An app that serves daemons leases them from
@@ -3483,13 +3488,14 @@ def create_admin_app(
     if config is None:
         raise ValueError("config is required")
     runtime_provider = runtime_provider or DefaultRuntimeProvider()
-    if maintenance_operator_resolver is None and (
-        principal_resolver is not None or workspace_role_resolver is not None
-    ):
-        def deny_maintenance_operator(_request: Request) -> bool:
+    if principal_resolver is not None or workspace_role_resolver is not None:
+        def deny_access(_request: Request) -> bool:
             return False
 
-        maintenance_operator_resolver = deny_maintenance_operator
+        if maintenance_operator_resolver is None:
+            maintenance_operator_resolver = deny_access
+        if model_admin_resolver is None:
+            model_admin_resolver = deny_access
 
     owned_db: Database | None = None
 
@@ -3897,15 +3903,26 @@ def create_admin_app(
             ]
         }
 
+    def require_model_admin(request: Request) -> None:
+        if model_admin_resolver is not None and not model_admin_resolver(request):
+            raise HTTPException(status_code=403, detail="model_admin_required")
+
     @health_router.get("/api/v1/health", response_model=HealthResponse)
     async def health(request: Request, db: Database = Depends(get_db)):
         """System health check through the active runtime provider."""
         runtime_provider = request.app.state.runtime_provider
         report = await runtime_provider.check_health(db, config)
+        vector_store = report.vector_store
+        if (
+            vector_store.public_summary is not None
+            and model_admin_resolver is not None
+            and not await asyncio.to_thread(model_admin_resolver, request)
+        ):
+            vector_store = vector_store.public_summary
         return HealthResponse(
             status=report.status,
             database=_runtime_component_to_response(report.database),
-            vector_store=_runtime_component_to_response(report.vector_store),
+            vector_store=_runtime_component_to_response(vector_store),
             index_consistency=(
                 _runtime_component_to_response(report.index_consistency) if report.index_consistency else None
             ),
@@ -7003,7 +7020,7 @@ def create_admin_app(
     app.include_router(evaluation_router)
     app.include_router(source_list_router)
     app.include_router(hook_router)
-    app.include_router(model_settings_router)
+    app.include_router(model_settings_router, dependencies=[Depends(require_model_admin)])
     app.include_router(projects_router)
     app.include_router(local_agent_router)
     if serves_daemons:

@@ -26,6 +26,7 @@ from apive.runtime import DefaultRuntimeProvider, SourceSyncWorker, resolve_mode
 from apive.server import model_settings_api
 from apive.server.admin_api import create_admin_app
 from apive.storage.database import Database
+from tests.support.generation_model_fixture import DerivingProvider
 from tests.support.stalling_endpoint_fixture import GIVES_UP_AFTER_S, STALL_MODES, stalling_endpoint
 from tests.llm.test_model_bindings import _database_with_llm_config
 
@@ -166,14 +167,14 @@ def _stored_rows(db: Database) -> list[tuple[str, str]]:
 
 
 def _settings(config: AppConfig) -> ModelSettings:
-    return ModelSettings(config, DefaultRuntimeProvider())
+    return ModelSettings(config, DerivingProvider())
 
 
 # -- Descriptors and reading --------------------------------------------------------
 
 
 def test_the_api_lists_the_provider_descriptors(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     providers = client.get(f"{API}/providers").json()["providers"]
 
@@ -232,10 +233,99 @@ def test_a_fresh_installation_reads_as_writable_with_no_bindings(db, tmp_path) -
     assert payload["embedding"] == {"active": None, "candidate": None}
 
 
+def test_passage_only_providers_declare_only_embedding(db, tmp_path) -> None:
+    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    providers = client.get(f"{API}/providers").json()["providers"]
+    assert "openai" in {provider["id"] for provider in providers}
+    assert "anthropic" not in {provider["id"] for provider in providers}
+    for provider in providers:
+        assert provider["kinds"] == ["embedding"]
+        assert set(provider["parameters"]) == set(provider["token_limits"]) == {"embedding"}
+        assert not provider["sets_context_window"] and not provider["lists_token_limits"]
+
+
+@pytest.mark.parametrize("resolver", ["principal_resolver", "workspace_role_resolver"])
+def test_custom_identity_requires_an_explicit_model_grant(db, tmp_path, resolver) -> None:
+    app = create_admin_app(db=db, config=_config(tmp_path), **{resolver: lambda request: "owner"})
+    client = TestClient(app)
+    assert client.get(API).status_code == 403
+    assert client.get("/api/v1/health").status_code == 200
+
+
+def test_detailed_model_status_requires_access_on_each_request(db, tmp_path) -> None:
+    from apive.runtime import RuntimeHealthComponent, RuntimeHealthReport
+
+    class Provider(DefaultRuntimeProvider):
+        async def check_health(self, db, config):
+            return RuntimeHealthReport(
+                status="ok",
+                database=RuntimeHealthComponent(status="ok"),
+                vector_store=RuntimeHealthComponent(
+                    status="ok",
+                    detail="provider/model",
+                    payload={"model": "provider/model"},
+                    public_summary=RuntimeHealthComponent(status="ok", payload={"count": 3}),
+                ),
+            )
+
+    client = TestClient(create_admin_app(
+        db=db,
+        config=_config(tmp_path),
+        runtime_provider=Provider(),
+        model_admin_resolver=lambda request: request.headers.get("x-test-user") == "admin",
+    ))
+    client.headers["x-test-user"] = "admin"
+    assert client.get(API).status_code == 200
+    assert client.get("/api/v1/health").json()["vector_store"]["detail"] == "provider/model"
+    client.headers["x-test-user"] = "reader"
+    assert client.get(API).status_code == 403
+    assert client.get(f"{API}/providers").status_code == 403
+    assert client.put(f"{API}/embedding/candidate", json=COMPATIBLE_EMBEDDING).status_code == 403
+    health = client.get("/api/v1/health")
+    assert health.status_code == 200
+    assert "provider/model" not in health.text
+    assert health.json()["vector_store"] == {"status": "ok", "detail": None, "payload": {"count": 3}}
+
+
+async def test_passage_only_upgrade_leaves_generation_dormant(
+    db, tmp_path, providers, model_checks_at_server_start
+) -> None:
+    """An older server saved both slots. A restart must not inspect or contact that model."""
+    config = _config(tmp_path)
+    config.llm.embedding_api_key = EMBEDDING_KEY
+    config.llm.enrichment_api_key = ENVIRONMENT_KEY
+    previous = _settings(config)
+    await _ready_generation(db, previous)
+    await previous.save_candidate(db, "generation", CandidateDraft(**OPENAI_GENERATION, api_key=GENERATION_KEY))
+    before = [await db.get_model_binding("generation", slot) for slot in ("active", "candidate")]
+    assert all(before)
+    providers.generation_requests.clear()
+
+    with TestClient(create_admin_app(db=db, config=config)) as client:
+        health = _wait_for_state(client, "embedding", "ready")
+        assert health["generation"] == {"configured": False, "state": None}
+        payload = client.get(API).json()
+        assert payload["generation"] == {"active": None, "candidate": None}
+        assert payload["embedding"]["active"]["state"] == "ready"
+        for method, path, data in (
+            ("PUT", "candidate", {**OPENAI_GENERATION, "api_key": OTHER_KEY}),
+            ("DELETE", "candidate", None),
+            ("POST", "candidate/validate", None),
+            ("POST", "active/validate", None),
+            ("POST", "discover-models", {"provider": "openai"}),
+        ):
+            response = client.request(method, f"{API}/generation/{path}", json=data)
+            assert response.status_code == 422, response.text
+            assert response.json()["detail"]["error"] == "model_kind_unavailable"
+
+    assert providers.generation_requests == []
+    assert [await db.get_model_binding("generation", slot) for slot in ("active", "candidate")] == before
+
+
 def test_environment_values_read_as_the_active_binding_without_the_key(db, tmp_path) -> None:
     config = _config(tmp_path)
     config.llm.enrichment_api_key = ENVIRONMENT_KEY
-    client = TestClient(create_admin_app(db=db, config=config))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config))
 
     response = client.get(API)
 
@@ -270,7 +360,7 @@ def test_environment_values_read_as_the_active_binding_without_the_key(db, tmp_p
 def test_saving_writes_the_candidate_and_leaves_the_active_binding_in_use(db, tmp_path) -> None:
     config = _config(tmp_path)
     config.llm.enrichment_api_key = ENVIRONMENT_KEY
-    client = TestClient(create_admin_app(db=db, config=config))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config))
 
     response = client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
 
@@ -305,7 +395,7 @@ async def test_the_runtime_keeps_the_active_binding_while_a_candidate_waits(db, 
 
 
 def test_a_candidate_that_needs_a_key_cannot_be_saved_without_one(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/generation/candidate", json=OPENAI_GENERATION)
 
@@ -335,7 +425,7 @@ def test_a_candidate_that_needs_a_key_cannot_be_saved_without_one(db, tmp_path) 
     ],
 )
 def test_unusable_settings_are_refused_with_a_stable_code(db, tmp_path, body, code) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/generation/candidate", json={**body, "api_key": GENERATION_KEY})
 
@@ -381,7 +471,7 @@ def test_a_credential_written_into_an_endpoint_is_neither_stored_nor_repeated(db
 def test_credentials_from_the_environment_cannot_be_saved_for_an_endpoint_a_request_names(
     db, tmp_path, providers, kind, body
 ) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/{kind}/candidate", json={**body, "auth_strategy": "environment"})
     validated = client.post(f"{API}/{kind}/candidate/validate")
@@ -407,7 +497,7 @@ def test_credentials_from_the_environment_cannot_be_saved_for_an_endpoint_a_requ
 def test_credentials_from_the_environment_are_accepted_for_the_providers_own_endpoint(
     db, tmp_path, body, endpoint
 ) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/generation/candidate", json={**body, "auth_strategy": "environment"})
 
@@ -470,7 +560,7 @@ async def test_the_environment_variables_may_pair_environment_credentials_with_a
     ],
 )
 def test_a_malformed_request_is_refused_without_repeating_what_it_carried(db, tmp_path, method, path, body) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.request(method, f"{API}/{path}", json=body)
 
@@ -482,7 +572,7 @@ def test_a_malformed_request_is_refused_without_repeating_what_it_carried(db, tm
 
 
 def test_a_request_without_a_provider_or_a_model_is_refused_by_code_and_not_echoed(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     without_model = client.put(
         f"{API}/generation/candidate", json={"provider": "openai", "api_key": GENERATION_KEY}
@@ -495,7 +585,7 @@ def test_a_request_without_a_provider_or_a_model_is_refused_by_code_and_not_echo
 
 
 def test_a_provider_that_does_not_serve_the_kind_is_refused(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(
         f"{API}/embedding/candidate",
@@ -507,7 +597,7 @@ def test_a_provider_that_does_not_serve_the_kind_is_refused(db, tmp_path) -> Non
 
 
 def test_an_unknown_kind_is_not_a_route(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     assert client.put(f"{API}/reranking/candidate", json=OPENAI_GENERATION).status_code == 422
 
@@ -602,7 +692,7 @@ async def test_a_candidate_may_keep_the_environment_key_of_the_active_binding_on
 
 
 def test_a_candidate_can_be_discarded(db, tmp_path) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
 
     response = client.delete(f"{API}/generation/candidate")
@@ -618,7 +708,7 @@ def test_a_candidate_can_be_discarded(db, tmp_path) -> None:
 
 
 def test_a_candidate_becomes_active_only_after_its_check_passes(db, tmp_path, providers) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
     providers.generation_failure = _rejected_key()
 
@@ -663,7 +753,7 @@ def test_a_candidate_becomes_active_only_after_its_check_passes(db, tmp_path, pr
 
 
 def test_the_check_is_made_with_the_candidates_route_endpoint_and_key(db, tmp_path, providers) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
 
     client.post(f"{API}/generation/candidate/validate")
@@ -754,7 +844,7 @@ def test_a_keyless_candidate_is_checked_without_a_credential_from_the_environmen
 
 
 def test_validating_without_a_candidate_is_refused(db, tmp_path, providers) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.post(f"{API}/generation/candidate/validate")
 
@@ -1084,7 +1174,7 @@ async def test_a_failed_check_moves_a_ready_binding_to_needs_revalidation_and_it
 def test_the_active_binding_can_be_checked_again_through_the_api(db, tmp_path, providers) -> None:
     config = _config(tmp_path)
     config.llm.enrichment_api_key = ENVIRONMENT_KEY
-    client = TestClient(create_admin_app(db=db, config=config))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config))
 
     response = client.post(f"{API}/generation/active/validate")
     unconfigured = client.post(f"{API}/embedding/active/validate")
@@ -1188,7 +1278,7 @@ async def test_a_starting_server_checks_carried_over_bindings_without_waiting_fo
     await _translated_generation(db)
     providers.generation_gate = threading.Event()
 
-    with TestClient(create_admin_app(db=db, config=config)) as client:
+    with TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config)) as client:
         while_checking = client.get("/api/v1/health").json()["models"]
         providers.generation_gate.set()
         checked = _wait_for_state(client, "generation", "ready")
@@ -1275,7 +1365,7 @@ async def test_a_starting_server_translates_earlier_settings_with_the_configurat
         },
     )
 
-    with TestClient(create_admin_app(config=config)) as client:
+    with TestClient(create_admin_app(runtime_provider=DerivingProvider(), config=config)) as client:
         payload = client.get(API).json()
 
     generation, embedding = payload["generation"]["active"], payload["embedding"]["active"]
@@ -1300,7 +1390,7 @@ async def test_a_starting_server_translates_earlier_settings_with_the_configurat
 def test_a_server_with_nothing_configured_makes_no_model_request_at_start(
     db, tmp_path, providers, model_checks_at_server_start
 ) -> None:
-    with TestClient(create_admin_app(db=db, config=_config(tmp_path))) as client:
+    with TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path))) as client:
         health = client.get("/api/v1/health").json()["models"]
 
     assert health == {
@@ -1332,13 +1422,15 @@ def _deployment_config(tmp_path: Path) -> AppConfig:
 def test_a_deployment_managed_installation_reads_its_bindings_and_refuses_every_write(
     db, tmp_path, providers
 ) -> None:
-    client = TestClient(create_admin_app(db=db, config=_deployment_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_deployment_config(tmp_path)))
 
     read = client.get(API)
     writes = [
         client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY}),
         client.delete(f"{API}/generation/candidate"),
         client.post(f"{API}/generation/candidate/validate"),
+        client.post(f"{API}/generation/active/validate"),
+        client.post(f"{API}/embedding/discover-models", json={"provider": "openai"}),
     ]
 
     payload = read.json()
@@ -1365,7 +1457,7 @@ async def test_a_deployment_managed_installation_keeps_its_checks_in_memory(
 ) -> None:
     config = _deployment_config(tmp_path)
 
-    with TestClient(create_admin_app(db=db, config=config)) as client:
+    with TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config)) as client:
         health = _wait_for_state(client, "embedding", "ready")
         _wait_for_state(client, "generation", "ready")
         active = client.get(API).json()["generation"]["active"]
@@ -1404,7 +1496,7 @@ async def test_a_checked_deployment_binding_needs_revalidation_once_its_environm
 
 def test_a_key_that_cannot_be_encrypted_is_refused_and_not_stored(db, tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("APIVE_SECRET_KEY", "not-a-usable-secret-key")
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
 
@@ -1418,7 +1510,7 @@ def test_a_key_that_cannot_be_encrypted_is_refused_and_not_stored(db, tmp_path, 
 
 
 def test_health_tells_when_no_generation_model_is_ready(db, tmp_path, providers) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     first_run = client.get("/api/v1/health").json()
     client.put(f"{API}/generation/candidate", json={**OPENAI_GENERATION, "api_key": GENERATION_KEY})
@@ -1459,7 +1551,7 @@ def _config_without_environment_limits(tmp_path: Path) -> AppConfig:
 def test_a_model_litellm_has_no_limits_for_fails_its_check_until_the_limits_are_given(
     db, tmp_path, providers
 ) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config_without_environment_limits(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config_without_environment_limits(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**UNLISTED_GENERATION, "api_key": GENERATION_KEY})
 
     without = client.post(f"{API}/generation/candidate/validate").json()
@@ -1526,7 +1618,7 @@ async def test_limits_from_the_environment_apply_to_what_the_binding_leaves_open
 
 
 def test_changing_the_token_limits_of_a_ready_binding_needs_a_new_check(db, tmp_path, providers) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**UNLISTED_GENERATION, "api_key": GENERATION_KEY})
     client.post(f"{API}/generation/candidate/validate")
 
@@ -1553,7 +1645,7 @@ def test_changing_the_token_limits_of_a_ready_binding_needs_a_new_check(db, tmp_
     ids=["zero", "text", "unknown_limit", "embedding_model"],
 )
 def test_a_token_limit_a_binding_cannot_state_is_refused(db, tmp_path, kind, body, error_code) -> None:
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     response = client.put(f"{API}/{kind}/candidate", json={**body, "api_key": GENERATION_KEY})
 
@@ -1686,7 +1778,7 @@ def _openrouter(url, request):
 
 def test_openrouter_lists_each_kind_from_its_own_listing(db, tmp_path, monkeypatch) -> None:
     endpoint = Endpoint(monkeypatch, _openrouter)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     embedding = _discover(client, "embedding", provider="openrouter", api_key=OTHER_KEY)
     generation = _discover(client, "generation", provider="openrouter", api_key=OTHER_KEY)
@@ -1711,7 +1803,7 @@ def test_discovery_carries_the_token_limits_response_schema_support_and_image_in
 ) -> None:
     """OpenRouter declares a model's response schema support by ``structured_outputs``; JSON mode alone is not it."""
     Endpoint(monkeypatch, _openrouter)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     generation = _discover(client, "generation", provider="openrouter", api_key=OTHER_KEY)
 
@@ -1754,7 +1846,7 @@ def test_a_listing_that_declares_no_response_schema_support_gives_none(db, tmp_p
         )
 
     Endpoint(monkeypatch, respond)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     generation = _discover(
         client, "generation", provider="openai_compatible", endpoint="https://models.example.test/v1"
@@ -1796,7 +1888,7 @@ def test_the_declared_response_schema_support_is_saved_and_shown_for_a_generatio
     db, tmp_path, providers, monkeypatch
 ) -> None:
     Endpoint(monkeypatch, lambda url, request: httpx.Response(503, json={}, request=request))
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
     client.put(f"{API}/generation/candidate", json={**OPENROUTER_GENERATION, "api_key": GENERATION_KEY})
     client.post(f"{API}/generation/candidate/validate")
 
@@ -1812,7 +1904,7 @@ def test_the_declared_response_schema_support_is_saved_and_shown_for_a_generatio
 
 def test_a_pasted_listing_path_is_read_as_the_base_url_it_follows(db, tmp_path, monkeypatch) -> None:
     endpoint = Endpoint(monkeypatch, _openrouter)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     payload = _discover(
         client,
@@ -1853,7 +1945,7 @@ class Listing:
 
 
 def _listing_settings(config: AppConfig, listing: Listing) -> ModelSettings:
-    return ModelSettings(config, DefaultRuntimeProvider(), listed_native_schema=listing)
+    return ModelSettings(config, DerivingProvider(), listed_native_schema=listing)
 
 
 async def _active_openrouter_model(db, settings: ModelSettings, native_schema: bool | None = None) -> None:
@@ -1951,7 +2043,7 @@ async def test_a_starting_server_refreshes_the_stored_model_from_the_provider_li
     await _active_openrouter_model(db, _settings(config))
     Endpoint(monkeypatch, _openrouter)
 
-    with TestClient(create_admin_app(db=db, config=config)) as client:
+    with TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config)) as client:
         deadline = time.monotonic() + 5
         while client.get(API).json()["generation"]["active"]["native_schema"] is None:
             assert time.monotonic() < deadline, "the starting server did not refresh the listed support"
@@ -2016,7 +2108,7 @@ OPENAI_MODELS = {
 
 def test_openai_tells_the_kinds_apart_by_model_id_in_its_one_listing(db, tmp_path, monkeypatch) -> None:
     endpoint = Endpoint(monkeypatch, lambda url, request: httpx.Response(200, json=OPENAI_MODELS, request=request))
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     embedding = _discover(client, "embedding", provider="openai", api_key=OTHER_KEY)
     generation = _discover(client, "generation", provider="openai", api_key=OTHER_KEY)
@@ -2053,7 +2145,7 @@ def test_ollama_lists_its_tags_and_tells_the_kinds_apart_by_capability_family_or
             else httpx.Response(404, json={}, request=request)
         ),
     )
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     embedding = _discover(client, "embedding", provider="ollama")
     generation = _discover(client, "generation", provider="ollama", endpoint="http://localhost:11434/v1")
@@ -2087,7 +2179,7 @@ def test_a_listing_with_no_model_of_the_kind_says_so_instead_of_offering_the_oth
 
 def test_a_provider_is_not_asked_for_a_kind_it_does_not_serve(db, tmp_path, monkeypatch) -> None:
     endpoint = Endpoint(monkeypatch)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     payload = _discover(client, "embedding", provider="anthropic", api_key=OTHER_KEY)
 
@@ -2105,7 +2197,7 @@ def test_discovery_uses_the_default_endpoint_and_key_header_of_the_provider(db, 
             else httpx.Response(404, json={}, request=request)
         ),
     )
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     payload = _discover(client, "generation", provider="anthropic", api_key=OTHER_KEY)
 
@@ -2361,7 +2453,7 @@ def test_discovery_with_environment_credentials_says_the_model_has_to_be_entered
     endpoint = Endpoint(
         monkeypatch, lambda url, request: httpx.Response(401, json={"error": "unauthorized"}, request=request)
     )
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     payload = _discover(client, kind="generation", provider="openai", auth_strategy="environment")
 
@@ -2378,7 +2470,7 @@ def test_discovery_with_environment_credentials_lists_an_endpoint_that_asks_for_
     db, tmp_path, monkeypatch
 ) -> None:
     endpoint = Endpoint(monkeypatch)
-    client = TestClient(create_admin_app(db=db, config=_config(tmp_path)))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=_config(tmp_path)))
 
     payload = _discover(client, kind="generation", provider="openrouter", auth_strategy="environment")
 
@@ -2437,7 +2529,7 @@ def test_no_response_and_no_log_line_contains_a_key(db, tmp_path, providers, mon
     config.llm.embedding_model = "embed-model"
     config.llm.embedding_base_url = "https://configured.example.test/v1"
     config.llm.embedding_api_key = ENVIRONMENT_KEY
-    client = TestClient(create_admin_app(db=db, config=config))
+    client = TestClient(create_admin_app(runtime_provider=DerivingProvider(), db=db, config=config))
     responses = []
 
     with caplog.at_level("DEBUG"):

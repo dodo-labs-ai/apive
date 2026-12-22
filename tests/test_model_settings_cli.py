@@ -39,7 +39,8 @@ def _show() -> str:
 def test_config_show_reports_a_first_run_as_not_configured(tmp_path) -> None:
     output = _show()
 
-    assert "Generation model" in output and "NOT CONFIGURED" in output
+    assert "Generation model" not in output and "Decision model" not in output
+    assert "Not configured (optional)" in output
     assert "Embedding model" in output
     assert not (tmp_path / "mem" / "db").exists()
 
@@ -48,10 +49,14 @@ def test_config_show_describes_the_model_the_environment_names(monkeypatch) -> N
     monkeypatch.setenv("APIVE_ENRICHMENT_MODEL", "claude-sonnet-4")
     monkeypatch.setenv("APIVE_ENRICHMENT_API_KEY", ENVIRONMENT_KEY)
 
+    monkeypatch.setenv("APIVE_EMBEDDING_MODEL", "text-embedding-3-small")
+    monkeypatch.setenv("APIVE_EMBEDDING_API_KEY", ENVIRONMENT_KEY)
+
     output = _show()
 
-    assert "claude-sonnet-4 (Anthropic)" in output
-    assert "https://api.anthropic.com" in output
+    assert "claude-sonnet-4" not in output
+    assert "text-embedding-3-small (OpenAI)" in output
+    assert "https://api.openai.com/v1" in output
     assert "API key from the environment" in output
     assert "not validated, from environment" in output
     assert ENVIRONMENT_KEY not in output
@@ -65,24 +70,24 @@ def test_config_show_describes_the_model_saved_in_settings(monkeypatch) -> None:
         database = Database(load_config().storage.db_path)
         await database.connect()
         binding = build_binding(
-            kind="generation", provider="openai", model_id="gpt-5-mini", config_source="settings"
+            kind="embedding", provider="openai", model_id="text-embedding-3-small", config_source="settings"
         )
         secret_ref, secret = new_stored_secret(SAVED_KEY, origin=binding.origin)
         binding = build_binding(
-            kind="generation",
+            kind="embedding",
             provider="openai",
-            model_id="gpt-5-mini",
+            model_id="text-embedding-3-small",
             secret_ref=secret_ref,
             config_source="settings",
         )
-        await database.put_model_binding("generation", "active", binding_record(binding), secret=secret)
+        await database.put_model_binding("embedding", "active", binding_record(binding), secret=secret)
         await database.close()
 
     asyncio.run(save())
 
     output = _show()
 
-    assert "gpt-5-mini (OpenAI)" in output
+    assert "text-embedding-3-small (OpenAI)" in output
     assert "https://api.openai.com/v1" in output
     assert "API key saved in Settings" in output
     assert "not validated, from settings" in output
@@ -113,9 +118,9 @@ def test_a_command_given_a_configuration_file_completes_earlier_settings_from_th
     result = CliRunner().invoke(cli, ["--config", str(custom), "config", "show"])
 
     assert result.exit_code == 0, result.output
-    assert "claude-opus-ui (Anthropic)" in result.output
-    assert "http://proxy.internal:4000/anthropic" in result.output
+    assert "claude-opus-ui" not in result.output
+    assert "http://proxy.internal:4000/anthropic" not in result.output
     assert "text-embedding-3-large (OpenAI)" in result.output
     assert "claude-from-the-file" not in result.output
-    assert result.output.count("API key from the environment") == 2
+    assert result.output.count("API key from the environment") == 1
     assert ENVIRONMENT_KEY not in result.output

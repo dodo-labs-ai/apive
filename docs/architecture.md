@@ -44,9 +44,8 @@ routers); the open-source edition wires none of them.
 data volume. The open-source build serves a single user in one workspace named
 `local`, has no authentication and binds to `127.0.0.1`.
 
-Model calls go to the embedding model you configure. The open-source edition
-uses no generation model; Settings still lists one, for a server that runs the
-Memory module.
+Settings offers an optional embedding model for semantic search.
+Keyword search runs locally without a model. Your agent generates the answer.
 
 The vectors of all passages form one index, built with one embedding model and
 recorded with a fingerprint of that model's settings and vector length.

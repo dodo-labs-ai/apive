@@ -549,7 +549,7 @@ def cli(ctx, verbose: bool, config_path: Path | None):
     """Apive -- source search for coding agents and development teams."""
     setup_logging(verbose)
     ctx.ensure_object(dict)
-    ctx.obj["config"] = load_config(config_path=config_path)
+    ctx.obj["config"] = load_config(config_path=config_path, include_generation=False)
 
     if ctx.invoked_subcommand is None:
         ctx.exit(_dispatch_interactive())
@@ -2110,7 +2110,7 @@ def create_container_app():
     from apive.server.admin_api import create_admin_app
 
     setup_logging()
-    return create_admin_app(config=load_config())
+    return create_admin_app(config=load_config(include_generation=False))
 
 
 @cli.command()
@@ -4263,45 +4263,39 @@ def config_group():
 
 
 async def _active_model_rows(config: AppConfig) -> dict[str, str]:
-    """Describe the model each kind uses with the local database, without any key.
+    """Describe the optional local embedding model without exposing its key.
 
     The database holds the models saved in Settings. Before it exists, the
     models are the ones the APIVE_* variables describe.
     """
     from apive.llm.bindings import environment_binding, key_source, resolve_active_binding
-    from apive.llm.providers import MODEL_KINDS, provider_descriptor
+    from apive.llm.providers import provider_descriptor
 
-    bindings = {}
     if Path(config.storage.db_path).exists():
         db = await _get_db(config)
         try:
-            for kind in MODEL_KINDS:
-                bindings[kind] = await resolve_active_binding(db, config, kind)
+            binding = await resolve_active_binding(db, config, "embedding")
         finally:
             await db.close()
     else:
         source = "environment" if config.server.llm_config_writable else "deployment"
-        for kind in MODEL_KINDS:
-            bindings[kind] = environment_binding(config, kind, config_source=source)
+        binding = environment_binding(config, "embedding", config_source=source)
 
-    rows: dict[str, str] = {}
-    for kind, binding in bindings.items():
-        title = kind.capitalize()
-        if binding is None:
-            rows[f"{title} model"] = "[red]NOT CONFIGURED[/]"
-            continue
-        credential = {
-            "api_key": "API key from the environment"
-            if key_source(binding) == "environment"
-            else "API key saved in Settings",
-            "environment": "provider credentials from the environment",
-            "none": "no credential",
-        }[binding.auth_strategy]
-        rows[f"{title} model"] = f"{binding.model_id} ({provider_descriptor(binding.provider).label})"
-        rows[f"{title} endpoint"] = binding.endpoint or "[dim]set by the route[/]"
-        rows[f"{title} credential"] = credential
-        rows[f"{title} status"] = f"{binding.state.replace('_', ' ')}, from {binding.config_source}"
-    return rows
+    if binding is None:
+        return {"Embedding model": "Not configured (optional)"}
+    credential = {
+        "api_key": "API key from the environment"
+        if key_source(binding) == "environment"
+        else "API key saved in Settings",
+        "environment": "provider credentials from the environment",
+        "none": "no credential",
+    }[binding.auth_strategy]
+    return {
+        "Embedding model": f"{binding.model_id} ({provider_descriptor(binding.provider).label})",
+        "Embedding endpoint": binding.endpoint or "[dim]set by the route[/]",
+        "Embedding credential": credential,
+        "Embedding status": f"{binding.state.replace('_', ' ')}, from {binding.config_source}",
+    }
 
 
 @config_group.command("show")
@@ -4318,7 +4312,6 @@ def config_show(ctx):
         "ChromaDB": config.storage.chroma_path,
         "Documents": config.storage.docs_path,
         **asyncio.run(_active_model_rows(config)),
-        "Decision model": config.llm.decision_model or "[dim]generation model[/]",
         "Dedup threshold": str(config.memory.dedup_cosine_threshold),
         "Default top_k": str(config.retrieval.default_top_k),
         "RRF k": str(config.retrieval.rrf_k),
