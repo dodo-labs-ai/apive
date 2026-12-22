@@ -33,9 +33,9 @@ to the source.
   keyword, and by meaning if you add an embedding model, and get the best
   passages with a link to the source. A whole document enters the context only
   when the agent asks for it.
-- **Stays current with your sources.** Each sync, on demand or on a schedule,
-  reads only what changed, replaces the passages of a changed document and
-  removes those of a deleted one.
+- **Stays current with your sources.** Sync on demand or on a schedule.
+  Apive replaces passages when a document changes and removes a document
+  when the source confirms its deletion.
 - **Cites every result.** Each passage names the document it came from and,
   where one exists, links to the original page, ticket or file. The agent can
   open the text before and after a passage, or the whole document, to check it.

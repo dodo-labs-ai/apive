@@ -134,12 +134,18 @@ The answer names the source's `id`. Start its sync with that id:
 curl -fsS -X POST http://127.0.0.1:8765/api/v1/sources/<id>/sync
 ```
 
-The answer names the run's `run_id`. Wait for the sync to finish. It is
-done when this shows `"status": "success"`:
+Use the returned `run_id` to check the run every few seconds for up to
+five minutes.
 
 ```bash
 curl -fsS http://127.0.0.1:8765/api/v1/sources/<id>/sync-runs/<run_id>
 ```
+
+Check the JSON `status` even when the request succeeds. Continue only on
+`success`. On `failed`, stop and show the person where to find the error
+under **Sources → Last sync**. If the run is still pending or running at
+the time limit, stop polling and ask them to check its progress there.
+Leave the existing run in place.
 
 **A team source.** Tell the person:
 
