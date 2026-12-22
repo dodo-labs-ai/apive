@@ -328,3 +328,41 @@ async def test_passages_left_wait_when_the_endpoint_stops_taking_requests_one_at
     assert (result.attempted_tasks, result.failed_tasks) == (0, 0)
     assert [len(request) for request in provider.requests] == [2, 1]
     assert set((await _attempts(db)).values()) == {("pending", 0)}
+
+
+async def test_vector_cutoff_includes_the_newest_equal_neighbor(collection) -> None:
+    async def open_index():
+        return VectorCollection(collection=collection, fingerprint=None)
+
+    collection.add(
+        ids=["a", "b", "c", "d"],
+        embeddings=[[1., 0.]] * 4,
+        metadatas=[
+            {"visibility": "workspace"},
+            {"visibility": "workspace", "document_time": "2026-01-01T01:00:00+02:00"},
+            {"visibility": "workspace", "document_time": "2026-01-01T00:00:00Z"},
+            {"visibility": "workspace", "document_time": "2026-01-01T00:00:00+00:00"},
+        ],
+    )
+    for limit in (1, 4):
+        hits = await SqlitePassageVectorStore(open_index).query(
+            [1., 0.], ALICE, limit, source_filter=None, time_range=None,
+        )
+        assert [pid for pid, _ in hits] == ["c", "d", "b", "a"][:limit]
+
+
+async def test_different_negative_cosines_never_become_a_time_tie(collection) -> None:
+    async def open_index():
+        return VectorCollection(collection=collection, fingerprint=None)
+
+    collection.add(
+        ids=["old", "new"], embeddings=[[-0.1, 1.0], [-0.9, 1.0]],
+        metadatas=[
+            {"visibility": "workspace", "document_time": "2024-01-01T00:00:00Z"},
+            {"visibility": "workspace", "document_time": "2026-01-01T00:00:00Z"},
+        ],
+    )
+    hits = await SqlitePassageVectorStore(open_index).query(
+        [1., 0.], ALICE, 1, source_filter=None, time_range=None,
+    )
+    assert [pid for pid, _ in hits] == ["old"]

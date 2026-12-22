@@ -30,6 +30,7 @@ from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.storage.adapters.context import AccessScope, local_owner_scope
 from apive.storage.adapters.protocols import PassageRecord
 from apive.storage.filters import SourceFilter, SearchTimeRange
+from apive.storage.passage_time import passage_time_key
 
 __all__ = ["SearchEngine"]
 
@@ -119,7 +120,7 @@ class SearchEngine:
             await self._memory_passages(passages, ranking, retrieval_query, scope),
             passage_channels,
         )
-        ranked, records = await _checked_and_merged(passages, items[:window], scope)
+        ranked, records = await _checked_and_merged(passages, items, scope, window)
         page = ranked[offset : offset + top_k]
         return {
             **_diagnostics(ranking, passages=passages is not None),
@@ -236,14 +237,28 @@ async def _passage_channels(
 
 
 async def _checked_and_merged(
-    passages: PassageRanking | None, items: Sequence[Item], scope: AccessScope
+    passages: PassageRanking | None, items: Sequence[Item], scope: AccessScope, window: int,
 ) -> tuple[list[Item], dict[str, PassageRecord]]:
-    """Drop the passages the caller can no longer read, then merge near-duplicates."""
+    """Resolve fused ties across the window edge before merging and paging."""
     if passages is None:
-        return list(items), {}
-    passage_ids = [item.passage_id for item in items if item.passage_id is not None]
+        return list(items[:window]), {}
+    end = min(window, len(items))
+    while end < len(items) and items[end].score == items[end - 1].score:
+        end += 1
+    candidates = items[:end]
+    passage_ids = [item.passage_id for item in candidates if item.passage_id is not None]
     records = await passages.records(passage_ids, scope)
-    readable = [item for item in items if item.passage_id is None or item.passage_id in records]
+    readable = [item for item in candidates if item.passage_id is None or item.passage_id in records]
+
+    def order(item: Item) -> tuple[float, bool, int, str]:
+        # Standalone Memories keep their existing tie precedence and relative order.
+        if item.passage_id is None:
+            return -item.score, False, 0, ""
+        record = records[item.passage_id]
+        return -item.score, True, -passage_time_key(record.document_time), item.passage_id
+
+    readable.sort(key=order)
+    readable = readable[:window]
     merged = merge_near_duplicates(
         readable,
         await passages.embeddings([pid for pid in passage_ids if pid in records]),

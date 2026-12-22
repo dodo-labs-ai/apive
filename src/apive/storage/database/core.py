@@ -13,6 +13,7 @@ import aiosqlite
 
 from apive.storage.document_store import DocumentStore
 from apive.storage.participants import StorageParticipant
+from apive.storage.passage_time import passage_time_key
 from apive.storage.recovery_points import (
     PRE_UPGRADE,
     DataRootLock,
@@ -156,6 +157,7 @@ class Database(
             read_only_uri = f"{path.resolve().as_uri()}?mode=ro"
             self._db = await _open_aiosqlite_connection(read_only_uri, uri=True)
         self._db.row_factory = aiosqlite.Row
+        await self._db.create_function("passage_time_key", 1, passage_time_key, deterministic=True)
         await self._db.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
         await self._db.execute("PRAGMA foreign_keys = ON")
         applied = await self._refuse_unknown_schema()
