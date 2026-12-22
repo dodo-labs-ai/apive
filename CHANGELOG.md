@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Settings now offers only the optional embedding model in the open-source
+## 0.5.0 - 2026-12-22
+
+- Settings and `apive config show` now offer only the optional embedding model in the open-source
   edition. Update the API and admin UI together. Existing embedding settings,
   indexes and devices need no changes. Saved generation settings stay unused.
   Integrations should stop sending generation configuration requests, which
