@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-22
+
 - In the open-source edition, manage optional projects from Sources.
   Existing project assignments and links still work. Unassigned sources
   no longer request attention.

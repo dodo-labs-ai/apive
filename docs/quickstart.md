@@ -9,8 +9,9 @@ the results.
 Requirements:
 
 - Docker with a current Compose v2
-- For semantic search, an embedding endpoint and its API key (OpenAI by
-  default). Without one, search ranks by keywords only
+- For the Codex or Claude Code plugin, `python3` on the host PATH
+- Optionally, an embedding endpoint for semantic search and a key if the
+  provider requires one. Keyword search works without a model.
 
 ```bash
 git clone https://github.com/dodo-labs-ai/apive.git
@@ -599,7 +600,7 @@ the server's edition and authentication requirements from
 `/.well-known/apive`. See [Local repository sync](local-repo-sync.md).
 
 Check the server address before running setup. It changes the active CLI
-target and replaces the existing Apive user service. The current checkout
+target and replaces the existing Apive user service. Starting with 0.4.2, the CLI
 asks before changing servers. Older clients, including 0.4.1, can switch
 without prompting. An exported `APIVE_API_URL` still overrides the saved
 target for commands in that shell.

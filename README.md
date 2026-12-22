@@ -47,13 +47,15 @@ to the source.
 
 ## Quick start
 
-Five minutes, no account and no API key. You start Apive, sync a public
-documentation site, and ask your agent a question it answers from that site,
-with a link to the page.
+Run Apive locally for one user. Sync a public documentation site and ask
+your coding agent for an answer with a link to the page. Keyword search
+needs no Apive account or model API key. Your coding agent may require its
+own sign-in.
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose v2, and
-[uv](https://docs.astral.sh/uv/getting-started/installation/) if you connect
-Cursor or another MCP client.
+You need [Docker](https://docs.docker.com/get-docker/) with Compose v2.
+The Claude Code and Codex plugins run `python3` on your machine. The
+`uvx` instructions for other MCP clients require
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ### 1. Start Apive
 

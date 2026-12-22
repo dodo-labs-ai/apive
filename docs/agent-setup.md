@@ -69,6 +69,10 @@ The commands below use the default ports. If the person set other ports in
 
 ## 3. Install the agent plugin
 
+Run `python3 --version` on the host. Both plugins need `python3` on the
+agent’s PATH. If it is missing, ask the person to install Python 3 before
+continuing.
+
 Install the plugin for the agent you are. A marketplace that is already added
 or a plugin that is already installed counts as done.
 
@@ -88,15 +92,16 @@ Ask the person whether they also use the other agent, and install it there
 only if they say so. The plugin's tools load when a new session starts,
 so they are not available in this one.
 
-## 4. The person chooses an embedding model
+## 4. Start with keyword search
 
-Tell the person:
+Continue to the first source without asking for a model key. Keyword
+search works immediately. If the person asks for semantic search, tell
+them how to configure it:
 
-> Open http://localhost:5174/settings. Choose an embedding model, for example
-> from OpenAI or OpenRouter, paste its API key, then choose **Save and
-> validate**. It shows **Ready** when its test request succeeds. The embedding
-> model is optional: without one, search ranks by keywords only. Leave the
-> generation model empty; the open-source edition does not use it.
+> Open http://localhost:5174/settings and choose an embedding model.
+> If the provider requires a key, enter it there. Choose **Save and
+> validate** and check for **Ready**. The open-source edition does
+> not need a generation model.
 
 If they set one up, confirm it when they say it is done:
 
@@ -129,7 +134,7 @@ The answer names the source's `id`. Start its sync with that id:
 curl -fsS -X POST http://127.0.0.1:8765/api/v1/sources/<id>/sync
 ```
 
-The answer names the run's `run_id`. The sync takes about a minute; it is
+The answer names the run's `run_id`. Wait for the sync to finish. It is
 done when this shows `"status": "success"`:
 
 ```bash
