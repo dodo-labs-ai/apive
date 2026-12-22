@@ -31,7 +31,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
-from apive.client.api_target import Edition, ApiveTarget, build_target
+from apive.client.api_target import Edition, ApiveTarget, build_target, canonical_origin
 from apive.auth import browser_session
 from apive.client.capability_discovery import discover_target
 from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig, load_config
@@ -1638,6 +1638,40 @@ def upgrade_command(ctx):
     _emit_tool_payload(ctx, {"ok": True, "version": version, "upgraded": True, "install_method": method.name})
 
 
+def _confirm_setup_target(
+    *,
+    origin: str,
+    daemon_origin: str | None,
+    active_name: str,
+    saved_name: str,
+    targets: dict[str, Any],
+) -> None:
+    """Ask once about every destination setup would change or override."""
+    changes = []
+
+    def compare(label: str, address: object) -> None:
+        try:
+            current = canonical_origin(address if isinstance(address, str) else None)
+        except ValueError as exc:
+            raise click.ClickException(f"Invalid server address for {label}. Check the target before setup.") from exc
+        if current != origin:
+            changes.append(f"{label}: {current}")
+
+    if daemon_origin:
+        compare("Local sync", daemon_origin)
+    if env_origin := os.getenv("APIVE_API_URL", "").strip():
+        compare("APIVE_API_URL (still applies in this shell)", env_origin)
+    for name in dict.fromkeys((active_name, saved_name)):
+        if name in targets:
+            profile = targets[name]
+            label = "Active CLI target" if name == active_name else "Saved CLI target"
+            compare(label, profile.get("api_url") if isinstance(profile, dict) else None)
+
+    if changes:
+        click.echo("\n".join(changes), err=True)
+        click.confirm(f"Set the CLI and local sync to {origin}?", default=False, abort=True, err=True)
+
+
 @cli.command("setup")
 @click.option("--api-url", default=None, help="Apive API URL. Uses the active target or prompts when absent.")
 @click.option("--target-name", default=None, help="Name used when saving a newly configured target.")
@@ -1649,8 +1683,9 @@ def upgrade_command(ctx):
 def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: str, device_name: str | None):
     """Configure a target, name this device and install the local daemon user service.
 
-    The device takes its new name once the setup is committed; a setup that
-    is rolled back leaves the device as it was named.
+    Setup asks before switching the CLI or local sync to another server.
+    A new installation reports the requested name immediately. Existing
+    devices are renamed only when setup commits.
     """
     from apive.client.api_target import Edition
     from apive.local_agent.device_identity import DeviceIdentityStore, checked_device_name, device_identity_path
@@ -1684,7 +1719,19 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
         resolved = _resolve_api_target(ctx.obj["config"])
     manager = _daemon_service_manager()
     _require_safe_daemon_service_install(manager)
-    api_token = resolved.api_token
+    saved_name = resolved.active_target or ("cloud" if resolved.target.edition is Edition.CLOUD else "local")
+    try:
+        configured = manager.configured_target()
+    except DaemonServiceError as exc:
+        raise click.ClickException(str(exc)) from exc
+    _confirm_setup_target(
+        origin=resolved.target.origin,
+        daemon_origin=configured.api_url if configured else None,
+        active_name=active_name,
+        saved_name=saved_name,
+        targets=targets,
+    )
+    api_token = resolved.api_token if resolved.target.authentication_required else None
     if resolved.target.authentication_required and not api_token:
         api_token = click.prompt("Apive API token", hide_input=True, confirmation_prompt=True)
 
@@ -1696,7 +1743,7 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
     identities = DeviceIdentityStore(device_identity_path())
     try:
         new_device_name = checked_device_name(device_name)
-        device = identities.ensure()
+        device = identities.load() or identities.ensure(new_device_name)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
     try:
@@ -1740,7 +1787,7 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
         return
     try:
         _set_cli_target(
-            name=resolved.active_target or ("cloud" if resolved.target.edition is Edition.CLOUD else "local"),
+            name=saved_name,
             target=resolved.target,
             token_env=resolved.token_env or token_env,
         )
@@ -2799,7 +2846,6 @@ def _run_cloud_document_acquisition_job(
     """
 
     from apive.genes import gene_class
-    from apive.llm.structured import failure_retryable
     from apive.local_agent.acquisition_daemon import acquire_document_source
     from apive.local_agent.credential_check import ProviderRefused, confirm_refusal, refused_by_provider
     from apive.local_agent.device_credentials import device_credentials
@@ -2867,6 +2913,8 @@ def _run_cloud_document_acquisition_job(
                 "error_type": ProviderRefused.__name__,
                 "retryable": False,
             }
+        from apive.llm.structured import failure_retryable
+
         return {
             "operation": operation,
             "source_id": source_id,

@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Loader2, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
-import { unwrap, useApi } from "@/api";
+import { Loader2, RefreshCw } from "lucide-react";
+import { unwrap, useApi, useHasMemory, useWorkspaceTarget } from "@/api";
 import { errorMessage } from "@/lib/errors";
-import { StatusBadge, type Tone } from "@/patterns";
+import { CopyableCommand, StatusBadge, type Tone } from "@/patterns";
 import { Button } from "@/ui/button";
 import { useCredentialCheck } from "../../useCredentialCheck";
+import { CLI_INSTALL_COMMAND } from "../../model/deviceCommands";
+import { ApiAddressField, LOCAL_API_ORIGIN } from "../ApiAddressField";
+import { cliOrigin } from "../model/cliOrigin";
 import type { ConfigPanelProps } from "../panels";
 
 const STATUS: Readonly<Record<string, { label: string; tone: Tone }>> = {
@@ -14,11 +17,6 @@ const STATUS: Readonly<Record<string, { label: string; tone: Tone }>> = {
   failed: { label: "Failed", tone: "danger" },
 };
 const MISSING = { label: "Not signed in", tone: "idle" as Tone };
-
-/** The local command that captures a Jira browser session on the person's computer. */
-function jiraRefreshCommand(baseUrl: string): string {
-  return `apive adapter auth jira refresh --base-url ${baseUrl || "<jira-base-url>"}`;
-}
 
 /**
  * The Jira browser session a Source reads through: whether one is stored for
@@ -30,6 +28,8 @@ function jiraRefreshCommand(baseUrl: string): string {
 export default function JiraSessionPanel({ sourceType, sourceId, config }: ConfigPanelProps) {
   const api = useApi();
   const baseUrl = typeof config.base_url === "string" ? config.base_url.trim() : "";
+  const workspace = useWorkspaceTarget()?.workspaceId;
+  const origin = baseUrl.startsWith("https://") ? cliOrigin(baseUrl) : null;
   const session = useQuery({
     queryKey: ["jira-session", baseUrl] as const,
     queryFn: () => unwrap(api.GET("/api/v1/auth/jira-session", { params: { query: { base_url: baseUrl } } })),
@@ -37,20 +37,13 @@ export default function JiraSessionPanel({ sourceType, sourceId, config }: Confi
     retry: false,
   });
   const signIn = useCredentialCheck();
-  const command = jiraRefreshCommand(baseUrl);
+
   const status = (session.data && STATUS[session.data.status]) ?? MISSING;
   const principal = session.data?.principal_name || session.data?.principal_email || session.data?.principal_id;
 
   function renew() {
     if (!sourceId) return;
     signIn.mutate({ id: sourceId, type: sourceType }, { onSettled: () => void session.refetch() });
-  }
-
-  function copy() {
-    navigator.clipboard.writeText(command).then(
-      () => toast.success("Command copied"),
-      () => toast.error("Could not copy"),
-    );
   }
 
   const error = signIn.error ?? session.error ?? (session.data?.last_error ? new Error(session.data.last_error) : null);
@@ -78,20 +71,58 @@ export default function JiraSessionPanel({ sourceType, sourceId, config }: Confi
       <p className="text-sm text-muted-foreground">
         {session.data?.status === "active"
           ? `Signed in as ${principal || "an unknown user"}${session.data.browser ? ` through ${session.data.browser}` : ""}.`
-          : "Apive never reads your browser. Capture the session on the computer where you are signed in to Jira, with local sync or this command."}
+          : "Share your browser session once from the computer where you signed in to Jira. Repeat when it expires. No background service is required."}
       </p>
-      <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
-        <code className="min-w-0 flex-1 font-mono text-xs break-all">{command}</code>
-        <Button type="button" size="sm" variant="outline" onClick={copy}>
-          <Copy aria-hidden />
-          Copy
-        </Button>
-      </div>
+      <p className="text-xs text-muted-foreground">Your Apive server stores this session for Jira sources on this site in this workspace.</p>
+      {!session.isPending && session.data?.status !== "active" ? (
+        origin && workspace && /^[a-zA-Z0-9._-]+$/.test(workspace) ? (
+          <JiraSessionCommands key={origin} origin={origin} workspace={workspace} />
+        ) : (
+          <p className="text-xs text-muted-foreground">Enter the Jira site's HTTPS address without a path to see the sign-in commands.</p>
+        )
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm text-tone-danger-foreground">
           {errorMessage(error)}
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** Sharing a server-side session does not install a service on the computer. */
+function JiraSessionCommands({ origin, workspace }: { origin: string; workspace: string }) {
+  const oss = useHasMemory() === false;
+  const [address, setAddress] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
+  const value = address ?? (oss ? LOCAL_API_ORIGIN : "");
+  const target = cliOrigin(value);
+  return (
+    <div className="space-y-3">
+      <ApiAddressField
+        oss={oss}
+        value={value}
+        invalid={confirmed && !target}
+        onChange={(next) => {
+          setAddress(next);
+          setConfirmed(false);
+        }}
+        onConfirm={() => setConfirmed(true)}
+      />
+      {confirmed && target ? (
+        <div role="status" className="space-y-3">
+          <p className="text-sm font-medium">Install the CLI</p>
+          <p className="text-xs text-muted-foreground">Requires pipx and Python 3.12. Skip this step if the CLI is already installed.</p>
+          <CopyableCommand command={CLI_INSTALL_COMMAND} />
+          <p className="text-sm font-medium">Share the Jira session</p>
+          <CopyableCommand command={`${oss ? "env -u APIVE_API_TOKEN -u APIVE_EDITION " : ""}APIVE_API_URL='${target}' apive adapter auth jira refresh --base-url '${origin}' --workspace-id '${workspace}'`} />
+          <p className="text-xs text-muted-foreground">Run this where you signed in to Jira, then choose Check again.</p>
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="sm" onClick={() => setConfirmed(true)}>
+          Confirm address
+        </Button>
+      )}
+    </div>
   );
 }

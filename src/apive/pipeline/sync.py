@@ -111,6 +111,7 @@ from apive.pipeline.stored_document import (
 from apive.release import current_release
 from apive.sources.activity import SourceActivityLease
 from apive.sources.item_failures import (
+    MAX_RETRIES,
     REMOVAL_STAGE,
     FailedItemRetry,
     RunItemFailure,
@@ -374,10 +375,8 @@ def get_process_document_lifecycle_admission(max_active: int) -> DocumentLifecyc
         return _PROCESS_DOCUMENT_LIFECYCLE_ADMISSION
 
 
-MAX_RETRIES = 3
 MAX_LIFECYCLE_CONVERGENCE_ROUNDS = 3
 MAX_LIFECYCLE_CONVERGENCE_ATTEMPTS = 128
-"""Number of retry attempts per content item before marking as failed."""
 
 
 def _count_tokens(text: str) -> int:

@@ -24,7 +24,6 @@ afterEach(() => {
 
 const ACTIONS: SourceAttentionAction[] = [
   "update_device",
-  "start_local_sync",
   "sign_in",
   "configure",
   "configure_scope",
@@ -32,7 +31,6 @@ const ACTIONS: SourceAttentionAction[] = [
   "retry",
   "view_details",
   "sync_now",
-  "assign_project",
 ];
 
 const onUpdateDevice = vi.fn();
@@ -150,7 +148,6 @@ function watchPageNavigation() {
 }
 
 test.each(ACTIONS)("performs %s without leaving the app", async (action) => {
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
   const attempts = watchPageNavigation();
   const source = makeSource();
   const { router, calls } = renderAction(source, action);
@@ -169,14 +166,11 @@ test.each(ACTIONS)("performs %s without leaving the app", async (action) => {
     case "update_device":
       expect(onUpdateDevice).toHaveBeenCalledExactlyOnceWith(source);
       break;
-    case "start_local_sync":
-      expect(navigator.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("apive adapter daemon run");
-      break;
     case "use_repository":
       expect(router.state.location.pathname).toBe("/sources/new/github_repo");
       break;
     default: {
-      const step = { sign_in: "connection", configure: "connection", configure_scope: "scope", assign_project: "details" }[action];
+      const step = { sign_in: "connection", configure: "connection", configure_scope: "scope" }[action];
       expect(router.state.location.pathname).toBe("/sources/src-wiki/settings");
       expect(router.state.location.search).toBe(`?step=${step}`);
     }
@@ -322,7 +316,7 @@ test("the menu leaves out Sync now while the row's button syncs", async () => {
 
 test("the menu keeps Sync now when the row's button runs another fix", async () => {
   renderProcessAgain(makeSource(), {
-    attention: { reason: "unmapped", title: "No project", detail: "", action: "assign_project", actionLabel: "Choose a project" },
+    attention: { reason: "configuration_required", title: "Finish setup", detail: "", action: "configure", actionLabel: "Configure" },
   });
 
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
@@ -333,10 +327,10 @@ test("the menu keeps Sync now when the row's button runs another fix", async () 
 test("the menu offers Stop sync for a running sync when the row's button runs the source's fix", async () => {
   renderProcessAgain(makeSource(), {
     activity: { state: "active" },
-    attention: { reason: "unmapped", title: "No project", detail: "", action: "assign_project", actionLabel: "Choose a project" },
+    attention: { reason: "configuration_required", title: "Finish setup", detail: "", action: "configure", actionLabel: "Configure" },
   });
 
-  expect(screen.getByRole("button", { name: "Choose a project" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Configure" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
 
   expect(await screen.findByRole("menuitem", { name: "Stop sync" })).toBeInTheDocument();

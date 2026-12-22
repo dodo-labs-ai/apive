@@ -19,7 +19,7 @@ describe("sourceAttention", () => {
   test("readiness problems come before sync failures", () => {
     const attention = sourceAttention({ source: makeSource(), readiness: "local_sync_unavailable", activity: { state: "failed" }, now: NOW });
     expect(attention?.reason).toBe("local_sync_unavailable");
-    expect(attention?.action).toBe("start_local_sync");
+    expect(attention?.action).toBe("view_details");
   });
 
   test.each([
@@ -182,7 +182,7 @@ describe("sourceAttention", () => {
     ).toBeNull();
   });
 
-  test("a source without a project asks for one", () => {
-    expect(sourceAttention({ source: makeSource({ project_binding: null }), readiness: null, activity: undefined, now: NOW })?.reason).toBe("unmapped");
+  test("leaving a source ungrouped needs no action", () => {
+    expect(sourceAttention({ source: makeSource({ project_binding: null }), readiness: null, activity: undefined, now: NOW })).toBeNull();
   });
 });

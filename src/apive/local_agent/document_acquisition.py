@@ -42,7 +42,6 @@ from types import MappingProxyType
 from typing import Any
 
 from apive.genes.recorded import AcquisitionFailed
-from apive.llm.structured import failure_retryable
 from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, ExcludedScopeListing
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from apive.models import AbsenceAnswer, ContentItem, ScopeListing, ScopeListingKind
@@ -128,6 +127,10 @@ class AcquisitionError:
 
     @classmethod
     def from_exception(cls, exc: BaseException) -> AcquisitionError:
+        # The retry classifier loads model providers. Device registration and
+        # successful acquisitions must be able to run before that import.
+        from apive.llm.structured import failure_retryable
+
         detail = exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else ""
         retained = detail.strip() if 0 < len(detail) <= _MAX_RETAINED_ERROR_CHARS else ""
         declared = getattr(exc, "retryable", None)

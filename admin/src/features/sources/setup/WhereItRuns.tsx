@@ -7,12 +7,13 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
-import { DAEMON_START_COMMAND, DEVICE_SETUP_COMMAND, DEVICE_UPGRADE_COMMAND } from "../model/deviceCommands";
+import { DAEMON_START_COMMAND, DAEMON_STATUS_COMMAND, DEVICE_UPGRADE_COMMAND } from "../model/deviceCommands";
 import type { SourceExecutor } from "../model/localAgentSources";
 import { canSealTokens } from "../model/sealedEntry";
 import type { Source, SourceExecutionDevice } from "../model/types";
 import { useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
+import { LocalSyncSetup } from "./LocalSyncSetup";
 import type { ConfigField } from "./model/configForm";
 import {
   deviceTokenStep,
@@ -31,12 +32,12 @@ import { useRemoveDevice, type DeviceChoice } from "./useDeviceChoice";
 // Each choice names what it affects: where the credential lives for a type that signs in, else whose network reads.
 const EXECUTOR_CHOICES: Readonly<Record<"signsIn" | "reads", Readonly<Record<SourceExecutor, { label: string; description: string }>>>> = {
   signsIn: {
-    server: { label: "Server", description: "The server connects with the credential you enter here." },
-    device: { label: "My computer", description: "Your computer connects with the credential stored on it." },
+    server: { label: "Apive server", description: "The server connects with the credential you enter here." },
+    device: { label: "Local sync", description: "Your computer connects with the credential stored on it." },
   },
   reads: {
-    server: { label: "Server", description: "The server reads the site." },
-    device: { label: "My computer", description: "Your computer reads the site, for a site only its network reaches." },
+    server: { label: "Apive server", description: "Use your existing Apive server to read the site." },
+    device: { label: "Local sync", description: "Use your computer when only its network can reach the site." },
   },
 };
 
@@ -46,12 +47,7 @@ const DEVICE_STATES: Readonly<Record<ChooserDevice["state"], { label: string; to
   update_required: { label: "Needs an update", tone: "warn" },
 };
 
-const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: string; detail: string; command: string | null }>> = {
-  set_up: {
-    title: "Set up Apive on your computer",
-    detail: "Install Apive on the computer that should run this source, then set up its daemon.",
-    command: DEVICE_SETUP_COMMAND,
-  },
+const DEVICE_STEPS: Readonly<Record<Exclude<DeviceChoiceStep, "set_up" | null>, { title: string; detail: string; command: string | null }>> = {
   choose: {
     title: "Choose the computer that runs this source",
     detail: "Only the chosen computer runs this source.",
@@ -59,7 +55,7 @@ const DEVICE_STEPS: Readonly<Record<NonNullable<DeviceChoiceStep>, { title: stri
   },
   start: {
     title: "Start Apive on that computer",
-    detail: "The chosen computer is offline. Start its daemon, or choose another computer.",
+    detail: "Wake the chosen computer and check local sync. Start the service if it is stopped.",
     command: DAEMON_START_COMMAND,
   },
   update: {
@@ -129,20 +125,25 @@ export function DeviceChoicePanel({
   signsIn: boolean;
   onCancel?: () => void;
 }) {
-  const step = choice.step ? DEVICE_STEPS[choice.step] : null;
+  const step = choice.step && choice.step !== "set_up" ? DEVICE_STEPS[choice.step] : null;
   return (
     <section aria-label="Your computers" className="space-y-3 rounded-lg border p-4">
-      <p className="text-sm text-muted-foreground">
+      {choice.step === "set_up" ? null : <p className="text-sm text-muted-foreground">
         {namesDeviceFolder
           ? "The chosen computer runs this source, and its folder picker opens there."
           : signsIn
             ? "The chosen computer runs this source and keeps its credential."
             : "The chosen computer runs this source."}
-      </p>
+      </p>}
       {moving && namesDeviceFolder ? (
         <Notice tone="warn" icon={AlertTriangle} title="The new computer's folder becomes the source">
-          Files the folder on that computer lacks are removed after its first sync.
+          Files missing from the new folder are removed from the index after its first sync.
         </Notice>
+      ) : null}
+      {choice.step === "set_up" ? (
+        <div hidden={!!choice.error}>
+          <LocalSyncSetup folder={namesDeviceFolder} />
+        </div>
       ) : null}
       {choice.pending ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -150,10 +151,11 @@ export function DeviceChoicePanel({
           Checking your computers…
         </p>
       ) : choice.error ? (
-        <p role="alert" className="text-sm text-tone-danger-foreground">
-          Could not read your computers: {errorMessage(choice.error)}
-        </p>
-      ) : (
+        <div className="space-y-2">
+          <p role="alert" className="text-sm text-tone-danger-foreground">Could not check your computers.</p>
+          <Button type="button" size="sm" variant="outline" onClick={choice.retry}>Try again</Button>
+        </div>
+      ) : choice.step === "set_up" ? null : (
         <>
           {choice.devices.length > 0 ? (
             <div className="space-y-1.5">
@@ -174,11 +176,14 @@ export function DeviceChoicePanel({
             </div>
           ) : null}
           {step ? (
-            <Notice tone="warn" icon={AlertTriangle} title={step.title}>
+            <div className="space-y-2 text-sm">
+              <h3 className="font-medium">{step.title}</h3>
               <p>{step.detail}</p>
+              {choice.step === "start" ? <code>{DAEMON_STATUS_COMMAND}</code> : null}
               {step.command ? <CopyableCommand command={step.command} /> : null}
-            </Notice>
+            </div>
           ) : null}
+          <AddComputer key={choice.devices.length} />
           {choice.devices
             .filter((device) => device.state === "offline")
             .map((device) => (
@@ -194,6 +199,19 @@ export function DeviceChoicePanel({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** A new registration closes the instructions and leaves the actual device choice to the owner. */
+function AddComputer() {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        {adding ? "Hide setup" : "Connect another computer"}
+      </Button>
+      {adding ? <LocalSyncSetup additional /> : null}
+    </>
   );
 }
 
@@ -217,7 +235,7 @@ function OfflineDevice({ device }: { device: ChooserDevice }) {
       </div>
       {confirming ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span>Remove {device.name}? Sources it runs show Finish setup until you choose another computer.</span>
+          <span>Remove {device.name}? Sources it runs show Finish setup until you choose another computer. Removing the record leaves the service installed. Use <code>apive daemon stop</code> to stop it or <code>apive daemon uninstall</code> to remove it. A running service will reconnect.</span>
           <Button type="button" size="xs" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(device.id)}>
             Remove
           </Button>
@@ -609,7 +627,7 @@ export function ChosenDeviceStep({
             title={waiting.title}
             summary={
               device.state === "offline"
-                ? `${submitLabel} waits until ${device.name} is online. Run this on that computer to start Apive.`
+                ? `${submitLabel} waits until ${device.name} is online. Check local sync with ${DAEMON_STATUS_COMMAND}. Start it if stopped.`
                 : `${submitLabel} waits until ${device.name} runs this server's Apive version. Run this on that computer to update it.`
             }
             tone="warn"

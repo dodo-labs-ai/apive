@@ -14,20 +14,30 @@ import type { ConfigControlProps } from "../widgets";
  * it runs, or on the Source's execution device. Closing the picker without
  * choosing keeps the path as it was.
  */
-export default function LocalFolderPicker({ field, id, describedBy, value, onChange, onBlur, invalid }: ConfigControlProps) {
+export default function LocalFolderPicker(props: ConfigControlProps) {
+  const deviceId = useSetupDevice();
+  return <FolderOnDevice key={deviceId} {...props} deviceId={deviceId} />;
+}
+
+function FolderOnDevice({ field, id, describedBy, value, onChange, onBlur, invalid, deviceId }: ConfigControlProps & { deviceId?: string }) {
   const path = typeof value === "string" ? value : "";
   const pickRoot = useLocalSetupJob("local_markdown_pick_root");
-  const deviceId = useSetupDevice();
   const pick = useMutation({
     mutationFn: () =>
       pickRoot({ deviceId, payload: { title: "Choose folder to sync", initial_directory: path.trim() || null } }),
-    onSuccess: (result) => {
-      const root = result.root?.trim();
-      if (result.cancelled || !root) return;
-      onChange(root);
-      onBlur?.();
-    },
   });
+
+  // A per-call handler is discarded when the person changes computer or leaves this step.
+  function chooseFolder() {
+    pick.mutate(undefined, {
+      onSuccess: (result) => {
+        const root = result.root?.trim();
+        if (result.cancelled || !root) return;
+        onChange(root);
+        onBlur?.();
+      },
+    });
+  }
 
   return (
     <div className="space-y-1.5">
@@ -43,11 +53,12 @@ export default function LocalFolderPicker({ field, id, describedBy, value, onCha
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
         />
-        <Button type="button" variant="outline" disabled={pick.isPending} onClick={() => pick.mutate()}>
+        <Button type="button" variant="outline" disabled={!deviceId || pick.isPending} onClick={chooseFolder}>
           {pick.isPending ? <Loader2 aria-hidden className="animate-spin" /> : <FolderOpen aria-hidden />}
           {pick.isPending ? "Waiting for your choice…" : "Choose folder"}
         </Button>
       </div>
+      {!deviceId ? <p className="text-xs text-muted-foreground">Connect a computer before opening its folder picker.</p> : null}
       {pick.isError ? (
         <p role="alert" className="text-xs text-tone-danger-foreground">
           {errorMessage(pick.error)}

@@ -8,19 +8,56 @@ source passages and document lifecycle reconciliation.
 
 ## Setup
 
-1. Install the host-side CLI with
-   `pipx install --python python3.12 apive`; the
-   [quickstart](quickstart.md#6-install-the-host-cli) explains the options.
-2. Run `apive setup` to configure the active API target and install the local
-   daemon as a login user service.
-3. In the Sources UI, add a Local Repository source. In **Where it runs**,
-   choose the computer that has the folder; with one computer it is chosen
-   already.
-4. Choose the folder with the folder picker, which opens on that computer.
-5. Configure include and exclude patterns, then save the source.
+Docker Compose starts the API and admin UI. For local sync, run
+`apive setup` once on the host. All folders on that computer share the
+same login service for the active server. You can skip setup when the
+computer is already connected. This installation does not require `uv`.
+
+1. Open **Sources → Add source → Local Repository**. If your computer is
+   already connected, choose it and skip to step 4. Additional folders
+   can use the same service.
+2. Select **Start setup**. Check the Apive server address and choose
+   **Use this server**. If you changed the Docker API port, select
+   **Change** and enter the API address. The default port is 8765.
+3. Open a terminal on the computer running Docker. If the CLI is not
+   installed, use pipx with Python 3.12 to install it.
+
+   ```bash
+   pipx install --python python3.12 apive
+   ```
+
+   Select **Continue** and run the command shown for your server. This
+   replaces any existing Apive login service and changes the active CLI
+   target. The default installation uses the following command.
+
+   ```bash
+   apive setup --api-url http://127.0.0.1:8765
+   ```
+
+   The service starts at login on macOS or Linux with systemd user
+   services. Windows service installation is unsupported. Wait for your
+   computer to appear online in the form. Open **Still waiting?** if it
+   does not appear.
+4. Pick the folder on that computer or enter its path. Review the file
+   patterns, computer and folder, then choose **Create source**. Moving an
+   existing source to a different computer can remove indexed files
+   missing from the new folder on its first sync.
+5. When the computer is ready, choose **Sync now** on the Sources page
+   or wait for a scheduled sync. Check **Last sync** before searching.
+
+If the computer sleeps, previously indexed content remains available.
+When a sync is waiting, choose **Check connection**. Wake the computer,
+check Docker, then run `apive daemon status` there. Use `apive daemon start`
+if the installed service is stopped. A failed status check can be retried.
+
+Pausing a source leaves the service available to other sources. To stop
+the service for all its sources, run `apive daemon stop`. To remove it,
+run `apive daemon uninstall`. Removing the device record alone allows a
+running service to reconnect. None of these actions deletes the indexed
+content.
 
 A checked-out GitHub repository can also be read from GitHub itself: add a
-GitHub Repository source and choose **My computer** in **Where it runs** when
+GitHub Repository source and choose **Local sync** in **Where it runs** when
 only your computer can reach the repository, then enter its token in the
 source's Configure page. The page seals it to that computer, which keeps it in
 its keyring; the server never holds it. Every GitHub Repository source of the
@@ -46,13 +83,10 @@ Setup reads `/.well-known/apive` from the exact origin to discover whether
 the service is self-hosted or Cloud and which health/authentication contract it
 uses. Custom domains therefore require no client-side DNS allowlist.
 
-When developing Apive from a checkout, keep using the foreground command
-`uv run apive adapter daemon run` instead of the installed command.
-
-The daemon authenticates with the user's Apive API key. Self-hosted OSS and
-Cloud both use `/api/v1`; self-hosted resolves the readable singleton workspace
-`local`. Hosted jobs persist the workspace resolved when the job is admitted,
-and the daemon scopes every later job API call to that stored workspace.
+The default self-hosted OSS installation uses the local workspace
+`local` and requires no Apive API token. Cloud requires an Apive API
+token. Both use `/api/v1`. Hosted jobs keep the workspace selected when
+the job starts, and subsequent job requests use that workspace.
 
 ## Supported file types
 

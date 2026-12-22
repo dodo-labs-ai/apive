@@ -19,15 +19,7 @@ export function localSyncStatusQuery(api: ApiClient) {
 }
 
 /** Whether the local sync daemon on the user's machine is reachable. */
-export function useLocalSyncStatus() {
+export function useLocalSyncStatus(enabled = true) {
   const api = useApi();
-  return useQuery({ ...localSyncStatusQuery(api), refetchInterval: STATUS_REFETCH_MS });
-}
-
-export type LocalSyncState = "checking" | "online" | "offline";
-
-export function localSyncState(query: ReturnType<typeof useLocalSyncStatus>): LocalSyncState {
-  if (query.isPending) return "checking";
-  if (query.isError) return "offline";
-  return query.data.status === "online" ? "online" : "offline";
+  return useQuery({ ...localSyncStatusQuery(api), enabled, refetchInterval: STATUS_REFETCH_MS });
 }

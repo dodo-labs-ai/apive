@@ -1,21 +1,13 @@
 import { Link } from "react-router-dom";
-import { localSyncState, useLocalSyncStatus, type LocalSyncState } from "@/features/local-sync";
-import { cn } from "@/lib/cn";
 import { errorMessage } from "@/lib/errors";
 import { newSourcePath, SOURCES_PATH } from "@/lib/paths";
-import { BackLink, ErrorNotice, PageHeader, toneDot } from "@/patterns";
+import { BackLink, ErrorNotice, PageHeader } from "@/patterns";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
 import { useSourceTypes } from "../api";
 import { SourceIcon } from "../SourceIcon";
 import { AgentPluginSetupSection } from "./AgentPluginSetup";
-import { canRunOnLocalSync, runBadge } from "./model/sourceTypePicker";
-
-const LOCAL_SYNC_LABELS: Record<LocalSyncState, string> = {
-  checking: "Checking local sync",
-  online: "Local sync online",
-  offline: "Local sync offline",
-};
+import { runBadge } from "./model/sourceTypePicker";
 
 /**
  * `/sources/new`: the source types a person can add, each opening its setup
@@ -23,7 +15,6 @@ const LOCAL_SYNC_LABELS: Record<LocalSyncState, string> = {
  */
 export function AddSourcePage() {
   const types = useSourceTypes();
-  const localSync = localSyncState(useLocalSyncStatus());
 
   return (
     <div className="space-y-6">
@@ -51,21 +42,7 @@ export function AddSourcePage() {
                   <span className="font-medium text-foreground">{type.display_name}</span>
                 </span>
                 <span className="flex-1 text-sm text-muted-foreground">{type.description}</span>
-                <span className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{runBadge(type)}</Badge>
-                  {canRunOnLocalSync(type) ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-2 rounded-full",
-                          localSync === "online" ? toneDot.ok : localSync === "offline" ? toneDot.idle : toneDot.live,
-                        )}
-                      />
-                      {LOCAL_SYNC_LABELS[localSync]}
-                    </span>
-                  ) : null}
-                </span>
+                <Badge variant="outline">{runBadge(type)}</Badge>
               </Link>
             </li>
           ))}

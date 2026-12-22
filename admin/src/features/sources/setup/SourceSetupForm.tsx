@@ -326,22 +326,23 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const canEditConfig = !source || Boolean(source.capabilities?.can_configure_connection);
   const binding = source ? sourceProjectBinding(source) : null;
   const routedByField = binding?.mode === "by_field";
-  const storedExecutor: SourceExecutor = source ? sourceExecutor(source) : "server";
+  const runsOnlyOnDevice = gene.executors?.length === 1 && gene.executors[0] === "device";
+  const storedExecutor: SourceExecutor = source ? sourceExecutor(source) : runsOnlyOnDevice ? "device" : "server";
   const executorOptions = canEditConfig ? executorChoices(gene.executors) : [];
   // What a documentation site's check opened a new GitHub repository Source with: the site's repository, the page
   // the person pasted, and where the documentation site was to run.
   const [handedOver] = useState(() => (creating && gene.name === GITHUB_REPOSITORY ? repositorySetupOf(searchParams) : null));
   const [executor, setExecutor] = useState<SourceExecutor>(() => {
     const handedExecutor = executorOptions.find((option) => option === handedOver?.executor);
-    return handedExecutor ?? storedExecutor;
+    return runsOnlyOnDevice && canEditConfig ? "device" : (handedExecutor ?? storedExecutor);
   });
   const executorChanged = executor !== storedExecutor;
   const schema = useMemo(() => (executor === "device" ? deviceFormSchema(typeSchema) : typeSchema), [executor, typeSchema]);
   const sections = useMemo(() => setupSections(schema), [schema]);
   const savedOnDevice = source !== undefined && storedExecutor === "device";
   const storedDeviceId = source?.execution?.device?.id ?? null;
-  const runsOnlyOnDevice = Boolean(gene.executors && !gene.executors.includes("server"));
-  const [moving, setMoving] = useState(false);
+  const [beforeMove, setBeforeMove] = useState<ConfigValues | null>(null);
+  const moving = beforeMove !== null;
   // The computer whose card's Change computer was chosen before the Source runs on one: the choice shows in the card's
   // place until another computer is chosen.
   const [changingFrom, setChangingFrom] = useState<string | null>(null);
@@ -351,16 +352,17 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   // typing in them keeps them open whatever computer or site is chosen next. Cancel closes them, and so does the end
   // of the save that moves the Source there.
   const [replacing, setReplacing] = useState(false);
-  // The device choice shows while a Source moves to My computer or to another device, or has no device;
-  // a type that runs only on a device and is not saved on one yet chooses the device its folder picker opens on.
-  const choosesDevice = executor === "device" ? !savedOnDevice || moving || storedDeviceId === null : runsOnlyOnDevice && !savedOnDevice;
+  // A device-only type binds the same computer for both setup jobs and collection.
+  const choosesDevice = canEditConfig && executor === "device" && (!savedOnDevice || moving || storedDeviceId === null);
   const deviceChoice = useDeviceChoice(gene.name, choosesDevice, storedDeviceId ?? handedOver?.device ?? null);
   const chosenDeviceId = choosesDevice ? deviceChoice.chosen?.id : undefined;
-  const sendsDevice = executor === "device" && choosesDevice;
-  const deviceChanged = sendsDevice && savedOnDevice && (chosenDeviceId ?? null) !== storedDeviceId;
-  const awaitsDevice = sendsDevice && !deviceChoice.ready;
+  const pickerDeviceId = choosesDevice ? (deviceChoice.ready ? chosenDeviceId : undefined) : storedDeviceId ?? undefined;
+  const deviceChanged = choosesDevice && savedOnDevice && (chosenDeviceId ?? null) !== storedDeviceId;
+  const awaitsDevice = choosesDevice && !deviceChoice.ready;
+  const needsFirstComputer =
+    creating && choosesDevice && runsOnlyOnDevice && gene.device_location_fields.length > 0 && deviceChoice.devices.length === 0;
   // A save that puts the Source on the chosen computer: a create there, a move from the server, or another computer.
-  const putsOnComputer = sendsDevice && (!source || executorChanged || deviceChanged);
+  const putsOnComputer = choosesDevice && (!source || executorChanged || deviceChanged);
 
   const [initial, setInitial] = useState<SavedSettings>(() => {
     const values = defaultValues(typeSchema, source?.config ?? {});
@@ -709,7 +711,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     let firstSync: FirstSync | undefined;
     const moved = () => {
       progress.moved = true;
-      setMoving(false);
+      setBeforeMove(null);
       setChangingFrom(null);
     };
     try {
@@ -872,6 +874,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     setEditedSinceCheck((keys) => new Set(keys).add(key));
   }
 
+  function cancelMove() {
+    if (storedDeviceId) deviceChoice.choose(storedDeviceId);
+    for (const key of gene.device_location_fields) changeField(key, beforeMove?.[key] ?? "");
+    setBeforeMove(null);
+  }
+
   function changeName(next: string) {
     setNameEdited(true);
     setTypedName(next);
@@ -974,7 +982,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   async function nextStep() {
     const step = current;
     const following = sections[currentIndex + 1];
-    if (!following) return;
+    if (!following || (step.key === "connection" && needsFirstComputer)) return;
     setAttempted((keys) => new Set(keys).add(step.key));
     setCheckError(null);
     if (canEditConfig) {
@@ -1023,7 +1031,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         access_policy: sharedWorkspace ? access! : PERSONAL_ACCESS_POLICY,
         config,
         executor,
-        ...(sendsDevice ? { execution_device_id: chosenDeviceId ?? null } : {}),
+        ...(choosesDevice ? { execution_device_id: chosenDeviceId ?? null } : {}),
       };
     }
     return {
@@ -1034,6 +1042,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   }
 
   async function submit() {
+    if (awaitsDevice) return;
     setSubmitted(true);
     setSaveError(null);
     setCheckError(null);
@@ -1086,7 +1095,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
 
   const projectNames = new Map((projects.data ?? []).map((project) => [project.key, project.name]));
   function detailsSummary(): string {
-    const project = routedByField ? "By repository" : projectKey ? (projectNames.get(projectKey) ?? projectKey) : "No project yet";
+    const project = routedByField ? "By repository" : projectKey ? (projectNames.get(projectKey) ?? projectKey) : null;
     return [name.trim(), project, scheduleSummary(schedule)].filter(Boolean).join("; ");
   }
   const railSteps: RailStep[] = sections.map((section, index) => {
@@ -1135,7 +1144,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
    * device choice its folder picker opens on.
    */
   function executorStep(): ReactNode {
-    const choosing = choosesDevice && executor !== "device";
+    const choosing = choosesDevice && runsOnlyOnDevice;
     if (executorOptions.length === 0 && !choosing) return null;
     return (
       <div className="space-y-3">
@@ -1150,8 +1159,16 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         ) : null}
         {choosing ? (
           <DeviceChoicePanel
-            choice={deviceChoice}
-            moving={false}
+            choice={{
+              ...deviceChoice,
+              choose: (id) => {
+                if (id === chosenDeviceId) return;
+                for (const key of gene.device_location_fields) changeField(key, id === storedDeviceId ? (beforeMove?.[key] ?? "") : "");
+                deviceChoice.choose(id);
+              },
+            }}
+            moving={storedDeviceId !== null && chosenDeviceId !== storedDeviceId}
+            onCancel={moving ? cancelMove : undefined}
             namesDeviceFolder={gene.device_location_fields.length > 0}
             signsIn={signsIn}
           />
@@ -1213,7 +1230,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       );
     };
     if (entering) return chosenCard(entering.device);
-    if (executor !== "device") return null;
+    if (executor !== "device" || (runsOnlyOnDevice && choosesDevice)) return null;
     if (!savedOnDevice) {
       const chosen = deviceChoice.chosen;
       const changing = chosen !== null && changingFrom === chosen.id;
@@ -1228,13 +1245,14 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           />
         );
       }
-      return chosenCard(chosen, deviceChoice.devices.length > 1 ? () => setChangingFrom(chosen.id) : undefined);
+      return chosenCard(chosen, deviceChoice.devices.length > 1 || chosen.state === "offline" ? () => setChangingFrom(chosen.id) : undefined);
     }
     if (choosesDevice) {
       return (
         <DeviceChoicePanel
           choice={deviceChoice}
           moving={storedDeviceId !== null}
+          onCancel={moving ? cancelMove : undefined}
           namesDeviceFolder={namesDeviceFolder}
           signsIn={signsIn}
         />
@@ -1247,7 +1265,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
         tokenFields={tokenFields}
         entered={enteredToken}
         onEnteredShown={clearEnteredToken}
-        onChangeComputer={executorOptions.length > 0 ? () => setMoving(true) : undefined}
+        onChangeComputer={canEditConfig ? () => setBeforeMove(values) : undefined}
       />
     );
   }
@@ -1283,6 +1301,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
    * plain values; Where it runs; the sign-in fields and panels; then the computer that runs the Source.
    */
   function connectionSection(section: SetupSection): ReactNode {
+    if (needsFirstComputer) return executorStep();
     const visible = new Set(visibleFields(schema, state).map((field) => field.key));
     const namespaceFields = sectionFields(schema, section).filter((field) => field.namespace && visible.has(field.key));
     return (
@@ -1390,6 +1409,17 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           ) : (
             <AccessField value={access} onChange={setAccess} error={accessError} />
           )
+        ) : null}
+        {creating && executor === "device" && deviceChoice.chosen ? (
+          <div className="space-y-2">
+            <PropertyList items={[
+              { label: "Computer", value: deviceChoice.chosen.name },
+              ...gene.device_location_fields.map((key) => ({ label: typeSchema.fields.find((field) => field.key === key)?.label ?? key, value: String(values[key] ?? "") })),
+            ]} />
+            <p className="text-xs text-muted-foreground">
+              Local sync sends the selected content to your Apive server. When the source is ready, choose Sync now on the Sources page.
+            </p>
+          </div>
         ) : null}
         <ScheduleField schedule={schedule} onChange={setSchedule} />
       </div>
@@ -1520,7 +1550,12 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           }}
         >
           {sectionHeading(current)}
-          <SetupDeviceContext.Provider value={chosenDeviceId}>
+          {runsOnlyOnDevice && gene.device_location_fields.length > 0 ? (
+            <span className="sr-only" role="status">
+              {current.key === "connection" && deviceChoice.ready ? "Computer connected. Choose a folder to sync." : null}
+            </span>
+          ) : null}
+          <SetupDeviceContext.Provider value={pickerDeviceId}>
             <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
           </SetupDeviceContext.Provider>
           {noticesBlock}
@@ -1548,7 +1583,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
                 <p className="text-xs text-muted-foreground">Next waits for the computer that checks the site. Its status is above.</p>
               ) : null}
               {cancel}
-              {last ? (
+              {current.key === "connection" && needsFirstComputer ? null : last ? (
                 <Button type="submit" disabled={saving || awaitsDevice}>
                   {saveLabel}
                 </Button>
@@ -1591,7 +1626,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           if (event.target === event.currentTarget) void submit();
         }}
       >
-        <SetupDeviceContext.Provider value={chosenDeviceId}>
+        <SetupDeviceContext.Provider value={pickerDeviceId}>
           {sections.map((section) => (
             <section
               key={section.key}

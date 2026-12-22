@@ -11,5 +11,5 @@ export function sourceRunsOn(row: SourceRow): { label: string; icon: LucideIcon 
   const device = row.source.execution?.device;
   if (device?.name) return { label: device.name, icon: Laptop };
   if (isLocalAgentBackedSource(row.source)) return { label: "Local sync", icon: Laptop };
-  return { label: "Server", icon: Server };
+  return { label: "Apive server", icon: Server };
 }

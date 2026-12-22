@@ -15,7 +15,7 @@ export interface CredentialCheckTarget {
 
 const SIGN_IN: LocalSetupJobOptions = {
   messages: {
-    offline: "Start local sync on your computer, then try signing in again.",
+    offline: "Open Configure for sign-in steps, or start local sync and try again.",
     timeout: "Still waiting for sign-in. Check the browser on your computer, then try again.",
     forbidden: "You do not have permission to renew this connection. Ask a workspace admin for help.",
     busy: "Check the previous source's sign-in before starting another connection.",

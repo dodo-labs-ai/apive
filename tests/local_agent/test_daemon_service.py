@@ -21,6 +21,7 @@ from apive.local_agent.service import (
     DaemonServiceError,
     DaemonServicePaths,
     LaunchdUserService,
+    StoredDaemonTarget,
     SystemdUserService,
     service_adapter,
 )
@@ -418,11 +419,13 @@ def test_verified_replacement_receipt_restores_previous_service_and_credential(t
         api_url="https://new.example",
         api_token="new-token",
     )
+    assert manager.configured_target().api_url == "https://new.example"
     assert credentials.environment()["APIVE_API_TOKEN"] == "new-token"
     assert adapter.unit_path.read_bytes() != b"previous plist"
 
     replacement.rollback()
 
+    assert manager.configured_target().api_url == "https://old.example"
     assert credentials.environment() == {
         "APIVE_API_URL": "https://old.example",
         "APIVE_API_TOKEN": "old-token",
@@ -570,6 +573,11 @@ class FakeReplacement:
 
 
 class FakeServiceManager:
+    saved_origin: str | None = None
+
+    def configured_target(self) -> StoredDaemonTarget | None:
+        return StoredDaemonTarget(api_url=self.saved_origin, keyring_account=None) if self.saved_origin else None
+
     def __init__(self) -> None:
         self.installs: list[dict[str, str | None]] = []
         self.actions: list[str] = []
@@ -722,7 +730,7 @@ def test_daemon_service_run_loads_stored_environment(monkeypatch, tmp_path):
     result = CliRunner().invoke(
         cli,
         ["daemon", "_run"],
-        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml"), **dict.fromkeys(manager.environment())},
     )
 
     assert result.exit_code == 0, result.output
@@ -799,6 +807,7 @@ def test_setup_names_this_device_and_waits_for_its_own_report(monkeypatch, tmp_p
     assert identity is not None and identity.name == "Work laptop"
     payload = json.loads(result.output[result.output.index("{") :])
     assert payload["daemon"]["device_id"] == identity.device_id
+    assert payload["daemon"]["name"] == "Work laptop"
     assert payload["daemon"]["last_seen_at"] == "2026-08-26T00:01:00+00:00"
 
     # Setting up again keeps the device's id; naming it again renames it.
@@ -834,7 +843,7 @@ def test_setup_configures_target_installs_service_and_verifies_heartbeat(monkeyp
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "https://cloud.example.com", "--target-name", "dev"],
-        input="cloud-token\ncloud-token\n",
+        input="y\ncloud-token\ncloud-token\n",
         env={
             "APIVE_CLI_CONFIG": str(config_path),
             "APIVE_API_URL": "https://wrong.example.com",
@@ -855,6 +864,8 @@ def test_setup_configures_target_installs_service_and_verifies_heartbeat(monkeyp
 def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatch, tmp_path):
     events: list[str] = []
     manager = FakeServiceManager()
+    manager.saved_origin = "http://127.0.0.1:8765"
+    (tmp_path / "cli.toml").write_text('active = "local"\n[targets.local]\napi_url = "http://127.0.0.1:8765/"\n')
     original_replace = manager.replace
 
     def replace(**kwargs):
@@ -867,6 +878,7 @@ def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatc
 
     class FakeToolClient:
         def __init__(self, **kwargs):
+            assert kwargs["api_token"] is None
             self.statuses = iter(
                 [
                     ("online", "2026-08-26T00:00:00+00:00"),
@@ -885,11 +897,12 @@ def test_setup_captures_heartbeat_baseline_after_replacing_old_daemon(monkeypatc
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "http://127.0.0.1:8765"],
-        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml")},
+        env={"APIVE_CLI_CONFIG": str(tmp_path / "cli.toml"), "APIVE_API_URL": None, "APIVE_API_TOKEN": "unrelated-token"},
     )
 
     assert result.exit_code == 0, result.output
     assert events == ["replace", "heartbeat", "heartbeat"]
+    assert manager.installs[0]["api_token"] is None
 
 
 def test_setup_guides_a_new_cloud_user_without_preconfigured_target(monkeypatch, tmp_path):
@@ -933,6 +946,69 @@ def test_setup_guides_a_new_cloud_user_without_preconfigured_target(monkeypatch,
     assert 'edition = "cloud"' in saved_config
 
 
+@pytest.mark.parametrize(
+    ("active", "daemon", "env_url", "explicit", "answer", "expected"),
+    [
+        ("old", None, None, True, "n\n", "old.example.com"),
+        ("local", "https://daemon.example.com", None, False, "", "daemon.example.com"),
+        ("old", None, "http://127.0.0.1:8765", False, "\n", "old.example.com"),
+        ("local", None, "https://other.example.com", True, "n\n", "other.example.com"),
+    ],
+)
+def test_setup_refuses_unconfirmed_target_change(
+    monkeypatch, tmp_path, active, daemon, env_url, explicit, answer, expected,
+):
+    manager = FakeServiceManager()
+    manager.saved_origin = daemon
+    monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
+    monkeypatch.setattr(main, "ToolClient", lambda **kwargs: pytest.fail("Contacted API before consent"))
+    path = tmp_path / "cli.toml"
+    config = (
+        f'active = "{active}"\n[targets.old]\napi_url = "https://old.example.com"\n'
+        '[targets.local]\napi_url = "http://127.0.0.1:8765"\n'
+    )
+    path.write_text(config)
+    args = ["setup", "--api-url", "http://127.0.0.1:8765"] if explicit else ["setup"]
+    result = CliRunner().invoke(
+        cli,
+        args,
+        input=answer,
+        env={"APIVE_CLI_CONFIG": str(path), "APIVE_API_URL": env_url, "APIVE_API_TOKEN": "secret-token"},
+    )
+
+    assert result.exit_code == 1, result.output
+    assert expected in result.output and "http://127.0.0.1:8765" in result.output
+    assert "secret-token" not in result.output
+    assert not manager.installs
+    assert path.read_text() == config
+    assert not device_identity.device_identity_path().exists()
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        '[targets.local]\napi_url = "https://user:private@example.com?token=sensitive"\n',
+        '[targets.local]\napi_url = 42\n',
+        '[targets]\nlocal = "sensitive"\n',
+    ],
+)
+def test_setup_does_not_disclose_invalid_saved_target(monkeypatch, tmp_path, profile):
+    manager = FakeServiceManager()
+    monkeypatch.setattr(main, "ToolClient", lambda **kwargs: pytest.fail("Contacted API with invalid target"))
+    monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
+    path = tmp_path / "cli.toml"
+    path.write_text(profile)
+    result = CliRunner().invoke(
+        cli,
+        ["setup", "--api-url", "http://127.0.0.1:8765"],
+        env={"APIVE_CLI_CONFIG": str(path), "APIVE_API_URL": None},
+    )
+    assert result.exit_code == 1
+    assert "Invalid" in result.output
+    assert "private" not in result.output and "sensitive" not in result.output
+    assert not manager.installs
+
+
 def test_setup_preserves_previous_target_when_health_validation_fails(monkeypatch, tmp_path):
     config_path = tmp_path / "cli.toml"
     original = (
@@ -955,11 +1031,12 @@ def test_setup_preserves_previous_target_when_health_validation_fails(monkeypatc
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "https://new.example.com"],
-        input="new-token\nnew-token\n",
+        input="y\nnew-token\nnew-token\n",
         env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
     assert result.exit_code == 1
+    assert "Apive API unavailable" in result.output
     assert config_path.read_text(encoding="utf-8") == original
     assert manager.installs == []
 
@@ -1001,7 +1078,7 @@ def test_setup_rolls_back_service_target_and_device_name_when_fresh_heartbeat_ne
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "https://new.example.com", "--device-name", "Desk"],
-        input="new-token\nnew-token\n",
+        input="y\nnew-token\nnew-token\n",
         env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 
@@ -1090,7 +1167,7 @@ def test_setup_restores_cli_target_and_service_when_replacement_commit_fails(mon
     result = CliRunner().invoke(
         cli,
         ["setup", "--api-url", "https://new.example.com"],
-        input="new-token\nnew-token\n",
+        input="y\nnew-token\nnew-token\n",
         env={"APIVE_CLI_CONFIG": str(config_path)},
     )
 

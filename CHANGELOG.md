@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- In the open-source edition, manage optional projects from Sources.
+  Existing project assignments and links still work. Unassigned sources
+  no longer request attention.
+- Connect a computer when a source needs it. Local folders use the selected
+  computer for both folder selection and collection. A waiting sync shows
+  recovery steps for that computer. Existing device formats still work.
+- `apive setup` asks before switching an existing destination. When
+  upgrading the CLI, review the target and confirm changes interactively.
+  Already configured computers do not need to run setup again. The local
+  service can now register and collect documents without loading model
+  providers at startup. Upgrade the CLI if first-time setup times out.
+
 ## 0.4.1 - 2026-12-19
 
 - Documentation websites use the same cleaned title during discovery and

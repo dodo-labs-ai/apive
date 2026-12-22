@@ -728,6 +728,10 @@ class DaemonServiceManager:
             credentials=DaemonCredentialStore(paths.config),
         )
 
+    def configured_target(self) -> StoredDaemonTarget | None:
+        """Read the installed service's destination without accessing the keyring."""
+        return self.credentials.load() if self.credentials.path.exists() else None
+
     def replace(
         self,
         *,

@@ -26,8 +26,7 @@ function build(filter: "all" | "needs_you" | "pinned", sources = [
 describe("buildSourceRowGroups", () => {
   test("groups by project and puts sources without one last", () => {
     const groups = build("all");
-    expect(groups.map((group) => group.title)).toEqual(["Payroll", "No project"]);
-    expect(groups[1]?.description).toContain("not assigned");
+    expect(groups.map((group) => group.title)).toEqual(["Payroll", "Other sources"]);
   });
 
   test("keys rows by group so a source can appear in several groups", () => {
@@ -35,9 +34,12 @@ describe("buildSourceRowGroups", () => {
   });
 
   test("the Needs you filter keeps only sources with a problem", () => {
-    const rows = build("needs_you").flatMap((group) => group.rows);
+    const rows = build("needs_you", [
+      makeSource({ project_binding: null }),
+      makeSource({ id: "src-jira", connection_status: { state: "action_required", reason: "configuration" } }),
+    ]).flatMap((group) => group.rows);
     expect(rows.map((row) => row.source.id)).toEqual(["src-jira"]);
-    expect(rows[0]?.attention?.reason).toBe("unmapped");
+    expect(rows[0]?.attention?.reason).toBe("configuration_required");
   });
 
   test("the Pinned filter keeps pinned sources", () => {

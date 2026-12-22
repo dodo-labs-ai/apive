@@ -8,7 +8,7 @@ export interface NavItem {
   icon: LucideIcon;
   /** A hook that reads the count the item shows beside its label; nothing shows while it is null or zero. */
   useBadge?: () => number | null;
-  /** Whether the page belongs to the Memory module, which only a server with it shows. */
+  /** Whether the navigation item only appears on servers with the Memory module. */
   memory?: boolean;
 }
 
@@ -36,7 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Connect",
     items: [
       { segment: "sources", label: "Sources", icon: Files },
-      { segment: "projects", label: "Projects", icon: KanbanSquare },
+      { segment: "projects", label: "Projects", icon: KanbanSquare, memory: true },
     ],
   },
 ];

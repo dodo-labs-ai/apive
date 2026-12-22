@@ -156,3 +156,11 @@ test("asks for local sync to be started instead of enqueuing a job it would neve
   await expect(run({ payload: { region: "emea" } })).rejects.toThrow("Start local sync on your computer, then try again.");
   expect(requested(calls, CREATE)).toBe(0);
 });
+
+test("a status request failure offers a retry without treating the computer as offline", async () => {
+  const { run, calls } = renderJob("teams_browse", {
+    "GET /api/cloud/local-agent/status": () => errorResponse(503, "Service unavailable"),
+  });
+  await expect(run({ payload: { region: "emea" } })).rejects.toThrow("Could not check local sync. Try again.");
+  expect(requested(calls, CREATE)).toBe(0);
+});

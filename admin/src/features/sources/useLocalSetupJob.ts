@@ -148,10 +148,12 @@ export function useLocalSetupJob<Op extends SetupJobOperation>(operation: Op, op
           admitted.current = null;
         }
         if (!admitted.current) {
-          const daemon = await queryClient.fetchQuery(localSyncStatusQuery(api)).catch(() => null);
+          const daemon = await queryClient.fetchQuery(localSyncStatusQuery(api)).catch(() => {
+            throw new Error("Could not check local sync. Try again.");
+          });
           const online = deviceId
-            ? daemon?.devices.some((device) => device.device_id === deviceId && device.status === "online")
-            : daemon?.status === "online";
+            ? daemon.devices.some((device) => device.device_id === deviceId && device.status === "online")
+            : daemon.status === "online";
           if (!online) throw new Error(messages.offline);
           const created = await unwrap(
             api.POST("/api/v1/local-agent/jobs", {

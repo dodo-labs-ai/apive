@@ -955,3 +955,39 @@ def test_adapter_daemon_status_verbose_includes_raw_state(monkeypatch, tmp_path)
     payload = json.loads(result.output)
     assert payload["state"]["tasks"]["cloud-jobs:lease"]["run_count"] == 2
     assert payload["summary"]["last_cloud_job_lease"]["error"] == "cloud unavailable"
+
+
+def test_first_device_report_and_collector_do_not_load_model_providers(tmp_path):
+    """A cold CLI must reach its first heartbeat within the setup deadline."""
+    import subprocess
+    import sys
+
+    # Use a fresh interpreter since other tests can already have loaded model providers.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import os
+import sys
+from types import SimpleNamespace
+
+for key in list(os.environ):
+    if key.startswith("APIVE_"):
+        del os.environ[key]
+os.environ["HOME"] = sys.argv[1]
+from apive import main
+
+origin = "http://127.0.0.1:8765"
+main._local_agent_tool_client = lambda ctx: SimpleNamespace(target=SimpleNamespace(origin=origin))
+main._build_local_agent_runner(None, browser=None)
+assert main._this_device_report(origin, [])["device_id"]
+assert "litellm" not in sys.modules
+from apive.local_agent.acquisition_daemon import acquire_document_source
+assert "litellm" not in sys.modules
+""",
+            str(tmp_path),
+        ],
+        timeout=60,
+        check=True,
+    )

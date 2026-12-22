@@ -1,11 +1,11 @@
 import { FolderKanban, Info, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useHasMemory } from "@/api";
 import { useProjectSources } from "@/features/sources";
 import { errorMessage } from "@/lib/errors";
-import { projectPath } from "@/lib/paths";
-import { DataTable, EmptyState, ErrorNotice, GroupHeader, Notice, PageHeader, type DataTableGroup } from "@/patterns";
+import { projectPath, SOURCES_PATH } from "@/lib/paths";
+import { BackLink, DataTable, EmptyState, ErrorNotice, GroupHeader, Notice, PageHeader, type DataTableGroup } from "@/patterns";
 import { Button } from "@/ui/button";
 import { useProjectList } from "./api";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
@@ -59,12 +59,13 @@ export function ProjectListPage() {
 
   return (
     <div className="space-y-6">
+      {!hasMemory ? <BackLink label="Sources" render={<Link to={SOURCES_PATH} />} /> : null}
       <PageHeader
         title="Projects"
         description={
           hasMemory
-            ? "Projects group memories by what they are about. Each source sends its memories to a project, and agents working in a matching repository see that project first."
-            : "Projects group sources by what they are about. Each source belongs to a project, and agents working in a matching repository see that project first."
+            ? "Group related sources and their memories by product or codebase."
+            : "Group related sources to check their sync status together on the Sources page. Grouping does not change access or default search ranking."
         }
         actions={newProjectButton}
       />
@@ -98,10 +99,9 @@ export function ProjectListPage() {
             title="No projects yet"
             description={
               canManage
-                ? "Create one for a product or codebase, then bind sources to it."
+                ? "Create a project, then choose it under Details when you configure a source."
                 : "A workspace admin creates projects for products or codebases."
             }
-            action={newProjectButton}
           />
         </div>
       ) : null}
