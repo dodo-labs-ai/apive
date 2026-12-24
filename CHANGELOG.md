@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-24
+
 - Device syncs reuse API connections across uploads within a job. Update the
   CLI and restart the daemon after your current sync finishes to benefit.
   Existing clients and servers remain compatible.
