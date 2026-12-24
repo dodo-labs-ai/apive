@@ -464,6 +464,7 @@ def _build_local_agent_runner(
     from apive.local_agent.device_credentials import device_credentials
     from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
     from apive.local_agent.device_lease import DeviceLeaseAnswers
+    from apive.local_agent.source_contract import LOCAL_AGENT_SYNC_OPERATIONS
 
     client = _local_agent_tool_client(ctx)
     server = client.target.origin
@@ -503,12 +504,17 @@ def _build_local_agent_runner(
             lease_answers.observe(answer, request=request)
         return answer
 
+    def run_job(
+        job: dict[str, Any], report_progress: Callable[[dict[str, Any]], None] | None = None
+    ) -> dict[str, Any]:
+        sync = job.get("operation") in LOCAL_AGENT_SYNC_OPERATIONS
+        with client.sync_session() if sync else contextlib.nullcontext(client) as job_client:
+            return _run_cloud_local_agent_job(job, job_client, browser=browser, report_progress=report_progress)
+
     return LocalAgentRunner(
         state_store=_local_agent_state_store(),
         background_work=lease_answers.check_site_tokens_until,
-        cloud_job_handler=lambda job, report_progress=None: _run_cloud_local_agent_job(
-            job, client, browser=browser, report_progress=report_progress
-        ),
+        cloud_job_handler=run_job,
         cloud_jobs_provider=lease,
         cloud_job_completer=lambda job_id, attempt_count, status, result, error=None: client.complete_local_agent_job(
             job_id,
