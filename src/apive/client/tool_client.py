@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import closing, contextmanager
 from functools import partial
 import json
+import ssl
 from typing import Any
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import httpx
 
 from apive.client.api_target import ApiveTarget, Edition
 from apive.client.plugin_mcp_proxy import (
@@ -23,6 +27,7 @@ from apive.client.plugin_mcp_proxy import (
 )
 from apive.config import DEFAULT_SEARCH_LIMIT
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
+from apive.system_proxy import system_proxy_sync_transport
 
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -56,11 +61,26 @@ class ToolClient:
         api_token: str | None,
         workspace_id: str | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        session: httpx.Client | None = None,
     ) -> None:
         self.target = target
         self.api_token = api_token
         self.workspace_id = workspace_id.strip() if workspace_id else None
         self.timeout_seconds = timeout_seconds
+        self._session = session
+
+    @contextmanager
+    def sync_session(self) -> Iterator[ToolClient]:
+        """Give one sync its own pool, shared by its workspace calls and closed when the job ends."""
+        verify = ssl.create_default_context()
+        with httpx.Client(verify=verify, transport=system_proxy_sync_transport(verify=verify)) as session:
+            yield ToolClient(
+                target=self.target,
+                api_token=self.api_token,
+                workspace_id=self.workspace_id,
+                timeout_seconds=self.timeout_seconds,
+                session=session,
+            )
 
     def for_workspace(self, workspace_id: str) -> ToolClient:
         """Return a client scoped to one workspace from a server-level client."""
@@ -69,6 +89,7 @@ class ToolClient:
             api_token=self.api_token,
             workspace_id=workspace_id,
             timeout_seconds=self.timeout_seconds,
+            session=self._session,
         )
 
     def _resource_url(self, path: str) -> str:
@@ -171,22 +192,7 @@ class ToolClient:
         url = self._resource_url(f"/sources/{quote(source_id, safe='')}/adapter/artifacts?{urlencode(params)}")
         headers = self._headers()
         headers["Content-Type"] = media_type
-        request = Request(url, data=content, headers=headers, method="POST")
-        try:
-            with build_opener(NoRedirectHandler).open(
-                request,
-                timeout=self.request_timeout(len(content)),
-            ) as response:
-                raw = response.read()
-                return json.loads(raw.decode("utf-8")) if raw else {}
-        except HTTPError as exc:
-            return http_error_payload(exc, "Apive API request failed")
-        except (OSError, URLError, json.JSONDecodeError) as exc:
-            return {
-                "error": API_UNAVAILABLE_ERROR,
-                "api_url": url,
-                "detail": str(exc),
-            }
+        return self._request_json("POST", url, content, headers)
 
     def submit_acquisition_manifest(
         self,
@@ -687,23 +693,32 @@ class ToolClient:
 
     def _http_json(self, method: str, url: str, body: dict[str, Any] | None) -> dict[str, Any]:
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = Request(
-            url,
-            data=data,
-            headers=self._headers(json_body=body is not None),
-            method=method,
-        )
+        return self._request_json(method, url, data, self._headers(json_body=body is not None))
+
+    def _request_json(
+        self, method: str, url: str, data: bytes | None, headers: dict[str, str]
+    ) -> dict[str, Any]:
+        timeout = self.request_timeout(len(data) if data else 0)
         try:
-            with build_opener(NoRedirectHandler).open(
-                request, timeout=self.request_timeout(len(data) if data else 0)
-            ) as response:
-                raw = response.read()
-                if not raw:
-                    return {}
-                return json.loads(raw.decode("utf-8"))
+            if self._session is None:
+                request = Request(url, data=data, headers=headers, method=method)
+                with build_opener(NoRedirectHandler).open(request, timeout=timeout) as response:
+                    raw = response.read()
+            else:
+                # Explicit requests carry only this call's credentials, never response cookies.
+                outgoing = httpx.Request(
+                    method, url, headers=headers, content=data, extensions={"timeout": httpx.Timeout(timeout).as_dict()}
+                )
+                with closing(self._session.send(outgoing, stream=True, follow_redirects=False)) as response:
+                    if not response.is_success:
+                        raw = next(response.iter_bytes(chunk_size=ERROR_BODY_MAX_BYTES), b"")
+                        return _api_error(response.status_code, raw)
+                    raw = response.read()
+            return json.loads(raw.decode("utf-8")) if raw else {}
         except HTTPError as exc:
-            return http_error_payload(exc, "Apive API request failed")
-        except (OSError, URLError, json.JSONDecodeError) as exc:
+            with exc:
+                return _api_error(exc.code, exc.read(ERROR_BODY_MAX_BYTES))
+        except (OSError, URLError, httpx.HTTPError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             return {
                 "error": API_UNAVAILABLE_ERROR,
                 "api_url": url,
@@ -738,7 +753,7 @@ class _DocumentApi:
         return build_opener(NoRedirectHandler).open(request, timeout=self._client.timeout_seconds)
 
 
-def http_error_payload(exc: HTTPError, error: str) -> dict[str, Any]:
+def _api_error(status: int, data: bytes) -> dict[str, Any]:
     """Describe one HTTP error response with its machine-readable code.
 
     Services report a code either at the top level of the body (workspace
@@ -746,13 +761,14 @@ def http_error_payload(exc: HTTPError, error: str) -> dict[str, Any]:
     surfaced as ``code``; ``detail`` keeps the parsed value, and any other
     top-level fields, such as selectable ``workspace_ids``, are carried through.
     """
-    raw = exc.read(ERROR_BODY_MAX_BYTES).decode("utf-8", errors="replace")
+    error = "Apive API request failed"
+    raw = data.decode("utf-8", errors="replace")
     try:
         body = json.loads(raw) if raw else None
     except json.JSONDecodeError:
         body = None
     if not isinstance(body, dict):
-        return {"error": error, "status_code": exc.code, "code": None, "detail": raw[:ERROR_TEXT_MAX_CHARS]}
+        return {"error": error, "status_code": status, "code": None, "detail": raw[:ERROR_TEXT_MAX_CHARS]}
     detail = body["detail"] if "detail" in body else body.get("error")
     code = body.get("code")
     if not isinstance(code, str) and isinstance(detail, dict):
@@ -761,7 +777,7 @@ def http_error_payload(exc: HTTPError, error: str) -> dict[str, Any]:
     return {
         **extras,
         "error": error,
-        "status_code": exc.code,
+        "status_code": status,
         "code": code if isinstance(code, str) else None,
         "detail": detail,
     }

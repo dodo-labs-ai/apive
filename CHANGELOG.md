@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Device syncs reuse API connections across uploads within a job. Update the
+  CLI and restart the daemon after your current sync finishes to benefit.
+  Existing clients and servers remain compatible.
+
 ## 0.5.0 - 2026-12-22
 
 - Settings and `apive config show` now offer only the optional embedding model in the open-source
