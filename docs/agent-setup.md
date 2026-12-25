@@ -27,6 +27,19 @@ Rules for the whole setup:
 - Your sandbox may need the person's approval to reach the network or the
   Docker socket. Ask for it when a command is blocked.
 
+## Installation choices
+
+Use Docker Compose for this guide. The published 0.5.1 CLI works for
+`apive setup` and terminal searches. Install it with
+`uv tool install --python 3.12 apive` when a source requires local sync.
+The native web server, uv-aware upgrade command and separate collector
+are planned from 0.6.0. For a matching preview build see the
+[native instructions](quickstart.md#native-installation-preview).
+If the person already runs that build, check `apive destinations` and
+`apive mcp status` before starting anything else. The web server, daemon
+destination and agent settings are independent. A change of edition
+requires a new agent session to refresh the tool list.
+
 ## 1. Check prerequisites and existing data
 
 Run these checks on the computer that will run the agent. Check each one

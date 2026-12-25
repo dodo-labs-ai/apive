@@ -1040,6 +1040,8 @@ def _call_tool(name: str, args: dict[str, Any], *, request_meta: Any = None) -> 
     except ToolError as exc:
         return exc.payload()
     except ValueError as exc:
+        if getattr(exc, "code", None) == "apive_capability_unavailable" and getattr(exc, "origin", None):
+            return unavailable_error(exc, origin=exc.origin).payload()
         # A server or binding that cannot be used names its own next step; any other value is an argument's.
         next_step = getattr(exc, "next_step", None) or f"Correct the arguments and call {name} again."
         return {"error": str(exc), "next_step": next_step}
@@ -1885,9 +1887,9 @@ def _http_json(
         with build_opener(NoRedirectHandler).open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
             return read_json_response(response)
     except HTTPError as exc:
-        raise http_tool_error(exc) from exc
+        raise http_tool_error(exc, target=target) from exc
     except (OSError, URLError, HTTPException, json.JSONDecodeError) as exc:
-        raise unavailable_error(exc) from exc
+        raise unavailable_error(exc, origin=target.origin, edition=target.edition) from exc
 
 
 def read_json_response(response: Any) -> dict[str, Any]:
@@ -1901,11 +1903,23 @@ def read_json_response(response: Any) -> dict[str, Any]:
     return json.loads(raw.decode("utf-8")) if raw else {}
 
 
-def unavailable_error(exc: Exception) -> ToolError:
-    return ToolError(f"Apive did not answer: {exc}", "Call the tool again; if it keeps failing, tell the user.")
+def unavailable_error(exc: Exception, *, origin: str | None = None, edition: str | None = None) -> ToolError:
+    if isinstance(exc, _ResourceIntegrityError):
+        return ToolError(str(exc), "Retry the transfer and verify the file on the server.")
+    if not origin:
+        return ToolError("Apive did not answer.", "Check the configured server and call the tool again.")
+    if edition != "cloud" and urlparse(origin).hostname in {"127.0.0.1", "localhost", "::1"}:
+        return ToolError(
+            f"Apive did not answer at {origin}.",
+            "Run `apive web` or `apive web start` on this computer and retry.",
+        )
+    return ToolError(
+        f"Apive did not answer at {origin}.",
+        f"Check connectivity and APIVE_API_TOKEN for {origin}.",
+    )
 
 
-def http_tool_error(exc: HTTPError) -> ToolError:
+def http_tool_error(exc: HTTPError, *, target: Any | None = None) -> ToolError:
     """The server's refusal as an agent reads it: its own words, and the call that is likely to work."""
     raw = exc.read().decode("utf-8", errors="replace")
     try:
@@ -1936,7 +1950,11 @@ def http_tool_error(exc: HTTPError) -> ToolError:
         return ToolError(error, "Tell the user; call again once the vector index is rebuilt.")
     if exc.code == 404 and error == NO_ROUTE_ERROR:
         return ToolError("this server does not support this call", "Tell the user; calling again will not help.")
+    if exc.code == 503 and code in {"safe_mode_active", "resource_guard_blocked"}:
+        return ToolError(error)
     if exc.code == 401:
+        if target and target.edition == "cloud":
+            return ToolError(error, f"Check APIVE_API_TOKEN for Apive Cloud at {target.origin}.")
         return ToolError(error, "Ask the user to check the Apive API token.")
     if exc.code == 409:
         return ToolError(error, "Read the current state with get_memory or get_memory_review, then decide again.")
@@ -2001,9 +2019,12 @@ def _stored_text(resource_url: Any, api: Any) -> dict[str, Any] | None:
     except HTTPError as exc:
         if exc.code == 404:
             return None
+        if exc.code in {401, 503}:
+            raise http_tool_error(exc, target=getattr(api, "target", None)) from exc
         raise ToolError(http_tool_error(exc).error, "Call search again and use the id of a new result.") from exc
     except (OSError, URLError, HTTPException) as exc:
-        raise unavailable_error(exc) from exc
+        target = getattr(api, "target", None)
+        raise unavailable_error(exc, origin=getattr(target, "origin", None), edition=getattr(target, "edition", None)) from exc
 
 
 def get_attachment(args: dict[str, Any], api: Any, *, shows_images: bool = True) -> dict[str, Any]:
@@ -2041,11 +2062,14 @@ def get_attachment(args: dict[str, Any], api: Any, *, shows_images: bool = True)
                 return {**answer, **_inline_image(response, headers)}
             return {**answer, **_save_object(response, str(answer.get("name") or answer.get("id") or "attachment"))}
     except HTTPError as exc:
+        if exc.code in {401, 503}:
+            raise http_tool_error(exc, target=getattr(api, "target", None)) from exc
         raise ToolError(
             http_tool_error(exc).error, "Call read_document or search again and use an id from attachments[].",
         ) from exc
     except (OSError, URLError, HTTPException) as exc:
-        raise unavailable_error(exc) from exc
+        target = getattr(api, "target", None)
+        raise unavailable_error(exc, origin=getattr(target, "origin", None), edition=getattr(target, "edition", None)) from exc
 
 
 def _attachments(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2078,7 +2102,7 @@ def _stored_object_path(resource_url: Any) -> str | None:
 def _inline_image(response: Any, headers: dict[str, str]) -> dict[str, Any]:
     data = response.read(INLINE_MAX_BYTES + 1)
     if len(data) > INLINE_MAX_BYTES:
-        raise OSError("resource is larger than its Content-Length")
+        raise _ResourceIntegrityError("resource is larger than its Content-Length")
     _verify_resource_integrity(headers, observed_size=len(data), observed_sha256=hashlib.sha256(data).hexdigest())
     content_type = headers.get("content-type", "application/octet-stream")
     return {"content_type": content_type, "data": base64.b64encode(data).decode("ascii")}
@@ -2127,6 +2151,10 @@ def _save_object(response: Any, reference: str) -> dict[str, Any]:
     return {"local_path": str(final_path)}
 
 
+class _ResourceIntegrityError(OSError):
+    """A transfer whose digest or byte count disagrees with the response headers."""
+
+
 def _verify_resource_integrity(
     headers: dict[str, str],
     *,
@@ -2140,12 +2168,12 @@ def _verify_resource_integrity(
         try:
             parsed_size = int(expected_size)
         except ValueError as exc:
-            raise OSError("resource response has an invalid Content-Length") from exc
+            raise _ResourceIntegrityError("resource response has an invalid Content-Length") from exc
         if parsed_size != observed_size:
-            raise OSError("resource byte count does not match Content-Length")
+            raise _ResourceIntegrityError("resource byte count does not match Content-Length")
     expected_sha256 = headers.get("x-content-sha256")
     if expected_sha256 and expected_sha256.strip().lower() != observed_sha256:
-        raise OSError("resource SHA-256 does not match X-Content-SHA256")
+        raise _ResourceIntegrityError("resource SHA-256 does not match X-Content-SHA256")
 
 
 def _lower_headers(headers: Any) -> dict[str, str]:

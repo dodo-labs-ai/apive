@@ -50,6 +50,7 @@ test("each type names where its syncs can run", async () => {
   const { calls } = renderPicker(OSS_EDITION_ROUTE);
 
   const types = await screen.findByRole("list", { name: "Source types" });
+  expect(screen.queryByText(/uv tool install|pipx install|apive-collector/)).not.toBeInTheDocument();
   const local = within(types).getByRole("link", { name: /Local Repository/ });
   expect(within(local).getByText("Local sync")).toBeInTheDocument();
   expect(within(within(types).getByRole("link", { name: /Microsoft Teams/ })).getByText("Local sync")).toBeInTheDocument();

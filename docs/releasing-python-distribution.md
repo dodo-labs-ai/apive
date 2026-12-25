@@ -17,11 +17,12 @@ Python import package and installed command named `apive`:
 
 PyPI publishing uses GitHub Actions OpenID Connect and stores no PyPI API token
 in the repository. Configure a PyPI publisher with these exact values for each
-of the two projects a release publishes, `apive` and `apive-mcp`:
+of the three projects a release publishes. Register the pending publisher for
+`apive-collector` before the first release that includes it.
 
 | Field | Value |
 | --- | --- |
-| PyPI project | `apive` or `apive-mcp` |
+| PyPI project | `apive`, `apive-mcp` or `apive-collector` |
 | GitHub owner | `dodo-labs-ai` |
 | GitHub repository | `apive` |
 | Workflow | `publish-pypi.yml` |
@@ -29,6 +30,29 @@ of the two projects a release publishes, `apive` and `apive-mcp`:
 
 The pending publisher does not reserve the project name. Complete the first
 release immediately after configuring it.
+
+## Native release checks
+
+The published 0.5.1 artifacts predate the native web server and collector.
+Target a new minor release (0.6.0 or later). Keep Docker Compose as the README
+default until the published release passes clean-machine checks on macOS,
+Linux and every declared Windows and architecture target. Windows service
+registration is unsupported. Mocked lock tests cannot certify a platform.
+
+```bash
+(cd admin && npm ci && npm run build)
+APIVE_REQUIRE_WEB_ASSETS=1 uv build
+uv run python scripts/verify_release_artifacts.py dist --require-web-assets
+scripts/native_smoke.sh dist/apive-*.whl
+uv build packages/apive-collector --out-dir dist-collector
+uv run pytest -q tests/scripts/test_apive_collector_package.py
+```
+
+Use clean output directories. CI also checks that a wheel rebuilt from the
+source distribution contains the UI and that an API-only build works without
+Node. Test each tool in its own environment. Confirm the browser extra works
+with Chrome before directing browser users to it. Switch Cloud install copy
+only after the matching collector is available on PyPI.
 
 ## Container images
 
@@ -67,7 +91,7 @@ organization's settings:
 ## Release sequence
 
 1. Update `project.version` in `pyproject.toml` and in
-   `packages/apive-mcp/pyproject.toml`, refresh `uv.lock`, set the tag of both
+   `packages/apive-mcp/pyproject.toml` and `packages/apive-collector/pyproject.toml`, refresh `uv.lock`, set the tag of both
    images in `compose.yaml` to the same version, and set both `version` fields
    in `server.json` to it too.
 2. On the release commit, run the checks CI cannot run, with every provider
@@ -96,7 +120,7 @@ organization's settings:
    out the same commit and is refused again, so correct the commit and release a
    new version. `publish-pypi.yml` then builds one wheel and one source
    distribution, verifies their metadata and `apive` console entry point, and
-   publishes them through the `pypi` environment. It then publishes `apive-mcp`
+   publishes them through the `pypi` environment. It then publishes `apive-collector` and `apive-mcp`
    the same way and lists `server.json` in the official MCP Registry as
    `io.github.dodo-labs-ai/apive`. The registry accepts it only once that
    `apive-mcp` version is on PyPI, whose README carries the matching `mcp-name`

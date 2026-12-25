@@ -91,7 +91,7 @@ def upgrade(monkeypatch, tmp_path):
     monkeypatch.setattr(
         main.subprocess,
         "run",
-        lambda command, check=False: installs.append(command) or subprocess.CompletedProcess(command, 0),
+        lambda command, check=False, capture_output=False, text=False: installs.append(command) or subprocess.CompletedProcess(command, 0),
     )
 
     def run():
@@ -187,7 +187,7 @@ def test_upgrade_names_the_installed_version_when_the_previous_one_cannot_be_ins
     monkeypatch.setattr(
         main.subprocess,
         "run",
-        lambda command, check=False: installs.append(command)
+        lambda command, check=False, capture_output=False, text=False: installs.append(command)
         or subprocess.CompletedProcess(command, 0 if len(installs) == 1 else 1),
     )
 
@@ -226,3 +226,117 @@ def test_upgrade_names_the_installed_version_when_the_service_cannot_be_restored
     assert result.exit_code == 1
     assert f"Apive {installed_version()} was installed again" in result.output
     assert "its service could not be restored: launchctl bootstrap failed" in result.output
+
+
+@pytest.mark.parametrize("package", ["apive", "apive-collector"])
+def test_uv_receipt_preserves_python_and_extras(tmp_path, package):
+    root = tmp_path / "tools" / package
+    (root / "bin").mkdir(parents=True)
+    (root / "uv-receipt.toml").write_text(
+        f'[tool]\npython = "3.12"\nrequirements = [{{name="{package}", extras=["search", "browser"]}}]\n'
+    )
+    (root / "bin/apive").touch()
+    (tmp_path / "apive").symlink_to(root / "bin/apive")
+    method = install_method(tmp_path / "apive")
+    assert method == InstallMethod("uv", package, "3.12", ("browser", "search"))
+    assert method.install_command("0.5.1") == [
+        "uv", "tool", "install", "--force", "--python", "3.12", f"{package}[browser,search]==0.5.1",
+    ]
+
+
+def test_pipx_browser_extra_survives_upgrades_and_rollbacks(tmp_path):
+    executable = _pipx_installation(tmp_path)
+    metadata = executable.resolve().parents[1] / "pipx_metadata.json"
+    metadata.write_text(json.dumps({"main_package": {"package_or_url": "apive[browser]==0.5.1"}}))
+    method = install_method(executable)
+    assert method.install_command("0.6.0") == ["pipx", "install", "--force", "apive[browser]==0.6.0"]
+
+
+def test_full_package_upgrade_stops_before_installing_if_local_server_active(upgrade, tmp_path, monkeypatch):
+    from apive.storage.recovery_points import RecoveryPoints
+
+    run, manager, installs = upgrade
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path / "home"))
+    lock = RecoveryPoints.for_config(main.load_config()).lock(role="web")
+    lock.acquire(exclusive=True)
+    try:
+        result = run()
+    finally:
+        lock.release()
+    assert result.exit_code == 1 and "apive web stop" in result.output
+    assert not installs and not manager.replacements
+
+
+def test_rollback_refuses_to_replace_a_running_server(upgrade, tmp_path, monkeypatch):
+    from apive.storage.recovery_points import RecoveryPoints
+
+    run, manager, installs = upgrade
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path / "home"))
+    lock = RecoveryPoints.for_config(main.load_config()).lock(role="web")
+
+    def start_server(*args, **kwargs):
+        lock.acquire(exclusive=True)
+        return {"fresh": False}
+
+    monkeypatch.setattr(main, "_wait_for_local_agent_online", start_server)
+    try:
+        result = run()
+    finally:
+        lock.release()
+    assert result.exit_code == 1 and "rollback" in result.output and "apive web stop" in result.output
+    assert len(installs) == 1
+    assert not manager.replacements[0].rolled_back
+
+
+@pytest.mark.parametrize("existing", ["schema", "service"])
+def test_local_downgrade_needs_explicit_consent(tmp_path, monkeypatch, existing):
+    import sqlite3
+    from contextlib import closing
+
+    import click
+
+    from apive.server.web_service import WebServiceManager
+
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path))
+    monkeypatch.setattr(WebServiceManager, "installed", lambda self: existing == "service")
+    config = main.load_config()
+    path = tmp_path / "db/apive.db"
+    if existing == "schema":
+        path.parent.mkdir()
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(
+                "CREATE TABLE schema_migrations(module TEXT, version INTEGER);"
+                "INSERT INTO schema_migrations VALUES ('core',142), ('other',999);"
+            )
+    settings = dict(target_version="0.4.9", current_version="0.5.1", config=config, context="upgrade")
+    with pytest.raises(click.ClickException) as failure:
+        main._guard_shared_package_version_change(
+            method=InstallMethod("uv", "apive"), allow_local_downgrade=False, **settings
+        )
+    assert str(path) in str(failure.value) and "--allow-local-downgrade" in str(failure.value)
+    assert ("schema 142" if existing == "schema" else "schema 0") in str(failure.value)
+    main._guard_shared_package_version_change(
+        method=InstallMethod("uv", "apive"), allow_local_downgrade=True, **settings
+    )
+    main._guard_shared_package_version_change(
+        method=InstallMethod("uv", "apive-collector"), allow_local_downgrade=False, **settings
+    )
+
+
+def test_unpublished_collector_keeps_the_current_daemon(upgrade, monkeypatch):
+    from apive.local_agent import upgrade as installer
+
+    run, manager, installs = upgrade
+    _Server.version = "0.4.9"
+    monkeypatch.setattr(installer, "install_method", lambda exe: InstallMethod("uv", "apive-collector"))
+
+    def unavailable(command, *, check, capture_output, text):
+        assert capture_output and text and not check
+        installs.append(command)
+        return subprocess.CompletedProcess(command, 1, stderr="No solution found", stdout="")
+
+    monkeypatch.setattr(main.subprocess, "run", unavailable)
+    result = run()
+    assert result.exit_code == 1, result.output
+    assert "apive-collector==0.4.9 is unavailable" in result.output and "apive==0.4.9" in result.output
+    assert not manager.replacements and len(installs) == 1

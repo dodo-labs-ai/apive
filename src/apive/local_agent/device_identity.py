@@ -27,9 +27,9 @@ DEVICE_IDENTITY_VERSION = 1
 def device_identity_path() -> Path:
     """Where this installation keeps its device identity: beside the daemon service configuration."""
 
-    from apive.local_agent.service import DaemonServicePaths
+    from apive.paths import resolve_paths
 
-    return DaemonServicePaths.for_home(Path.home()).config.with_name(DEVICE_IDENTITY_FILENAME)
+    return resolve_paths().device_path
 
 
 @dataclass(frozen=True, slots=True)

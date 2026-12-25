@@ -3556,6 +3556,16 @@
             "$ref": "#/components/schemas/ModelHealthResponse",
             "description": "Configuration and validation status. A server that only indexes passages reports generation as unconfigured and has no generation state."
           },
+          "resources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComponentHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -16517,6 +16527,78 @@
           }
         },
         "summary": "Discover Models",
+        "tags": [
+          "model-settings"
+        ]
+      }
+    },
+    "/api/v1/models/embedding/reindex": {
+      "get": {
+        "operationId": "local_reindex_status_api_v1_models_embedding_reindex_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorIndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Local Reindex Status",
+        "tags": [
+          "model-settings"
+        ]
+      },
+      "post": {
+        "operationId": "local_reindex_api_v1_models_embedding_reindex_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "drop_earlier_vectors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Drop Earlier Vectors",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keep_previous_index",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Keep Previous Index",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorIndexResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Local Reindex",
         "tags": [
           "model-settings"
         ]

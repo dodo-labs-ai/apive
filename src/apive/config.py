@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 
+from apive.paths import resolve_paths
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:
@@ -21,7 +23,6 @@ __all__ = ["AgentEvaluationConfig", "AppConfig", "SyncConfig", "load_config"]
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_DIR = Path.home() / ".apive"
 # Variables that would set the output of single tasks. Every request asks for
 # the route's output capacity, so they are read only to say they set nothing.
 _RETIRED_OUTPUT_LIMIT_VARIABLES = ("APIVE_ENRICHMENT_MAX_TOKENS", "APIVE_MEMORY_EXTRACTION_MAX_TOKENS")
@@ -60,21 +61,14 @@ class StorageConfig:
     docs_path: str = ""
 
     def resolve(self, base_dir: Path) -> None:
-        def resolve_path(value: str, default: Path) -> str:
-            path = Path(value).expanduser() if value else default
-            if not path.is_absolute():
-                path = base_dir / path
-            return str(path)
-
-        if not self.db_path:
-            self.db_path = str(base_dir / "db" / "apive.db")
-        if not self.chroma_path:
-            self.chroma_path = str(base_dir / "vectors" / "chroma")
-        if not self.docs_path:
-            self.docs_path = str(base_dir / "documents")
-        self.db_path = resolve_path(self.db_path, base_dir / "db" / "apive.db")
-        self.chroma_path = resolve_path(self.chroma_path, base_dir / "vectors" / "chroma")
-        self.docs_path = resolve_path(self.docs_path, base_dir / "documents")
+        defaults = resolve_paths(base_dir)
+        for name in ("db_path", "chroma_path", "docs_path"):
+            value = getattr(self, name)
+            if os.getenv(f"APIVE_STORAGE_{name.upper()}", "").strip() or not value:
+                path = getattr(defaults, name)
+            else:
+                path = defaults.data_dir / Path(value).expanduser()
+            setattr(self, name, str(path))
 
 
 @dataclass
@@ -164,8 +158,26 @@ class AgentEvaluationConfig:
 
 
 @dataclass
+class ResourceGuardConfig:
+    enabled: bool = True
+    min_free_disk_mb: int = 512
+    min_available_ram_mb: int = 256
+    max_vectors: int = 250_000
+
+    def apply_environment(self) -> None:
+        enabled = os.getenv("APIVE_RESOURCE_GUARDS_ENABLED")
+        if enabled is not None:
+            self.enabled = enabled.lower() not in {"false", "no", "off", "0"}
+        for name in ("min_free_disk_mb", "min_available_ram_mb", "max_vectors"):
+            if value := os.getenv(f"APIVE_{name.upper()}"):
+                setattr(self, name, int(value))
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} cannot be negative")
+
+
+@dataclass
 class AppConfig:
-    base_dir: Path = field(default_factory=lambda: DEFAULT_BASE_DIR)
+    base_dir: Path = field(default_factory=lambda: resolve_paths().data_dir)
     storage: StorageConfig = field(default_factory=StorageConfig)
     llm: LlmConfig = field(default_factory=LlmConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
@@ -174,17 +186,17 @@ class AppConfig:
     sync: SyncConfig = field(default_factory=SyncConfig)
     agent_evaluation: AgentEvaluationConfig = field(default_factory=AgentEvaluationConfig)
 
+    resource_guards: ResourceGuardConfig = field(default_factory=ResourceGuardConfig)
+    config_path: Path | None = field(default=None, init=False)
     include_generation: InitVar[bool] = True
 
     def __post_init__(self, include_generation: bool = True) -> None:
-        if os.environ.get("APIVE_BASE_DIR"):
-            self.base_dir = Path(os.environ["APIVE_BASE_DIR"]).expanduser()
-        if os.environ.get("APIVE_STORAGE_DB_PATH"):
-            self.storage.db_path = os.environ["APIVE_STORAGE_DB_PATH"]
-        if os.environ.get("APIVE_STORAGE_CHROMA_PATH"):
-            self.storage.chroma_path = os.environ["APIVE_STORAGE_CHROMA_PATH"]
-        if os.environ.get("APIVE_STORAGE_DOCS_PATH"):
-            self.storage.docs_path = os.environ["APIVE_STORAGE_DOCS_PATH"]
+        self.resource_guards.apply_environment()
+        paths = resolve_paths()
+        if paths.source in {"APIVE_HOME", "APIVE_BASE_DIR"}:
+            self.base_dir = paths.data_dir
+        else:
+            self.base_dir = Path(self.base_dir).expanduser().absolute()
         self.storage.resolve(self.base_dir)
         # Environment variable overrides (APIVE_* prefix)
         def env_override(name: str, fallback: str) -> str:
@@ -399,13 +411,11 @@ def load_config(
     Priority: env vars > TOML file > defaults. Passage-only installations
     ignore generation settings, including obsolete or invalid limits.
     """
-    cfg = AppConfig(base_dir=base_dir or DEFAULT_BASE_DIR, include_generation=include_generation)
-
-    if base_dir is not None:
-        cfg.base_dir = base_dir
-
-    # Try loading TOML
-    toml_path = config_path or (cfg.base_dir / "config.toml")
+    paths = resolve_paths()
+    if base_dir is not None and paths.source not in {"APIVE_HOME", "APIVE_BASE_DIR"}:
+        paths = resolve_paths(base_dir)
+    cfg = AppConfig(base_dir=paths.data_dir, include_generation=include_generation)
+    toml_path = config_path or paths.config_path
     if toml_path.exists():
         with open(toml_path, "rb") as f:
             data = tomllib.load(f)
@@ -421,8 +431,7 @@ def load_config(
                 if hasattr(cfg, section_name):
                     setattr(cfg, section_name, section_data)
 
-    # Re-resolve paths after TOML overrides
-    cfg.storage.resolve(cfg.base_dir)
+    cfg.config_path = config_path.expanduser().absolute() if config_path else None
     # Re-apply env var overrides (they take priority over TOML)
     cfg.__post_init__(include_generation)
 

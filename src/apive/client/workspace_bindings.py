@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from typing import Literal, Sequence
 from urllib.parse import unquote, urlparse
 
@@ -32,7 +33,6 @@ except ImportError:  # pragma: no cover - copied plugin package or direct file l
         normalize_repo_identifier = _repo_identity_module.normalize_repo_identifier
 
 
-DEFAULT_WORKSPACE_BINDINGS_FILE = Path.home() / ".apive" / "workspace-bindings.json"
 WorkspaceBindingSource = Literal["directory", "repository", "none"]
 # Target keys that earlier plugin releases wrote and no reader uses. The parser
 # accepts and ignores them, so an existing file keeps working, and the
@@ -76,8 +76,25 @@ class WorkspaceBindingResolution:
 def workspace_bindings_path(path: str | Path | None = None) -> Path:
     if path is not None:
         return Path(path).expanduser()
-    configured = os.getenv("APIVE_WORKSPACE_BINDINGS_FILE")
-    return Path(configured).expanduser() if configured else DEFAULT_WORKSPACE_BINDINGS_FILE
+    # This file also ships standalone with the stdlib-only MCP clients.
+    def override(name: str) -> Path | None:
+        raw = os.getenv(name, "").strip()
+        return Path(raw).expanduser().absolute() if raw else None
+
+    if configured := override("APIVE_WORKSPACE_BINDINGS_FILE"):
+        return configured
+    home = Path.home()
+    root = override("APIVE_HOME") or override("APIVE_BASE_DIR")
+    if root is None:
+        if (home / ".apive").is_dir():
+            root = home / ".apive"
+        elif sys.platform == "darwin":
+            root = home / "Library/Application Support/Apive"
+        elif sys.platform == "win32":
+            root = (override("LOCALAPPDATA") or home / "AppData/Local") / "Apive/config"
+        else:
+            root = (override("XDG_CONFIG_HOME") or home / ".config") / "apive"
+    return root / "workspace-bindings.json"
 
 
 def load_workspace_bindings(
@@ -282,6 +299,8 @@ def _git_value(command: list[str], *, cwd: Path) -> str | None:
 def _required_string(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
+
+DEFAULT_WORKSPACE_BINDINGS_FILE = workspace_bindings_path()
 
 __all__ = [
     "DEFAULT_WORKSPACE_BINDINGS_FILE",

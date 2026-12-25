@@ -1596,6 +1596,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/models/embedding/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Reindex Status */
+        get: operations["local_reindex_status_api_v1_models_embedding_reindex_get"];
+        put?: never;
+        /** Local Reindex */
+        post: operations["local_reindex_api_v1_models_embedding_reindex_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -4153,6 +4171,7 @@ export interface components {
             index_consistency?: components["schemas"]["ComponentHealth"] | null;
             /** @description Configuration and validation status. A server that only indexes passages reports generation as unconfigured and has no generation state. */
             models: components["schemas"]["ModelHealthResponse"];
+            resources?: components["schemas"]["ComponentHealth"] | null;
             /** Status */
             status: string;
             vector_store: components["schemas"]["ComponentHealth"];
@@ -10336,6 +10355,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelDiscoveryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_reindex_status_api_v1_models_embedding_reindex_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorIndexResponse"];
+                };
+            };
+        };
+    };
+    local_reindex_api_v1_models_embedding_reindex_post: {
+        parameters: {
+            query?: {
+                drop_earlier_vectors?: boolean;
+                keep_previous_index?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorIndexResponse"];
                 };
             };
             /** @description Validation Error */

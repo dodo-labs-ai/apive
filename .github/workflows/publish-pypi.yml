@@ -21,11 +21,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.15.0"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: admin
       - name: Build wheel and source distribution
-        run: uv build
+        run: APIVE_REQUIRE_WEB_ASSETS=1 uv build
       - name: Verify distribution metadata and release tag
         run: >-
-          python scripts/verify_release_artifacts.py dist
+          python scripts/verify_release_artifacts.py dist --require-web-assets
           --release-tag "${{ github.event.release.tag_name }}"
       - uses: actions/upload-artifact@v4
         with:
@@ -85,6 +92,45 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: apive-mcp-distributions
+          path: dist/
+      - name: Publish to PyPI with Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+
+  build-collector:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build apive-collector
+        run: uv build packages/apive-collector --out-dir dist-collector
+      - name: Check the release tag names the built version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(uv version --short --directory packages/apive-collector)"
+          test "$RELEASE_TAG" = "apive-v$version"
+          ls dist-collector/apive_collector-"$version"-py3-none-any.whl dist-collector/apive_collector-"$version".tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apive-collector-distributions
+          path: dist-collector/
+          if-no-files-found: error
+
+  publish-collector:
+    needs: [publish, build-collector]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/apive-collector
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apive-collector-distributions
           path: dist/
       - name: Publish to PyPI with Trusted Publishing
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2

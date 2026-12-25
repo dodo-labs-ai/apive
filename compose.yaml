@@ -20,7 +20,9 @@ services:
       - path: .env
         required: false
     environment:
+      APIVE_HOME: ""
       APIVE_BASE_DIR: /data
+      APIVE_SECRET_KEY_STORAGE: file
       APIVE_ADMIN_API_PORT: 8765
       APIVE_CORS_ORIGINS: http://localhost:5174,http://127.0.0.1:5174
       # Session uploads may use plaintext HTTP because this Compose profile

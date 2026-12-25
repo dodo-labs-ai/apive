@@ -33,6 +33,7 @@ from rich.table import Table
 
 from apive.client.api_target import Edition, ApiveTarget, build_target, canonical_origin
 from apive.auth import browser_session
+from apive.paths import resolve_paths
 from apive.client.capability_discovery import discover_target
 from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig, load_config
 from apive.local_agent.folder_picker import FolderPickerCancelled, FolderPickerUnavailable, pick_folder
@@ -47,6 +48,8 @@ from apive.local_agent.setup_results import (
 from apive.local_agent.source_contract import (
     source_processing_receipt,
 )
+from apive.service.commands import uninstall, web
+from apive.sources.secrets import secret_storage
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
 from apive.storage.admin_source import (
     SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
@@ -74,9 +77,6 @@ console = Console()
 log_console = Console(stderr=True)
 logger = logging.getLogger(__name__)
 
-DEFAULT_CLI_CONFIG_PATH = Path.home() / ".apive" / "cli.toml"
-DEFAULT_LOCAL_AGENT_STATE_PATH = Path.home() / ".apive" / "local-agent-state.json"
-DEFAULT_LOCAL_AGENT_LOCK_PATH = Path.home() / ".apive" / "local-agent-daemon.lock"
 # Watch defaults. The tick interval is deliberately shorter than a typical Jira
 # idle-session timeout so the stored copy is renewed while it is still valid.
 WATCH_DEFAULT_INTERVAL_SECONDS = 1800  # 30 minutes
@@ -131,7 +131,23 @@ def setup_logging(verbose: bool = False) -> None:
     )
 
 
-async def _get_db(config: AppConfig):
+def _has_server_runtime() -> bool:
+    from importlib.util import find_spec
+
+    return all(find_spec(module) is not None for module in (
+        "fastapi", "uvicorn", "aiosqlite", "chromadb", "litellm", "apscheduler",
+    ))
+
+
+def _require_server_runtime() -> None:
+    if not _has_server_runtime():
+        raise click.ClickException(
+            "This command requires the full `apive` server package (currently running slim `apive-collector`). "
+            "Install `uv tool install --python 3.12 apive` to run a local Apive server."
+        )
+
+
+async def _get_db(config: AppConfig, *, diagnostic: bool = False):
     """Open the local database for a command that runs with ``config``.
 
     Opening applies the migrations of this release, after taking a recovery
@@ -139,16 +155,23 @@ async def _get_db(config: AppConfig):
     an upgrade that fails, ends the command with the reason.
     """
     from apive.storage.database import Database
-
+    from apive.storage.database.diagnostics import DiagnosticDatabase
     from apive.storage.document_store import LocalDocumentStore
     from apive.storage.recovery_points import RecoveryPoints, UpgradeError
 
-    db = Database(
-        config.storage.db_path,
-        document_store=LocalDocumentStore(config.storage.docs_path),
-        recovery_points=RecoveryPoints.for_config(config),
-    )
     try:
+        if diagnostic:
+            db = await DiagnosticDatabase.open(config)
+            if db.schema_state != "ok" or db.manifest_error:
+                await db.close()
+                raise click.ClickException(f"Cannot read this database ({db.manifest_error or db.schema_state}). Run apive doctor.")
+            return db
+        db = Database(
+            config.storage.db_path,
+            document_store=LocalDocumentStore(config.storage.docs_path),
+            recovery_points=RecoveryPoints.for_config(config),
+            exclusive_owner=True,
+        )
         await db.connect()
     except UpgradeError as exc:
         raise click.ClickException(str(exc)) from exc
@@ -161,8 +184,7 @@ async def _get_db(config: AppConfig):
 
 
 def _cli_config_path() -> Path:
-    configured = os.getenv("APIVE_CLI_CONFIG", "").strip()
-    return Path(configured).expanduser() if configured else DEFAULT_CLI_CONFIG_PATH
+    return resolve_paths().cli_config_path
 
 
 def _read_cli_config() -> dict[str, Any]:
@@ -347,13 +369,11 @@ def _emit_tool_payload(ctx, payload: dict) -> None:
 
 
 def _local_agent_state_path() -> Path:
-    configured = os.getenv("APIVE_LOCAL_AGENT_STATE", "").strip()
-    return Path(configured).expanduser() if configured else DEFAULT_LOCAL_AGENT_STATE_PATH
+    return resolve_paths().local_agent_state_path
 
 
 def _local_agent_lock_path() -> Path:
-    configured = os.getenv("APIVE_LOCAL_AGENT_LOCK", "").strip()
-    return Path(configured).expanduser() if configured else DEFAULT_LOCAL_AGENT_LOCK_PATH
+    return resolve_paths().local_agent_lock_path
 
 
 def _local_agent_state_store():
@@ -554,11 +574,19 @@ def _build_local_agent_runner(
 def cli(ctx, verbose: bool, config_path: Path | None):
     """Apive -- source search for coding agents and development teams."""
     setup_logging(verbose)
+    if ctx.invoked_subcommand in {"web", "api", "init", "sync", "maintenance", "backup", "restore", "reindex", "doctor"}:
+        _require_server_runtime()
     ctx.ensure_object(dict)
-    ctx.obj["config"] = load_config(config_path=config_path, include_generation=False)
+    config = load_config(config_path=config_path, include_generation=False)
+    ctx.obj["config"] = config
+    ctx.with_resource(secret_storage(config.base_dir, config.storage.db_path))
 
     if ctx.invoked_subcommand is None:
         ctx.exit(_dispatch_interactive())
+
+
+cli.add_command(web)
+cli.add_command(uninstall)
 
 
 def _dispatch_interactive() -> int:
@@ -575,9 +603,67 @@ def _dispatch_interactive() -> int:
     return _run_interactive_script()
 
 
+def _show_destinations(payload: dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        click.echo(json.dumps(payload, indent=2))
+        return
+    for label, value in payload.items():
+        if isinstance(value, (dict, list)):
+            value = json.dumps(value, indent=2)
+        click.echo(f"{label.replace('_', ' ').capitalize()}: {value}")
+
+
+@cli.command("destinations")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def destinations_command(ctx, as_json: bool) -> None:
+    """Inspect the local server, collection daemon, CLI and agent targets."""
+    from apive.client.destinations import destinations
+
+    _show_destinations(destinations(ctx.obj["config"], _read_cli_config()), as_json)
+
+
+@cli.group("mcp")
+def mcp_group() -> None:
+    """Inspect agent configuration."""
+
+
+@mcp_group.command("status")
+@click.option("--json", "as_json", is_flag=True)
+def mcp_status_command(as_json: bool) -> None:
+    """Show which server this agent session uses and what it supports."""
+    from apive.client.destinations import mcp_status
+
+    _show_destinations(mcp_status(), as_json)
+
+
+@cli.command("paths")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def paths_command(ctx, as_json: bool) -> None:
+    """Show this installation's path choices without creating files."""
+    config = ctx.obj["config"]
+    report = resolve_paths().describe()
+    if config.config_path:
+        report["config_path"] = {"path": str(config.config_path), "exists": config.config_path.exists()}
+    for key in ("db_path", "chroma_path", "docs_path"):
+        path = Path(getattr(config.storage, key))
+        report[key] = {"path": str(path), "exists": path.exists()}
+    if as_json:
+        click.echo(json.dumps(report, indent=2))
+        return
+    click.echo(f"Source: {report.pop('source')}")
+    for role, location in report.items():
+        status = "exists" if location["exists"] else "missing"
+        click.echo(f"{role}: {location['path']} ({status})")
+
+
 @cli.group("eval")
-def eval_group() -> None:
+@click.pass_context
+def eval_group(ctx: click.Context) -> None:
     """Run deterministic Apive evaluations."""
+    if ctx.invoked_subcommand in {"online-report", "purge-runtime-events"}:
+        _require_server_runtime()
 
 
 @eval_group.command("online-report")
@@ -675,7 +761,7 @@ async def _run_online_evaluation_report(
         summarize_agent_runtime_events,
     )
 
-    db = await _get_db(config)
+    db = await _get_db(config, diagnostic=True)
     try:
         events = await db.list_agent_runtime_events(
             AgentRuntimeEventQuery(
@@ -1093,16 +1179,16 @@ def _interactive_cache_root() -> Path:
     configured = os.environ.get(INTERACTIVE_CACHE_ENV, "").strip()
     if configured:
         return Path(configured).expanduser()
-    xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
-    base = Path(xdg_cache).expanduser() if xdg_cache else Path.home() / ".cache"
-    return base / "apive" / "interactive-cli"
+    return resolve_paths().cache_dir / "interactive-cli"
 
 
 def _interactive_cache_key(resource_dir: Path) -> str:
     try:
         package_version = metadata.version(PYPI_DISTRIBUTION_NAME)
     except metadata.PackageNotFoundError:
-        package_version = "0.0.0"
+        from apive.release import installed_version
+
+        package_version = installed_version()
     digest = hashlib.sha256()
     for name in ("package-lock.json", "package.json", "index.mjs"):
         digest.update(name.encode("utf-8"))
@@ -1185,30 +1271,17 @@ def init(ctx):
     config: AppConfig = ctx.obj["config"]
     base = config.base_dir
 
-    # Create directory structure
-    dirs = [
-        base / "db",
-        base / "vectors" / "chroma",
-        base / "documents",
-        base / "logs",
-    ]
-    for d in dirs:
-        d.mkdir(parents=True, exist_ok=True)
-        console.print(f"  [dim]Created {d}[/]")
-
-    async def _initialise_database():
+    async def initialise_database():
         db = await _get_db(config)
-        await db.close()
+        try:
+            for directory in (Path(config.storage.chroma_path), Path(config.storage.docs_path), resolve_paths().logs_dir):
+                directory.mkdir(parents=True, exist_ok=True)
+        finally:
+            await db.close()
 
-    asyncio.run(_initialise_database())
-
-    console.print(f"\n[bold green]Initialised Apive at {base}[/]")
-    console.print("\nNext steps:")
-    console.print("  1. Configure API keys in config.toml or via environment variables")
-    console.print("  2. Run: apive api     (start the Admin API)")
-    console.print("  3. Run: cd admin && npm run dev")
-    console.print("  4. Add sources in the admin UI")
-    console.print("  5. Run sync from the UI, schedule sync, or run: apive sync")
+    asyncio.run(initialise_database())
+    console.print(f"[bold green]Initialised Apive at {base}[/]")
+    console.print("Start apive web and add a source. Keyword search needs no model configuration.")
 
 
 # ---------------------------------------------------------------------------
@@ -1558,9 +1631,77 @@ def _wait_for_local_agent_online(
         time.sleep(0.5)
 
 
+def _guard_shared_package_version_change(
+    *, method, target_version: str, current_version: str, config: AppConfig,
+    allow_local_downgrade: bool, context: str,
+) -> None:
+    """Changing the full executable also changes the local server's code."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        target = Version(target_version)
+    except InvalidVersion as exc:
+        raise click.ClickException(f"Invalid Apive version for {context}.") from exc
+    if method.package != "apive":
+        return
+
+    from apive.storage.recovery_points import RecoveryPoints
+
+    try:
+        probe = RecoveryPoints.for_config(config).lock().probe()
+    except (OSError, RuntimeError) as exc:
+        raise click.ClickException(f"Cannot verify the local storage lock for {context}. Run `apive doctor`.") from exc
+    if probe.locked_exclusively or probe.locked_shared:
+        raise click.ClickException(
+            f"Cannot perform {context}. A local Apive server or command is currently running on {config.base_dir}. "
+            "Stop it with `apive web stop` or close the active command before changing the installed Apive version."
+        )
+    if allow_local_downgrade or current_version == "0.0.0":
+        return
+    try:
+        downgrade = target < Version(current_version)
+    except InvalidVersion:
+        return
+    if not downgrade:
+        return
+
+    from apive.storage.recovery_points import local_schema_version
+    from apive.server.web_service import WebServiceManager
+
+    path = Path(config.storage.db_path)
+    schema = local_schema_version(path)
+    installed = sys.platform in {"linux", "darwin"} and WebServiceManager.current().installed()
+    if installed or (path.exists() and schema != 0):
+        raise click.ClickException(
+            f"Refusing to downgrade Apive {current_version} to {target_version} with a local installation "
+            f"at {path} (schema {schema if schema is not None else 'unknown'}). "
+            "Wait for the remote server to upgrade, install apive-collector in a separate environment, "
+            "or rerun with --allow-local-downgrade."
+        )
+
+
+def _install_package(method, version: str) -> None:
+    command = method.install_command(version)
+    try:
+        installed = subprocess.run(command, check=False, capture_output=True, text=True)
+    except OSError as exc:
+        raise click.ClickException(f"Could not run {method.name}. Check that it is installed and on PATH.") from exc
+    if installed.returncode == 0:
+        return
+    output = f"{installed.stderr} {installed.stdout}".lower()
+    if any(phrase in output for phrase in (
+        "no solution found", "no matching distribution found", "could not find a version",
+        "no version of", "no versions of",
+    )):
+        hint = f" Install apive=={version} instead." if method.package == "apive-collector" else ""
+        raise click.ClickException(f"{method.package}=={version} is unavailable. The daemon was not restarted.{hint}")
+    raise click.ClickException(f"`{' '.join(command)}` failed with exit status {installed.returncode}.")
+
+
 @cli.command("upgrade")
+@click.option("--allow-local-downgrade", is_flag=True, help="Allow an older release with an existing local database.")
 @click.pass_context
-def upgrade_command(ctx):
+def upgrade_command(ctx, allow_local_downgrade: bool):
     """Install exactly the Apive version the server runs, and restart the daemon with it.
 
     A device syncs its document Sources only while its acquisition contracts
@@ -1596,10 +1737,11 @@ def upgrade_command(ctx):
         raise click.ClickException(
             f"{exc}. Install Apive {version} the way you installed it, then run `apive daemon restart`."
         ) from exc
-    command = method.install_command(version)
-    installed = subprocess.run(command, check=False)
-    if installed.returncode != 0:
-        raise click.ClickException(f"`{' '.join(command)}` failed with exit status {installed.returncode}.")
+    _guard_shared_package_version_change(
+        method=method, target_version=version, current_version=previous_version,
+        config=ctx.obj["config"], allow_local_downgrade=allow_local_downgrade, context="upgrade",
+    )
+    _install_package(method, version)
     device = DeviceIdentityStore(device_identity_path()).ensure()
     try:
         replacement = manager.replace(
@@ -1617,15 +1759,16 @@ def upgrade_command(ctx):
         expected_version=version,
     )
     if daemon_status.get("fresh") is not True or daemon_status.get("version") != version:
-        restore_command = method.install_command(previous_version)
-        reinstalled = subprocess.run(restore_command, check=False)
-        if reinstalled.returncode == 0:
-            reinstall_outcome = f"Apive {previous_version} was installed again"
+        _guard_shared_package_version_change(
+            method=method, target_version=previous_version, current_version=version,
+            config=ctx.obj["config"], allow_local_downgrade=True, context="rollback",
+        )
+        try:
+            _install_package(method, previous_version)
+        except click.ClickException as exc:
+            reinstall_outcome = f"{exc.message} Apive {version} stays installed"
         else:
-            reinstall_outcome = (
-                f"`{' '.join(restore_command)}` failed with exit status {reinstalled.returncode}, "
-                f"so Apive {version} stays installed"
-            )
+            reinstall_outcome = f"Apive {previous_version} was installed again"
         try:
             replacement.rollback()
         except DaemonServiceError as rollback_error:
@@ -1651,9 +1794,15 @@ def _confirm_setup_target(
     active_name: str,
     saved_name: str,
     targets: dict[str, Any],
+    config: AppConfig,
 ) -> None:
     """Ask once about every destination setup would change or override."""
+    from apive.client.destinations import running_web_origin
+
     changes = []
+    local_origin = running_web_origin(config)
+    if local_origin and local_origin != origin:
+        changes.append(f"Local Apive web is running at {local_origin}.")
 
     def compare(label: str, address: object) -> None:
         try:
@@ -1675,6 +1824,7 @@ def _confirm_setup_target(
 
     if changes:
         click.echo("\n".join(changes), err=True)
+        click.echo("Changing local sync leaves local web data and agent MCP settings untouched.", err=True)
         click.confirm(f"Set the CLI and local sync to {origin}?", default=False, abort=True, err=True)
 
 
@@ -1736,6 +1886,7 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
         active_name=active_name,
         saved_name=saved_name,
         targets=targets,
+        config=ctx.obj["config"],
     )
     api_token = resolved.api_token if resolved.target.authentication_required else None
     if resolved.target.authentication_required and not api_token:
@@ -1851,7 +2002,8 @@ def sync(ctx, source: str | None):
     async def _run():
         config: AppConfig = ctx.obj["config"]
         from apive.genes.family import CollectionFamilyKind
-        from apive.runtime import build_sync_runtime, run_source_sync
+        from apive.runtime import DefaultRuntimeProvider, build_sync_runtime, run_source_sync
+        from apive.storage.resources import LocalResourceGuard, ResourceGuardBlocked
         from apive.source_types import source_type_descriptor
 
         db = await _get_db(config)
@@ -1889,6 +2041,7 @@ def sync(ctx, source: str | None):
 
             try:
                 state = await run_source_sync(
+                    runtime_provider=DefaultRuntimeProvider(resource_guard=LocalResourceGuard(config)),
                     db=db,
                     config=config,
                     source=src,
@@ -1914,6 +2067,9 @@ def sync(ctx, source: str | None):
                         "unread by the generation model"
                     )
                 console.print(summary)
+            except ResourceGuardBlocked as exc:
+                await db.close()
+                raise click.ClickException(str(exc)) from exc
             except Exception as e:
                 console.print(f"  [red]Sync failed: {e}[/]")
 
@@ -2138,11 +2294,11 @@ def api(ctx, port: int | None, host: str):
 
     from apive.server.admin_api import create_admin_app
 
-    app = create_admin_app(config=config)
     # Keep the bind independent of name resolution on the host.
     if host == "localhost":
         host = "127.0.0.1"
     address = f"[{host}]" if host == "::1" else host
+    app = create_admin_app(config=config, owner_url=f"http://{address}:{listen_port}")
     click.echo(f"Starting Admin API on http://{address}:{listen_port}")
     uvicorn.run(app, host=host, port=listen_port, log_level="info")
 
@@ -2919,7 +3075,7 @@ def _run_cloud_document_acquisition_job(
                 "error_type": ProviderRefused.__name__,
                 "retryable": False,
             }
-        from apive.llm.structured import failure_retryable
+        from apive.retry import failure_retryable
 
         return {
             "operation": operation,
@@ -3743,9 +3899,8 @@ def auth_teams(region: str):
 
     try:
         token_data = authenticator.authenticate(region=region, wait_seconds=300)
-    except RuntimeError as e:
-        console.print(f"[yellow]{e}[/]")
-        return
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     tokens = token_data.get("tokens", {})
     console.print(f"[green]Captured {len(tokens)} tokens:[/]")
@@ -3905,8 +4060,9 @@ _CORPUS_ITEMS = {MEMORY_CORPUS: "memories", PASSAGE_CORPUS: "passages"}
     is_flag=True,
     help="With --apply, rebuild although the index holds vectors of an earlier release that the rebuild leaves out.",
 )
+@click.option("--keep-previous-index", is_flag=True, help="Retain the previous vector collections after the switch.")
 @click.pass_context
-def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
+def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool, keep_previous_index: bool):
     """Rebuild the vector index for the embedding model.
 
     A rebuild embeds every Source Passage into a new index, verifies it and
@@ -3935,9 +4091,9 @@ def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
 
         config: AppConfig = ctx.obj["config"]
         settings = ModelSettings(config, DefaultRuntimeProvider())
-        db = await _get_db(config)
+        db = await _get_db(config, diagnostic=mode == "check")
         try:
-            view = await settings.vector_index(db)
+            view = await settings.vector_index(db, read_only=mode == "check")
             passages = await SqlitePassageStore(db).count()
             in_use = view.in_use
             table = Table(title="Vector index", show_header=False)
@@ -4003,7 +4159,7 @@ def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
 
             with _cancelling_on_sigterm() as termination:
                 try:
-                    finished = await settings.run_reindex(db, progress=progress)
+                    finished = await settings.run_reindex(db, progress=progress, delete_replaced=not keep_previous_index)
                 except ModelConfigError as exc:
                     console.print(f"[red]The rebuild did not start ({exc.code}): {exc.message}[/]")
                     return 1
@@ -4035,7 +4191,16 @@ def maintenance_reindex(ctx, mode: str, drop_earlier_vectors: bool):
         finally:
             await db.close()
 
+    if mode == "apply":
+        from apive.client.local_reindex import delegate_reindex
+
+        if delegate_reindex(ctx.obj["config"], drop_earlier_vectors=drop_earlier_vectors,
+                            keep_previous_index=keep_previous_index):
+            return
     raise SystemExit(asyncio.run(_run()))
+
+
+cli.add_command(maintenance_reindex)
 
 
 @maintenance.command("migrate-device-packages")
@@ -4078,7 +4243,7 @@ def maintenance_migrate_device_packages(ctx, mode: str, source_ids: tuple[str, .
         from apive.storage.recovery_points import PRE_MIGRATION, UpgradeError
 
         config: AppConfig = ctx.obj["config"]
-        db = await _get_db(config)
+        db = await _get_db(config, diagnostic=mode == "check")
         try:
             sources = [
                 source for source in await package_path_sources(db) if not source_ids or source["id"] in source_ids
@@ -4219,17 +4384,79 @@ def backup_list(ctx):
     console.print(f"This release reads schema {readable} and older. Restore one with `apive backup restore ID`.")
 
 
+@backup.command("create")
+@click.pass_context
+def backup_create(ctx):
+    """Take a complete recovery point while the server is stopped."""
+    from apive.storage.recovery_points import MANUAL, RecoveryPoints, UpgradeError
+
+    points = RecoveryPoints.for_config(ctx.obj["config"])
+    lock = points.lock(role="backup")
+    try:
+        lock.acquire(exclusive=True)
+        point = points.create(MANUAL)
+    except UpgradeError as exc:
+        raise click.ClickException(str(exc)) from exc
+    finally:
+        lock.release()
+    click.echo(point.id)
+
+
+@backup.command("export")
+@click.option("--output", type=click.Path(path_type=Path, file_okay=False), required=True)
+@click.pass_context
+def backup_export(ctx, output: Path):
+    """Export source settings, document metadata and Markdown without provider credentials."""
+    from apive.server.diagnostics import export_data
+    from apive.storage.database.diagnostics import DiagnosticDatabase
+    from apive.storage.recovery_points import UpgradeError
+
+    async def run():
+        config = ctx.obj["config"]
+        try:
+            db = await DiagnosticDatabase.open(config)
+            try:
+                await export_data(db, config, output)
+            finally:
+                await db.close()
+        except (UpgradeError, OSError) as exc:
+            raise click.ClickException(str(exc)) from exc
+
+    asyncio.run(run())
+    click.echo(f"Exported to {output}")
+
+
+@cli.command("doctor")
+@click.option("--strict", is_flag=True, help="Fail on warnings as well as errors.")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def doctor(ctx, strict: bool, as_json: bool):
+    """Inspect the local installation without preparing or upgrading its data."""
+    from apive.server.doctor import check_installation
+
+    checks = asyncio.run(check_installation(ctx.obj["config"]))
+    if as_json:
+        click.echo(json.dumps(checks, indent=2))
+    else:
+        for name, check in checks.items():
+            click.echo(f"{name}: {check['status']}  {check['details']}")
+            if "action" in check:
+                click.echo(f"  {check['action']}")
+    if any(c["status"] == "error" or (strict and c["status"] == "warn") for c in checks.values()):
+        ctx.exit(1)
+
+
 @backup.command("restore")
 @click.argument("point_id", metavar="ID")
 @click.option("--yes", is_flag=True, help="Restore without asking for confirmation.")
+@click.option("--check", is_flag=True, help="Verify the point and disk budget without replacing data.")
 @click.pass_context
-def backup_restore(ctx, point_id: str, yes: bool):
+def backup_restore(ctx, point_id: str, yes: bool, check: bool):
     """Put the database and vector index of recovery point ID back in place.
 
     The data being replaced is first kept as a new recovery point, so a
     restore can itself be undone. Stop the Apive server first: the restore
-    is refused while any Apive process has the data open. Source documents
-    are left as they are. The next start of a release newer than the restored
+    is refused while any Apive process has the data open. Complete points restore documents too. The next start of a release newer than the restored
     data upgrades it again.
     """
     from apive.storage.database import latest_schema_version
@@ -4237,10 +4464,14 @@ def backup_restore(ctx, point_id: str, yes: bool):
 
     points = RecoveryPoints.for_config(ctx.obj["config"])
     try:
+        if check:
+            points.check_restore(point_id, readable_schema_version=latest_schema_version())
+            click.echo(f"Verified recovery point {point_id}.")
+            return
         point = points.get(point_id)
         if not yes:
             click.confirm(
-                f"Replace the database and vector index in {ctx.obj['config'].base_dir} with recovery point "
+                f"Replace the database, vector index and bundled documents in {ctx.obj['config'].base_dir} with recovery point "
                 f"{point.id} (schema {point.schema_version}, taken {point.created_at.astimezone():%Y-%m-%d %H:%M})?",
                 abort=True,
             )
@@ -4262,6 +4493,9 @@ def backup_restore(ctx, point_id: str, yes: bool):
 # ---------------------------------------------------------------------------
 
 
+cli.add_command(backup_restore)
+
+
 @cli.group("config")
 def config_group():
     """View and manage configuration."""
@@ -4274,13 +4508,25 @@ async def _active_model_rows(config: AppConfig) -> dict[str, str]:
     The database holds the models saved in Settings. Before it exists, the
     models are the ones the APIVE_* variables describe.
     """
-    from apive.llm.bindings import environment_binding, key_source, resolve_active_binding
+    from apive.llm.bindings import environment_binding, key_source, resolve_active_binding, translate_stored_settings
     from apive.llm.providers import provider_descriptor
 
+    stored_credential = False
     if Path(config.storage.db_path).exists():
-        db = await _get_db(config)
+        db = await _get_db(config, diagnostic=True)
         try:
-            binding = await resolve_active_binding(db, config, "embedding")
+            legacy = await db.inspect_legacy_embedding()
+            translated = None
+            if legacy is not None:
+                model, base_url, stored_credential = legacy
+                translated = translate_stored_settings(
+                    "embedding", model=model, base_url=base_url, api_key=None, defaults=config.llm
+                )
+            if translated:
+                binding = translated[0]
+            else:
+                stored_credential = False
+                binding = await resolve_active_binding(db, config, "embedding")
         finally:
             await db.close()
     else:
@@ -4291,7 +4537,7 @@ async def _active_model_rows(config: AppConfig) -> dict[str, str]:
         return {"Embedding model": "Not configured (optional)"}
     credential = {
         "api_key": "API key from the environment"
-        if key_source(binding) == "environment"
+        if not stored_credential and key_source(binding) == "environment"
         else "API key saved in Settings",
         "environment": "provider credentials from the environment",
         "none": "no credential",
@@ -4309,6 +4555,13 @@ async def _active_model_rows(config: AppConfig) -> dict[str, str]:
 def config_show(ctx):
     """Display current configuration."""
     config: AppConfig = ctx.obj["config"]
+
+    if not _has_server_runtime():
+        click.echo(f"Base directory: {config.base_dir}")
+        click.echo(f"CLI config: {_cli_config_path()}")
+        click.echo(f"Active target: {_read_cli_config()['active'] or 'local default'}")
+        click.echo("Embedding model: not applicable (slim apive-collector installation)")
+        return
 
     console.print("\n[bold]Apive Configuration[/]\n")
 

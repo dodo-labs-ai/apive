@@ -51,14 +51,14 @@ dependencies = [
     "PyYAML>=6.0",
     "click>=8.1",
     "rich>=13.9",
-    "browser_cookie3>=0.20",
+    "packaging>=24.0",
     "keyring>=25.7",
     "tomli>=2.0; python_version < '3.11'",
-    "playwright>=1.52",
     "pillow>=11.0",
 ]
 
 [project.optional-dependencies]
+browser = ["playwright>=1.52", "browser_cookie3>=0.20"]
 langfuse = [
     "langfuse>=4.14,<5",
 ]
@@ -77,8 +77,15 @@ Homepage = "https://apive.dev"
 Repository = "https://github.com/dodo-labs-ai/apive"
 Issues = "https://github.com/dodo-labs-ai/apive/issues"
 
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
 [tool.hatch.build.targets.sdist]
-exclude = ["/.github/assets"]
+only-include = [
+    "src/apive", "tests", "scripts", "LICENSE", "README.md", "pyproject.toml",
+    "admin/src", "admin/public", "admin/index.html", "admin/package.json", "admin/package-lock.json",
+    "admin/vite.config.ts", "admin/tsconfig.json", "admin/tsconfig.app.json", "admin/tsconfig.node.json",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/apive"]

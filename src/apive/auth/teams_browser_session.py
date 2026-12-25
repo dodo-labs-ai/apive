@@ -14,6 +14,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from apive.auth.browser_preflight import browser_preflight, resolve_chrome_launch_options
+from apive.paths import resolve_paths
 from apive.system_proxy import system_proxy_sync_transport
 
 logger = logging.getLogger(__name__)
@@ -25,7 +27,6 @@ TEAMS_WEB_CLIENT_ID = "5e3ce6c0-2b1f-4285-8d4b-75ee78787346"
 ENTRA_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 MINIMUM_CAPTURE_VALIDITY_SECONDS = 300
 TEAMS_WEB_URL = "https://teams.microsoft.com/v2/"
-DEFAULT_PROFILE_DIR = Path.home() / ".apive" / "browser-profiles" / "teams"
 
 
 class TeamsBrowserCaptureStatus(StrEnum):
@@ -82,11 +83,11 @@ class TeamsBrowserSession:
     def __init__(
         self,
         *,
-        profile_dir: Path = DEFAULT_PROFILE_DIR,
+        profile_dir: Path | None = None,
         browser_launcher: BrowserLauncherProtocol | None = None,
         token_client: TeamsTokenClientProtocol | None = None,
     ) -> None:
-        self._profile_dir = profile_dir
+        self._profile_dir = profile_dir or resolve_paths().browser_profiles_dir / "teams"
         self._browser_launcher = browser_launcher or PlaywrightBrowserLauncher()
         self._token_client = token_client or EntraTeamsTokenClient()
 
@@ -98,6 +99,10 @@ class TeamsBrowserSession:
         poll_interval_seconds: float,
         rejected_token_hashes: set[str],
     ) -> TeamsBrowserCapture:
+        if isinstance(self._browser_launcher, PlaywrightBrowserLauncher):
+            check = browser_preflight()
+            if not check.ok:
+                return TeamsBrowserCapture.failed(check.message)
         self._profile_dir.mkdir(parents=True, exist_ok=True)
         self._profile_dir.chmod(0o700)
 
@@ -237,11 +242,12 @@ class PlaywrightBrowserLauncher:
         except ImportError as exc:
             raise RuntimeError("Playwright is required for Teams browser authentication") from exc
 
+        options = resolve_chrome_launch_options()
         playwright = sync_playwright().start()
         try:
             context = playwright.chromium.launch_persistent_context(
                 str(profile_dir),
-                channel="chrome",
+                **options.as_kwargs(),
                 headless=headless,
                 args=["--disable-blink-features=AutomationControlled"],
             )

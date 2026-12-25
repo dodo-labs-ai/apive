@@ -523,6 +523,37 @@ async def model_health_response(settings: ModelSettings, db: Any) -> ModelHealth
     )
 
 
+def local_reindex_router(get_db, get_model_settings) -> APIRouter:
+    """Let the installed CLI rebuild through the process that owns Chroma."""
+    router = APIRouter(prefix="/api/v1/models/embedding", tags=["model-settings"])
+
+    @router.get("/reindex", response_model=VectorIndexResponse)
+    async def local_reindex_status(db=Depends(get_db), settings=Depends(get_model_settings)):
+        return _vector_index_response(await settings.vector_index(db, read_only=True))
+
+    @router.post("/reindex", response_model=VectorIndexResponse, status_code=202)
+    async def local_reindex(
+        request: Request,
+        drop_earlier_vectors: bool = False,
+        keep_previous_index: bool = False,
+        db=Depends(get_db),
+        settings=Depends(get_model_settings),
+    ):
+        view = await settings.vector_index(db, read_only=True)
+        if view.rebuild_drops and not drop_earlier_vectors:
+            raise HTTPException(409, "Back up the data first, then use --drop-earlier-vectors.")
+        try:
+            started = await settings.start_reindex(
+                db, delete_replaced=not keep_previous_index,
+                on_switch=lambda: _discard_runtimes_of_the_replaced_binding(request.app),
+            )
+        except ModelConfigError as exc:
+            raise _http_error(exc) from exc
+        return _vector_index_response(started)
+
+    return router
+
+
 def build_model_settings_router(
     *,
     get_db: Callable[..., Any],
@@ -552,7 +583,7 @@ def build_model_settings_router(
     ):
         """Read the bindings this server uses. No key is returned."""
         return ModelSettingsResponse(
-            writable=settings.writable,
+            writable=settings.writable and not getattr(db, "diagnostic", False),
             litellm_version=installed_litellm_version(),
             # The v1 Admin client reads both slots even when only embedding is served.
             generation=(

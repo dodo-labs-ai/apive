@@ -52,6 +52,8 @@ def _git(root: Path, *arguments: str) -> None:
             "user.email=test@example.com",
             "-c",
             "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
             *arguments,
         ],
         check=True,

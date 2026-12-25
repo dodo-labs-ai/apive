@@ -47,7 +47,13 @@ def _target_for_configuration(origin: str, edition: str, discovery_timeout_secon
         return build_target(origin=None)
     if edition:
         return build_target(origin=origin, edition=edition)
-    return discover_target(origin, timeout_seconds=discovery_timeout_seconds)
+    try:
+        return discover_target(origin, timeout_seconds=discovery_timeout_seconds)
+    except ValueError as exc:
+        # Discovery validates the origin before making a network request.
+        if getattr(exc, "code", None) == "apive_capability_unavailable":
+            exc.origin = origin.rstrip("/")
+        raise
 
 
 def configured_api_token() -> str:

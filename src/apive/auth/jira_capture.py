@@ -139,9 +139,9 @@ def extract_browser_cookie_header(origin: str, browser: str | None = None) -> tu
     try:
         import browser_cookie3
     except ImportError as exc:
-        raise JiraAuthSessionMissingError(
-            "browser_cookie3 is not installed. Install the sso extra before using browser-session auth."
-        ) from exc
+        from apive.auth.browser_preflight import browser_install_instruction
+
+        raise JiraAuthSessionMissingError(browser_install_instruction()) from exc
 
     parsed_origin = urlsplit(canonical_jira_origin(origin))
     hostname = parsed_origin.hostname

@@ -298,7 +298,7 @@ class ModelSettings:
             )
         return report
 
-    async def vector_index(self, db: "Database", *, count_vectors: bool = False) -> VectorIndexView:
+    async def vector_index(self, db: "Database", *, count_vectors: bool = False, read_only: bool = False) -> VectorIndexView:
         """Report the vector index in use and whether it fits the embedding model.
 
         An installation with no index in use gets its first one here, when the
@@ -306,6 +306,8 @@ class ModelSettings:
         if there are any, have its length. ``count_vectors`` also counts the
         vectors the index holds, in every corpus.
         """
+        diagnostic = getattr(db, "diagnostic", False)
+        read_only = read_only or diagnostic
         indexes = self._indexes(db)
         if indexes is None:
             return VectorIndexView(status="not_managed", serves_search=True)
@@ -318,7 +320,7 @@ class ModelSettings:
         candidate = await self._candidate(db, "embedding")
         profile = embedding_profile(active)
         in_use = await db.get_active_vector_index()
-        if in_use is None and profile is not None:
+        if not read_only and in_use is None and profile is not None:
             in_use = await indexes.settle(profile)
         serves_search = (
             active is not None
@@ -339,14 +341,16 @@ class ModelSettings:
             # not known, so there is a rebuild to start for it whenever some
             # are stored.
             stored_vectors = (
-                active is not None and in_use is None and profile is None and await indexes.holds_stored_vectors()
+                active is not None and in_use is None and profile is None and not read_only and await indexes.holds_stored_vectors()
             )
             reindex_target = _reindex_slot(active, candidate, in_use, stored_vectors=stored_vectors)
         vector_count: int | None = None
-        if count_vectors and in_use is not None:
+        if count_vectors and in_use is not None and diagnostic:
+            vector_count = sum(collection.get("vector_count") or 0 for collection in in_use["collections"].values())
+        elif count_vectors and in_use is not None:
             vector_count = 0
             for corpus in indexes.corpora:
-                opened = await indexes.in_use(corpus)
+                opened = await indexes.in_use(corpus, read_only=read_only)
                 if opened is not None:
                     vector_count += int(await asyncio.to_thread(opened.collection.count))
         return VectorIndexView(
@@ -684,6 +688,7 @@ class ModelSettings:
         db: "Database",
         *,
         on_switch: Callable[[], None] | None = None,
+        delete_replaced: bool = True,
     ) -> VectorIndexView:
         """Start a rebuild of the vector index beside the server and report it.
 
@@ -696,7 +701,9 @@ class ModelSettings:
         """
         indexes, target = await self._reindex_target(db)
         record = await self._admit_reindex(indexes, target)
-        task = asyncio.create_task(self._run_reindex(indexes, record, target, on_switch=on_switch))
+        task = asyncio.create_task(self._run_reindex(indexes,
+            record, target, on_switch=on_switch, delete_replaced=delete_replaced,
+        ))
         self._reindex_tasks.add(task)
         task.add_done_callback(self._reindex_tasks.discard)
         return await self.vector_index(db, count_vectors=True)
@@ -706,11 +713,26 @@ class ModelSettings:
         db: "Database",
         *,
         progress: "ReindexProgress | None" = None,
+        delete_replaced: bool = True,
     ) -> Mapping[str, Any]:
         """Rebuild the vector index and return the record of the rebuild once it has ended."""
         indexes, target = await self._reindex_target(db)
         record = await self._admit_reindex(indexes, target)
-        return await indexes.rebuild(record, target, progress=progress)
+        return await self._run_reindex(indexes, record, target, progress=progress, delete_replaced=delete_replaced)
+
+    async def _run_reindex(
+        self,
+        indexes: "VectorIndexes",
+        record: Mapping[str, Any],
+        target: "ReindexTarget",
+        *,
+        progress: "ReindexProgress | None" = None,
+        on_switch: Callable[[], None] | None = None,
+        delete_replaced: bool = True,
+    ) -> Mapping[str, Any]:
+        return await indexes.rebuild(
+            record, target, progress=progress, on_switch=on_switch, delete_replaced=delete_replaced
+        )
 
     async def shutdown(self) -> None:
         """Stop the rebuilds this server is running; each is recorded as interrupted."""
@@ -728,16 +750,6 @@ class ModelSettings:
             return await indexes.start_rebuild(target)
         except VectorReindexRefused as exc:
             raise ModelConfigError(exc.code, exc.message) from exc
-
-    async def _run_reindex(
-        self,
-        indexes: "VectorIndexes",
-        record: Mapping[str, Any],
-        target: "ReindexTarget",
-        *,
-        on_switch: Callable[[], None] | None,
-    ) -> None:
-        await indexes.rebuild(record, target, on_switch=on_switch)
 
     async def _reindex_target(self, db: "Database") -> tuple["VectorIndexes", "ReindexTarget"]:
         """Decide which embedding binding a rebuild started now is for."""

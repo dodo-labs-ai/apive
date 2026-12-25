@@ -21,6 +21,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ValidationError
 
+from apive.paths import resolve_paths
+
 logger = logging.getLogger(__name__)
 
 
@@ -61,8 +63,7 @@ def failure_trace_enabled() -> bool:
 def local_failure_trace_sink_from_env() -> FailureTraceSink | None:
     if not failure_trace_enabled():
         return None
-    directory = os.environ.get("APIVE_LLM_FAILURE_TRACE_DIR", "~/.apive/llm-failure-traces")
-    return LocalFailureTraceSink(Path(directory).expanduser())
+    return LocalFailureTraceSink(resolve_paths().llm_failure_trace_dir)
 
 
 _LINEAGE: ContextVar[dict] = ContextVar("llm_failure_trace_lineage", default={})

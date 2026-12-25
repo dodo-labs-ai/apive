@@ -34,14 +34,16 @@ class VectorIndexesMixin:
 
     async def get_active_vector_index(self) -> dict[str, Any] | None:
         """Return the Memory vector index in use, or ``None`` when there is none."""
-        return await self._one_vector_index("state = 'active'")
+        async with self._index_activation:
+            return await self._one_vector_index("state = 'active'")
 
     async def get_vector_index(self, index_id: str) -> dict[str, Any] | None:
         return await self._one_vector_index("id = ?", (index_id,))
 
     async def get_latest_vector_reindex(self) -> dict[str, Any] | None:
         """Return the most recent rebuild of the vector index, whatever became of it."""
-        return await self._one_vector_index("started_at IS NOT NULL ORDER BY started_at DESC, rowid DESC")
+        async with self._index_activation:
+            return await self._one_vector_index("started_at IS NOT NULL ORDER BY started_at DESC, rowid DESC")
 
     async def list_vector_indexes(self, state: str) -> list[dict[str, Any]]:
         async with self.db.execute(
@@ -113,6 +115,8 @@ class VectorIndexesMixin:
             except BaseException:
                 await self.db.rollback()
                 raise
+            if recorded:
+                await self.commit_manifest()
             return recorded
 
     async def _insert_active_vector_index_unlocked(self, record: Mapping[str, Any]) -> bool:
@@ -299,6 +303,7 @@ class VectorIndexesMixin:
         *,
         vector_counts: Mapping[str, int],
         promote_candidate: Mapping[str, Any] | None = None,
+        keep_previous_index: bool = False,
     ) -> str | None:
         """Put a verified index into use, in one transaction, and end its rebuild.
 
@@ -316,7 +321,7 @@ class VectorIndexesMixin:
         """
         now_epoch = int(time.time())
         now = _now_iso()
-        async with self._write_lock:
+        async with self._index_activation, self._write_lock:
             await self.db.execute("BEGIN IMMEDIATE")
             try:
                 refusal = await self._activate_vector_index_unlocked(
@@ -327,6 +332,9 @@ class VectorIndexesMixin:
                     now_epoch=now_epoch,
                 )
                 if refusal is None:
+                    # Publish while the switch can still roll back. A restart reconciles
+                    # the manifest with SQLite before any retired collection is removed.
+                    await self.commit_manifest(increment_generation=True, keep_previous_index=keep_previous_index)
                     await self.db.commit()
                 else:
                     await self.db.rollback()

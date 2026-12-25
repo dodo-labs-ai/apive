@@ -189,6 +189,7 @@ class SourceRuns:
                 str(source["id"]), trigger=trigger, force_full_sync=force_full_sync
             )
             return ServerRunQueued(run)
+        await self.sync_service.check_ingestion_allowed()
         request = {
             "force_full_sync": force_full_sync,
             **({"retry_failed_items": True} if requested_by is not None else {}),
@@ -223,6 +224,7 @@ class SourceRuns:
         source_id = str(source["id"])
         if not source_runs_on_device(source):
             return ServerRunQueued(await self.sync_service.enqueue_reprocess(source_id, tuple(document_ids)))
+        await self.sync_service.check_ingestion_allowed()
         source = await self.sync_service.require_reprocessable(source_id, document_ids)
         # A device Source is collected by ``document_acquisition``.
         target = collection_target(source)

@@ -564,16 +564,94 @@ Install the host-side CLI in an isolated environment when you want to query the
 service from a terminal or run local-source adapters from this machine:
 
 ```bash
-pipx install --python python3.12 apive
+uv tool install --python 3.12 apive
 apive --help
 ```
 
-`--python` chooses a Python version that all of Apive's dependencies publish
-builds for. Move an earlier install to the newest release with
-`pipx upgrade apive`.
+This installs the full CLI available today. With pipx and Python 3.12, use
+`pipx install --python python3.12 apive`. Keep using pipx for an existing pipx
+installation. Version 0.5.1 supports `apive setup` but its `apive upgrade`
+only manages pipx installations. For a uv installation on 0.5.1, stop the
+daemon, reinstall the required full version with
+`uv tool install --force --python 3.12 'apive==X.Y.Z'` and restart the daemon.
 
 `apive` is the Python distribution name; the installed command and import
 package remain `apive`.
+
+### Native installation preview
+
+The commands in this section target 0.6.0 or later. They are available
+from a release-style build of this checkout. The version in the checkout
+is still 0.5.1. Installing the published 0.5.1 wheel will not provide them.
+
+Build once from the repository root. Node is only needed to build the UI.
+
+```bash
+(cd admin && npm ci && npm run build)
+APIVE_REQUIRE_WEB_ASSETS=1 uv build
+uv tool install --python 3.12 dist/apive-0.5.1-py3-none-any.whl
+apive paths
+apive web
+```
+
+Open http://127.0.0.1:8765 for both the UI and the API. Use `--port` to
+choose a free port and `--open` to launch your browser. The web server
+binds only to IPv4 loopback. Stop the foreground server before running
+`apive web install` to start it at login on macOS or Linux with systemd user
+services. Use `apive web status`, `start`, `stop`, `restart`, `logs` or
+`uninstall` to manage it. Windows supports foreground use only. Installing
+the web service leaves the separate Local Sync daemon unchanged.
+
+Once published, install a pinned release with
+`uv tool install --python 3.12 'apive==X.Y.Z'`. Use `uvx` for trials only.
+For a computer that only collects for another server, the planned
+`apive-collector` distribution provides the same CLI without a local server.
+Use a separate environment because both packages install the `apive` command.
+For browser sign-in use Google Chrome and the matching `[browser]` extra
+(e.g. `uv tool install --force --python 3.12 'apive[browser]==X.Y.Z'`
+after publication). Set `APIVE_CHROME_PATH` to choose an executable.
+
+- **Data.** `apive paths --json` lists every path. Per-file overrides win,
+  followed by `APIVE_HOME`, `APIVE_BASE_DIR`, an existing `~/.apive` directory,
+  then macOS Application Support, Linux XDG directories or Windows LocalAppData.
+  Set `APIVE_HOME` before the first launch for a portable installation.
+  Keep the same root for every command. A Docker volume remains separate.
+- **Keys.** New web installs use the OS keyring for the encryption key.
+  To use a private file instead, start with `apive web --key-storage file`.
+  Preserve that file or keyring entry separately. The recorded backend in
+  `secrets/key-backend.json` contains no key. If the key goes missing, restore
+  it before saving credentials. Docker uses a file in the volume by default.
+- **Capacity.** Health reports local disk, RAM and vector usage. Ingestion
+  pauses below 512 MiB free disk or 256 MiB available RAM, or at 250,000
+  vectors. Reads stay available. Configure `APIVE_MIN_FREE_DISK_MB`,
+  `APIVE_MIN_AVAILABLE_RAM_MB`, `APIVE_MAX_VECTORS` or
+  `APIVE_RESOURCE_GUARDS_ENABLED` for the installation.
+- **Recovery.** Stop the server and run `apive doctor --strict`. Warnings
+  including missing optional browser support fail strict checks.
+  `apive backup create` prints an ID. Check it with `apive restore --check ID`
+  before `apive restore ID`. The restore needs free space for both the live
+  data and the point plus 15 percent. If interrupted, repeat the same restore.
+  Migration receipts are in `receipts/` and the current generation is in
+  `manifest.json`. To inspect damaged data, use `apive web --safe-mode` for
+  diagnostics, export and keyword search on a current schema. With the
+  server stopped, `apive backup export --output PATH` writes source settings,
+  document metadata and Markdown. Protect the exported content as private.
+  The export is limited to 256 MiB, 50,000 Markdown files and 16 MiB per document.
+- **Vectors.** Run `apive reindex --check` offline. `apive reindex --apply`
+  rebuilds through a running local server or takes the lock itself offline.
+  Add `--keep-previous-index` to retain replaced collections. Make a backup
+  before consenting to discard older vector data with `--drop-earlier-vectors`.
+- **Updates.** `apive upgrade` matches the daemon to its server with uv or
+  pipx. Stop the local server before changing the full package. If a remote
+  server runs an older version, prefer a separate collector. An explicit
+  `--allow-local-downgrade` does not make newer data readable by an old release.
+- **Removal.** `apive uninstall` unregisters both services and prints the
+  executable removal and version-specific recovery commands. It keeps your
+  settings, credentials and data. Add `--clear-cache` for disposable files.
+  Only use `--purge-data` after stopping both services and reviewing every
+  listed path and shared account. Use `--keep-keyring` to preserve accounts
+  used by other installations. The separate `apive daemon uninstall`
+  removes that daemon's credentials.
 
 ### Connect this computer for local sync
 
@@ -686,7 +764,7 @@ yet, it upgrades the data before it serves anything:
 
 If a migration fails, the `api` container exits and `docker compose logs api`
 names the migration and the recovery point taken before it. An upgrade needs
-free disk space for one more copy of the database and the vector index.
+space for a copy of the database and vector index, plus the document store on complete backups.
 
 A release refuses to start on data that a newer release has upgraded, and
 names the recovery point to restore. Going back to an older release therefore
@@ -731,11 +809,13 @@ docker compose up -d
 
 Starting the newer release again instead upgrades the restored data again.
 
-Recovery points live in the same `apive-data` volume: they undo an upgrade,
-but do not protect against losing the volume. They hold the database and the
-vector index, not the source documents under `/data/documents`, which no
-upgrade changes and a restore leaves as they are; sync a source again to
-refresh its documents.
+Keep a separate backup outside the `apive-data` volume in case you lose it.
+Version 0.5.1 wrote format 1 points that leave documents unchanged on restore.
+The native preview and corresponding API image also read these points. New
+format 2 points include the documents, database, vector index and checksums.
+A restore replaces the documents too. Preserve the encryption key separately.
+Use the release that created a complete backup or a compatible newer release
+to restore it. Manual points are never automatically pruned.
 
 From source, run the same commands with `uv run apive backup list` and
 `uv run apive backup restore <ID>` after stopping `apive api`.
@@ -777,8 +857,7 @@ npm run build
 The same checks run in GitHub Actions. See
 [CONTRIBUTING.md](../CONTRIBUTING.md) before opening a pull request.
 
-By default, source-mode runtime data lives under `.apive/` when you use the
-example environment file. That folder is ignored by git. In source mode, prefix
+Run `uv run apive paths` to check the data location. In source mode, prefix
 CLI commands with `uv run`, for example `uv run apive sync`.
 
 Project layout:

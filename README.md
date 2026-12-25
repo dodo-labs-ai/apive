@@ -76,6 +76,10 @@ The second line moves to the latest release. Compose pulls its prebuilt
 images, or builds them from the checkout when it cannot, which takes a few
 minutes. The admin UI is at http://localhost:5174.
 
+Docker Compose is the recommended installation. The [native installation preview](docs/quickstart.md#native-installation-preview)
+uses a wheel with the admin UI included. The published 0.5.1 package does not
+include `apive web`. Native releases are planned from 0.6.0.
+
 ### 2. Sync a sample source
 
 In the admin UI, open **Sources**, choose **Add source**, then

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,12 +12,14 @@ from typing import AsyncIterator, Sequence
 
 import aiosqlite
 
+from apive.storage import manifest
 from apive.storage.document_store import DocumentStore
 from apive.storage.participants import StorageParticipant
 from apive.storage.recovery_points import (
     PRE_UPGRADE,
     DataRootLock,
     RecoveryPoint,
+    RecoveryPointError,
     RecoveryPoints,
     UpgradeError,
     installed_release,
@@ -80,6 +83,9 @@ class Database(
         document_store: DocumentStore | None = None,
         recovery_points: RecoveryPoints | None = None,
         participants: Sequence[StorageParticipant] | None = None,
+        exclusive_owner: bool = False,
+        owner_role: str = "command",
+        owner_url: str | None = None,
     ) -> None:
         """Describe the database at ``db_path``; ``connect`` opens it.
 
@@ -97,6 +103,16 @@ class Database(
         """
         self.db_path = db_path
         self._document_store = document_store
+        self.exclusive_owner = exclusive_owner
+        self._owner_role = owner_role
+        self._owner_url = owner_url
+        self.diagnostic = False
+        self.schema_state = "missing"
+        self.core_schema_version = 0
+        self.manifest_error: str | None = None
+        self._manifest: dict = {}
+        self._manifest_lock = asyncio.Lock()
+        self._index_activation = asyncio.Lock()
         self._recovery_points = recovery_points
         self._data_root_lock: DataRootLock | None = None
         self._db: aiosqlite.Connection | None = None
@@ -143,14 +159,145 @@ class Database(
             self._release_data_root_lock()
             raise
 
+    def _read_manifest(self) -> dict:
+        if self._recovery_points is None:
+            return {}
+        return (
+            manifest.read_manifest(
+                self._recovery_points.data_dir,
+                module_heads={module.name: module.head for module in self.schema_modules},
+            )
+            or {}
+        )
+
+    @property
+    def retained_index_ids(self) -> frozenset[str]:
+        return frozenset(self._manifest.get("retained_index_ids", ()))
+
+    async def _active_profile(self) -> dict | None:
+        if not await self._table_exists_unlocked("vector_indexes"):
+            return None
+        rows = await self.db.execute_fetchall("SELECT profile_json FROM vector_indexes WHERE state='active'")
+        return json.loads(rows[0][0]) if rows else None
+
+    async def commit_manifest(
+        self,
+        *,
+        increment_generation: bool = False,
+        keep_previous_index: bool = False,
+        receipt: dict | None = None,
+    ) -> None:
+        """Publish the current ledger and embedding identity before retiring vector collections."""
+        if self._recovery_points is None:
+            return
+        if self.diagnostic or self._data_root_lock is None:
+            raise UpgradeError("A manifest can only be committed by the data owner.")
+        async with self._manifest_lock:
+            before = self._read_manifest()
+            retained = set(before.get("retained_index_ids", ()))
+            if keep_previous_index:
+                rows = await self.db.execute_fetchall(
+                    "SELECT id FROM vector_indexes WHERE state='retired' ORDER BY finished_at DESC, rowid DESC LIMIT 1"
+                )
+                if rows:
+                    retained.add(rows[0][0])
+            value = manifest.build_manifest(
+                manifest.schema_versions(await self._applied_unlocked()),
+                await self._active_profile(),
+                generation=before.get("generation", 1) + int(increment_generation),
+                receipt=receipt["receipt_id"] if receipt else before.get("last_migration_receipt"),
+                retained=retained,
+            )
+            if receipt is not None:
+                await self._finish_receipt(receipt, digest=value["sha256"])
+            await asyncio.to_thread(manifest.write_json, self._recovery_points.data_dir / "manifest.json", value)
+            self._manifest = value
+
+    async def connect_diagnostic(self) -> None:
+        """Hold the shared data lock and read any ledger without changing or preparing it."""
+        self.diagnostic = True
+        self.schema_state = "missing"
+        self.manifest_error = None
+        self._manifest = {}
+        self.core_schema_version = 0
+        path = Path(self.db_path).expanduser()
+        try:
+            lock = (
+                self._recovery_points.lock(role="diagnostics")
+                if self._recovery_points is not None
+                else DataRootLock(path.with_name(path.name + ".lock"), path.parent)
+            )
+            if path.exists() or lock.probe().locked_exclusively:
+                lock.acquire(exclusive=False)
+                self._data_root_lock = lock
+            if self._recovery_points is not None:
+                try:
+                    self._recovery_points.refuse_interrupted_restore()
+                except RecoveryPointError:
+                    self.schema_state = "interrupted_restore"
+                try:
+                    self._manifest = self._read_manifest()
+                except UpgradeError as exc:
+                    self.manifest_error = str(exc)
+            if not path.is_file():
+                return
+            uri = f"{path.resolve().as_uri()}?mode=ro"
+            # SQLite may create WAL sidecars even for a read-only open. A
+            # checkpointed, locked database needs neither file. A live WAL
+            # must always be read, including committed but uncheckpointed rows.
+            wal = path.with_name(path.name + "-wal")
+            if (not wal.exists() or wal.stat().st_size == 0) and not lock.probe().locked_exclusively:
+                uri += "&immutable=1"
+            self._db = await _open_aiosqlite_connection(uri, uri=True)
+            self.db.row_factory = aiosqlite.Row
+            await self.db.execute("PRAGMA query_only = ON")
+            ledger_columns = {row[1] for row in await self.db.execute_fetchall("PRAGMA table_info(schema_migrations)")}
+            applied = await self._applied_unlocked() if "version" in ledger_columns else {}
+            self.core_schema_version = max(applied.get(CORE.name, ()), default=0)
+            if self.schema_state == "interrupted_restore":
+                return
+            from apive.storage import dormant_memory
+
+            if self.core_schema_version < CUT_SCHEMA_VERSION:
+                self.schema_state = "below_upgrade_stop"
+            elif self.core_schema_version > CORE.head:
+                self.schema_state = "newer_than_release"
+            elif schema_runner.pending(applied, self.schema_modules) or (
+                self.removes_memory_tables_of_the_cut
+                and "module" in ledger_columns
+                and await dormant_memory.holds_memory_tables(self.db)
+            ):
+                self.schema_state = "pending_migrations"
+            else:
+                self.schema_state = "ok"
+            if self._manifest:
+                if manifest.schema_versions(applied) != self._manifest["module_schemas"]:
+                    self.manifest_error = "The data manifest differs from the schema ledger. Run apive backup list."
+                elif self.schema_state == "ok" and self._manifest["embedding_profile"] != await self._active_profile():
+                    self.manifest_error = "Embedding profile differs from the active index. Run apive reindex --check."
+        except BaseException:
+            await self.close()
+            raise
+
     async def _open(self, *, run_migrations: bool) -> None:
         path = Path(self.db_path).expanduser()
+        self.diagnostic = not run_migrations
+        if self._recovery_points is not None:
+            self._data_root_lock = self._recovery_points.lock(role=self._owner_role, url=self._owner_url)
+            self._data_root_lock.acquire(exclusive=self.exclusive_owner and run_migrations)
+            self._recovery_points.refuse_interrupted_restore()
+            try:
+                self._manifest = self._read_manifest()
+            except manifest.CoreSchemaTooNew as exc:
+                self._refuse_newer_schema({exc.version})
+                raise
+        elif self.exclusive_owner and run_migrations:
+            self._data_root_lock = DataRootLock(
+                path.with_name(path.name + ".lock"), path.parent, role=self._owner_role, url=self._owner_url
+            )
+            self._data_root_lock.acquire(exclusive=True)
         if run_migrations:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if self._recovery_points is not None:
-                self._data_root_lock = self._recovery_points.lock()
-                self._data_root_lock.acquire(exclusive=False)
-                self._recovery_points.refuse_interrupted_restore()
             self._db = await _open_aiosqlite_connection(str(path))
         else:
             read_only_uri = f"{path.resolve().as_uri()}?mode=ro"
@@ -165,6 +312,8 @@ class Database(
         else:
             await self._db.execute("PRAGMA query_only = ON")
         schema_runner.check_heads(applied, self.schema_modules)
+        self.schema_state = "ok"
+        self.core_schema_version = max(applied[CORE.name])
         self._holds_llm_config = await self._table_exists_unlocked("llm_config")
 
     async def _prepare(self, path: Path, applied: dict[str, set[int]]) -> None:
@@ -173,7 +322,10 @@ class Database(
 
         removes_memory = self.removes_memory_tables_of_the_cut and await dormant_memory.holds_memory_tables(self.db)
         recovery_point = None
-        if (schema_runner.pending(applied, self.schema_modules) or removes_memory) and self._data_root_lock is not None:
+        if (
+            schema_runner.pending(applied, self.schema_modules) or removes_memory
+        ) and self._recovery_points is not None:
+            assert self._data_root_lock is not None
             self._data_root_lock.acquire(exclusive=True)
             # Another process may have upgraded the data before the lock was free.
             applied = await self._refuse_unknown_schema()
@@ -182,28 +334,65 @@ class Database(
                 schema_runner.pending(applied, self.schema_modules) or removes_memory
             ) and await self._holds_tables_unlocked():
                 recovery_point = await self._pre_upgrade_recovery_point(applied)
-        await self._db.execute_fetchall("PRAGMA journal_mode=WAL")
-        if schema_runner.pending(applied, self.schema_modules):
-            try:
-                await asyncio.to_thread(_prepare_file, str(path), self.schema_modules)
-            except Exception as exc:
-                error = type(exc) if isinstance(exc, UpgradeError) else MigrationFailed
-                message = (
-                    str(exc)
-                    if isinstance(exc, UpgradeError)
-                    else (f"Preparing the database failed: {type(exc).__name__}: {exc}.")
-                )
-                if recovery_point is not None:
-                    message += (
-                        f" The data as it was before this upgrade is kept as recovery point "
-                        f"{recovery_point.id}; to go back to it, stop Apive and run "
-                        f"`apive backup restore {recovery_point.id}`."
-                    )
-                raise error(message) from exc
+        pending = schema_runner.pending(applied, self.schema_modules)
+        operations = []
+        if pending:
+            operations.append("schema_migrations")
         if removes_memory:
-            await dormant_memory.remove_memory_tables(self.db, str(path))
-        if self._data_root_lock is not None:
+            operations.append("remove_dormant_memory_tables")
+        receipt = None
+        if operations and self._recovery_points is not None:
+            receipt = await manifest.start_receipt(
+                self.db, self._manifest, applied, operations, recovery_point.id if recovery_point else None
+            )
+            # A process exit during the migration must leave the recovery point discoverable.
+            await self._finish_receipt(receipt, error=UpgradeError("Migration interrupted before verification."))
+        try:
+            await self.db.execute_fetchall("PRAGMA journal_mode=WAL")
+            if pending:
+                try:
+                    await asyncio.to_thread(_prepare_file, str(path), self.schema_modules)
+                except Exception as exc:
+                    error = type(exc) if isinstance(exc, UpgradeError) else MigrationFailed
+                    message = (
+                        str(exc)
+                        if isinstance(exc, UpgradeError)
+                        else (f"Preparing the database failed: {type(exc).__name__}: {exc}.")
+                    )
+                    if recovery_point is not None:
+                        message += (
+                            f" The data as it was before this upgrade is kept as recovery point "
+                            f"{recovery_point.id}; to go back to it, stop Apive and run "
+                            f"`apive backup restore {recovery_point.id}`."
+                        )
+                    raise error(message) from exc
+            if removes_memory:
+                folder = await dormant_memory.remove_memory_tables(self.db, str(path))
+                if folder and receipt:
+                    receipt["memory_export_dir"] = str(folder)
+            if receipt or not self._manifest or self.exclusive_owner:
+                await self.commit_manifest(receipt=receipt)
+        except BaseException as exc:
+            if receipt:
+                await self._finish_receipt(receipt, error=exc)
+            raise
+        if self._data_root_lock is not None and not self.exclusive_owner:
             self._data_root_lock.acquire(exclusive=False)
+
+    async def _finish_receipt(
+        self, receipt: dict, *, error: BaseException | None = None, digest: str | None = None
+    ) -> None:
+        assert self._recovery_points is not None
+        receipt.update(
+            status="failed" if error else "succeeded",
+            error=str(error) if error else None,
+            manifest_sha256_after=digest or self._manifest.get("sha256"),
+            to_schemas=manifest.schema_versions(await self._applied_unlocked()),
+            counts_after=await manifest.row_counts(self.db),
+            finished_at=manifest.timestamp(),
+        )
+        path = self._recovery_points.data_dir / "receipts" / f"{receipt['receipt_id']}.json"
+        await asyncio.to_thread(manifest.write_json, path, receipt)
 
     async def _refuse_unknown_schema(self) -> dict[str, set[int]]:
         """Read the ledger and refuse a database a newer release migrated or one below the cut, unchanged."""
@@ -211,6 +400,10 @@ class Database(
         self._refuse_newer_schema(applied.get(CORE.name, set()))
         await self._refuse_below_upgrade_stop(applied.get(CORE.name, set()))
         schema_runner.refuse_unknown(applied, self.schema_modules)
+        if applied and self._recovery_points:
+            manifest.validate_schemas(
+                manifest.schema_versions(applied), module_heads={m.name: m.head for m in self.schema_modules}
+            )
         return applied
 
     def _release_data_root_lock(self) -> None:
@@ -350,12 +543,16 @@ class Database(
 
     async def close(self) -> None:
         """Close the database connection and release the data-root lock."""
-        if self._db:
-            if self._wal_holds_plaintext_keys:
-                await self.erase_plaintext_keys()
-            await self._db.close()
-            self._db = None
-        self._release_data_root_lock()
+        try:
+            if self._db:
+                try:
+                    if self._wal_holds_plaintext_keys and not self.diagnostic:
+                        await self.erase_plaintext_keys()
+                finally:
+                    await self._db.close()
+                    self._db = None
+        finally:
+            self._release_data_root_lock()
 
     @property
     def db(self) -> aiosqlite.Connection:

@@ -833,7 +833,7 @@ def test_list_workspaces_names_the_organisation_only_when_there_are_several(serv
             },
         ),
         (401, {"detail": "Invalid token"}, {
-            "error": "Invalid token", "next_step": "Ask the user to check the Apive API token.",
+            "error": "Invalid token", "next_step": f"Check APIVE_API_TOKEN for Apive Cloud at {ORIGIN}.",
         }),
         (422, {"detail": [{"msg": "query is too long", "loc": ["body"]}]}, {"error": "query is too long"}),
         (409, {"detail": {"error": "reindex_in_progress", "message": "The index is being rebuilt."}}, {
