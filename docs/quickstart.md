@@ -580,16 +580,15 @@ package remain `apive`.
 
 ### Native installation preview
 
-The commands in this section target 0.6.0 or later. They are available
-from a release-style build of this checkout. The version in the checkout
-is still 0.5.1. Installing the published 0.5.1 wheel will not provide them.
+The commands in this section require Apive 0.6.0 or later with the admin UI
+included. The 0.5.1 wheel does not include the native web server.
 
 Build once from the repository root. Node is only needed to build the UI.
 
 ```bash
 (cd admin && npm ci && npm run build)
 APIVE_REQUIRE_WEB_ASSETS=1 uv build
-uv tool install --python 3.12 dist/apive-0.5.1-py3-none-any.whl
+uv tool install --python 3.12 dist/apive-0.6.0-py3-none-any.whl
 apive paths
 apive web
 ```
@@ -604,7 +603,7 @@ the web service leaves the separate Local Sync daemon unchanged.
 
 Once published, install a pinned release with
 `uv tool install --python 3.12 'apive==X.Y.Z'`. Use `uvx` for trials only.
-For a computer that only collects for another server, the planned
+For a computer that only collects for another server, the
 `apive-collector` distribution provides the same CLI without a local server.
 Use a separate environment because both packages install the `apive` command.
 For browser sign-in use Google Chrome and the matching `[browser]` extra

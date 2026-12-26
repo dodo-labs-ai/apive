@@ -29,11 +29,11 @@ Rules for the whole setup:
 
 ## Installation choices
 
-Use Docker Compose for this guide. The published 0.5.1 CLI works for
-`apive setup` and terminal searches. Install it with
-`uv tool install --python 3.12 apive` when a source requires local sync.
+Use Docker Compose for this guide. When a source requires local sync, install
+the CLI with `uv tool install --python 3.12 apive`. Existing 0.5.1 installs
+still support `apive setup` and terminal searches.
 The native web server, uv-aware upgrade command and separate collector
-are planned from 0.6.0. For a matching preview build see the
+require 0.6.0 or later. For a matching preview build see the
 [native instructions](quickstart.md#native-installation-preview).
 If the person already runs that build, check `apive destinations` and
 `apive mcp status` before starting anything else. The web server, daemon
