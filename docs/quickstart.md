@@ -4,133 +4,67 @@ This guide starts Apive on your machine, connects Claude Code, Cursor or
 Codex, adds a first source, and shows how agents search it and open the sources behind
 the results.
 
-## 1. Start The Stack
+## 1. Start Apive
 
 Requirements:
 
-- Docker with a current Compose v2
-- For the Codex or Claude Code plugin, `python3` on the host PATH
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (manages Python 3.12 automatically)
+- For the Codex or Claude Code plugin, `python3` on the host `PATH`
 - Optionally, an embedding endpoint for semantic search and a key if the
   provider requires one. Keyword search works without a model.
 
-```bash
-git clone https://github.com/dodo-labs-ai/apive.git
-cd apive
-git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
-cp .env.example .env
-```
-
-The `git checkout` line moves to the latest release. Leave the model settings
-empty to start. For semantic search, you can add an embedding model later
-in Settings or [configure it in `.env`](#configuring-models-in-env).
-
-Then start the stack:
+Install Apive in an isolated tool environment and start the local server:
 
 ```bash
-docker compose up
+uv tool install --python 3.12 apive
+apive web
 ```
 
-Open `http://localhost:5174`. The UI is served by the `admin-ui` container and
-proxies `/api/*` requests to the `api` container. The API is also available
-directly at `http://localhost:8765`.
+Open `http://127.0.0.1:8765` for both the admin UI and the API. Use `--port`
+to choose another loopback port and `--open` to launch your browser.
 
-Runtime data is stored in the `apive-data` Docker volume. Remove that volume
-only when you intentionally want a clean local instance. To move to a new
-release, see [Upgrading](#upgrading).
-
-### Which images run
-
-`compose.yaml` names the images that belong to your checkout:
-
-| Checkout | What `docker compose up` does |
-| --- | --- |
-| A release | Pulls that release's `ghcr.io/dodo-labs-ai/apive-api` and `apive-admin-ui` images, built for `linux/amd64` and `linux/arm64`, unless you already have them. |
-| A release whose `compose.yaml` names no image, as every release up to 0.2.0b4 does | Builds the checkout, unless images from an earlier build exist. Compose then runs those without a message, so add `--build` to run this checkout. |
-| `main` or any other commit | Tries a tag that is never published, `dev-` and the Compose project's name, so the pull fails and Compose builds the checkout. |
-
-When a pull fails, because the registry cannot be reached or the release has no
-images yet, Compose goes on to build the images from your checkout. At a
-terminal you see the pull give way to `[+] Building`; in a log or an agent's
-shell, Compose also prints the registry's error, such as `denied` or `not found`.
-The build takes several minutes, and it runs your checkout's code, so it is safe
-to let it finish. `docker compose pull` shows why the pull failed, and
-`docker compose up --no-build` stops at the failure instead of building.
-
-`docker compose up --build` always builds your checkout and does not try the
-registry. Compose reuses an image it already has, so use `--build` whenever you
-have changed the source or pulled `main`.
-
-### Network scope
-
-This OSS profile is single-user and authentication-free. Compose publishes both
-ports on host loopback only (`127.0.0.1`), so the browser, the CLI, the local
-collection daemon, and host-side Codex or Claude Code plugins on the same
-machine can connect, while other LAN devices cannot. Do not use this profile as
-a shared or remote service.
-
-A client running in another container has its own `localhost`; give it an
-explicit host/container route instead of widening the published host binding.
-
-If either port is already in use, set `APIVE_API_HOST_PORT` or
-`APIVE_ADMIN_UI_HOST_PORT` in `.env` and restart with the same
-`docker compose up` command.
-
-### Restricted or slow registry networks
-
-If `ghcr.io` is slow or blocked and your network offers a mirror of it, add the
-mirror to `.env`, where the last value of a setting counts. No public mirror has
-been verified for these images. The image tag stays the one your checkout names:
+To run Apive automatically at login on macOS or Linux (systemd user services),
+stop the foreground server and install the user service:
 
 ```bash
-printf '\nAPIVE_IMAGE_REGISTRY=<mirror host>/dodo-labs-ai\n' >> .env
-docker compose up
+apive web install
+apive web status
 ```
 
-Without a mirror, Compose builds the images instead. If the base images of that
-build fail to pull from Docker Hub, set a mirror prefix in `.env` before
-rebuilding:
+Use `apive web start`, `stop`, `restart`, `logs`, and `uninstall` to manage
+it. Windows supports foreground `apive web` only. Installing or stopping the
+web service leaves the separate Local Sync daemon unchanged.
 
-```bash
-sed -i.bak 's#^APIVE_DOCKERHUB_PREFIX=.*#APIVE_DOCKERHUB_PREFIX=docker.m.daocloud.io/library/#' .env
-docker compose up --build
-```
+For a quick trial without installing a durable tool, run
+`uvx --python 3.12 --from 'apive==X.Y.Z' apive web`. Prefer containers or
+already running a Compose stack? See
+[Docker Compose (alternative)](#docker-compose-alternative).
 
-The repository also includes a build mirror profile covering Docker Hub, Debian
-apt, PyPI/uv, and npm:
+### Network scope, data, keys and capacity
 
-```bash
-docker compose --env-file .env.mirrors.example up --build
-```
-
-Copy `.env.mirrors.example` to `.env` only when you also want to edit local
-model keys or ports.
-
-### Reaching model providers through a proxy
-
-The API container calls the model providers itself. If they are reachable only
-through a proxy on your machine, add it to `.env` and restart the stack.
-`host.docker.internal` is the host as the container sees it, and the proxy must
-accept connections from the container:
-
-```bash
-HTTPS_PROXY=http://host.docker.internal:7890
-HTTP_PROXY=http://host.docker.internal:7890
-NO_PROXY=localhost,127.0.0.1,api,admin-ui,host.docker.internal
-```
-
-A model server on your machine, such as Ollama at `host.docker.internal`, is
-reached directly through `NO_PROXY`.
-
-The image build downloads packages too. When the build can reach them only
-through the same proxy, pass it to the build; Docker uses these values while
-building and does not keep them in the image:
-
-```bash
-docker compose build \
-  --build-arg HTTPS_PROXY=http://host.docker.internal:7890 \
-  --build-arg HTTP_PROXY=http://host.docker.internal:7890
-docker compose up
-```
+- **Loopback only.** This OSS profile is single-user and authentication-free.
+  `apive web` binds strictly to `127.0.0.1` so the browser, CLI, local
+  collection daemon, and host-side Codex, Cursor or Claude Code plugins can
+  connect while other LAN devices cannot. Do not expose this profile on a
+  network.
+- **Data.** Run `apive paths --json` to see every resolved path. Per-file
+  overrides win, followed by `APIVE_HOME`, `APIVE_BASE_DIR`, an existing
+  `~/.apive` directory, then macOS Application Support, Linux XDG directories,
+  or Windows LocalAppData. Set `APIVE_HOME` before first launch for a portable
+  installation. A Docker Compose volume remains separate.
+- **Keys.** New `apive web` installs store the local encryption key in the
+  operating-system keyring. To use an encrypted file instead, start with
+  `apive web --key-storage file`. Preserve that key separately when backing up
+  data.
+- **Capacity.** Health reports local disk, RAM, and vector usage. Ingestion
+  pauses below 512 MiB free disk or 256 MiB available RAM, or at 250,000
+  vectors; reads stay available. Override thresholds with
+  `APIVE_MIN_FREE_DISK_MB`, `APIVE_MIN_AVAILABLE_RAM_MB`, `APIVE_MAX_VECTORS`,
+  or `APIVE_RESOURCE_GUARDS_ENABLED`.
+- **Browser sign-in (optional).** Jira and Teams browser sign-in require
+  Google Chrome and the `[browser]` extra:
+  `uv tool install --force --python 3.12 'apive[browser]'`. Set
+  `APIVE_CHROME_PATH` to choose a specific Chrome executable.
 
 ## 2. Optional Embedding Model
 
@@ -138,8 +72,8 @@ For keyword search, [install the agent plugin](#3-install-agent-plugins)
 and [try the public uv docs](../README.md#2-sync-a-sample-source).
 
 An embedding model adds semantic search by turning passages and queries into
-vectors. Open `http://localhost:5174/settings`, choose a provider and fill
-in what it asks for:
+vectors. Open `http://127.0.0.1:8765/settings` (or `http://localhost:5174/settings`
+when using Docker Compose), choose a provider and fill in what it asks for:
 
 | Provider | Use it for | You enter |
 | --- | --- | --- |
@@ -269,13 +203,16 @@ contain a user name or a password.
 
 ### Models on your own machine
 
-If Apive runs in Docker and your model server runs on your Mac, use
-`http://host.docker.internal:<port>` instead of `http://localhost:<port>`.
-Inside the container, `localhost` points back to the container itself.
+With the native `uv` install, local model servers such as Ollama or LM Studio
+are reached directly at `http://localhost:<port>` (for example
+`http://localhost:11434`). If you run Apive in Docker Compose on macOS or
+Windows, use `http://host.docker.internal:<port>` instead, because inside a
+container `localhost` points back to the container itself.
 
-### Configuring models in `.env`
+### Configuring models in environment variables or `.env`
 
-You can name the embedding model in `.env` instead of Settings:
+You can name the embedding model via environment variables (or `.env` in a
+Docker Compose checkout) instead of Settings:
 
 ```bash
 APIVE_EMBEDDING_MODEL=...
@@ -289,11 +226,8 @@ OpenAI-compatible endpoint at the base URL, and a name that starts with a
 provider LiteLLM knows (`ollama/nomic-embed-text`) is a LiteLLM route. A base
 URL left unset is `https://api.openai.com/v1`.
 
-Restart the stack after editing `.env`:
-
-```bash
-docker compose up
-```
+Restart Apive (`apive web restart`, or `docker compose up` in Compose) after
+changing environment settings.
 
 `apive config show` prints the embedding model, its configuration source
 and its state. It never prints a key.
@@ -316,7 +250,8 @@ codex plugin add memory@apive
 ```
 
 Start a new Codex or Claude Code session after installing the plugin, and keep
-Docker running while the agent client is open.
+Apive running (`apive web` / `apive web install`, or Docker Compose) while the
+agent client is open.
 
 Optional Codex check:
 
@@ -414,7 +349,7 @@ automatically** and choose a frequency. Scheduled runs use the same backend
 queue and source permissions as a manual sync; an already-running source is
 skipped until the next interval.
 
-**Apive server** uses the server you already run in Docker. For a local
+**Apive server** uses your running Apive server. For a local
 folder, choose **Add source → Local Repository**. For a site that only your
 computer can reach, choose **Local sync** where the source offers a choice.
 Follow the [computer setup steps](local-repo-sync.md#setup) in the form.
@@ -558,108 +493,32 @@ If you allow Apive's tools by name in your agent's permission settings, list
 `read_document` and `list_memories` replace `get_resource` and
 `list_recent_memories`.
 
-## 6. Install The Host CLI
+## 6. Local Sync & Slim Collector
 
-Install the host-side CLI in an isolated environment when you want to query the
-service from a terminal or run local-source adapters from this machine:
-
-```bash
-uv tool install --python 3.12 apive
-apive --help
-```
-
-This installs the full CLI available today. With pipx and Python 3.12, use
-`pipx install --python python3.12 apive`. Keep using pipx for an existing pipx
-installation. Version 0.5.1 supports `apive setup` but its `apive upgrade`
-only manages pipx installations. For a uv installation on 0.5.1, stop the
-daemon, reinstall the required full version with
-`uv tool install --force --python 3.12 'apive==X.Y.Z'` and restart the daemon.
-
-`apive` is the Python distribution name; the installed command and import
-package remain `apive`.
-
-### Native installation preview
-
-The commands in this section require Apive 0.6.0 or later with the admin UI
-included. The 0.5.1 wheel does not include the native web server.
-
-Build once from the repository root. Node is only needed to build the UI.
+`uv tool install --python 3.12 apive` in [Section 1](#1-start-apive) already
+installs the `apive` CLI. For a computer that **only** collects sources for
+another server (such as Apive Cloud) and does not run a local server, install
+the lightweight `apive-collector` distribution in its own environment instead:
 
 ```bash
-(cd admin && npm ci && npm run build)
-APIVE_REQUIRE_WEB_ASSETS=1 uv build
-uv tool install --python 3.12 dist/apive-0.6.0-py3-none-any.whl
-apive paths
-apive web
+uv tool install --python 3.12 apive-collector
 ```
 
-Open http://127.0.0.1:8765 for both the UI and the API. Use `--port` to
-choose a free port and `--open` to launch your browser. The web server
-binds only to IPv4 loopback. Stop the foreground server before running
-`apive web install` to start it at login on macOS or Linux with systemd user
-services. Use `apive web status`, `start`, `stop`, `restart`, `logs` or
-`uninstall` to manage it. Windows supports foreground use only. Installing
-the web service leaves the separate Local Sync daemon unchanged.
-
-Once published, install a pinned release with
-`uv tool install --python 3.12 'apive==X.Y.Z'`. Use `uvx` for trials only.
-For a computer that only collects for another server, the
-`apive-collector` distribution provides the same CLI without a local server.
-Use a separate environment because both packages install the `apive` command.
-For browser sign-in use Google Chrome and the matching `[browser]` extra
-(e.g. `uv tool install --force --python 3.12 'apive[browser]==X.Y.Z'`
-after publication). Set `APIVE_CHROME_PATH` to choose an executable.
-
-- **Data.** `apive paths --json` lists every path. Per-file overrides win,
-  followed by `APIVE_HOME`, `APIVE_BASE_DIR`, an existing `~/.apive` directory,
-  then macOS Application Support, Linux XDG directories or Windows LocalAppData.
-  Set `APIVE_HOME` before the first launch for a portable installation.
-  Keep the same root for every command. A Docker volume remains separate.
-- **Keys.** New web installs use the OS keyring for the encryption key.
-  To use a private file instead, start with `apive web --key-storage file`.
-  Preserve that file or keyring entry separately. The recorded backend in
-  `secrets/key-backend.json` contains no key. If the key goes missing, restore
-  it before saving credentials. Docker uses a file in the volume by default.
-- **Capacity.** Health reports local disk, RAM and vector usage. Ingestion
-  pauses below 512 MiB free disk or 256 MiB available RAM, or at 250,000
-  vectors. Reads stay available. Configure `APIVE_MIN_FREE_DISK_MB`,
-  `APIVE_MIN_AVAILABLE_RAM_MB`, `APIVE_MAX_VECTORS` or
-  `APIVE_RESOURCE_GUARDS_ENABLED` for the installation.
-- **Recovery.** Stop the server and run `apive doctor --strict`. Warnings
-  including missing optional browser support fail strict checks.
-  `apive backup create` prints an ID. Check it with `apive restore --check ID`
-  before `apive restore ID`. The restore needs free space for both the live
-  data and the point plus 15 percent. If interrupted, repeat the same restore.
-  Migration receipts are in `receipts/` and the current generation is in
-  `manifest.json`. To inspect damaged data, use `apive web --safe-mode` for
-  diagnostics, export and keyword search on a current schema. With the
-  server stopped, `apive backup export --output PATH` writes source settings,
-  document metadata and Markdown. Protect the exported content as private.
-  The export is limited to 256 MiB, 50,000 Markdown files and 16 MiB per document.
-- **Vectors.** Run `apive reindex --check` offline. `apive reindex --apply`
-  rebuilds through a running local server or takes the lock itself offline.
-  Add `--keep-previous-index` to retain replaced collections. Make a backup
-  before consenting to discard older vector data with `--drop-earlier-vectors`.
-- **Updates.** `apive upgrade` matches the daemon to its server with uv or
-  pipx. Stop the local server before changing the full package. If a remote
-  server runs an older version, prefer a separate collector. An explicit
-  `--allow-local-downgrade` does not make newer data readable by an old release.
-- **Removal.** `apive uninstall` unregisters both services and prints the
-  executable removal and version-specific recovery commands. It keeps your
-  settings, credentials and data. Add `--clear-cache` for disposable files.
-  Only use `--purge-data` after stopping both services and reviewing every
-  listed path and shared account. Use `--keep-keyring` to preserve accounts
-  used by other installations. The separate `apive daemon uninstall`
-  removes that daemon's credentials.
+Both packages provide the `apive` command (keep the full `apive` package if
+you run `apive web` on the same machine). For browser-backed Jira or Teams
+sign-in, add the `[browser]` extra (`apive[browser]` or
+`apive-collector[browser]`) and install Google Chrome. If you already use
+`pipx` with Python 3.12, `pipx install --python python3.12 apive` remains
+supported.
 
 ### Connect this computer for local sync
 
-Skip this step for CLI searches and sources that run on the server.
-Docker Compose starts the API and admin UI. When a source needs a
-computer, select **Start setup** and confirm the server. If you installed
-the CLI above, select **Continue**. Run the command shown in the form to
-set up one login service on that host. Reuse it for additional sources.
-For the default self-hosted address, run
+Skip this step for CLI searches and sources that run directly on the server.
+When a source needs a computer (local folders, Teams, or private-network
+sources), select **Start setup** in the source form and confirm the server
+address. Run the command shown in the form to set up one login service on
+that host, then reuse it for additional sources. For the default self-hosted
+address, run:
 
 ```bash
 apive setup --api-url http://127.0.0.1:8765
@@ -673,8 +532,9 @@ the server's edition and authentication requirements from
 
 Check the server address before running setup. It changes the active CLI
 target and replaces the existing Apive user service. Starting with 0.4.2, the CLI
-asks before changing servers. Older clients, including 0.4.1, can switch
-without prompting. An exported `APIVE_API_URL` still overrides the saved
+asks before changing servers. Run `apive destinations` and `apive mcp status`
+at any time to inspect the local server, daemon upload target, and coding-agent
+MCP targets side by side. An exported `APIVE_API_URL` still overrides the saved
 target for commands in that shell.
 
 The setup command manages launchd on macOS and the systemd user manager on
@@ -724,10 +584,131 @@ apive sync --source "Source name"
 
 ## Upgrading
 
-Check out the new release and start it. The `apive-data` volume, with your
-sources and settings, is kept. Moving from 0.3 to 0.4, read
-[Upgrading to 0.4](upgrading-to-0.4.md) first: Memory moved to Apive Cloud.
-Then run:
+Stop the local server (and daemon, if running), take a backup if you want an
+explicit manual checkpoint, and install the new release with `uv`:
+
+```bash
+apive web stop
+apive backup create
+uv tool install --force --python 3.12 'apive==X.Y.Z'
+apive web start
+apive doctor --strict
+```
+
+Moving from 0.3 to 0.4, read [Upgrading to 0.4](upgrading-to-0.4.md) first:
+Memory moved to Apive Cloud. For a remote collector, `apive upgrade` matches
+the daemon to its server with `uv` or `pipx` (and refuses to downgrade a shared
+`apive` install that owns a newer local database unless `--allow-local-downgrade`
+is passed).
+
+When the new release has schema migrations that the data has not applied yet,
+it upgrades the data before it serves anything:
+
+1. It takes a **recovery point**: a complete snapshot of the SQLite database
+   (via the Online Backup API), vector index, and documents with per-file
+   checksums under `<data_dir>/backups` (or `/data/backups` in Docker). The
+   copy runs only under the exclusive data-root lock. The newest recovery point
+   of each of the three most recent schema versions is kept, plus the newest
+   three taken before a restore; manual backups are never automatically pruned.
+2. It applies the database migrations of the new release, recording a durable
+   receipt in `receipts/` and updating `manifest.json`. A migration that fails
+   or is interrupted rolls back cleanly and keeps the pre-upgrade recovery
+   point intact.
+
+A release refuses to start on data that a newer release has upgraded, and names
+the recovery point to restore.
+
+### Restoring a recovery point
+
+List and verify recovery points before restoring (the restore needs free space
+for both the live data and the recovery point plus 15 percent):
+
+```bash
+apive backup list
+apive web stop
+apive restore --check <ID>
+apive restore <ID>
+```
+
+The restore asks for confirmation (`--yes` skips it) and keeps the data it
+replaces as a new recovery point so it can be undone the same way. If a restore
+is interrupted, repeat the same restore. To inspect damaged data without
+running migrations or workers, start `apive web --safe-mode` (diagnostics,
+export, and keyword search on a current schema) or run
+`apive backup export --output PATH` while stopped.
+
+Keep a separate backup outside your data directory and preserve your
+encryption key separately. Version 0.5.1 wrote format 1 points that leave
+documents unchanged on restore; 0.6.0 reads those points and writes format 2
+complete backups (documents, database, vector index, and checksums) which
+require 0.6.0 or a compatible newer release to restore.
+
+- **Vectors:** Run `apive reindex --check` offline. `apive reindex --apply`
+  rebuilds through a running local server or takes the lock offline. Add
+  `--keep-previous-index` to retain replaced collections.
+- **Uninstalling:** `apive uninstall` unregisters the `web` and `daemon` user
+  services and prints exact executable removal and `uvx` recovery commands
+  while keeping all settings, credentials, and data. Add `--clear-cache` for
+  disposable caches, or `--purge-data` (only after stopping services and
+  reviewing the exact path and keyring inventory; pass `--keep-keyring` to
+  preserve shared accounts).
+
+## Docker Compose (alternative)
+
+Docker Compose remains supported if you prefer container isolation, need a
+background stack on Windows, or already run an existing Compose installation.
+Your Docker `apive-data` volume stays separate from native `uv` data.
+
+### Starting with Docker Compose
+
+Requirements: Docker with Compose v2.
+
+```bash
+git clone https://github.com/dodo-labs-ai/apive.git
+cd apive
+git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
+cp .env.example .env
+docker compose up -d --wait
+```
+
+Open `http://localhost:5174` (served by the `admin-ui` container, which proxies
+`/api/*` to the `api` container on `http://127.0.0.1:8765`). If either port is
+busy, set `APIVE_API_HOST_PORT` or `APIVE_ADMIN_UI_HOST_PORT` in `.env` and
+restart. Compose publishes both ports strictly on `127.0.0.1`.
+
+### Which images run
+
+`compose.yaml` names the images that belong to your checkout:
+
+| Checkout | What `docker compose up` does |
+| --- | --- |
+| A release | Pulls that release's `ghcr.io/dodo-labs-ai/apive-api` and `apive-admin-ui` images (`linux/amd64` and `linux/arm64`), unless you already have them. |
+| A release whose `compose.yaml` names no image (up to `0.2.0b4`) | Builds the checkout; pass `--build` if earlier local images exist. |
+| `main` or any other commit | Tries an unpublished `dev-${COMPOSE_PROJECT_NAME}` tag, then builds the checkout. |
+
+Use `docker compose up --build` whenever you have changed source or pulled
+`main`.
+
+### Restricted registries and proxies (Docker)
+
+If `ghcr.io` is slow or blocked and your network offers a mirror:
+
+```bash
+printf '\nAPIVE_IMAGE_REGISTRY=<mirror host>/dodo-labs-ai\n' >> .env
+docker compose up -d
+```
+
+For Docker Hub, Debian apt, PyPI/uv, and npm build mirrors, use
+`docker compose --env-file .env.mirrors.example up --build`. If model
+providers are reachable only through a host proxy, add to `.env`:
+
+```bash
+HTTPS_PROXY=http://host.docker.internal:7890
+HTTP_PROXY=http://host.docker.internal:7890
+NO_PROXY=localhost,127.0.0.1,api,admin-ui,host.docker.internal
+```
+
+### Upgrading and restoring in Docker Compose
 
 ```bash
 git fetch origin --tags
@@ -735,89 +716,15 @@ git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*' origin/main
 docker compose up -d
 ```
 
-Compose pulls the release's images and replaces the containers. The images of the
-release you left stay on disk until you remove them with `docker image rm`.
-
-If `grep image: compose.yaml` prints nothing, as for every release up to 0.2.0b4,
-the release has no images to pull. Use `docker compose up -d --build` for it: a
-plain `up -d` goes on running the images you already have, without a message.
-
-A checkout that follows `main` moves with `git pull` and
-`docker compose up -d --build` instead.
-
-When the new release has schema migrations that the data has not applied
-yet, it upgrades the data before it serves anything:
-
-1. It takes a **recovery point**: a copy of the database, made with the SQLite
-   backup API, and of the vector index, saved under `/data/backups` in the
-   volume. The copy is made only while no other Apive process has the data
-   open. The newest recovery point of each of the three most recent schema
-   versions is kept, and so are the newest three taken before a restore;
-   older ones are deleted.
-2. It applies the database migrations of the new release, each one together
-   with the record that it was applied. A migration that fails is rolled back
-   whole, and so is one interrupted by a crash or a stopped container: the
-   database stays as the last completed migration left it, and the next start
-   applies the remaining migrations again. That start keeps the recovery point
-   taken before the upgrade began rather than taking another.
-
-If a migration fails, the `api` container exits and `docker compose logs api`
-names the migration and the recovery point taken before it. An upgrade needs
-space for a copy of the database and vector index, plus the document store on complete backups.
-
-A release refuses to start on data that a newer release has upgraded, and
-names the recovery point to restore. Going back to an older release therefore
-means restoring the recovery point taken before the upgrade.
-
-### Restoring a recovery point
-
-List the recovery points. While the stack runs:
+To list or restore recovery points in a Docker volume:
 
 ```bash
 docker compose exec api apive backup list
-```
-
-When the `api` container is not running, for example after an upgrade it
-refused or that failed:
-
-```bash
-docker compose run --rm api apive backup list
-```
-
-Each recovery point shows the schema version of the data it holds and the
-release that took it before upgrading. A restore replaces the database and
-vector index with the recovery point and is refused while Apive runs, so
-stop the `api` service first:
-
-```bash
 docker compose stop api
-docker compose run --rm api apive backup restore <ID>
-```
-
-The restore asks for confirmation (`--yes` skips it) and keeps the data it
-replaces as a new recovery point, so it can be undone the same way. If a
-restore stops before it finishes, Apive refuses to start until the same
-restore is run again. Then start the release you want to run. To go back to
-the release before the upgrade, check it out and start it, adding `--build` if
-its `compose.yaml` names no image:
-
-```bash
-git checkout <previous release tag>
+docker compose run --rm api apive restore --check <ID>
+docker compose run --rm api apive restore <ID>
 docker compose up -d
 ```
-
-Starting the newer release again instead upgrades the restored data again.
-
-Keep a separate backup outside the `apive-data` volume in case you lose it.
-Version 0.5.1 wrote format 1 points that leave documents unchanged on restore.
-The native preview and corresponding API image also read these points. New
-format 2 points include the documents, database, vector index and checksums.
-A restore replaces the documents too. Preserve the encryption key separately.
-Use the release that created a complete backup or a compatible newer release
-to restore it. Manual points are never automatically pruned.
-
-From source, run the same commands with `uv run apive backup list` and
-`uv run apive backup restore <ID>` after stopping `apive api`.
 
 ## 8. Development From Source
 
