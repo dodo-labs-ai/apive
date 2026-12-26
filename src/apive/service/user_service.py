@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -154,9 +155,31 @@ def _default_command_runner(args: Sequence[str], **kwargs: Any) -> subprocess.Co
     return subprocess.run(list(args), **kwargs)  # noqa: S603 - arguments are constructed without a shell
 
 
+@dataclass(frozen=True)
+class RegisteredLaunch:
+    executable: str
+    arguments: tuple[str, ...]
+    environment: dict[str, str]
+
+    @classmethod
+    def parse(cls, command: list[str], environment: dict[str, str]) -> RegisteredLaunch:
+        if (
+            not isinstance(command, list)
+            or not command
+            or not all(isinstance(arg, str) for arg in command)
+            or not Path(command[0]).is_absolute()
+            or not isinstance(environment, dict)
+            or not all(isinstance(k, str) and k and isinstance(v, str) for k, v in environment.items())
+        ):
+            raise ValueError("Invalid launch command or environment")
+        return cls(command[0], tuple(command[1:]), environment)
+
+
 class UserServiceAdapter(Protocol):
     platform: str
     unit_path: Path
+
+    def registered_launch(self) -> RegisteredLaunch | None: ...
 
     def snapshot(self) -> Any: ...
 
@@ -240,6 +263,18 @@ class LaunchdUserService(_CommandAdapter):
         self.unit_path = home / "Library" / "LaunchAgents" / f"{self.paths.label}.plist"
         self.domain = f"gui/{uid}"
         self.service_target = f"{self.domain}/{self.paths.label}"
+
+    def registered_launch(self) -> RegisteredLaunch | None:
+        try:
+            unit = plistlib.loads(self.unit_path.read_bytes())
+            command = unit["ProgramArguments"]
+            if "Program" in unit and unit["Program"] != command[0]:
+                raise ValueError("Conflicting executable")
+            return RegisteredLaunch.parse(command, unit["EnvironmentVariables"])
+        except FileNotFoundError:
+            return None
+        except Exception as exc:
+            raise UserServiceError(f"Cannot read launchd registration at {self.unit_path}.") from exc
 
     def _loaded(self) -> bool:
         return self._run(["launchctl", "print", self.service_target]).returncode == 0
@@ -389,6 +424,37 @@ class SystemdUserService(_CommandAdapter):
             "[Install]\n"
             "WantedBy=default.target\n"
         )
+
+    def registered_launch(self) -> RegisteredLaunch | None:
+        try:
+            service = False
+            command = []
+            environment = {}
+            for line in self.unit_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line.startswith("["):
+                    service = line == "[Service]"
+                elif service and line and not line.startswith(("#", ";")):
+                    key, sep, value = line.partition("=")
+                    key = key.strip()
+                    if not sep or key in {"EnvironmentFile", "UnsetEnvironment"}:
+                        raise ValueError("Unsupported service setting")
+                    if key == "ExecStart":
+                        if command:
+                            raise ValueError("Multiple launch commands")
+                        command = [word.replace("%%", "%").replace("$$", "$") for word in shlex.split(value)]
+                    elif key == "Environment":
+                        assignments = shlex.split(value)
+                        if not assignments:
+                            raise ValueError("Empty environment")
+                        for assignment in assignments:
+                            name, setting = assignment.split("=", 1)
+                            environment[name] = setting.replace("%%", "%")
+            return RegisteredLaunch.parse(command, environment)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as exc:
+            raise UserServiceError(f"Cannot read systemd registration at {self.unit_path}.") from exc
 
     def snapshot(self) -> SystemdServiceSnapshot:
         return SystemdServiceSnapshot(

@@ -27,7 +27,15 @@ if TYPE_CHECKING:
 HOST = "127.0.0.1"
 
 
-def _wait_for_health(port: int, lock: DataRootLock, timeout: float = 20) -> None:
+def _wait_for_health(
+    port: int,
+    lock: DataRootLock,
+    timeout: float = 20,
+    *,
+    expected_release: str | None = None,
+    require_database_ok: bool = False,
+) -> dict[str, Any] | None:
+    observed = None
     deadline = time.monotonic() + timeout
     with httpx.Client(trust_env=False) as client:
         while (remaining := deadline - time.monotonic()) > 0:
@@ -36,16 +44,23 @@ def _wait_for_health(port: int, lock: DataRootLock, timeout: float = 20) -> None
                 if response.status_code == 200:
                     probe = lock.probe()
                     owner = probe.owner or {}
+                    if owner.get("release") and owner["release"] != expected_release:
+                        observed = owner["release"]
                     if (
                         probe.locked_exclusively
                         and owner.get("role") == "web"
                         and owner.get("url") == f"http://{HOST}:{port}"
                     ):
-                        return
-            except httpx.HTTPError:
+                        payload = response.json() if require_database_ok else None
+                        if (expected_release is None or owner.get("release") == expected_release) and (
+                            not require_database_ok or payload.get("database", {}).get("status") == "ok"
+                        ):
+                            return payload
+            except (httpx.HTTPError, ValueError, AttributeError):
                 pass
             time.sleep(min(remaining, 0.25))
-    raise WebServiceError(f"Apive did not become healthy on port {port}. Run `apive web logs`.")
+    detail = f" Expected release {expected_release}, observed {observed}." if expected_release and observed else ""
+    raise WebServiceError(f"Apive did not become healthy on port {port}.{detail} Run `apive web logs`.")
 
 
 class WebServiceManager:

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, Outlet } from "react-router-dom";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ModelBinding, ModelSettings } from "@/api";
-import { OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
+import { AVAILABLE_UPDATE, OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import {
   NO_MODELS,
   PROVIDERS,
@@ -1816,4 +1816,44 @@ describe("the token limits of a generation model", () => {
 
     expect(within(await card("Embedding model")).queryByRole("group", { name: "Token limits" })).not.toBeInTheDocument();
   });
+});
+
+test("Cloud settings omit local installation details", async () => {
+  const { calls } = renderPage();
+  await card("Embedding model");
+  expect(calls.some((call) => call.url.includes("/update-status"))).toBe(false);
+  expect(screen.queryByText("Apive version")).not.toBeInTheDocument();
+});
+
+test("an up-to-date installation has a neutral status and no notice", async () => {
+  renderPage(makeModelSettings(), OSS_EDITION_ROUTE);
+  const version = within(await screen.findByRole("region", { name: "Apive version" }));
+  expect(version.getByText("Installed version")).toBeInTheDocument();
+  expect(version.getByText("Up to date")).toBeInTheDocument();
+  expect(version.queryByText("Latest version")).not.toBeInTheDocument();
+  expect(version.queryByRole("status")).not.toBeInTheDocument();
+});
+
+test("settings show an available release with one copyable command and release link", async () => {
+  renderPage(makeModelSettings(), { ...OSS_EDITION_ROUTE, "GET /api/v1/update-status": () => AVAILABLE_UPDATE });
+  const version = within(await screen.findByRole("region", { name: "Apive version" }));
+  for (const text of ["Installed version", "0.6.0", "Latest version", "0.6.1", "Update available"]) {
+    expect(version.getByText(text)).toBeInTheDocument();
+  }
+  const notice = within(version.getByRole("status"));
+  expect(notice.getByText("Apive 0.6.1 is available")).toBeInTheDocument();
+  expect(notice.getByRole("button", { name: "Copy apive update" })).toBeInTheDocument();
+  expect(notice.getByRole("link", { name: "View release notes" })).toHaveAttribute("href", AVAILABLE_UPDATE.release_notes_url);
+});
+
+test.each([null, "0.6.1"])("an installation without an update command only shows its installed value for %s", async (latest) => {
+  renderPage(makeModelSettings(), {
+    ...OSS_EDITION_ROUTE,
+    "GET /api/v1/update-status": () => ({ ...AVAILABLE_UPDATE, latest_version: latest, update_command: null, update_available: false }),
+  });
+  const version = within(await screen.findByRole("region", { name: "Apive version" }));
+  expect(version.getByText("0.6.0")).toBeInTheDocument();
+  expect(version.queryByText("Up to date")).not.toBeInTheDocument();
+  expect(version.queryByText("Latest version")).not.toBeInTheDocument();
+  expect(version.queryByRole("status")).not.toBeInTheDocument();
 });

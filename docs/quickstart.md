@@ -590,13 +590,38 @@ apive sync --source "Source name"
 
 ## Upgrading
 
-**Upgrading an existing `0.6.0+` native `uv` installation:**
+For a native `uv tool` or `pipx` installation that includes the updater, run
+`apive update`. It updates the installed package (`apive` or
+`apive-collector`) to the latest stable PyPI release. To match a collector
+to its remote server instead, use `apive upgrade`.
+
+- Preview the release with `apive update --check`. Add `--json` for scripts.
+- Use `apive update --pre` to include pre-releases, or
+  `apive update --version X.Y.Z` to choose a specific published release.
+  The updater refuses downgrades. Use `--yes` for unattended confirmation.
+- Stop foreground processes with Ctrl-C first. After confirmation the updater
+  stops managed services, creates and verifies a `pre-update` recovery point
+  (`format: 2`) if a local database exists, and checks the new executable.
+  It restarts the services it stopped, verifies the web server's release and
+  database health, and checks the daemon's report. The three newest
+  `pre-update` points survive startup migration cleanup.
+- If verification fails, follow the recovery commands printed by the updater.
+  Stop both services before rolling back a shared installation and
+  [restore the matching recovery point](#restoring-a-recovery-point) before
+  restarting the server. Restore always requires an explicit action.
+
+The terminal and local admin UI use a cached daily release check.
+Set `APIVE_NO_UPDATE_CHECK=1` in the process environment to disable these
+notices. Explicit checks still work. The web server never installs updates.
+
+**Upgrading from `0.6.0` manually.** This release predates `apive update`.
+Replace `X.Y.Z` with the release you want.
 
 1. Stop every running Apive process on this machine:
    - Managed user services: `apive web stop` (and `apive daemon stop` if the
      local sync daemon shares this installation).
    - Foreground runs: stop `apive web` (and any foreground daemon) with Ctrl-C.
-2. Optionally create a manual recovery point before upgrading:
+2. If you have a local database, create a manual recovery point.
 
    ```bash
    apive backup create
@@ -610,7 +635,9 @@ apive sync --source "Source name"
    apive doctor
    ```
 
-   Run `apive doctor` while Apive is stopped; a running server holds the
+   For an existing `pipx` installation use
+   `pipx install --force 'apive==X.Y.Z'` in place of the `uv` command.
+   Run `apive doctor` while Apive is stopped. A running server holds the
    exclusive data-root lock, and `--strict` also fails on optional warnings such
    as an uninstalled `[browser]` extra.
 4. Start the services you stopped (`apive web start` or foreground `apive web`,
@@ -629,6 +656,12 @@ include `apive web` or `apive backup create`. Stop the `0.5.1` daemon with
 `apive web install` if moving to the native server). Existing Docker Compose
 users can stay on Docker using
 [Upgrading and restoring in Docker Compose](#upgrading-and-restoring-in-docker-compose).
+
+**Agent integrations.** Refresh the standalone MCP server with
+`uvx --refresh apive-mcp`. In Claude Code run `/plugin marketplace update apive`
+followed by `/plugin update memory@apive`. For Codex run
+`codex plugin marketplace update apive`. Restart the agent session to pick
+up the update.
 
 Moving from 0.3 to 0.4, read [Upgrading to 0.4](upgrading-to-0.4.md) first:
 Memory moved to Apive Cloud. For a remote collector, `apive upgrade` matches
@@ -674,7 +707,7 @@ export, and keyword search on a current schema) or run
 
 Keep a separate backup outside your data directory and preserve your
 encryption key separately. Version 0.5.1 wrote format 1 points that leave
-documents unchanged on restore; 0.6.0 reads those points and writes format 2
+documents unchanged on restore. Version 0.6.0 reads those points and writes format 2
 complete backups (documents, database, vector index, and checksums) which
 require 0.6.0 or a compatible newer release to restore.
 
@@ -696,12 +729,13 @@ Your Docker `apive-data` volume stays separate from native `uv` data.
 
 ### Starting with Docker Compose
 
-Requirements: Docker with Compose v2.
+Use Docker with Compose v2. Replace `X.Y.Z` with the exact version from
+[Apive releases](https://github.com/dodo-labs-ai/apive/releases).
 
 ```bash
 git clone https://github.com/dodo-labs-ai/apive.git
 cd apive
-git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
+git checkout apive-vX.Y.Z
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -745,10 +779,11 @@ NO_PROXY=localhost,127.0.0.1,api,admin-ui,host.docker.internal
 
 ### Upgrading and restoring in Docker Compose
 
+From the checkout on the host, use the exact release tag shown in Settings
+or replace `X.Y.Z` with your chosen release.
+
 ```bash
-git fetch origin --tags
-git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*' origin/main)"
-docker compose up -d
+git fetch origin --tags && git checkout apive-vX.Y.Z && docker compose up -d
 ```
 
 To list or restore recovery points in a Docker volume:

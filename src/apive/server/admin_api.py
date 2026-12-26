@@ -143,6 +143,14 @@ from apive.server.provenance import (
     source_unit_resource_path,
 )
 from apive.release import installed_version
+from apive.local_agent.upgrade import detect_install_environment
+from apive.update_check import (
+    evaluate_update_availability,
+    read_cache,
+    recommended_update_command,
+    refresh_if_stale,
+    update_check_disabled,
+)
 from apive.retrieval.contracts import MemoryQuery
 from apive.retrieval.hits import PassageHit, SearchHit
 from apive.storage.filters import SourceFilter, SearchTimeRange
@@ -669,6 +677,35 @@ class ComponentHealth(BaseModel):
     status: str
     detail: str | None = None
     payload: dict[str, Any] | None = None
+
+
+class UpdateStatusResponse(BaseModel):
+    enabled: bool = Field(
+        description="Whether local update checks apply to this server. False on hosted Cloud or when disabled."
+    )
+    package: str = Field(description="Installed Python distribution name (apive or apive-collector).")
+    current_version: str = Field(description="Currently running Apive version.")
+    latest_version: str | None = Field(default=None, description="Newest applicable version from cache, if known.")
+    channel: Literal["stable", "prerelease"] = Field(default="stable")
+    update_available: bool = Field(
+        default=False,
+        description="True only when a newer version exists AND an actionable update_command is available.",
+    )
+    install_kind: Literal["uv_tool", "pipx", "docker", "uvx_cache", "editable_checkout", "unknown"] = Field(
+        description="Detected installation kind of the running server."
+    )
+    update_command: str | None = Field(
+        default=None,
+        description="Exact command the owner runs to update this installation, or null if externally managed.",
+    )
+    release_notes_url: str | None = Field(
+        default=None,
+        description="GitHub release notes URL for latest_version, if available.",
+    )
+    checked_at: str | None = Field(
+        default=None,
+        description="UTC RFC 3339 timestamp of the cached check, if present.",
+    )
 
 
 class HealthResponse(BaseModel):
@@ -3461,6 +3498,7 @@ def create_admin_app(
     ui_assets_dir: Path | None = None,
     safe_mode: bool = False,
     owner_url: str | None = None,
+    local_update_checks: bool | None = None,
 ) -> FastAPI:
     """Create and configure the Apive Admin API FastAPI application.
 
@@ -3503,6 +3541,17 @@ def create_admin_app(
             maintenance_operator_resolver = deny_access
         if model_admin_resolver is None:
             model_admin_resolver = deny_access
+
+    installation = detect_install_environment()
+    update_checks_enabled = (
+        local_update_checks if local_update_checks is not None
+        else principal_resolver is None and workspace_role_resolver is None
+    ) and not update_check_disabled()
+
+    async def _run_update_check_loop() -> None:
+        while True:
+            delay = await asyncio.to_thread(refresh_if_stale, installation.package)
+            await asyncio.sleep(delay)
 
     owned_db: Database | None = None
 
@@ -3605,10 +3654,13 @@ def create_admin_app(
                 )
             )
 
+        if update_checks_enabled:
+            app.state.update_check_task = asyncio.create_task(_run_update_check_loop())
         try:
             yield
         finally:
             for background_task in (
+                getattr(app.state, "update_check_task", None),
                 app.state.model_validation_task,
                 app.state.key_erasure_task,
                 getattr(app.state, "sync_worker_task", None),
@@ -3945,6 +3997,26 @@ def create_admin_app(
     def require_model_admin(request: Request) -> None:
         if model_admin_resolver is not None and not model_admin_resolver(request):
             raise HTTPException(status_code=403, detail="model_admin_required")
+
+    @health_router.get("/api/v1/update-status", response_model=UpdateStatusResponse)
+    async def update_status() -> UpdateStatusResponse:
+        """Return cached release information without contacting PyPI or opening local storage."""
+        package = installation.package
+        cached = read_cache(package) if update_checks_enabled else None
+        availability = evaluate_update_availability(package, installed_version(), cached)
+        command = recommended_update_command(installation, availability)
+        return UpdateStatusResponse(
+            enabled=update_checks_enabled,
+            package=package,
+            current_version=availability.current_version,
+            latest_version=availability.latest_version,
+            channel=availability.channel,
+            update_available=command is not None,
+            install_kind=installation.kind,
+            update_command=command,
+            release_notes_url=availability.release_notes_url,
+            checked_at=availability.checked_at,
+        )
 
     @health_router.get("/api/v1/health", response_model=HealthResponse)
     async def health(request: Request, db: Database = Depends(get_db)):

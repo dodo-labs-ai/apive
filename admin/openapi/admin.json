@@ -12654,6 +12654,109 @@
         "title": "UpdateSourceRequest",
         "type": "object"
       },
+      "UpdateStatusResponse": {
+        "properties": {
+          "channel": {
+            "default": "stable",
+            "enum": [
+              "stable",
+              "prerelease"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC RFC 3339 timestamp of the cached check, if present.",
+            "title": "Checked At"
+          },
+          "current_version": {
+            "description": "Currently running Apive version.",
+            "title": "Current Version",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether local update checks apply to this server. False on hosted Cloud or when disabled.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "install_kind": {
+            "description": "Detected installation kind of the running server.",
+            "enum": [
+              "uv_tool",
+              "pipx",
+              "docker",
+              "uvx_cache",
+              "editable_checkout",
+              "unknown"
+            ],
+            "title": "Install Kind",
+            "type": "string"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Newest applicable version from cache, if known.",
+            "title": "Latest Version"
+          },
+          "package": {
+            "description": "Installed Python distribution name (apive or apive-collector).",
+            "title": "Package",
+            "type": "string"
+          },
+          "release_notes_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GitHub release notes URL for latest_version, if available.",
+            "title": "Release Notes Url"
+          },
+          "update_available": {
+            "default": false,
+            "description": "True only when a newer version exists AND an actionable update_command is available.",
+            "title": "Update Available",
+            "type": "boolean"
+          },
+          "update_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact command the owner runs to update this installation, or null if externally managed.",
+            "title": "Update Command"
+          }
+        },
+        "required": [
+          "enabled",
+          "package",
+          "current_version",
+          "install_kind"
+        ],
+        "title": "UpdateStatusResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -19227,6 +19330,28 @@
         "summary": "Stop Source Sync",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/api/v1/update-status": {
+      "get": {
+        "description": "Return cached release information without contacting PyPI or opening local storage.",
+        "operationId": "update_status_api_v1_update_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Update Status",
+        "tags": [
+          "health"
         ]
       }
     },

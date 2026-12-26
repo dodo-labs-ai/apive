@@ -4,8 +4,32 @@ import { expect, onTestFinished, vi } from "vitest";
 
 export type Route = (request: Request) => unknown;
 
-/** The route of the capability document, to pass for a test that needs the open-source edition. */
-export const OSS_EDITION_ROUTE: Record<string, Route> = { "GET /.well-known/apive": () => OSS_CAPABILITY };
+export const CURRENT_INSTALLATION = {
+  enabled: true,
+  package: "apive",
+  current_version: "0.6.0",
+  latest_version: "0.6.0",
+  channel: "stable",
+  update_available: false,
+  install_kind: "uv_tool",
+  update_command: null,
+  release_notes_url: null,
+  checked_at: null,
+} as const;
+
+export const AVAILABLE_UPDATE = {
+  ...CURRENT_INSTALLATION,
+  latest_version: "0.6.1",
+  update_available: true,
+  update_command: "apive update",
+  release_notes_url: "https://github.com/dodo-labs-ai/apive/releases/tag/apive-v0.6.1",
+} as const;
+
+/** Routes for an up-to-date open-source installation. */
+export const OSS_EDITION_ROUTE: Record<string, Route> = {
+  "GET /.well-known/apive": () => OSS_CAPABILITY,
+  "GET /api/v1/update-status": () => CURRENT_INSTALLATION,
+};
 
 /**
  * Replaces `fetch` with a router keyed by "METHOD /path". A route returns the

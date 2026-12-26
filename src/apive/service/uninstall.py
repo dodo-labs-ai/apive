@@ -118,14 +118,15 @@ def _inventory(paths: ApivePaths) -> list[Path]:
 
 
 def _daemon_active(path: Path) -> bool:
-    from apive.main import _pid_is_running, _read_local_agent_lock
+    from apive.local_agent.daemon_lock import _read_local_agent_lock
+    from apive.service.process import pid_is_running
 
     if not path.exists():
         return False
     payload = _read_local_agent_lock(path)
     if path.is_symlink() or not payload or "pid" not in payload:
         raise click.ClickException(f"Cannot verify the daemon lock at {path}. Check the file before uninstalling.")
-    return _pid_is_running(payload["pid"])
+    return pid_is_running(payload["pid"])
 
 
 def _storage_active(lock: DataRootLock) -> bool:
@@ -155,7 +156,7 @@ def _remove(path: Path, protected: set[Path]) -> None:
 
 
 def _purge(paths: ApivePaths, lock: DataRootLock, inventory: list[Path], accounts: list[Account]) -> None:
-    from apive.main import _acquire_local_agent_daemon_lock
+    from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock
 
     daemon_lock = _acquire_local_agent_daemon_lock(paths.local_agent_lock_path)
     if daemon_lock is None:

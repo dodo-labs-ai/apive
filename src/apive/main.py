@@ -48,6 +48,10 @@ from apive.local_agent.setup_results import (
 from apive.local_agent.source_contract import (
     source_processing_receipt,
 )
+from apive.local_agent.device_report import reported_device as _reported_device, status_timestamp as _status_timestamp
+from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock, _read_local_agent_lock
+from apive.service.process import pid_is_running
+from apive.release import installed_version
 from apive.service.commands import uninstall, web
 from apive.sources.secrets import secret_storage
 from apive.sources.sync_progress import normalize_sync_progress_snapshot
@@ -382,79 +386,6 @@ def _local_agent_state_store():
     return LocalAgentStateStore(_local_agent_state_path())
 
 
-class _LocalAgentDaemonLock:
-    def __init__(self, path: Path, fd: int) -> None:
-        self.path = path
-        self.fd = fd
-        self.closed = False
-
-    def close(self) -> None:
-        if self.closed:
-            return
-        self.closed = True
-        try:
-            os.close(self.fd)
-        finally:
-            try:
-                self.path.unlink()
-            except FileNotFoundError:
-                pass
-
-
-def _pid_is_running(pid: Any) -> bool:
-    try:
-        normalized = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if normalized <= 0:
-        return False
-    try:
-        os.kill(normalized, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def _read_local_agent_lock(lock_path: Path | None = None) -> dict[str, Any] | None:
-    path = (lock_path or _local_agent_lock_path()).expanduser()
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _acquire_local_agent_daemon_lock(lock_path: Path | None = None) -> _LocalAgentDaemonLock | None:
-    path = (lock_path or _local_agent_lock_path()).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    try:
-        fd = os.open(path, flags, 0o600)
-    except FileExistsError:
-        existing = _read_local_agent_lock(path)
-        if existing is not None and _pid_is_running(existing.get("pid")):
-            return None
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        try:
-            fd = os.open(path, flags, 0o600)
-        except FileExistsError:
-            return None
-    payload = {
-        "pid": os.getpid(),
-        "started_at": datetime.now(timezone.utc).isoformat(),
-        "command": sys.argv,
-    }
-    with os.fdopen(os.dup(fd), "w", encoding="utf-8") as handle:
-        json.dump(payload, handle, indent=2)
-        handle.write("\n")
-    return _LocalAgentDaemonLock(path, fd)
-
-
 def _this_device_report(server: str, sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """This installation's device report to the server at API origin ``server``, as of now.
 
@@ -561,7 +492,36 @@ def _build_local_agent_runner(
 # ---------------------------------------------------------------------------
 
 
+def _maybe_emit_update_hint(command: str | None) -> None:
+    if (command in {"update", "upgrade", "mcp", "daemon", "web", "api", "uninstall", "eval"}
+            or os.getenv("CI") or os.getenv("PYTEST_CURRENT_TEST") or "--json" in sys.argv
+            or not (sys.stderr.isatty() and sys.stdout.isatty())):
+        return
+    # A passive hint must never change the command's exit status.
+    with contextlib.suppress(Exception):
+        from apive.local_agent.upgrade import detect_install_environment
+        from apive.update_check import (
+            evaluate_update_availability, read_cache, recommended_update_command, spawn_refresh, update_check_disabled,
+        )
+
+        if update_check_disabled():
+            return
+        env = detect_install_environment()
+        if env.kind not in ("uv_tool", "pipx"):
+            return
+        cache = read_cache(env.package)
+        avail = evaluate_update_availability(env.package, installed_version(), cache)
+        if action := recommended_update_command(env, avail):
+            log_console.print(
+                f"Update available: {env.package} {avail.current_version} -> {avail.latest_version}. "
+                f"Run `{action}` to upgrade.", style="dim", soft_wrap=True,
+            )
+        if not cache or not cache.fresh():
+            spawn_refresh(env.package)
+
+
 @click.group(invoke_without_command=True)
+@click.version_option(version=installed_version(), prog_name="apive")
 @click.option("--verbose", "-v", is_flag=True, help="Enable debug logging")
 @click.option(
     "--config",
@@ -574,10 +534,17 @@ def _build_local_agent_runner(
 def cli(ctx, verbose: bool, config_path: Path | None):
     """Apive -- source search for coding agents and development teams."""
     setup_logging(verbose)
+    ctx.call_on_close(lambda: _maybe_emit_update_hint(ctx.invoked_subcommand))
     if ctx.invoked_subcommand in {"web", "api", "init", "sync", "maintenance", "backup", "restore", "reindex", "doctor"}:
         _require_server_runtime()
     ctx.ensure_object(dict)
-    config = load_config(config_path=config_path, include_generation=False)
+    try:
+        config = load_config(config_path=config_path, include_generation=False)
+    except (ValueError, OSError, TypeError, AttributeError) as exc:
+        if ctx.invoked_subcommand != "update":
+            raise
+        ctx.obj["config_error"] = str(exc)
+        return
     ctx.obj["config"] = config
     ctx.with_resource(secret_storage(config.base_dir, config.storage.db_path))
 
@@ -1576,29 +1543,6 @@ def daemon_service_run(ctx):
     _run_local_agent_daemon(ctx, browser=None, poll_interval_seconds=10, cloud_job_wait_seconds=25)
 
 
-def _status_timestamp(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    normalized = value.strip()
-    if normalized.endswith("Z"):
-        normalized = f"{normalized[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(normalized)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        return None
-    return parsed.astimezone(timezone.utc)
-
-
-def _reported_device(status: Mapping[str, Any], device_id: str) -> dict[str, Any] | None:
-    """One device of a ``/local-agent/status`` answer, by id."""
-    for device in status.get("devices") or ():
-        if isinstance(device, Mapping) and device.get("device_id") == device_id:
-            return dict(device)
-    return None
-
-
 def _wait_for_local_agent_online(
     client: ToolClient,
     *,
@@ -1680,29 +1624,72 @@ def _guard_shared_package_version_change(
         )
 
 
-def _install_package(method, version: str) -> None:
-    command = method.install_command(version)
-    try:
-        installed = subprocess.run(command, check=False, capture_output=True, text=True)
-    except OSError as exc:
-        raise click.ClickException(f"Could not run {method.name}. Check that it is installed and on PATH.") from exc
-    if installed.returncode == 0:
-        return
-    output = f"{installed.stderr} {installed.stdout}".lower()
-    if any(phrase in output for phrase in (
-        "no solution found", "no matching distribution found", "could not find a version",
-        "no version of", "no versions of",
-    )):
-        hint = f" Install apive=={version} instead." if method.package == "apive-collector" else ""
-        raise click.ClickException(f"{method.package}=={version} is unavailable. The daemon was not restarted.{hint}")
-    raise click.ClickException(f"`{' '.join(command)}` failed with exit status {installed.returncode}.")
+@cli.command("update")
+@click.option("--check", is_flag=True, help="Check for a newer release without changing the installation.")
+@click.option("--pre", is_flag=True, help="Include pre-release versions.")
+@click.option("--version", help="Install a specific release version. Refuses downgrades.")
+@click.option("--yes", is_flag=True, help="Skip confirmation. Required for non-interactive installation.")
+@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON to stdout.")
+@click.pass_context
+def update_command(ctx, check: bool, pre: bool, version: str | None, yes: bool, as_json: bool):
+    """Update Apive (or apive-collector) safely to the latest release."""
+    from packaging.version import Version
+    from apive.service.update import UpdateResult, run_update
+
+    def confirm(prompt: str) -> bool:
+        if not sys.stdin.isatty():
+            return False
+        try:
+            return click.confirm(prompt, err=True)
+        except click.Abort:
+            return False
+
+    if "config_error" in ctx.obj:
+        result = UpdateResult(2, dict(ok=False, code="invalid_config", error=ctx.obj["config_error"],
+                                      next_step="Check config.toml and the APIVE environment settings."))
+    else:
+        result = run_update(ctx.obj["config"], check=check, pre=pre, version=version, yes=yes, confirm=confirm)
+    data = result.as_dict()
+    if as_json:
+        click.echo(json.dumps(data))
+    else:
+        if not data["ok"]:
+            click.echo(data["error"], err=True)
+            commands = data["recovery_commands"]
+            if not commands:
+                click.echo(data["next_step"], err=True)
+            for index, command in enumerate(commands):
+                if data["code"] == "binary_verification_failed" and index == 1:
+                    click.echo("Or reinstall the previous release", err=True)
+                elif index == 2 and data["code"] in ("web_restart_failed", "daemon_restart_failed"):
+                    click.echo("Only for a full rollback, run these steps in order", err=True)
+                click.echo(command, err=True)
+        elif data["status"] == "up_to_date":
+            click.echo(f"{data['package']} {data['current_version']} is up to date.")
+            latest = data["latest_prerelease"]
+            if latest and Version(latest).is_prerelease and Version(latest) > Version(data["current_version"]):
+                click.echo("Run `apive update --pre` to include pre-releases.")
+        else:
+            label = "Updated" if data["status"] == "updated" else "Update available"
+            click.echo(f"{label}: {data['package']} {data['current_version']} -> {data['target_version']}")
+            if check:
+                option = f" --version {data['target_version']}" if version else (" --pre" if pre else "")
+                click.echo(f"Run `apive update{option}` to install with {data['install_method']}.")
+                click.echo(data["release_notes_url"])
+            elif data["package"] == "apive" and "web" not in result.restarted:
+                click.echo("Start Apive with 'apive web'.")
+        if result.backup_id:
+            click.echo(f"Recovery point: {result.backup_id}", err=not data["ok"])
+        for warning in result.warnings:
+            click.echo(warning, err=True)
+    ctx.exit(result.exit_code)
 
 
 @cli.command("upgrade")
 @click.option("--allow-local-downgrade", is_flag=True, help="Allow an older release with an existing local database.")
 @click.pass_context
 def upgrade_command(ctx, allow_local_downgrade: bool):
-    """Install exactly the Apive version the server runs, and restart the daemon with it.
+    """Match this device's Apive version to the server its local sync daemon connects to.
 
     A device syncs its document Sources only while its acquisition contracts
     equal the server's, so this also brings back a device that is ahead of
@@ -1710,7 +1697,7 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
     """
     from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
     from apive.local_agent.service import DaemonServiceError
-    from apive.local_agent.upgrade import UnknownInstallMethod, install_method
+    from apive.local_agent.upgrade import InstallerError, detect_install_environment, run_installer
     from apive.release import installed_version
 
     manager = _daemon_service_manager()
@@ -1731,18 +1718,21 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
         _emit_tool_payload(ctx, {"ok": True, "version": version, "upgraded": False})
         return
     executable = _current_cli_executable()
-    try:
-        method = install_method(Path(executable))
-    except UnknownInstallMethod as exc:
+    method = detect_install_environment(Path(executable), python_prefix=Path(sys.prefix)).method
+    if method is None:
         raise click.ClickException(
-            f"{exc}. Install Apive {version} the way you installed it, then run `apive daemon restart`."
-        ) from exc
+            f"Cannot repeat this installation. Install Apive {version} the way you installed it, "
+            "then run `apive daemon restart`."
+        )
     _guard_shared_package_version_change(
         method=method, target_version=version, current_version=previous_version,
         config=ctx.obj["config"], allow_local_downgrade=allow_local_downgrade, context="upgrade",
     )
-    _install_package(method, version)
     device = DeviceIdentityStore(device_identity_path()).ensure()
+    try:
+        run_installer(method, version)
+    except InstallerError as exc:
+        raise click.ClickException(str(exc)) from exc
     try:
         replacement = manager.replace(
             executable=executable,
@@ -1764,9 +1754,9 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
             config=ctx.obj["config"], allow_local_downgrade=True, context="rollback",
         )
         try:
-            _install_package(method, previous_version)
-        except click.ClickException as exc:
-            reinstall_outcome = f"{exc.message} Apive {version} stays installed"
+            run_installer(method, previous_version)
+        except InstallerError as exc:
+            reinstall_outcome = f"{exc} Apive {version} stays installed"
         else:
             reinstall_outcome = f"Apive {previous_version} was installed again"
         try:
@@ -2551,12 +2541,12 @@ def _local_agent_status_payload(ctx, *, verbose: bool) -> dict[str, Any]:
 
 
 def _local_agent_daemon_status(state: dict[str, Any]) -> dict[str, Any]:
-    lock_payload = _read_local_agent_lock()
+    lock_payload = _read_local_agent_lock(_local_agent_lock_path())
     lock_pid = lock_payload.get("pid") if isinstance(lock_payload, dict) else None
-    lock_held = _pid_is_running(lock_pid)
+    lock_held = pid_is_running(lock_pid)
     daemon = state.get("daemon") if isinstance(state.get("daemon"), dict) else {}
     daemon_pid = daemon.get("pid") if isinstance(daemon, dict) else None
-    heartbeat_alive = _pid_is_running(daemon_pid)
+    heartbeat_alive = pid_is_running(daemon_pid)
     running = lock_held or heartbeat_alive
     status_payload: dict[str, Any] = {
         "lock_held": lock_held,
@@ -2737,7 +2727,7 @@ def _run_local_agent_daemon(
     cloud_job_wait_seconds: int,
 ) -> None:
     """Own the single daemon process loop for foreground and native-service entrypoints."""
-    daemon_lock = _acquire_local_agent_daemon_lock()
+    daemon_lock = _acquire_local_agent_daemon_lock(_local_agent_lock_path())
     if daemon_lock is None:
         _emit_tool_payload(
             ctx,

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Run `apive update` to update a native server or standalone collector from
+  PyPI. Local databases get a verified recovery point before installation.
+  Set `APIVE_NO_UPDATE_CHECK=1` to disable update notices. Existing clients
+  remain compatible. For 0.5.1, 0.6.0 and Docker, see
+  [Upgrading](docs/quickstart.md#upgrading).
+
 ## 0.6.0 - 2026-12-26
 
 - Native installation via `uv` (`uv tool install --python 3.12 apive` and

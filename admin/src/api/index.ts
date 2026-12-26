@@ -31,3 +31,4 @@ export {
 } from "./workspace";
 export type * from "./responses";
 export type { components } from "./schema.gen";
+export { hasUpdate, updateStatusQueryKeys, useUpdateStatus, type UpdateStatus } from "./updateStatus";
