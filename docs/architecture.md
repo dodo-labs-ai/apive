@@ -40,9 +40,14 @@ routers); the open-source edition wires none of them.
 
 ## Deployment
 
-`docker compose up` starts two containers, the API and the admin UI, with one
-data volume. The open-source build serves a single user in one workspace named
-`local`, has no authentication and binds to `127.0.0.1`.
+The primary open-source installation runs natively on the host with
+`uv tool install --python 3.12 apive` and `apive web`, serving both the
+bundled admin UI and the API from one loopback process on `127.0.0.1:8765`
+(or as a managed `launchd`/`systemd` user service via `apive web install`).
+Docker Compose (`docker compose up`) remains supported as an alternative,
+starting two containers (the API and the admin UI) with one data volume. Both
+deployments serve a single user in one workspace named `local`, have no
+authentication and bind to `127.0.0.1`.
 
 Settings offers an optional embedding model for semantic search.
 Keyword search runs locally without a model. Your agent generates the answer.

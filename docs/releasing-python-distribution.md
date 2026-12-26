@@ -33,11 +33,11 @@ release immediately after configuring it.
 
 ## Native release checks
 
-The published 0.5.1 artifacts predate the native web server and collector.
-Target a new minor release (0.6.0 or later). Keep Docker Compose as the README
-default until the published release passes clean-machine checks on macOS,
-Linux and every declared Windows and architecture target. Windows service
-registration is unsupported. Mocked lock tests cannot certify a platform.
+Native `uv` installation (`uv tool install --python 3.12 apive` and `apive web`)
+is the primary local installation from `0.6.0`, with Docker Compose supported
+as an alternative. Windows supports foreground `apive web` (service
+registration is unsupported), and clean-machine Linux/Windows checks continue
+as release validation. Mocked lock tests cannot certify a platform.
 
 ```bash
 (cd admin && npm ci && npm run build)
@@ -137,9 +137,9 @@ organization's settings:
    command must print the version just released:
 
    ```bash
-   pipx install --python python3.12 --pip-args=--pre apive
+   uv tool install --python 3.12 apive
    apive --help
-   pipx list --short | grep apive
+   uv tool list | grep apive
    ```
 
 9. Verify the public images as a newcomer gets them, logged out of `ghcr.io`, from

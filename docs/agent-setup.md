@@ -10,10 +10,10 @@ Rules for the whole setup:
 - Never ask for, read, print or write an API key, token or other credential.
   The person enters them in the admin UI, so they never pass through this
   conversation. Do not read `.env`, and leave its model settings empty.
-- Never remove Apive's data: do not run `docker compose down -v` or
-  `docker volume rm`.
-- Apive listens on `127.0.0.1` only. Do not change the port bindings in
-  `compose.yaml` or expose the service on a network.
+- Never remove Apive's data: do not run `apive uninstall --purge-data`,
+  `docker compose down -v` or `docker volume rm`.
+- Apive listens on `127.0.0.1` only. Do not widen the host binding or expose
+  the service on a network.
 - Handle prerequisite checks and routine setup yourself. Use the host’s
   existing tools. If a dependency is missing, use a trusted package
   manager and prefer a user-scoped install. Obtain any required approval
@@ -23,19 +23,18 @@ Rules for the whole setup:
   action, explain just that action and resume when it is done. For an
   unresolved error, stop and summarize the failing step without exposing
   secrets. The [quickstart](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md)
-  covers slow registries, proxies and port conflicts.
-- Your sandbox may need the person's approval to reach the network or the
-  Docker socket. Ask for it when a command is blocked.
+  covers proxies, port conflicts and Docker Compose.
+- Your sandbox may need the person's approval to reach the network or register
+  a login service. Ask for it when a command is blocked.
 
 ## Installation choices
 
-Use Docker Compose for this guide. The published 0.5.1 CLI works for
-`apive setup` and terminal searches. Install it with
-`uv tool install --python 3.12 apive` when a source requires local sync.
-The native web server, uv-aware upgrade command and separate collector
-are planned from 0.6.0. For a matching preview build see the
-[native instructions](quickstart.md#native-installation-preview).
-If the person already runs that build, check `apive destinations` and
+Use `uv` (`uv tool install --python 3.12 apive` and `apive web`) by default.
+Docker Compose is supported as a secondary alternative if the person asks for
+containers, already runs an existing Docker Compose stack, or needs a container
+workflow on Windows; see
+[Docker Compose (alternative)](quickstart.md#docker-compose-alternative).
+If the person already runs Apive, check `apive destinations` and
 `apive mcp status` before starting anything else. The web server, daemon
 destination and agent settings are independent. A change of edition
 requires a new agent session to refresh the tool list.
@@ -46,66 +45,60 @@ Run these checks on the computer that will run the agent. Check each one
 separately so you know what needs attention.
 
 ```bash
-git --version
+uv --version
 curl --version
 python3 --version
-docker compose version
-docker info --format '{{.ServerVersion}}'
 ```
 
-Both plugins use the host's `python3`. Look for an existing Python 3
-installation first. If needed, install Python 3 with the host's package
-manager and verify that the agent can launch it. A temporary PATH change
-in a single tool call does not persist in a new session. If the host
-requires an app restart, tell the person when to reopen it.
+Both agent plugins use the host's `python3`. Look for an existing Python 3
+installation first. If `uv` is missing, install it with the host's package
+manager or official installer (with approval if needed) and verify that `uv`
+works. A temporary PATH change in a single tool call does not persist in a new
+session. If the host requires an app restart, tell the person when to reopen it.
 
-Apive needs Docker with Compose v2. If Docker is installed but stopped,
-start it and wait for the server check to succeed. Leave OS approval,
-license acceptance and interactive sign-in to the person. The public
-sample needs neither the uv tool nor a local sync service.
+The public sample needs neither a local sync daemon nor a model key.
 
-Before starting a stack, check for an existing installation.
+Before installing or starting Apive, check for an existing installation:
 
 ```bash
-docker compose ls --all --filter name=apive
-docker volume ls -q --filter name=apive_apive-data
+command -v apive && apive paths --json && apive web status
 ```
 
-If an Apive project or volume already exists, ask before using or
-upgrading it. Another checkout can share and upgrade the same data. For
-an approved existing installation, use its current directory and version,
-skip cloning and avoid changing the checkout.
+If an existing native installation (or an existing Docker Compose stack that
+the person already uses) is present, ask before reusing or upgrading it.
 
 ## 2. Start Apive
 
-For a new installation use `~/apive` unless the person chose a different
-location. Keep it outside their project. If the directory already exists,
-inspect it and ask before reusing it. Clone into an unused location and
-move to the latest release:
+Install the latest Apive release with `uv`:
 
 ```bash
-git clone https://github.com/dodo-labs-ai/apive.git ~/apive
-cd ~/apive
-git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
+uv tool install --python 3.12 apive
 ```
 
-In the checkout, create `.env` unless one exists, and start the stack:
+Start Apive as a background login service on macOS or Linux (systemd):
 
 ```bash
-[ -f .env ] || cp .env.example .env
-docker compose up -d --wait
+apive web install
+apive web status
 ```
 
-`--wait` returns once the API reports healthy. Compose pulls the release's
-prebuilt images, or builds them from the checkout when the release names none.
-If a pull fails it prints the registry's error, such as `denied` or `not found`,
-and goes on to build the images; let that finish, because it is not a failure.
-A build can take several minutes,
-longer than a shell tool's default timeout, so allow up to 15 minutes.
-If startup fails, inspect the service status and report the cause without sharing raw logs.
+On Windows, or if a user service is not available, start Apive in the
+foreground in its own terminal with `apive web` (or use
+[Docker Compose](quickstart.md#docker-compose-alternative) if the person prefers
+containers).
 
-The commands below use the default ports. If the person set other ports in
-`.env`, `docker compose port api 8765` shows the API's address.
+Confirm the loopback server is healthy:
+
+```bash
+curl -fsS http://127.0.0.1:8765/api/v1/health
+```
+
+The commands below use the default port `8765`. If `8765` is busy, choose
+another port with `apive web install --port <port>` (or `apive web --port <port>`),
+configure the plugin routing for that origin per
+[Plugin routing](quickstart.md#plugin-routing) (otherwise both plugins keep
+defaulting to `http://127.0.0.1:8765`), and verify the resolved origin with
+`apive mcp status` before handing over.
 
 ## 3. Install the agent plugin
 
@@ -137,7 +130,7 @@ Continue to the first source without asking for a model key. Keyword
 search works immediately. If the person asks for semantic search, tell
 them how to configure it:
 
-> Open http://localhost:5174/settings and choose an embedding model.
+> Open http://127.0.0.1:8765/settings and choose an embedding model.
 > If the provider requires a key, enter it there. Choose **Save and
 > validate** and check for **Ready**. The open-source edition does
 > not need a generation model.
@@ -190,7 +183,7 @@ Leave the existing run in place.
 
 **A team source.** Tell the person:
 
-> Open http://localhost:5174/sources and choose **Add source**. Pick a tool your
+> Open http://127.0.0.1:8765/sources and choose **Add source**. Pick a tool your
 > team uses, enter the credentials the form asks for, and run a sync. Turn on **Sync automatically** to keep it current.
 
 A public website needs no local helper or project. If the chosen source
@@ -213,10 +206,11 @@ Each source's `doc_count` grows as the sync runs.
 
 ## 6. Hand over
 
-Tell the person what you set up: the checkout directory, the admin UI at
-http://localhost:5174, and that `docker compose up -d` in the checkout starts
-Apive again later. Then ask them to start a new agent session and try
-the question that fits the source they added. For the sample:
+Tell the person what you set up: the native `uv` installation, the admin UI at
+http://127.0.0.1:8765, and that `apive web status` / `apive web start` (or
+`apive web` in the foreground) manages Apive later. Then ask them to start a
+new agent session and try the question that fits the source they added. For the
+sample:
 
 ```text
 Search Apive: how do I pin the Python version of a uv project?

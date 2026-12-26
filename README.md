@@ -60,25 +60,23 @@ https://raw.githubusercontent.com/dodo-labs-ai/apive/main/docs/agent-setup.md
 ```
 
 When setup finishes, start a new session and [try a question](#4-ask).
-For manual setup, follow the steps below with [Docker](https://docs.docker.com/get-docker/)
-and Compose v2.
+For manual setup, follow the steps below with
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ### 1. Start Apive
 
 ```bash
-git clone https://github.com/dodo-labs-ai/apive.git && cd apive
-git checkout -q "$(git describe --tags --abbrev=0 --match 'apive-v*')"
-cp .env.example .env
-docker compose up -d --wait
+uv tool install --python 3.12 apive
+apive web
 ```
 
-The second line moves to the latest release. Compose pulls its prebuilt
-images, or builds them from the checkout when it cannot, which takes a few
-minutes. The admin UI is at http://localhost:5174.
+The admin UI and API open together at http://127.0.0.1:8765. To run Apive as a
+background login service on macOS or Linux (systemd), stop the foreground
+server and run `apive web install`.
 
-Docker Compose is the recommended installation. The [native installation preview](docs/quickstart.md#native-installation-preview)
-uses a wheel with the admin UI included. The published 0.5.1 package does not
-include `apive web`. Native releases are planned from 0.6.0.
+Prefer containers, or want a managed background stack on Windows?
+[Docker Compose](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#docker-compose-alternative)
+is also supported as an alternative.
 
 ### 2. Sync a sample source
 

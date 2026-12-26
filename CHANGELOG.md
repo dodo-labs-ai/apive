@@ -2,15 +2,24 @@
 
 ## Unreleased
 
-- Preview the local web server, recovery tools, resource checks and separate
-  collector with a build from this checkout. Existing clients, device contracts
-  and Docker volumes remain compatible. Keep the full package for a local
-  server. After upgrading, install the browser extra for Jira or Teams browser
-  sign-in. See the [native installation preview](docs/quickstart.md#native-installation-preview).
-- Stop local writers before changing the installed tool. Use `apive paths`
-  to locate existing data and `apive backup create` to keep a recovery point.
-  New complete recovery points require the new restore command. Existing
-  database and vector-only points remain readable.
+## 0.6.0 - 2026-12-26
+
+- Native installation via `uv` (`uv tool install --python 3.12 apive` and
+  `apive web`) is now the primary local installation, bundling the admin UI,
+  resource checks and recovery tools in one loopback process (`127.0.0.1:8765`).
+  Docker Compose remains supported as an alternative. Existing Docker volumes,
+  0.5.1 clients and queued device syncs remain compatible; no device update is
+  required.
+- For a computer that only collects for another server, install
+  `apive-collector` in its own environment. Both packages provide the `apive`
+  command. Keep the full package to run a local server.
+- Before upgrading, stop the local server and daemon. Jira and Teams browser
+  sign-in now requires Google Chrome and the `[browser]` extra for your package.
+  See the [Quickstart](docs/quickstart.md#1-start-apive).
+- In 0.6.0, use `apive paths` to locate your data and `apive backup create`
+  to back up documents along with the database and vector index. Restore
+  these backups with 0.6.0 or a compatible newer release. Older recovery
+  points remain readable and leave documents unchanged on restore.
 
 ## 0.5.1 - 2026-12-24
 

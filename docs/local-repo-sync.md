@@ -8,22 +8,23 @@ source passages and document lifecycle reconciliation.
 
 ## Setup
 
-Docker Compose starts the API and admin UI. For local sync, run
-`apive setup` once on the host. All folders on that computer share the
-same login service for the active server. You can skip setup when the
-computer is already connected. This installation does not require `uv`.
+`apive web` (or Docker Compose, if you use containers) starts the API and admin
+UI. For local sync, run `apive setup` once on the host. All folders on that
+computer share the same login service for the active server. You can skip setup
+when the computer is already connected.
 
 1. Open **Sources → Add source → Local Repository**. If your computer is
    already connected, choose it and skip to step 4. Additional folders
    can use the same service.
 2. Select **Start setup**. Check the Apive server address and choose
-   **Use this server**. If you changed the Docker API port, select
+   **Use this server**. If you changed the server API port, select
    **Change** and enter the API address. The default port is 8765.
-3. Open a terminal on the computer running Docker. If the CLI is not
-   installed, use pipx with Python 3.12 to install it.
+3. Open a terminal on the computer with access to the folder. If `apive` is not
+   already installed there, install it with `uv` (or `apive-collector` if this
+   computer only collects for another server):
 
    ```bash
-   pipx install --python python3.12 apive
+   uv tool install --python 3.12 apive
    ```
 
    Select **Continue** and run the command shown for your server. This
@@ -47,7 +48,8 @@ computer is already connected. This installation does not require `uv`.
 
 If the computer sleeps, previously indexed content remains available.
 When a sync is waiting, choose **Check connection**. Wake the computer,
-check Docker, then run `apive daemon status` there. Use `apive daemon start`
+check that Apive is running (`apive web status` or Docker), then run
+`apive daemon status` there. Use `apive daemon start`
 if the installed service is stopped. A failed status check can be retried.
 
 Pausing a source leaves the service available to other sources. To stop
