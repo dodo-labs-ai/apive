@@ -247,9 +247,9 @@ class VectorIndexes:
         """The names of the corpora an index holds a collection for."""
         return tuple(corpus.name for corpus in self._corpora)
 
-    async def in_use(self, corpus: str) -> VectorCollection | None:
+    async def in_use(self, corpus: str, *, read_only: bool = False) -> VectorCollection | None:
         """Open the collection of ``corpus`` in the index in use; ``None`` when there is none."""
-        return await vector_index.open_vector_index(self._db, self._chroma_path, corpus)
+        return await vector_index.open_vector_index(self._db, self._chroma_path, corpus, read_only=read_only)
 
     async def settle(self, profile: EmbeddingProfile) -> dict[str, Any] | None:
         """Give an installation with no index in use its first one, for ``profile``."""
@@ -292,11 +292,17 @@ class VectorIndexes:
         rebuild would build.
         """
         await self.clean_up()
+        index_id = uuid.uuid4().hex
+        collections = index_collections(target.profile.fingerprint, self.corpora)
+        held = await self._held_collections()
+        for collection in collections.values():
+            if collection["collection_name"] in held:
+                collection["collection_name"] += "-" + index_id[:12]
         record = await self._db.start_vector_reindex(
             {
-                "id": uuid.uuid4().hex,
+                "id": index_id,
                 "fingerprint": target.profile.fingerprint,
-                "collections": index_collections(target.profile.fingerprint, self.corpora),
+                "collections": collections,
                 "dimension": target.profile.dimension,
                 "profile": target.profile.fields(),
                 "binding_slot": target.binding_slot,
@@ -318,6 +324,7 @@ class VectorIndexes:
         *,
         progress: ReindexProgress | None = None,
         on_switch: Callable[[], None] | None = None,
+        delete_replaced: bool = True,
     ) -> dict[str, Any]:
         """Build, verify and switch to the index ``start_rebuild`` recorded.
 
@@ -333,6 +340,7 @@ class VectorIndexes:
                 index_id,
                 vector_counts=vector_counts,
                 promote_candidate=target.promotion,
+                keep_previous_index=not delete_replaced,
             )
             if refusal is not None:
                 raise _RebuildFailed(refusal)
@@ -357,7 +365,8 @@ class VectorIndexes:
                     f"{vector_counts[corpus]} vectors in {_collection_name(record, corpus)}" for corpus in self.corpora
                 ),
             )
-            await self._delete_replaced_index()
+            if delete_replaced:
+                await self._delete_replaced_index()
         finally:
             lease.cancel()
         finished = await self._db.get_vector_index(index_id)
@@ -382,6 +391,8 @@ class VectorIndexes:
         kept = await self._held_collections()
         for state in ("failed", "retired"):
             for index in await self._db.list_vector_indexes(state):
+                if index["id"] in self._db.retained_index_ids:
+                    continue
                 await self._delete_collections(index, kept=kept)
                 forget_index_collections(self._chroma_path, str(index["id"]))
                 if state == "retired":
@@ -394,8 +405,9 @@ class VectorIndexes:
         """The collections that the index in use or a running rebuild holds, which stay."""
         return {
             name
-            for state in ("active", "building")
+            for state in ("active", "building", "retired")
             for index in await self._db.list_vector_indexes(state)
+            if state != "retired" or index["id"] in self._db.retained_index_ids
             for name in _collection_names(index)
         }
 

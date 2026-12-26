@@ -5,6 +5,7 @@ import type { Source, SourceExecutionDevice } from "../model/types";
 import { renderWithApi } from "@/test/renderWithApi";
 import { makeSource } from "@/test/sourceFixtures";
 import { sourceTypeSchema } from "@/test/sourceTypeForms";
+import { LocalSyncSetup } from "./LocalSyncSetup";
 import { DeviceSetupStep } from "./WhereItRuns";
 
 const WIKI = "https://wiki.example.com";
@@ -62,4 +63,15 @@ test("a refusal handed over by Save changes leaves when Enter a token opens the 
   await userEvent.click(within(card).getByRole("button", { name: "Enter a token" }));
   expect(within(card).getByLabelText("Personal Access Token")).toBeInTheDocument();
   expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a remote computer gets one install command after confirming its server", async () => {
+  renderWithApi(<LocalSyncSetup additional />, {});
+  await userEvent.type(screen.getByLabelText("Apive API address"), "https://apive.example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Review address" }));
+  expect(screen.getByText("Apive Cloud server")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  expect(screen.getByText("Run this on the computer with access to the source. Requires uv.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy uv tool install --python 3.12 apive" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Copy pipx/ })).not.toBeInTheDocument();
 });

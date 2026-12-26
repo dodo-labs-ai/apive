@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Preview the local web server, recovery tools, resource checks and separate
+  collector with a build from this checkout. Existing clients, device contracts
+  and Docker volumes remain compatible. Keep the full package for a local
+  server. After upgrading, install the browser extra for Jira or Teams browser
+  sign-in. See the [native installation preview](docs/quickstart.md#native-installation-preview).
+- Stop local writers before changing the installed tool. Use `apive paths`
+  to locate existing data and `apive backup create` to keep a recovery point.
+  New complete recovery points require the new restore command. Existing
+  database and vector-only points remain readable.
+
 ## 0.5.1 - 2026-12-24
 
 - Device syncs reuse API connections across uploads within a job. Update the

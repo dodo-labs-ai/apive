@@ -127,9 +127,7 @@ class AcquisitionError:
 
     @classmethod
     def from_exception(cls, exc: BaseException) -> AcquisitionError:
-        # The retry classifier loads model providers. Device registration and
-        # successful acquisitions must be able to run before that import.
-        from apive.llm.structured import failure_retryable
+        from apive.retry import failure_retryable
 
         detail = exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else ""
         retained = detail.strip() if 0 < len(detail) <= _MAX_RETAINED_ERROR_CHARS else ""

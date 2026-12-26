@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 
-/** Docker exposes the API and the admin page on different ports. */
+/** The API can listen on a different port from the admin page. */
 export const LOCAL_API_ORIGIN = "http://127.0.0.1:8765";
 
 export function ApiAddressField({
@@ -37,7 +37,7 @@ export function ApiAddressField({
         {invalid
           ? "Enter the HTTPS server address or an HTTP loopback address, without a path or credentials."
           : oss
-            ? "Check the API port on the computer running Docker. The default is 8765."
+            ? "Use the loopback address where Apive is listening. The default is http://127.0.0.1:8765."
             : "Use the address of your trusted Apive server."}
       </p>
     </div>

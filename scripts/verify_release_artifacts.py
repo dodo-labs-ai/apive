@@ -35,13 +35,23 @@ def _metadata_fields(raw: bytes) -> tuple[str, str]:
     return str(parsed["Name"]), str(parsed["Version"])
 
 
-def _verify_wheel(wheel: Path, *, version: str) -> None:
+def _verify_assets(names: set[str], root: str) -> None:
+    if f"{root}/index.html" not in names:
+        raise SystemExit(f"missing {root}/index.html")
+    for ext in (".js", ".css"):
+        if not any(name.startswith(f"{root}/assets/") and name.endswith(ext) for name in names):
+            raise SystemExit(f"missing {root}/assets/*{ext}")
+
+
+def _verify_wheel(wheel: Path, *, version: str, require_web_assets: bool = False) -> None:
     expected_prefix = f"{EXPECTED_ARTIFACT_STEM}-{version}-"
     if not wheel.name.startswith(expected_prefix):
         raise SystemExit(f"unexpected wheel filename: {wheel.name}; expected prefix {expected_prefix}")
 
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
+        if require_web_assets:
+            _verify_assets({item.filename for item in archive.infolist() if item.file_size}, "apive/web_assets")
         metadata_path = next((name for name in names if name.endswith(".dist-info/METADATA")), None)
         entry_points_path = next((name for name in names if name.endswith(".dist-info/entry_points.txt")), None)
         if metadata_path is None or entry_points_path is None:
@@ -62,12 +72,18 @@ def _verify_wheel(wheel: Path, *, version: str) -> None:
             raise SystemExit(f"wheel is missing required packaged files: {', '.join(missing)}")
 
 
-def _verify_sdist(sdist: Path, *, version: str) -> None:
+def _verify_sdist(sdist: Path, *, version: str, require_web_assets: bool = False) -> None:
     expected_name = f"{EXPECTED_ARTIFACT_STEM}-{version}.tar.gz"
     if sdist.name != expected_name:
         raise SystemExit(f"unexpected sdist filename: {sdist.name}; expected {expected_name}")
 
     with tarfile.open(sdist, "r:gz") as archive:
+        if require_web_assets:
+            root = f"{EXPECTED_ARTIFACT_STEM}-{version}"
+            names = {m.name for m in archive if m.isfile() and m.size}
+            if f"{root}/hatch_build.py" not in names:
+                raise SystemExit("sdist is missing hatch_build.py")
+            _verify_assets(names, f"{root}/admin/dist")
         pkg_info = next((member for member in archive.getmembers() if member.name.endswith("/PKG-INFO")), None)
         if pkg_info is None:
             raise SystemExit("sdist is missing PKG-INFO")
@@ -83,6 +99,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("dist_dir", type=Path)
     parser.add_argument("--release-tag")
+    parser.add_argument("--require-web-assets", action="store_true")
     args = parser.parse_args()
 
     project_root = Path(__file__).resolve().parents[1]
@@ -95,8 +112,8 @@ def main() -> int:
         )
 
     dist_dir = args.dist_dir.resolve()
-    _verify_wheel(_single_artifact(dist_dir, "*.whl"), version=version)
-    _verify_sdist(_single_artifact(dist_dir, "*.tar.gz"), version=version)
+    _verify_wheel(_single_artifact(dist_dir, "*.whl"), version=version, require_web_assets=args.require_web_assets)
+    _verify_sdist(_single_artifact(dist_dir, "*.tar.gz"), version=version, require_web_assets=args.require_web_assets)
     print(f"verified {EXPECTED_DISTRIBUTION_NAME} {version} release artifacts")
     return 0
 

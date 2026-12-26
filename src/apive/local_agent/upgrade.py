@@ -1,21 +1,19 @@
-"""How ``apive upgrade`` installs exactly the server's Apive version (ADR 0058).
-
-A device acquires under the acquisition contracts of the version it runs, so
-it takes a type's jobs only while that version's contract equals the
-server's. ``apive upgrade`` installs the server's version, behind or ahead
-alike, the way this installation was installed. It reads that way from where
-its own executable lives: a pipx installation keeps the executable in a
-virtual environment that pipx describes with ``pipx_metadata.json``.
-"""
+"""Repeat the package manager, Python selection and extras of a device installation."""
 
 from __future__ import annotations
 
+import json
+import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.version import Version
+
 __all__ = ["InstallMethod", "UnknownInstallMethod", "install_method"]
 
-PIPX_METADATA_FILENAME = "pipx_metadata.json"
+_PACKAGES = {"apive", "apive-collector"}
 
 
 class UnknownInstallMethod(ValueError):
@@ -24,26 +22,67 @@ class UnknownInstallMethod(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class InstallMethod:
-    """One way Apive was installed, and the package it installed."""
-
     name: str
     package: str
+    python: str | None = None
+    extras: tuple[str, ...] = ()
 
     def install_command(self, version: str) -> list[str]:
-        """The command that installs exactly ``version`` in place of the current one."""
+        Version(version)
+        suffix = f"[{','.join(self.extras)}]" if self.extras else ""
+        command = ["uv", "tool"] if self.name == "uv" else ["pipx"]
+        command.extend(["install", "--force"])
+        if self.python and self.name == "uv":
+            command.extend(["--python", self.python])
+        return [*command, f"{self.package}{suffix}=={version}"]
 
-        return ["pipx", "install", "--force", f"{self.package}=={version}"]
+
+def _extras(values: list[str]) -> tuple[str, ...]:
+    if not isinstance(values, list) or any(
+        not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", value) for value in values
+    ):
+        raise ValueError("Invalid package extras")
+    return tuple(sorted(set(values)))
+
+
+def _uv_installation(receipt: Path) -> InstallMethod:
+    try:
+        tool = tomllib.loads(receipt.read_text(encoding="utf-8"))["tool"]
+        python = tool.get("python")
+        if python is not None and not isinstance(python, str):
+            raise ValueError
+        for requirement in tool.get("requirements", []):
+            name = requirement.get("name")
+            if name in _PACKAGES:
+                return InstallMethod("uv", name, python, _extras(requirement.get("extras", [])))
+        if receipt.parent.name in _PACKAGES:
+            return InstallMethod("uv", receipt.parent.name, python)
+    except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise UnknownInstallMethod(f"Could not read the uv tool receipt at {receipt}") from exc
+    raise UnknownInstallMethod(f"The uv tool receipt at {receipt} does not name an Apive distribution")
+
+
+def _pipx_installation(receipt: Path) -> InstallMethod:
+    name = receipt.parent.name
+    try:
+        package = json.loads(receipt.read_text(encoding="utf-8")).get("main_package", {})
+        requirement = Requirement(package.get("package_or_url") or package.get("package") or name)
+        if requirement.name in _PACKAGES:
+            extras = requirement.extras.union(_extras(package.get("extras") or []))
+            return InstallMethod("pipx", requirement.name, extras=tuple(sorted(extras)))
+    except (OSError, AttributeError, TypeError, ValueError):
+        pass
+    return InstallMethod("pipx", name)
 
 
 def install_method(executable: Path) -> InstallMethod:
-    """How the installation that owns ``executable`` was installed.
-
-    Raises :class:`UnknownInstallMethod` for an installation outside pipx,
-    such as a development checkout, which its owner updates themselves.
-    """
-
-    resolved = executable.resolve()
-    for directory in resolved.parents:
-        if (directory / PIPX_METADATA_FILENAME).is_file() and directory.parent.name == "venvs":
-            return InstallMethod(name="pipx", package=directory.name)
-    raise UnknownInstallMethod(f"{executable} is not part of a pipx installation")
+    parents = executable.resolve().parents
+    for directory in parents:
+        receipt = directory / "uv-receipt.toml"
+        if receipt.is_file():
+            return _uv_installation(receipt)
+    for directory in parents:
+        receipt = directory / "pipx_metadata.json"
+        if directory.name in _PACKAGES and directory.parent.name == "venvs" and receipt.is_file():
+            return _pipx_installation(receipt)
+    raise UnknownInstallMethod(f"{executable} is not part of a uv tool or pipx installation")

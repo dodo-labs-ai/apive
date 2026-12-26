@@ -69,7 +69,9 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from apive.local_agent.device_report import SourceToken
-from apive.local_agent.service import DaemonServicePaths, SecretStore
+from apive.local_agent.service import SecretStore
+from apive.paths import resolve_paths
+from apive.private_file import lock_exclusively as _lock_exclusively
 
 
 __all__ = [
@@ -113,35 +115,13 @@ def _statuses(value: object) -> dict[str, int]:
 def device_credentials_path() -> Path:
     """Where this installation keeps its credential index: beside the daemon service configuration."""
 
-    return DaemonServicePaths.for_home(Path.home()).config.with_name(DEVICE_CREDENTIALS_FILENAME)
+    return resolve_paths().device_credentials_path
 
 
 def device_credentials(server: str) -> DeviceCredentialStore:
     """What this installation holds for the server at the API origin ``server``."""
 
     return DeviceCredentialStore(device_credentials_path(), server=server)
-
-
-def _lock_exclusively(handle: int) -> None:
-    """Wait for the exclusive lock on the open file ``handle``; closing the handle releases it.
-
-    ``msvcrt.locking`` gives up after about ten seconds, so on Windows the
-    wait goes on until the lock is free, as ``flock`` waits elsewhere.
-    """
-
-    if os.name == "nt":
-        import msvcrt
-
-        while True:
-            try:
-                msvcrt.locking(handle, msvcrt.LK_LOCK, 1)
-                return
-            except OSError:
-                continue
-    else:
-        import fcntl
-
-        fcntl.flock(handle, fcntl.LOCK_EX)
 
 
 @dataclass(frozen=True, slots=True)
@@ -489,6 +469,22 @@ class DeviceCredentialStore:
                 )
             index[str(server)] = held
         return index
+
+    @classmethod
+    def keyring_accounts(cls, path: Path) -> Iterator[tuple[str, str]]:
+        """Enumerate keyring references from an offline credential index, never their values."""
+        for server, held in cls(path, server="")._servers().items():
+            store = cls(path, server=server)
+            for source_id, source in held.sources.items():
+                for field_name in source.fields:
+                    yield DEVICE_CREDENTIALS_KEYRING_SERVICE, store._account(source_id, field_name)
+                if source.session:
+                    if not source.session.startswith(f"{server}#"):
+                        raise ValueError("Invalid session in the device credential index.")
+                    yield DEVICE_SESSIONS_KEYRING_SERVICE, source.session
+            for key, site in held.sites.items():
+                for field_name in site.fields:
+                    yield DEVICE_CREDENTIALS_KEYRING_SERVICE, store._site_account(CredentialSite.from_key(key), field_name)
 
     def _write_servers(self, servers: Mapping[str, _Held]) -> None:
         temporary = self.path.with_name(f".{self.path.name}.{os.getpid()}.tmp")

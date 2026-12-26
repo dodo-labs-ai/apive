@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -450,6 +451,15 @@ def test_an_upgraded_database_exports_its_memories_drops_their_tables_and_search
     [folder] = (upgraded.parent / "memory-export").iterdir()
     assert _files(folder) == _files(EXPECTED)
     [point] = RecoveryPoints.for_config(config).list()
+    [receipt_path] = (config.base_dir / "receipts").glob("*.json")
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["operations"] == ["remove_dormant_memory_tables"]
+    assert receipt["status"] == "succeeded"
+    assert receipt["memory_export_dir"] == str(folder.resolve())
+    assert receipt["backup_point_id"] == point.id
+    manifest = json.loads((config.base_dir / "manifest.json").read_text())
+    assert manifest["last_migration_receipt"] == receipt["receipt_id"]
+    assert receipt["manifest_sha256_after"] == manifest["sha256"]
     with sqlite3.connect(point.database_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM memories").fetchone() == (4,)
 

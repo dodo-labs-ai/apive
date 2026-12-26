@@ -89,7 +89,7 @@ class VectorCollection:
     adopted: bool = False
 
 
-async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> VectorCollection | None:
+async def open_vector_index(db: "Database", chroma_path: str, corpus: str, *, read_only: bool = False) -> VectorCollection | None:
     """Open the collection of ``corpus`` in the index in use.
 
     Returns ``None`` when there is no index in use, or when it holds no
@@ -97,6 +97,8 @@ async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> Ve
     through here, each time it needs the index, so all of them move to a
     rebuilt index the moment it is put into use.
     """
+    if getattr(db, "diagnostic", False):
+        return None
     record = await db.get_active_vector_index()
     if record is None or corpus not in record["collections"]:
         return None
@@ -104,7 +106,14 @@ async def open_vector_index(db: "Database", chroma_path: str, corpus: str) -> Ve
     key = (chroma_path, str(record["id"]), corpus)
     collection = _open_collections.get(key)
     if collection is None:
-        collection = await asyncio.to_thread(_get_or_create, chroma_path, name)
+        if read_only:
+            if not (Path(chroma_path) / "chroma.sqlite3").is_file():
+                return None
+            collection = await asyncio.to_thread(_existing, chroma_path, name)
+            if collection is None:
+                return None
+        else:
+            collection = await asyncio.to_thread(_get_or_create, chroma_path, name)
         _open_collections[key] = collection
     return VectorCollection(
         collection=collection,

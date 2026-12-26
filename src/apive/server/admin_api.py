@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.json_schema import models_json_schema
 
 from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig
+from apive.storage.resources import LocalResourceGuard, ResourceGuardBlocked
 from apive.auth import browser_session
 from apive.auth.jira_auth import (
     JiraAuthSessionError,
@@ -185,6 +186,7 @@ from apive.sources.secrets import (
     prepare_source_config_for_storage,
     redact_source_config,
     source_secret_fields,
+    secret_storage,
 )
 from apive.sources.projection import (
     ProjectionScopeTransition,
@@ -673,6 +675,7 @@ class HealthResponse(BaseModel):
     status: str
     database: ComponentHealth
     vector_store: ComponentHealth
+    resources: ComponentHealth | None = None
     index_consistency: ComponentHealth | None = None
     audit_failures: ComponentHealth | None = None
     genes: dict[str, ComponentHealth] = {}
@@ -3454,6 +3457,10 @@ def create_admin_app(
     workspace_id: str = SELF_HOSTED_WORKSPACE_ID,
     extensions: Sequence[AdminRouterFactory] = (),
     model_admin_resolver: Callable[[Request], bool] | None = None,
+    serve_ui: bool = False,
+    ui_assets_dir: Path | None = None,
+    safe_mode: bool = False,
+    owner_url: str | None = None,
 ) -> FastAPI:
     """Create and configure the Apive Admin API FastAPI application.
 
@@ -3487,7 +3494,7 @@ def create_admin_app(
     """
     if config is None:
         raise ValueError("config is required")
-    runtime_provider = runtime_provider or DefaultRuntimeProvider()
+    runtime_provider = runtime_provider or DefaultRuntimeProvider(resource_guard=LocalResourceGuard(config))
     if principal_resolver is not None or workspace_role_resolver is not None:
         def deny_access(_request: Request) -> bool:
             return False
@@ -3500,6 +3507,19 @@ def create_admin_app(
     owned_db: Database | None = None
 
     @asynccontextmanager
+    async def diagnostic_lifespan(app: FastAPI):
+        from apive.storage.database.diagnostics import DiagnosticDatabase
+
+        reader = await DiagnosticDatabase.open(config)
+        try:
+            app.state.db = reader
+            app.state.local_agent_jobs = reader
+            app.state.sync_service = SyncService(reader, config, runtime_provider, workspace_id=workspace_id)
+            yield
+        finally:
+            await reader.close()
+
+    @asynccontextmanager
     async def lifespan(app: FastAPI):
         nonlocal owned_db
 
@@ -3508,6 +3528,9 @@ def create_admin_app(
                 config.storage.db_path,
                 document_store=document_store or LocalDocumentStore(config.storage.docs_path),
                 recovery_points=RecoveryPoints.for_config(config),
+                exclusive_owner=True,
+                owner_role="web" if serve_ui else "api",
+                owner_url=owner_url or f"http://127.0.0.1:{config.server.admin_api_port}",
             )
             try:
                 await owned_db.connect()
@@ -3614,9 +3637,25 @@ def create_admin_app(
         title="Apive Admin API",
         version="0.1.0",
         description="Management API for the Apive agent memory layer.",
-        lifespan=lifespan,
+        lifespan=diagnostic_lifespan if safe_mode else lifespan,
         generate_unique_id_function=_operation_id,
     )
+    def bind_secret_storage(app):
+        async def serve(scope, receive, send):
+            # The ASGI lifespan and HTTP requests run in independent task contexts.
+            db_path = db.db_path if isinstance(db, Database) else config.storage.db_path
+            with secret_storage(config.base_dir, db_path):
+                await app(scope, receive, send)
+        return serve
+
+    app.add_middleware(bind_secret_storage)
+
+    @app.exception_handler(ResourceGuardBlocked)
+    async def capacity_refused(_request: Request, exc: ResourceGuardBlocked):
+        return JSONResponse(status_code=503, content={"detail": {
+            "code": exc.code, "message": str(exc), "reasons": exc.reasons,
+        }})
+
     _publish_setup_result_models(app)
     if db is not None:
         app.state.db = db
@@ -3911,6 +3950,16 @@ def create_admin_app(
     async def health(request: Request, db: Database = Depends(get_db)):
         """System health check through the active runtime provider."""
         runtime_provider = request.app.state.runtime_provider
+        if safe_mode and db.schema_state != "ok":
+            return HealthResponse(
+                status="degraded",
+                database=ComponentHealth(status=db.schema_state, detail="Run apive doctor or export the data."),
+                vector_store=ComponentHealth(status="unavailable"),
+                models=ModelHealthResponse(
+                    generation={"configured": False},
+                    embedding={"configured": False, "vector_index": "not_managed", "reindex_required": False},
+                ),
+            )
         report = await runtime_provider.check_health(db, config)
         vector_store = report.vector_store
         if (
@@ -3923,6 +3972,7 @@ def create_admin_app(
             status=report.status,
             database=_runtime_component_to_response(report.database),
             vector_store=_runtime_component_to_response(vector_store),
+            resources=_runtime_component_to_response(report.resources) if report.resources else None,
             index_consistency=(
                 _runtime_component_to_response(report.index_consistency) if report.index_consistency else None
             ),
@@ -7030,6 +7080,18 @@ def create_admin_app(
         for router in build_routers(deps):
             app.include_router(router)
 
+    if safe_mode:
+        from apive.server.diagnostics import install_safe_mode
+
+        install_safe_mode(app, config)
+    elif db is None:
+        from apive.server.model_settings_api import local_reindex_router
+
+        app.include_router(local_reindex_router(get_db, get_model_settings), dependencies=[Depends(require_model_admin)])
+    if serve_ui:
+        from apive.server.web_ui import mount_admin_ui, resolve_web_assets_dir
+
+        mount_admin_ui(app, resolve_web_assets_dir(ui_assets_dir))
     return app
 
 

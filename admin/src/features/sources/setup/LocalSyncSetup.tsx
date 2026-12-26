@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useHasMemory } from "@/api";
 import { CopyableCommand } from "@/patterns";
 import { Button } from "@/ui/button";
-import { CLI_INSTALL_COMMAND, DAEMON_STATUS_COMMAND } from "../model/deviceCommands";
+import { CLI_INSTALL_COMMAND, DAEMON_STATUS_COMMAND, PIPX_INSTALL_COMMAND } from "../model/deviceCommands";
 import { ApiAddressField, LOCAL_API_ORIGIN } from "./ApiAddressField";
 import { cliOrigin } from "./model/cliOrigin";
 
@@ -30,7 +30,7 @@ export function LocalSyncSetup({ folder = false, additional = false }: { folder?
     return (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium">Apive server</p>
+          <p className="font-medium">{oss ? "Local Apive server" : "Apive Cloud server"}</p>
           <p className="break-all">{origin}</p>
         </div>
         <Button type="button" variant="ghost" size="sm" onClick={() => setStep({ name: "edit", origin })}>
@@ -116,11 +116,11 @@ function InstallStep({ oss, onContinue }: { oss: boolean; onContinue: () => void
   return (
     <>
       <h3 className="font-medium">Install Apive in Terminal</h3>
-      <p>{oss ? "Run this on the computer running Docker." : "Run this on the computer with access to the source."} You’ll need pipx and Python 3.12.</p>
+      <p>{oss ? "Run this on this computer." : "Run this on the computer with access to the source."} Requires uv.</p>
       <CopyableCommand command={CLI_INSTALL_COMMAND} />
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Which computers are supported?</summary>
-        <p className="mt-1">Use macOS or Linux with systemd user services.</p>
+        <p className="mt-1">Use macOS or Linux with systemd user services. Prefer pipx? Run <code>{PIPX_INSTALL_COMMAND}</code> (requires Python 3.12).</p>
       </details>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onContinue}>Continue</Button>

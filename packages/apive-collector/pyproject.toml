@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "apive-collector"
+version = "0.5.1"
+description = "Device collection and remote CLI for Apive"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "httpx[socks]>=0.27",
+    "pydantic>=2.9",
+    "tzdata>=2024.1",
+    "markdown-it-py>=4.0,<5",
+    "mdit-py-plugins>=0.5,<1",
+    "markdownify>=0.13",
+    "beautifulsoup4>=4.12",
+    "html-to-markdown>=3.20,<3.21",
+    "cryptography>=42",
+    "pip-system-certs>=5.3",
+    "PyYAML>=6.0",
+    "click>=8.1",
+    "rich>=13.9",
+    "packaging>=24.0",
+    "keyring>=25.7",
+    "pillow>=11.0"
+]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.52", "browser_cookie3>=0.20"]
+
+[project.scripts]
+apive = "apive.main:cli"
+apive-collector = "apive.main:cli"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"

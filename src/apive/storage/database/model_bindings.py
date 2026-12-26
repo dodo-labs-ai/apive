@@ -244,6 +244,8 @@ class ModelBindingsMixin:
             except BaseException:
                 await self.db.rollback()
                 raise
+            if vector_index is not None:
+                await self.commit_manifest()
             return True
 
     async def _promote_model_candidate_unlocked(

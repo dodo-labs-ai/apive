@@ -432,7 +432,10 @@ test("first local folder setup shows one action at a time and waits for a real d
   expect(screen.getByText(/starts when you sign in/)).toBeInTheDocument();
   expect(screen.queryByText(/pipx|apive setup/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
-  expect(screen.getByText("pipx install --python python3.12 apive")).toBeInTheDocument();
+  expect(screen.getByText("Local Apive server")).toBeVisible();
+  expect(screen.getByText("Run this on this computer. Requires uv.")).toBeVisible();
+  expect(screen.getByText("uv tool install --python 3.12 apive")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 apive").closest("details")).not.toHaveAttribute("open");
   expect(screen.queryByText(/apive setup|Waiting for this computer/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText("apive setup --api-url 'http://127.0.0.1:8765'")).toBeInTheDocument();
@@ -485,7 +488,7 @@ test("a late edition response keeps the server address being entered", async () 
   const address = "http://localhost:9999";
   fireEvent.change(await screen.findByLabelText("Apive API address"), { target: { value: address } });
   resolveEdition(OSS_CAPABILITY);
-  await screen.findByText(/Check the API port/);
+  await screen.findByText(/Use the loopback address/);
   expect(screen.getByLabelText("Apive API address")).toHaveValue(address);
 });
 
@@ -501,6 +504,7 @@ test.each(["local_markdown", "teams"])("%s resumes the confirmed connection afte
   await userEvent.click(screen.getByRole("button", { name: "Review address" }));
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(screen.getByText("Apive Cloud server")).toBeVisible();
   offline = true;
   await act(async () => { await queryClient.invalidateQueries(); });
   const retry = await screen.findByRole("button", { name: "Try again" });

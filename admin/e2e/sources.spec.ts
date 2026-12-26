@@ -159,7 +159,7 @@ test("first folder setup fits a narrow window and reveals the picker on a device
   await expect(page.getByLabel("Folder Path")).toHaveCount(0);
   await button("Start setup").click();
   await button("Use this server").click();
-  await expect(panel.getByRole("button", { name: /^Copy pipx install/ })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("button", { name: /^Copy uv tool install/ })).toBeInViewport({ ratio: 1 });
   await button("Continue").click();
   await expect(panel.getByRole("button", { name: /^Copy apive setup/ })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("Waiting for this computer…")).toBeVisible();

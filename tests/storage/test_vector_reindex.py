@@ -335,3 +335,55 @@ async def test_a_rebuild_that_drops_the_memory_vectors_of_release_0_3_is_reporte
     assert applied.exit_code == 0, applied.output
     assert list((await db.get_active_vector_index())["collections"]) == [PASSAGE_CORPUS]
     assert (await settings.vector_index(db)).rebuild_drops == ()
+
+
+async def test_kept_index_survives_restart_and_return_to_original_profile(config, settings, models, monkeypatch):
+    import json
+    from apive.storage.recovery_points import RecoveryPoints
+
+    def owner():
+        return Database(config.storage.db_path, recovery_points=RecoveryPoints.for_config(config), exclusive_owner=True)
+
+    db = owner()
+    await db.connect()
+    try:
+        await _installation(db, settings)
+        await _candidate_b(db, settings)
+        await settings.vector_index(db, count_vectors=True)
+        first = await db.get_active_vector_index()
+        original = first["collections"][PASSAGE_CORPUS]["collection_name"]
+    finally:
+        await db.close()
+    applied = await asyncio.to_thread(_cli, config, monkeypatch, "--apply", "--keep-previous-index")
+    assert applied.exit_code == 0, applied.output
+    manifest = json.loads((config.base_dir / "manifest.json").read_text())
+    assert manifest["generation"] == 2 and manifest["embedding_profile"] == PROFILE_B.fields()
+    assert manifest["retained_index_ids"] == [first["id"]]
+    db = owner()
+    await db.connect()
+    try:
+        await settings.prepare_vector_index(db)
+        assert original in _collection_names(config.storage.chroma_path)
+        await settings.save_candidate(db, "embedding", _draft("embed-a", KEY_A))
+        assert (await settings.validate_candidate(db, "embedding")).reindex_required
+        active = await settings.run_reindex(db)
+        assert active["state"] == "active" and active["fingerprint"] == PROFILE_A.fingerprint
+        assert active["collections"][PASSAGE_CORPUS]["collection_name"] != original
+        assert original in _collection_names(config.storage.chroma_path)
+    finally:
+        await db.close()
+
+
+async def test_manifest_io_error_rolls_back_the_rebuild(db, config, settings, models, monkeypatch):
+    await _installation(db, settings)
+    await _candidate_b(db, settings)
+
+    async def fail(**options):
+        assert options["increment_generation"]
+        raise OSError("no space")
+
+    monkeypatch.setattr(db, "commit_manifest", fail)
+    result = await settings.run_reindex(db)
+    assert result["state"] == "failed"
+    assert (await db.get_active_vector_index())["fingerprint"] == PROFILE_A.fingerprint
+    assert await _active_route(db, config) == "openai/embed-a"

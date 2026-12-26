@@ -11,6 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
+    APIVE_SECRET_KEY_STORAGE=file \
     APIVE_BASE_DIR=/data \
     APIVE_ADMIN_API_PORT=8765 \
     APIVE_CORS_ORIGINS=http://localhost:5174,http://127.0.0.1:5174 \
@@ -35,7 +36,7 @@ RUN if [ -n "$PYPI_INDEX_URL" ]; then \
         pip install --root-user-action=ignore --no-cache-dir uv==0.11.17; \
     fi
 
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock README.md LICENSE hatch_build.py ./
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     if [ -n "$PYPI_INDEX_URL" ]; then \

@@ -71,8 +71,26 @@ jobs:
           python-version: "3.12"
       - run: uv lock --check
       - run: uv sync --extra dev
-      - run: uv build
-      - run: uv run python scripts/verify_release_artifacts.py dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.15.0"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: admin
+      - run: APIVE_REQUIRE_WEB_ASSETS=1 uv build
+      - run: uv run python scripts/verify_release_artifacts.py dist --require-web-assets
+      - name: Rebuild the release wheel from the source distribution
+        run: |
+          mkdir "$RUNNER_TEMP/sdist"
+          tar xzf dist/apive-*.tar.gz -C "$RUNNER_TEMP/sdist"
+          APIVE_REQUIRE_WEB_ASSETS=1 uv build --wheel "$RUNNER_TEMP"/sdist/apive-* --out-dir "$RUNNER_TEMP/rebuilt"
+          unzip -p "$RUNNER_TEMP"/rebuilt/*.whl apive/web_assets/index.html > /dev/null
+      - name: Build the API without frontend sources or Node
+        run: |
+          mkdir "$RUNNER_TEMP/api"
+          cp -R pyproject.toml hatch_build.py README.md LICENSE src "$RUNNER_TEMP/api/"
+          uv build --wheel "$RUNNER_TEMP/api" --out-dir "$RUNNER_TEMP/api-wheel"
       - run: make lint
       - name: Require the checkout and Compose checks
         run: |

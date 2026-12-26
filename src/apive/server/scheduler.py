@@ -14,6 +14,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apive.genes import source_type_supports_sync
 from apive.pipeline.device_acquisition import document_acquisition_job_payload
 from apive.runtime import SyncService
+from apive.storage.resources import ResourceGuardBlocked
 from apive.storage.document_store import DocumentStore, LocalDocumentStore
 from apive.storage.source_cleanup import SourceArtifactCleanupService
 
@@ -102,6 +103,11 @@ class SyncScheduler:
     async def _sync_due_sources(self) -> None:
         # A due Source stays due while its derivation lacks the generation model it needs, and
         # its run starts with the first scan after one can.
+        try:
+            await self.sync_service.check_ingestion_allowed()
+        except ResourceGuardBlocked as exc:
+            logger.warning("Scheduled sync paused: %s", exc, extra={"code": exc.code, "reasons": exc.reasons})
+            return
         if not await self.sync_service.sync_model_available():
             return
         try:

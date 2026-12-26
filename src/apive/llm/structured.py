@@ -13,13 +13,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field as dataclass_field
 from threading import Lock
 from time import perf_counter
-from typing import Any, Callable, ClassVar, Iterator, Literal, Mapping, Protocol, get_args, get_origin
+from typing import Any, Callable, ClassVar, Iterator, Literal, Mapping, get_args, get_origin
 from weakref import WeakKeyDictionary
 
 import litellm
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from apive.llm.embedding import EmbeddingDeadlineExceeded, EmbeddingProviderError
 from apive.llm.failure_trace import (
     FailureTraceSink, capture_call, current_capture, local_failure_trace_sink_from_env,
 )
@@ -33,10 +32,14 @@ from apive.llm.structured_images import (
     prepare_structured_llm_images as _prepare_structured_llm_images,
 )
 from apive.llm.structured_image_delivery import ArtifactImageDelivery
-from apive.llm.transport import (
+from apive.retry import (
+    RETRYABLE_STATUS_CODES as RETRYABLE_STATUS_CODES,
+    TransientErrorClassifier as TransientErrorClassifier,
+    failure_retryable as failure_retryable,
+    terminal_failure_retryable as terminal_failure_retryable,
     is_connection_failure,
     is_retryable_provider_error,
-    is_retryable_status,
+    is_retryable_status as is_retryable_status,
     provider_status_code,
 )
 
@@ -61,94 +64,6 @@ type NativeSchemaTransport = Literal[
     "auto",
     "json_schema_response_format",
 ]
-
-
-def terminal_failure_retryable(terminal_category: str, status_code: int | None) -> bool:
-    """Whether a model call that ended in ``terminal_category`` may succeed when it is made again.
-
-    A call that overran its deadline may. A provider error may when the
-    provider never answered, through a timeout or a connection failure, or
-    answered with a transient status: 408, 409, 429 or 5xx. A provider that
-    refused the request, its credential or its model, as with 400, 401, 403,
-    404 or 422, refuses it again. Every other category fails the same way
-    again.
-    """
-    if terminal_category == "deadline_exceeded":
-        return True
-    return terminal_category == "provider_error" and (status_code is None or is_retryable_status(status_code))
-
-
-class TransientErrorClassifier(Protocol):
-    """A store that names which of its own driver errors may succeed when the work runs again.
-
-    Each store adapter owns this classification for the driver it binds: a lock
-    or busy timeout, a lost connection or a 5xx from an object store is
-    transient; a constraint violation, a missing table or a malformed statement
-    is not.
-    """
-
-    def is_transient_error(self, error: BaseException) -> bool: ...
-
-
-def failure_retryable(error: BaseException, *, store: TransientErrorClassifier | None = None) -> bool:
-    """Whether a failed Source Unit derivation, lifecycle or sync run may succeed when it runs again.
-
-    A failure is retryable only when its cause proves it transient:
-
-    - an exception that declares itself retryable through its ``retryable``
-      attribute, such as the loss of the Source activity fence;
-    - a failed model call that ``terminal_failure_retryable`` accepts: a
-      deadline overrun, or a provider error the provider never answered or
-      answered with 408, 409, 429 or 5xx;
-    - an embedding call that overran its deadline or never reached the
-      provider, or a raw provider error that ``is_retryable_provider_error``
-      accepts, such as a Gene's httpx timeout, connection failure, 429 or 5xx;
-    - a storage error that ``store`` classifies as transient (a store that
-      names no transient errors classifies none).
-
-    An exception that says none of this, raised ``from`` a cause, is as
-    retryable as that cause: a Gene that words a provider error as its own
-    ``RuntimeError`` keeps the error's answer. Only the explicit cause counts;
-    an exception raised while another was being handled is not caused by it.
-    An exception that declares ``retryable`` answers for its whole chain.
-
-    Every other failure fails the same way again: a provider that refused the
-    request, its credential or its model (400, 401, 403, 404, 422), a request
-    error, an invalid model response, and any exception that declares nothing. Such a failure is
-    not retried within the run and the revision stays uncommitted; recovery of a
-    staged derivation ends that derivation and continues with the next. The Unit
-    is derived again when a later run projects it again: the provider changes
-    the Document and an incremental sync picks it up, or an operator reprocesses
-    it.
-    """
-
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        declared = getattr(current, "retryable", None)
-        if declared is not None:
-            return bool(declared)
-        category = getattr(current, "terminal_category", None)
-        if category is not None:
-            return terminal_failure_retryable(category, provider_status_code(current))
-        if _proves_transient(current, store):
-            return True
-        current = current.__cause__
-    return False
-
-
-def _proves_transient(error: BaseException, store: TransientErrorClassifier | None) -> bool:
-    """Whether ``error`` itself is a transient embedding, provider or storage failure."""
-
-    if isinstance(error, EmbeddingDeadlineExceeded):
-        return True
-    if isinstance(error, EmbeddingProviderError) and error.unreachable:
-        return True
-    if is_retryable_provider_error(error):
-        return True
-    classify = getattr(store, "is_transient_error", None)
-    return classify is not None and bool(classify(error))
 
 
 # Request-size failures: a smaller request can succeed where this one cannot,

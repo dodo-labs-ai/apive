@@ -13,10 +13,12 @@ import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from apive.auth.browser_preflight import browser_preflight, resolve_chrome_launch_options
+from apive.paths import resolve_paths
+from apive.private_file import atomic_write
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_PROFILE_ROOT = Path.home() / ".apive" / "browser-profiles" / "jira"
 JIRA_MYSELF_PATH = "/rest/api/2/myself"
 JIRA_PROFILE_BROWSER = "Apive Chrome profile"
 # The keychain entries already on users' computers carry this service name.
@@ -85,11 +87,11 @@ class JiraBrowserSession:
     def __init__(
         self,
         *,
-        profile_root: Path = DEFAULT_PROFILE_ROOT,
+        profile_root: Path | None = None,
         browser_launcher: BrowserLauncherProtocol | None = None,
         cookie_store: JiraCookieStoreProtocol | None = None,
     ) -> None:
-        self._profile_root = profile_root
+        self._profile_root = profile_root or resolve_paths().browser_profiles_dir / "jira"
         self._browser_launcher = browser_launcher or PlaywrightBrowserLauncher()
         self._cookie_store = cookie_store or KeyringJiraCookieStore()
 
@@ -102,11 +104,16 @@ class JiraBrowserSession:
         poll_interval_seconds: float,
         rejected_cookie_hashes: set[str],
     ) -> JiraBrowserCapture:
+        if isinstance(self._browser_launcher, PlaywrightBrowserLauncher):
+            check = browser_preflight()
+            if not check.ok:
+                return JiraBrowserCapture.failed(check.message)
         profile_dir = jira_profile_dir(self._profile_root, origin)
         profile_dir.mkdir(parents=True, exist_ok=True)
         profile_dir.chmod(0o700)
 
         with _profile_lock(profile_dir):
+            atomic_write(profile_dir / ".apive-origin", origin.encode("utf-8"))
             return self._capture_locked(
                 profile_dir=profile_dir,
                 origin=origin,
@@ -176,7 +183,11 @@ class JiraBrowserSession:
             context.close()
 
     def store(self, *, origin: str, cookie_header: str) -> None:
-        self._cookie_store.save(origin, cookie_header)
+        profile_dir = jira_profile_dir(self._profile_root, origin)
+        profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with _profile_lock(profile_dir):
+            atomic_write(profile_dir / ".apive-origin", origin.encode("utf-8"))
+            self._cookie_store.save(origin, cookie_header)
 
     def forget(self, *, origin: str) -> None:
         self._cookie_store.delete(origin)
@@ -231,11 +242,12 @@ class PlaywrightBrowserLauncher:
         except ImportError as exc:
             raise RuntimeError("Playwright is required for Jira browser authentication") from exc
 
+        options = resolve_chrome_launch_options()
         playwright = sync_playwright().start()
         try:
             context = playwright.chromium.launch_persistent_context(
                 str(profile_dir),
-                channel="chrome",
+                **options.as_kwargs(),
                 headless=headless,
                 args=["--disable-blink-features=AutomationControlled"],
             )

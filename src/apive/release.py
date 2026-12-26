@@ -31,10 +31,12 @@ _MAX_REVISION_CHARS = 255
 def installed_version() -> str:
     """The version of the installed ``apive`` distribution."""
 
-    try:
-        return metadata.version(PACKAGE_NAME)
-    except metadata.PackageNotFoundError:
-        return UNINSTALLED_VERSION
+    for distribution in (PACKAGE_NAME, "apive-collector"):
+        try:
+            return metadata.version(distribution)
+        except metadata.PackageNotFoundError:
+            continue
+    return UNINSTALLED_VERSION
 
 
 def current_deployment_revision() -> str | None:

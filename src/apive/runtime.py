@@ -72,6 +72,7 @@ from apive.pipeline.sync import (
     get_process_extraction_work_pool,
 )
 from apive.retrieval import vector_index
+from apive.storage.resources import LocalResourceGuard, ResourceGuardBlocked, collect_resource_snapshot
 from apive.retrieval.passage_ranking import PassageRanking
 from apive.retrieval.query_embedding import QueryEmbedder
 from apive.retrieval.search import SearchEngine
@@ -206,6 +207,7 @@ class RuntimeHealthReport:
     genes: dict[str, RuntimeHealthComponent] = field(default_factory=dict)
     # The Documents of every Source whose processing failed, as the failure ledger records them.
     failed_items: RuntimeHealthComponent | None = None
+    resources: RuntimeHealthComponent | None = None
 
 
 @dataclass(frozen=True)
@@ -295,7 +297,14 @@ def _publish_terminal_runtime_bundles(
         )
 
 
-class RuntimeProvider(Protocol):
+@runtime_checkable
+class IngestionAdmission(Protocol):
+    """Providers with local capacity limits check before admitting work."""
+
+    async def check_ingestion_allowed(self, db: "Database", config: AppConfig) -> None: ...
+
+
+class RuntimeProvider(IngestionAdmission, Protocol):
     """Runtime construction seam for admin apps with non-SQLite stores."""
 
     def build_structured_llm_client(
@@ -451,6 +460,28 @@ def first_index_settler(provider: object, db: "Database", config: AppConfig) -> 
 class DefaultRuntimeProvider:
     """Default SQLite-backed runtime provider."""
 
+    resource_guard: LocalResourceGuard | None = None
+
+    def __init__(self, *, resource_guard: LocalResourceGuard | None = None) -> None:
+        self.resource_guard = resource_guard
+
+    async def resource_health(self, db: "Database", config: AppConfig, *, inventory: bool = True):
+        from apive.server.model_settings import ModelSettings
+
+        if self.resource_guard is None:
+            return None
+        view = await ModelSettings(config, self).vector_index(db, read_only=True, count_vectors=True)
+        snapshot = await collect_resource_snapshot(config, db, view=view, inventory=inventory)
+        status, reasons = self.resource_guard.evaluate(snapshot)
+        return RuntimeHealthComponent(status, " ".join(reasons) or None, {**snapshot, "reasons": reasons})
+
+    async def check_ingestion_allowed(self, db: "Database", config: AppConfig) -> None:
+        if self.resource_guard is None or not self.resource_guard.config.resource_guards.enabled:
+            return
+        health = await self.resource_health(db, config, inventory=False)
+        if health and health.status == "error":
+            raise ResourceGuardBlocked(health.payload["reasons"])
+
     # The structured client this provider builds. A module that asks the model
     # its own questions names a subclass carrying its calls; each call answers
     # one of the module's schemas through ``answer_schema``.
@@ -496,7 +527,11 @@ class DefaultRuntimeProvider:
         db: "Database",
         config: AppConfig,
     ) -> Any:
-        embedding = await build_active_embedding_runtime(db, config, self)
+        # Diagnostic search reads the passage FTS index without opening a writable Chroma client.
+        if getattr(db, "diagnostic", False):
+            embedding = build_embedding_runtime(None, config)
+        else:
+            embedding = await build_active_embedding_runtime(db, config, self)
         return SearchEngine(
             memories=None,
             embedder=QueryEmbedder(embedding, _vector_store_in_use(db, config.storage.chroma_path, PASSAGE_CORPUS)),
@@ -528,7 +563,16 @@ class DefaultRuntimeProvider:
         )
 
     async def check_health(self, db: "Database", config: AppConfig) -> RuntimeHealthReport:
-        return await check_runtime_health(db, config)
+        report = await check_runtime_health(db, config)
+        if self.resource_guard is not None:
+            try:
+                report.resources = await self.resource_health(db, config)
+            except Exception:
+                logger.exception("Cannot inspect local capacity")
+                report.resources = RuntimeHealthComponent("error", "Run apive doctor to check local storage.")
+            if report.resources and report.resources.status == "error":
+                report.status = "degraded"
+        return report
 
     async def run_source_sync(
         self,
@@ -553,6 +597,7 @@ class DefaultRuntimeProvider:
             config=config,
             source=source,
             runtime=runtime,
+            runtime_provider=self,
             progress_callback=progress_callback,
             force_full_sync=force_full_sync,
             reprocess_doc_ids=reprocess_doc_ids,
@@ -659,7 +704,9 @@ async def check_runtime_health(db: "Database", config: AppConfig) -> RuntimeHeal
         import chromadb
 
         chroma_path = config.storage.chroma_path
-        if Path(chroma_path).exists():
+        if getattr(db, "diagnostic", False):
+            vector_store = RuntimeHealthComponent(status="not_checked", detail="Safe mode only searches keywords.")
+        elif Path(chroma_path).exists():
             client = chromadb.PersistentClient(path=chroma_path)
             collections = client.list_collections()
             vector_store.detail = f"{len(collections)} collection(s)"
@@ -972,6 +1019,7 @@ async def run_source_sync(
     collection_attempt: CollectionAttempt | None = None,
     acquisition: StoredAcquisition | None = None,
     replay: AcquisitionRecordStore | None = None,
+    runtime_provider: RuntimeProvider | None = None,
 ) -> SyncState:
     """Run one Source sync under a Source activity lease.
 
@@ -986,6 +1034,8 @@ async def run_source_sync(
     Without ``source_activity`` the run holds the Source's activity itself,
     and stops when it can no longer renew it.
     """
+    if isinstance(runtime_provider, IngestionAdmission):
+        await runtime_provider.check_ingestion_allowed(db, config)
     if (replay is not None) != (execution_mode is SourceSyncMode.REPLAY):
         raise ValueError("a REPLAY run, and only one, interprets a replay record")
     if source_activity is not None:
@@ -1858,6 +1908,10 @@ class SyncService:
             raise SourceSyncUnsupportedError(f"Source type {source.get('type')!r} does not support ordinary sync")
         return source
 
+    async def check_ingestion_allowed(self) -> None:
+        if isinstance(self.runtime_provider, IngestionAdmission):
+            await self.runtime_provider.check_ingestion_allowed(self.db, self.config)
+
     async def enqueue_source(
         self,
         source_id: str,
@@ -1890,6 +1944,7 @@ class SyncService:
         queued regardless and the worker ends it if there is still no model:
         refusing it would only send the agent to collect again.
         """
+        await self.check_ingestion_allowed()
         source = await self.ensure_source_can_sync(source_id)
         if input_snapshot_id is None and retry_run_id is None and source_collection_operation(source) is not None:
             raise SourceSyncBoundaryError(f"Source {source_id} is collected on a device; its job starts its run")
@@ -1937,6 +1992,7 @@ class SyncService:
         queued regardless and the worker ends it if there is still no model:
         refusing it would only send the device to acquire again.
         """
+        await self.check_ingestion_allowed()
         source = await self.require_reprocessable(source_id, document_ids)
         if input_snapshot_id is None:
             if source_runs_on_device(source):

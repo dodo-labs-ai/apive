@@ -112,7 +112,7 @@ function JiraSessionCommands({ origin, workspace }: { origin: string; workspace:
       {confirmed && target ? (
         <div role="status" className="space-y-3">
           <p className="text-sm font-medium">Install the CLI</p>
-          <p className="text-xs text-muted-foreground">Requires pipx and Python 3.12. Skip this step if the CLI is already installed.</p>
+          <p className="text-xs text-muted-foreground">Requires uv and Google Chrome. Skip this step if Apive is already installed.</p>
           <CopyableCommand command={CLI_INSTALL_COMMAND} />
           <p className="text-sm font-medium">Share the Jira session</p>
           <CopyableCommand command={`${oss ? "env -u APIVE_API_TOKEN -u APIVE_EDITION " : ""}APIVE_API_URL='${target}' apive adapter auth jira refresh --base-url '${origin}' --workspace-id '${workspace}'`} />
