@@ -94,8 +94,11 @@ curl -fsS http://127.0.0.1:8765/api/v1/health
 ```
 
 The commands below use the default port `8765`. If `8765` is busy, choose
-another port with `apive web install --port <port>` (or `apive web --port <port>`)
-and use that port below.
+another port with `apive web install --port <port>` (or `apive web --port <port>`),
+configure the plugin routing for that origin per
+[Plugin routing](quickstart.md#plugin-routing) (otherwise both plugins keep
+defaulting to `http://127.0.0.1:8765`), and verify the resolved origin with
+`apive mcp status` before handing over.
 
 ## 3. Install the agent plugin
 

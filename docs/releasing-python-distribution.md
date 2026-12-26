@@ -137,9 +137,9 @@ organization's settings:
    command must print the version just released:
 
    ```bash
-   pipx install --python python3.12 --pip-args=--pre apive
+   uv tool install --python 3.12 apive
    apive --help
-   pipx list --short | grep apive
+   uv tool list | grep apive
    ```
 
 9. Verify the public images as a newcomer gets them, logged out of `ghcr.io`, from

@@ -52,10 +52,11 @@ already running a Compose stack? See
   `~/.apive` directory, then macOS Application Support, Linux XDG directories,
   or Windows LocalAppData. Set `APIVE_HOME` before first launch for a portable
   installation. A Docker Compose volume remains separate.
-- **Keys.** New `apive web` installs store the local encryption key in the
-  operating-system keyring. To use an encrypted file instead, start with
-  `apive web --key-storage file`. Preserve that key separately when backing up
-  data.
+- **Keys.** New `apive web` installs store the local Fernet encryption key in
+  the operating-system keyring. To keep that key in a private,
+  permissions-restricted (`0600`) unencrypted key file instead, start with
+  `apive web --key-storage file`. Protect and back up that key file (or keyring
+  entry) separately from your data.
 - **Capacity.** Health reports local disk, RAM, and vector usage. Ingestion
   pauses below 512 MiB free disk or 256 MiB available RAM, or at 250,000
   vectors; reads stay available. Override thresholds with
@@ -211,23 +212,28 @@ container `localhost` points back to the container itself.
 
 ### Configuring models in environment variables or `.env`
 
-You can name the embedding model via environment variables (or `.env` in a
-Docker Compose checkout) instead of Settings:
+For a managed user service (`apive web install`), configure the embedding model
+in **Settings** (`http://127.0.0.1:8765/settings`): the service unit does not
+carry model API keys or `APIVE_EMBEDDING_*` variables.
+
+When running `apive web` in the foreground, you can export the embedding model
+in the same shell before starting it:
 
 ```bash
-APIVE_EMBEDDING_MODEL=...
-APIVE_EMBEDDING_BASE_URL=...
-APIVE_EMBEDDING_API_KEY=...
+export APIVE_EMBEDDING_MODEL=...
+export APIVE_EMBEDDING_BASE_URL=...
+export APIVE_EMBEDDING_API_KEY=...
+apive web
 ```
 
-These values apply until you save and validate a model in Settings; from then
-on the saved model is used. A plain model name is sent to the
+When using the Docker Compose alternative, put those variables in `.env` and
+restart with `docker compose up -d`.
+
+Environment values apply until you save and validate a model in Settings; from
+then on the saved model is used. A plain model name is sent to the
 OpenAI-compatible endpoint at the base URL, and a name that starts with a
 provider LiteLLM knows (`ollama/nomic-embed-text`) is a LiteLLM route. A base
 URL left unset is `https://api.openai.com/v1`.
-
-Restart Apive (`apive web restart`, or `docker compose up` in Compose) after
-changing environment settings.
 
 `apive config show` prints the embedding model, its configuration source
 and its state. It never prints a key.
@@ -584,16 +590,45 @@ apive sync --source "Source name"
 
 ## Upgrading
 
-Stop the local server (and daemon, if running), take a backup if you want an
-explicit manual checkpoint, and install the new release with `uv`:
+**Upgrading an existing `0.6.0+` native `uv` installation:**
 
-```bash
-apive web stop
-apive backup create
-uv tool install --force --python 3.12 'apive==X.Y.Z'
-apive web start
-apive doctor --strict
-```
+1. Stop every running Apive process on this machine:
+   - Managed user services: `apive web stop` (and `apive daemon stop` if the
+     local sync daemon shares this installation).
+   - Foreground runs: stop `apive web` (and any foreground daemon) with Ctrl-C.
+2. Optionally create a manual recovery point before upgrading:
+
+   ```bash
+   apive backup create
+   ```
+
+3. Install the target release (include `[browser]` if you use Jira or Teams
+   browser sign-in) and run offline diagnostics:
+
+   ```bash
+   uv tool install --force --python 3.12 'apive==X.Y.Z'
+   apive doctor
+   ```
+
+   Run `apive doctor` while Apive is stopped; a running server holds the
+   exclusive data-root lock, and `--strict` also fails on optional warnings such
+   as an uninstalled `[browser]` extra.
+4. Start the services you stopped (`apive web start` or foreground `apive web`,
+   plus `apive daemon start` if you stopped the daemon) and confirm live health:
+
+   ```bash
+   curl -fsS http://127.0.0.1:8765/api/v1/health
+   ```
+
+**Upgrading from `0.5.1` (CLI/daemon or Docker):** Published `0.5.1` does not
+include `apive web` or `apive backup create`. Stop the `0.5.1` daemon with
+`apive daemon stop`, reinstall with
+`uv tool install --force --python 3.12 'apive==X.Y.Z'` (or
+`pipx install --force --python python3.12 'apive==X.Y.Z'` for an existing
+`pipx` install), then run `apive daemon start` (and `apive web` /
+`apive web install` if moving to the native server). Existing Docker Compose
+users can stay on Docker using
+[Upgrading and restoring in Docker Compose](#upgrading-and-restoring-in-docker-compose).
 
 Moving from 0.3 to 0.4, read [Upgrading to 0.4](upgrading-to-0.4.md) first:
 Memory moved to Apive Cloud. For a remote collector, `apive upgrade` matches
