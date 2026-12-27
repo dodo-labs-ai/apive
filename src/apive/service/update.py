@@ -1,0 +1,580 @@
+"""Explicit, recoverable replacement of a tool installation."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urlsplit
+
+import httpx
+from packaging.version import Version
+
+from apive.client.api_target import build_target, canonical_origin
+from apive.client.tool_client import API_UNAVAILABLE_ERROR, ToolClient
+from apive.config import AppConfig
+from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock, _read_local_agent_lock
+from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
+from apive.local_agent.device_report import reported_device, status_timestamp
+from apive.local_agent.service import DaemonServiceManager
+from apive.local_agent.upgrade import (
+    InstallMethod,
+    InstallerError,
+    detect_install_environment,
+    run_installer,
+    shell_command,
+)
+from apive.paths import resolve_paths
+from apive.release import installed_version
+from apive.service.process import pid_is_running
+from apive.service.user_service import UserServiceError
+from apive.update_check import (
+    EXPLICIT_TIMEOUT,
+    RELEASE_NOTES_URL_TEMPLATE,
+    docker_update_command,
+    evaluate_update_availability,
+    fetch_releases,
+    read_cache,
+)
+
+
+class UpdateFailure(Exception):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        next_step: str = "apive update --check",
+        *,
+        exit_code: int = 2,
+        recovery: list[str] | None = None,
+    ):
+        super().__init__(message)
+        self.code = code
+        self.next_step = next_step
+        self.exit_code = exit_code
+        self.recovery = recovery or []
+
+
+@dataclass(frozen=True)
+class UpdatePlan:
+    method: InstallMethod
+    executable: Path
+    current: str
+    target: str
+    latest_prerelease: str | None
+    allow_pre: bool
+
+    @property
+    def command(self) -> list[str]:
+        return self.method.install_command(self.target, prerelease=self.allow_pre)
+
+    @property
+    def reinstall(self) -> str:
+        return shell_command(self.method.install_command(self.current))
+
+    def summary(self, status: str) -> dict[str, Any]:
+        return dict(
+            ok=True,
+            status=status,
+            package=self.method.package,
+            install_method=self.method.name,
+            python=self.method.python,
+            extras=list(self.method.extras),
+            channel="prerelease" if Version(self.target).is_prerelease else "stable",
+            current_version=self.current,
+            target_version=self.target,
+            latest_prerelease=self.latest_prerelease,
+            update_available=Version(self.target) > Version(self.current),
+            release_notes_url=RELEASE_NOTES_URL_TEMPLATE.format(version=self.target),
+            installer_command=self.command,
+        )
+
+
+@dataclass
+class UpdateResult:
+    exit_code: int = 0
+    payload: dict[str, Any] = field(default_factory=dict)
+    backup_id: str | None = None
+    health_verified: bool = False
+    stopped: list[str] = field(default_factory=list)
+    restarted: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return (
+            dict(
+                backup_id=self.backup_id,
+                services_stopped=self.stopped,
+                services_restarted=self.restarted,
+                health_verified=self.health_verified,
+                recovery_commands=[],
+                **({"warnings": self.warnings} if self.warnings else {}),
+            )
+            | self.payload
+        )
+
+
+def _plan(requested: str | None, pre: bool) -> UpdatePlan:
+    env = detect_install_environment()
+    try:
+        pin = Version(requested) if requested is not None else None
+    except ValueError as exc:
+        raise UpdateFailure("invalid_version", f"Invalid Apive version {requested!r}.") from exc
+    current = installed_version()
+    method = env.method
+    if env.kind not in ("uv_tool", "pipx") or method is None:
+        if env.kind == "docker":
+            cached = evaluate_update_availability(env.package, current, read_cache(env.package))
+            action = docker_update_command(str(pin) if pin else cached.latest_version)
+        elif env.kind == "uvx_cache":
+            action = "uv tool install --python 3.12 apive"
+        elif env.kind == "editable_checkout":
+            action = "git pull && uv sync"
+        else:
+            action = "Update Apive manually with the package manager that installed it."
+        raise UpdateFailure("unsupported_install", f"Cannot update this {env.kind} installation in place.", action)
+    if env.executable == Path(sys.executable):
+        raise UpdateFailure("missing_executable", "Cannot locate the installed Apive CLI.", "apive update --check")
+    if not shutil.which(method.name):
+        raise UpdateFailure(
+            "missing_installer", f"Install {method.name} or add it to PATH.", f"{method.name} --version"
+        )
+    try:
+        releases, versions = fetch_releases(method.package, timeout=EXPLICIT_TIMEOUT)
+    except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise UpdateFailure("release_check_failed", f"Cannot read PyPI releases. {exc}", exit_code=1) from exc
+    target = (
+        next((str(v) for v in versions if v == pin), None)
+        if pin
+        else (releases.latest_prerelease if pre else releases.latest_stable)
+    )
+    if not target:
+        raise UpdateFailure(
+            "release_unavailable",
+            f"No installable {method.package} release for {pin or 'stable'}.",
+            "apive update --check --pre",
+            exit_code=1,
+        )
+    if pin and pin < Version(current):
+        raise UpdateFailure(
+            "downgrade_refused",
+            f"Refusing to downgrade {current} to {target}. "
+            "Use apive restore for local data recovery or apive upgrade to match a remote server.",
+        )
+    return UpdatePlan(
+        method,
+        env.executable or Path(sys.argv[0]),
+        current,
+        target,
+        releases.latest_prerelease,
+        pre or Version(target).is_prerelease,
+    )
+
+
+@dataclass(frozen=True)
+class _LocalServer:
+    points: Any
+    db_path: Path
+    backup_reason: str
+    schema: int
+    manager: Any
+    wait_for_health: Callable[..., Any]
+
+
+def _load_full_package_runtime(config: AppConfig, native: bool) -> _LocalServer:
+    from apive.server.web_service import WebServiceManager, WebServiceError, _wait_for_health
+    from apive.storage.database.migrations import latest_schema_version
+    from apive.storage.manifest import UpgradeError, read_manifest
+    from apive.storage.recovery_points import PRE_UPDATE, RecoveryPointError, RecoveryPoints, local_schema_version
+
+    path = Path(config.storage.db_path)
+    head = latest_schema_version()
+    try:
+        points = RecoveryPoints.for_config(config)
+        points.refuse_interrupted_restore()
+        read_manifest(Path(config.base_dir))
+        schema = local_schema_version(path)
+        if schema is None or schema > head:
+            raise UpgradeError(f"Cannot safely update {path} with schema {schema} (supported through {head}).")
+        manager = WebServiceManager.current() if native else None
+    except (UpgradeError, RecoveryPointError, WebServiceError, OSError) as exc:
+        raise UpdateFailure("local_data_unavailable", str(exc), "apive doctor") from exc
+    return _LocalServer(points, path, PRE_UPDATE, head, manager, _wait_for_health)
+
+
+def _service_needs_quiesce(status: dict) -> bool:
+    if status.get("platform") == "systemd":
+        return status.get("state") in {"active", "activating", "reloading", "deactivating"}
+    return bool(status.get("loaded"))
+
+
+def _inspect(name: str, manager: Any, executable: Path, config: AppConfig) -> dict:
+    if manager is None:
+        return {}
+    guidance = f"Rerun with the {name} service environment or reinstall it with `apive {name} install`."
+    try:
+        status = manager.status()
+        if not (status.get("installed") or status.get("loaded")):
+            return {}
+        launch = manager.adapter.registered_launch()
+    except (OSError, UserServiceError) as exc:
+        raise UpdateFailure("invalid_registration", str(exc), guidance) from exc
+    if not launch or launch.arguments[:1] != (name,):
+        raise UpdateFailure("invalid_registration", f"Cannot verify the registered {name} command.", guidance)
+    if Path(launch.executable).resolve() != executable.resolve():
+        raise UpdateFailure(
+            "executable_mismatch",
+            f"The {name} service runs {launch.executable}, but the CLI runs {executable}.",
+            guidance,
+        )
+    cli = resolve_paths()
+    service = resolve_paths(env=launch.environment)
+    if name == "daemon":
+        paths = {
+            "APIVE_DAEMON_SERVICE_CONFIG": (service.daemon_service_config_path, cli.daemon_service_config_path),
+            "APIVE_LOCAL_AGENT_LOCK": (service.local_agent_lock_path, cli.local_agent_lock_path),
+            "APIVE_LOCAL_AGENT_STATE": (service.local_agent_state_path, cli.local_agent_state_path),
+            "device.json": (service.device_path, cli.device_path),
+        }
+    else:
+        port = status.get("port")
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise UpdateFailure("invalid_registration", "Invalid web service port.", guidance)
+        paths = {
+            "APIVE_HOME": (service.data_dir, cli.data_dir, config.base_dir, status.get("data_root") or config.base_dir),
+            "APIVE_STORAGE_DB_PATH": (service.db_path, cli.db_path, config.storage.db_path),
+            "APIVE_STORAGE_CHROMA_PATH": (service.chroma_path, cli.chroma_path, config.storage.chroma_path),
+            "APIVE_STORAGE_DOCS_PATH": (service.docs_path, cli.docs_path, config.storage.docs_path),
+            "config.toml": (service.config_path, config.config_path or cli.config_path),
+        }
+    differences = []
+    for key, locations in paths.items():
+        resolved = list(dict.fromkeys(str(Path(p).resolve()) for p in locations))
+        if len(resolved) > 1:
+            differences.append(f"{key} ({' vs '.join(resolved)})")
+    if differences:
+        raise UpdateFailure(
+            "path_mismatch",
+            f"The {name} service and CLI paths differ (APIVE_HOME). " + ", ".join(differences),
+            guidance,
+        )
+    return status
+
+
+def _daemon_active() -> bool:
+    return pid_is_running((_read_local_agent_lock() or {}).get("pid"))
+
+
+@dataclass
+class _Services:
+    server: _LocalServer | None
+    daemon: DaemonServiceManager | None
+    web_status: dict
+    daemon_status: dict
+
+    @property
+    def web(self):
+        return self.server.manager if self.server else None
+
+    @property
+    def active(self) -> list[str]:
+        return [
+            name
+            for name, status in (("daemon", self.daemon_status), ("web", self.web_status))
+            if _service_needs_quiesce(status)
+        ]
+
+    @classmethod
+    def inspect(cls, plan: UpdatePlan, config: AppConfig) -> _Services:
+        native = sys.platform in {"darwin", "linux"}
+        server = _load_full_package_runtime(config, native) if plan.method.package == "apive" else None
+        daemon = DaemonServiceManager.current() if native else None
+        daemon_status = _inspect("daemon", daemon, plan.executable, config)
+        web_status = _inspect("web", server.manager, plan.executable, config) if server else {}
+        services = cls(server, daemon, web_status, daemon_status)
+        if _daemon_active() and "daemon" not in services.active:
+            raise UpdateFailure("daemon_busy", "Stop the foreground daemon before updating.", "apive daemon status")
+        if server:
+            probe = server.points.lock().probe()
+            owner = probe.owner or {}
+            if probe.locked_shared or (
+                probe.locked_exclusively
+                and not (
+                    "web" in services.active
+                    and owner.get("role") == "web"
+                    and (web_status.get("pid") is None or web_status["pid"] == owner.get("pid"))
+                )
+            ):
+                raise UpdateFailure(
+                    "storage_busy",
+                    f"Stop the foreground process using {config.base_dir} before updating.",
+                    "apive web status",
+                )
+        return services
+
+    def stop(self, result: UpdateResult) -> None:
+        for name in self.active:
+            manager = getattr(self, name)
+            manager.stop()
+            result.stopped.append(name)
+            deadline = time.monotonic() + (5 if name == "daemon" else 10)
+            while True:
+                status = manager.status()
+                stopped = (
+                    status.get("state") in {"inactive", "failed"}
+                    if status.get("platform") == "systemd"
+                    else not status.get("loaded")
+                )
+                if name == "web":
+                    probe = self.server.points.lock().probe()
+                    idle = not (probe.locked_shared or probe.locked_exclusively)
+                else:
+                    idle = not _daemon_active()
+                if stopped and idle:
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Timed out stopping the {name} service.")
+                time.sleep(0.1)
+
+    def backup(self, locks: ExitStack, result: UpdateResult) -> None:
+        server = self.server
+        needs_data_lock = server is not None and (server.db_path.is_file() or bool(self.web_status))
+        if needs_data_lock:
+            lock = server.points.lock(role="update")
+            lock.acquire(exclusive=True)
+            locks.callback(lock.release)
+        if self.daemon_status:
+            daemon_lock = _acquire_local_agent_daemon_lock()
+            if daemon_lock is None:
+                raise RuntimeError("Another daemon started during update.")
+            locks.callback(daemon_lock.close)
+        if server and server.db_path.is_file():
+            if not needs_data_lock:
+                raise RuntimeError("A local database appeared during update. Stop Apive and retry.")
+            point = server.points.create(server.backup_reason)
+            try:
+                server.points.verify_point(point.id, readable_schema_version=server.schema)
+            except BaseException:
+                shutil.rmtree(point.path, ignore_errors=True)
+                raise
+            result.backup_id = point.id
+            server.points.prune(server.backup_reason, keep=frozenset({point.id}))
+
+
+@dataclass(frozen=True)
+class _DaemonCheck:
+    client: ToolClient
+    device_id: str
+    baseline: datetime | None
+    local: bool
+
+    @classmethod
+    def prepare(cls, services: _Services) -> _DaemonCheck:
+        manager = services.daemon
+        target = manager.configured_target()
+        if not target:
+            raise UpdateFailure("daemon_unconfigured", "The daemon has no configured destination.", "apive setup")
+        origin = canonical_origin(target.api_url)
+        parsed = urlsplit(origin)
+        local = (
+            parsed.scheme == "http"
+            and parsed.hostname in {"localhost", "127.0.0.1"}
+            and (parsed.port or 80) == services.web_status.get("port")
+        )
+        env = manager.environment()
+        device_id = DeviceIdentityStore(device_identity_path()).ensure().device_id
+        # The device status route is host-level for both editions, including
+        # registrations predating the stored edition.
+        client = ToolClient(
+            target=build_target(origin=origin, edition=env.get("APIVE_EDITION") or "oss"),
+            api_token=env.get("APIVE_API_TOKEN"),
+            timeout_seconds=2,
+        )
+        try:
+            device = reported_device(client.get_local_agent_status(), device_id) or {}
+        except (OSError, httpx.HTTPError):
+            device = {}
+        return cls(client, device_id, status_timestamp(device.get("last_seen_at")), local)
+
+    def start(self, manager: DaemonServiceManager, version: str, result: UpdateResult) -> None:
+        manager.start()
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            if manager.status().get("running"):
+                status = self.client.get_local_agent_status()
+                if status.get("error") == API_UNAVAILABLE_ERROR and not self.local and _daemon_active():
+                    result.warnings.append(
+                        "The daemon is running. Check its version when the remote server is reachable."
+                    )
+                    break
+                device = reported_device(status, self.device_id) or {}
+                seen = status_timestamp(device.get("last_seen_at"))
+                if (
+                    device.get("status") == "online"
+                    and device.get("version") == version
+                    and seen
+                    and (self.baseline is None or seen > self.baseline)
+                ):
+                    break
+            time.sleep(0.25)
+        else:
+            raise TimeoutError(f"The daemon did not report Apive {version} after restart.")
+        result.restarted.append("daemon")
+
+
+def _verify_binary(plan: UpdatePlan, result: UpdateResult) -> None:
+    try:
+        proc = subprocess.run([str(plan.executable), "--version"], timeout=10, capture_output=True, text=True)
+        match = re.fullmatch(r"apive,\s*version\s+(\S+)\s*", proc.stdout or "")
+        if proc.returncode == 0 and match and match[1] == plan.target:
+            return
+        observed = f"exit {proc.returncode}, output {proc.stdout!r} {proc.stderr!r}"
+    except (OSError, subprocess.TimeoutExpired, UnicodeError) as exc:
+        observed = str(exc)
+    steps = [shell_command(plan.command), plan.reinstall, "apive --version"]
+    steps.extend(f"apive {name} start" for name in reversed(result.stopped))
+    raise UpdateFailure(
+        "binary_verification_failed",
+        f"Expected Apive {plan.target}, observed {observed}. Retry the install or reinstall the previous version. "
+        "Verify the version before starting services.",
+        steps[0],
+        exit_code=1,
+        recovery=steps,
+    )
+
+
+def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult) -> None:
+    stage = "stop_failed"
+    try:
+        services.stop(result)
+        stage = "backup_failed"
+        with ExitStack() as locks:
+            services.backup(locks, result)
+            stage = "installer_failed"
+            run_installer(plan.method, plan.target, prerelease=plan.allow_pre)
+            stage = "binary_verification_failed"
+            _verify_binary(plan, result)
+    except UpdateFailure:
+        # An unverified replacement must stay stopped.
+        raise
+    except Exception as exc:
+        if stage == "binary_verification_failed":
+            raise UpdateFailure(stage, str(exc), "apive --version", exit_code=1) from exc
+        errors = []
+        for name in reversed(result.stopped):
+            try:
+                getattr(services, name).start()
+                result.restarted.append(name)
+            except Exception as restart:
+                errors.append(f"Could not restart {name}. {restart}")
+        detail = str(exc)
+        action = "apive update --check"
+        if isinstance(exc, InstallerError):
+            detail += f" {exc.stderr or exc.stdout}"
+            if exc.windows_in_use:
+                action = shell_command(exc.command)
+        elif stage == "backup_failed":
+            action = "apive doctor" if services.server else "apive daemon status"
+        raise UpdateFailure(stage, " ".join([detail, *errors]), action, exit_code=1) from exc
+
+
+def _restart(plan: UpdatePlan, services: _Services, result: UpdateResult, daemon: _DaemonCheck | None) -> None:
+    restore = [f"apive restore {result.backup_id}"] if result.backup_id else []
+    if "web" in result.stopped:
+        try:
+            services.web.start()
+            services.server.wait_for_health(
+                services.web_status["port"],
+                services.server.points.lock(),
+                timeout=30.0,
+                expected_release=plan.target,
+                require_database_ok=True,
+            )
+            result.health_verified = True
+            result.restarted.append("web")
+        except Exception as exc:
+            steps = ["apive web logs", "apive web stop && apive doctor"]
+            if daemon and not daemon.local:
+                try:
+                    daemon.start(services.daemon, plan.target, result)
+                except Exception as error:
+                    result.warnings.append(f"The remote daemon did not restart. {error}")
+                steps.append("apive daemon stop")
+            steps.extend(["apive web stop", plan.reinstall, *restore, "apive web start"])
+            if daemon:
+                steps.append("apive daemon start")
+            raise UpdateFailure(
+                "web_restart_failed", f"Web verification failed. {exc}", steps[0], exit_code=1, recovery=steps
+            ) from exc
+    if daemon:
+        try:
+            daemon.start(services.daemon, plan.target, result)
+        except Exception as exc:
+            steps = ["apive daemon logs"]
+            if not services.server:
+                steps.append(f"{plan.reinstall} && apive daemon restart")
+            else:
+                steps.extend(["apive daemon restart", "apive daemon stop"])
+                if services.web_status:
+                    steps.append("apive web stop")
+                steps.extend([plan.reinstall, *restore])
+                if "web" in result.restarted:
+                    steps.append("apive web start")
+                steps.append("apive daemon start")
+            raise UpdateFailure(
+                "daemon_restart_failed", f"Daemon verification failed. {exc}", steps[0], exit_code=1, recovery=steps
+            ) from exc
+
+
+def _execute(plan: UpdatePlan, config: AppConfig, result: UpdateResult, confirm: Callable[[str], bool]) -> None:
+    try:
+        services = _Services.inspect(plan, config)
+        if not confirm(f"Update {plan.method.package} from {plan.current} to {plan.target}?"):
+            raise UpdateFailure(
+                "confirmation_required", "Update declined or missing confirmation.", "apive update --yes"
+            )
+        daemon = _DaemonCheck.prepare(services) if "daemon" in services.active else None
+    except UpdateFailure:
+        raise
+    except Exception as exc:
+        raise UpdateFailure("preflight_failed", str(exc), "apive daemon status") from exc
+    _replace(plan, services, result)
+    _restart(plan, services, result, daemon)
+    result.payload = plan.summary("updated")
+
+
+def run_update(
+    config: AppConfig,
+    *,
+    check: bool = False,
+    pre: bool = False,
+    version: str | None = None,
+    yes: bool = False,
+    confirm: Callable[[str], bool] | None = None,
+) -> UpdateResult:
+    """Resolve a release, then replace the installation only after explicit consent."""
+    result = UpdateResult()
+    try:
+        plan = _plan(version, pre)
+        if Version(plan.target) <= Version(plan.current):
+            result.payload = plan.summary("up_to_date")
+        elif check:
+            result.payload = plan.summary("update_available")
+        else:
+            _execute(plan, config, result, lambda prompt: yes or bool(confirm and confirm(prompt)))
+    except UpdateFailure as exc:
+        result.exit_code = exc.exit_code
+        result.payload = dict(
+            ok=False, code=exc.code, error=str(exc), next_step=exc.next_step, recovery_commands=exc.recovery
+        )
+    except Exception as exc:
+        result.exit_code = 1
+        result.payload = dict(ok=False, code="update_failed", error=str(exc), next_step="apive update --check")
+    return result

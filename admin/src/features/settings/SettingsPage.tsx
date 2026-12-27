@@ -3,6 +3,7 @@ import { errorMessage } from "@/lib/errors";
 import { ErrorNotice, PageHeader } from "@/patterns";
 import { Skeleton } from "@/ui/skeleton";
 import { useModelProviders } from "./api";
+import { InstallationVersionCard } from "./InstallationVersionCard";
 import { ModelSettingsView } from "./ModelSettingsView";
 
 function LoadError({ query }: { query: { error: unknown; refetch: () => unknown } }) {
@@ -26,6 +27,7 @@ export function SettingsPage() {
       ) : (
         <ModelSettingsView kinds={kinds} settings={settings.data} providers={providers.data} />
       )}
+      <InstallationVersionCard />
     </div>
   );
 }

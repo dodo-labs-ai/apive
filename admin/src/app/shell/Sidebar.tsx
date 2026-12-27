@@ -1,11 +1,14 @@
+import { useState } from "react";
+import { ArrowUpCircle } from "lucide-react";
 import { NavLink } from "react-router-dom";
-import { useHasMemory } from "@/api";
+import { hasUpdate, useHasMemory, useUpdateStatus } from "@/api";
 import { cn } from "@/lib/cn";
 import { Separator } from "@/ui/separator";
 import { BrandMark } from "@/patterns";
 import { findReservedRedirect, type ExtensionNavItem } from "../extension/contract";
 import { useExtension } from "../extension/ExtensionProvider";
 import { SETTINGS_NAV_ITEM, visibleNavGroups, type NavItem } from "../navigation";
+import { ServerUpdateDialog } from "./ServerUpdateDialog";
 import { APP_NAME } from "./pageTitle";
 
 const itemClass =
@@ -62,6 +65,43 @@ function groupExtensionItems(items: ExtensionNavItem[]): Array<[string, Extensio
   return [...groups.entries()];
 }
 
+const DISMISSED_UPDATE = "apive.dismissedUpdateVersion";
+
+function ServerUpdateAction() {
+  const query = useUpdateStatus();
+  const [open, setOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(DISMISSED_UPDATE);
+    } catch {
+      return null;
+    }
+  });
+  const status = query.data;
+  if (!query.isEnabled || query.isError || !hasUpdate(status) || dismissed === status.latest_version) return null;
+  const version = status.latest_version;
+
+  function dismiss() {
+    setDismissed(version);
+    setOpen(false);
+    try {
+      localStorage.setItem(DISMISSED_UPDATE, version);
+    } catch {
+      // Dismiss for this session when the browser blocks storage.
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className={itemClass} onClick={() => setOpen(true)}>
+        <ArrowUpCircle aria-hidden />
+        <span className="truncate">Update to {version}</span>
+      </button>
+      <ServerUpdateDialog status={status} open={open} onOpenChange={setOpen} onDismiss={dismiss} />
+    </>
+  );
+}
+
 export function Sidebar() {
   const extension = useExtension();
   // The Memory pages show once the server says it has them.
@@ -86,6 +126,7 @@ export function Sidebar() {
           </div>
         ))}
         <div className="flex shrink-0 gap-px sm:mt-auto sm:flex-col">
+          <ServerUpdateAction />
           <ProductNavLink item={SETTINGS_NAV_ITEM} />
         </div>
         {extensionGroups.length > 0 ? (

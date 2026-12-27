@@ -21,6 +21,7 @@ from apive.storage.recovery_points import UpgradeError
 
 _READ_ROUTES = (
     "health",
+    "update-status",
     "workspaces",
     "sources",
     "projects",
@@ -129,7 +130,9 @@ def install_safe_mode(app: FastAPI, config: AppConfig) -> None:
             return await call_next(request)
         route = path.removeprefix("/api/v1/")
         if read and path.startswith("/api/v1/") and (route in _READ_ROUTES or route.partition("/")[0] in _READ_TREES):
-            if state == "ok" or path.startswith(("/api/v1/safe-mode/", "/api/v1/health", "/api/v1/workspaces")):
+            if state == "ok" or route == "update-status" or path.startswith(
+                ("/api/v1/safe-mode/", "/api/v1/health", "/api/v1/workspaces")
+            ):
                 return await call_next(request)
         if request.method == "POST" and path == "/api/v1/memories/search" and state == "ok":
             return await call_next(request)

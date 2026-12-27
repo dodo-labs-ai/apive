@@ -74,6 +74,8 @@ The admin UI and API open together at http://127.0.0.1:8765. To run Apive as a
 background login service on macOS or Linux (systemd), stop the foreground
 server and run `apive web install`.
 
+For native updates, run `apive update` or follow the [upgrade steps for older versions and Docker](docs/quickstart.md#upgrading).
+
 Prefer containers, or want a managed background stack on Windows?
 [Docker Compose](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#docker-compose-alternative)
 is also supported as an alternative.

@@ -2656,6 +2656,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/update-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Update Status
+         * @description Return cached release information without contacting PyPI or opening local storage.
+         */
+        get: operations["update_status_api_v1_update_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces": {
         parameters: {
             query?: never;
@@ -7756,6 +7776,62 @@ export interface components {
             status?: string | null;
             sync_schedule?: components["schemas"]["SourceSyncScheduleRequest"] | null;
         };
+        /** UpdateStatusResponse */
+        UpdateStatusResponse: {
+            /**
+             * Channel
+             * @default stable
+             * @enum {string}
+             */
+            channel: "stable" | "prerelease";
+            /**
+             * Checked At
+             * @description UTC RFC 3339 timestamp of the cached check, if present.
+             */
+            checked_at?: string | null;
+            /**
+             * Current Version
+             * @description Currently running Apive version.
+             */
+            current_version: string;
+            /**
+             * Enabled
+             * @description Whether local update checks apply to this server. False on hosted Cloud or when disabled.
+             */
+            enabled: boolean;
+            /**
+             * Install Kind
+             * @description Detected installation kind of the running server.
+             * @enum {string}
+             */
+            install_kind: "uv_tool" | "pipx" | "docker" | "uvx_cache" | "editable_checkout" | "unknown";
+            /**
+             * Latest Version
+             * @description Newest applicable version from cache, if known.
+             */
+            latest_version?: string | null;
+            /**
+             * Package
+             * @description Installed Python distribution name (apive or apive-collector).
+             */
+            package: string;
+            /**
+             * Release Notes Url
+             * @description GitHub release notes URL for latest_version, if available.
+             */
+            release_notes_url?: string | null;
+            /**
+             * Update Available
+             * @description True only when a newer version exists AND an actionable update_command is available.
+             * @default false
+             */
+            update_available: boolean;
+            /**
+             * Update Command
+             * @description Exact command the owner runs to update this installation, or null if externally managed.
+             */
+            update_command?: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -12144,6 +12220,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_status_api_v1_update_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatusResponse"];
                 };
             };
         };

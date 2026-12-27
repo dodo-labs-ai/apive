@@ -1,14 +1,23 @@
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ApiProvider, createApiClient, createWorkspaceController, reviewQueryKeys } from "@/api";
-import { OSS_EDITION_ROUTE, fakeFetch, type Route } from "@/test/fakeApi";
+import { AVAILABLE_UPDATE, errorResponse, OSS_EDITION_ROUTE, fakeFetch, type Route } from "@/test/fakeApi";
 import type { AdminExtension } from "../extension/contract";
 import { ExtensionProvider } from "../extension/ExtensionProvider";
 import { Sidebar } from "./Sidebar";
 
 const ORIGIN = "http://admin.test";
+
+beforeEach(() => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -92,4 +101,43 @@ test("an open-source server, which has no Memory module, shows no Memory pages a
   expect(within(nav).getByRole("link", { name: "Sources" })).toBeInTheDocument();
   expect(within(nav).queryByRole("link", { name: "Projects" })).not.toBeInTheDocument();
   expect(calls.some((call) => call.url.includes("/memory-reviews"))).toBe(false);
+});
+
+test.each(["cloud", "unavailable"])("never requests update status when the edition is %s", async (edition) => {
+  const { calls, queryClient } = renderSidebar(undefined, 0,
+    edition === "cloud" ? {} : { "GET /.well-known/apive": () => errorResponse(500, "Unavailable") });
+  await waitFor(() => expect(queryClient.getQueryState(["capability"])?.fetchStatus).toBe("idle"));
+  expect(calls.some((call) => call.url.includes("/update-status"))).toBe(false);
+  expect(screen.queryByRole("button", { name: /Update to/ })).not.toBeInTheDocument();
+});
+
+test.each([
+  ["current", OSS_EDITION_ROUTE["GET /api/v1/update-status"]!],
+  ["external", () => ({ ...AVAILABLE_UPDATE, update_command: null })],
+  ["disabled", () => ({ ...AVAILABLE_UPDATE, enabled: false })],
+  ["older server", () => errorResponse(404, "Unavailable")],
+] as const)("no sidebar update for %s", async (_, handler) => {
+  const { calls, queryClient } = renderSidebar(undefined, 0, { ...OSS_EDITION_ROUTE, "GET /api/v1/update-status": handler });
+  await waitFor(() => expect(queryClient.getQueryState(["update-status"])?.status).toMatch(/success|error/));
+  expect(calls.filter((call) => call.url.includes("/update-status"))).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /Update to/ })).not.toBeInTheDocument();
+});
+
+test.each([
+  ["uv_tool", "apive update"],
+  ["docker", "git fetch origin --tags && git checkout apive-v0.6.1 && docker compose up -d"],
+])("shows the %s command and dismisses only this release", async (kind, command) => {
+  const user = userEvent.setup();
+  const status = { ...AVAILABLE_UPDATE, install_kind: kind, update_command: command };
+  const { queryClient } = renderSidebar(undefined, 0, { ...OSS_EDITION_ROUTE, "GET /api/v1/update-status": () => status });
+  await user.click(await screen.findByRole("button", { name: "Update to 0.6.1" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(command)).toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: `Copy ${command}` })).toBeInTheDocument();
+  expect(dialog.getByRole("link", { name: "View release notes" })).toHaveAttribute("href", status.release_notes_url);
+  await user.click(dialog.getByRole("button", { name: "Dismiss" }));
+  expect(localStorage.getItem("apive.dismissedUpdateVersion")).toBe("0.6.1");
+  expect(screen.queryByText("Update to 0.6.1")).not.toBeInTheDocument();
+  queryClient.setQueryData(["update-status"], { ...status, latest_version: "0.6.2" });
+  expect(await screen.findByRole("button", { name: "Update to 0.6.2" })).toBeInTheDocument();
 });

@@ -52,6 +52,7 @@ __all__ = [
     "DataRootBusy",
     "DataRootLock",
     "MANUAL",
+    "PRE_UPDATE",
     "LockProbe",
     "PRE_MIGRATION",
     "PRE_RESTORE",
@@ -72,13 +73,14 @@ PRE_MIGRATION = "pre-migration"
 RETAINED_RECOVERY_POINTS = 3
 
 MANUAL = "manual"
+PRE_UPDATE = "pre-update"
 _MANIFEST_FILE = "manifest.json"
 _DATABASE_FILE = "apive.db"
 _VECTORS_DIRECTORY = "chroma"
 _MANIFEST_FORMAT = 2
 _PARTIAL_PREFIX = ".partial-"
 _RESTORE_IN_PROGRESS_FILE = ".restore-in-progress.json"
-_REASONS = (PRE_UPGRADE, PRE_RESTORE, PRE_MIGRATION, MANUAL)
+_REASONS = (PRE_UPGRADE, PRE_RESTORE, PRE_MIGRATION, PRE_UPDATE, MANUAL)
 
 
 class DataRootBusy(UpgradeError):
@@ -391,7 +393,7 @@ class RecoveryPoints:
         """
         if reason not in _REASONS:
             raise ValueError(f"unknown recovery point reason: {reason}")
-        if reason == MANUAL:
+        if reason in (MANUAL, PRE_UPDATE):
             read_manifest(self.data_dir)
         self.refuse_interrupted_restore()
         if not self._db_path.is_file():
@@ -407,7 +409,7 @@ class RecoveryPoints:
             database_copy = staging / _DATABASE_FILE
             _snapshot_database(self._db_path, database_copy)
             schemas, _ = _database_identity(database_copy)
-            if reason == MANUAL:
+            if reason in (MANUAL, PRE_UPDATE):
                 validate_schemas(schemas)
             schema_version = schemas.get("core", 0)
             vectors = _snapshot_tree(self._chroma_path, staging, _VECTORS_DIRECTORY)
@@ -493,7 +495,7 @@ class RecoveryPoints:
 
         Of ``pre-upgrade`` points, the newest of each of the
         ``RETAINED_RECOVERY_POINTS`` most recent schema versions is retained;
-        of ``pre-restore`` and of ``pre-migration`` points, the newest
+        of ``pre-restore``, ``pre-migration`` and ``pre-update`` points, the newest
         ``RETAINED_RECOVERY_POINTS``.
         The points named in ``keep`` are kept as well.
         """
@@ -527,9 +529,13 @@ class RecoveryPoints:
         lock = self.lock(role="restore-check")
         lock.acquire(exclusive=True)
         try:
-            return self._verified_point(point_id, readable_schema_version)
+            return self.verify_point(point_id, readable_schema_version=readable_schema_version)
         finally:
             lock.release()
+
+    def verify_point(self, point_id: str, *, readable_schema_version: int) -> RecoveryPoint:
+        """Verify restore compatibility while the caller holds the exclusive data-root lock."""
+        return self._verified_point(point_id, readable_schema_version)
 
     def _verified_point(self, point_id: str, readable_schema_version: int) -> RecoveryPoint:
         self._check_layout()

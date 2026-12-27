@@ -221,3 +221,40 @@ def test_web_health_checks_only_the_server_holding_the_installation_lock(assets,
     finally:
         lock.release()
     assert calls == ["http://127.0.0.1:8989/api/v1/health"] * 2
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_registered_launch_round_trip_and_malformed_registration(assets, monkeypatch, platform):
+    from apive.service.user_service import RegisteredLaunch, UserLaunchSpec
+    runner = FakeLaunchctl() if platform == "darwin" else FakeSystemctl()
+    adapter = service_adapter(home=Path.home(), uid=501, platform_name=platform, runner=runner)
+    assert adapter.registered_launch() is None
+    special = r'/opt/space and "quotes"/%$\double$$%%=x'
+    monkeypatch.setenv("APIVE_STORAGE_DB_PATH", special)
+    launch = UserLaunchSpec.for_executable(special + "/apive", arguments=("web", special, "--port", "8765"))
+    adapter.apply(launch)
+    registered = adapter.registered_launch()
+    assert registered == RegisteredLaunch(launch.executable, launch.arguments, launch.environment)
+    monkeypatch.setenv("APIVE_STORAGE_DB_PATH", "/different")
+    assert resolve_paths(env=registered.environment).db_path == Path(special)
+    adapter.unit_path.write_text('[Service]\nExecStart="unterminated')
+    with pytest.raises(WebServiceError):
+        adapter.registered_launch()
+
+
+@pytest.mark.parametrize("release, database", [("0.6.0", "ok"), ("0.7.0", "failed"), ("0.7.0", "ok")])
+def test_update_health_requires_expected_release_and_database(assets, monkeypatch, release, database):
+    import httpx
+    from types import SimpleNamespace
+    owner = {"url": "http://127.0.0.1:8765", "role": "web", "release": release}
+    lock = SimpleNamespace(probe=lambda: SimpleNamespace(locked_exclusively=True, owner=owner))
+    monkeypatch.setattr(httpx.Client, "get", lambda *a, **kw: httpx.Response(200, json={"database":{"status": database}}))
+    times = iter([0, 0.1, 2])
+    monkeypatch.setattr(web_service, "time", SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _: None))
+    def wait():
+        return web_service._wait_for_health(8765, lock, timeout=1, expected_release="0.7.0", require_database_ok=True)
+    if release == "0.7.0" and database == "ok":
+        assert wait()["database"]["status"] == "ok"
+    else:
+        with pytest.raises(WebServiceError, match="0.7.0.*0.6.0" if release == "0.6.0" else "healthy"):
+            wait()

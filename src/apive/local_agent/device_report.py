@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -37,6 +37,8 @@ __all__ = [
     "SourceToken",
     "declared_acquisition_contracts",
     "this_device_report",
+    "reported_device",
+    "status_timestamp",
 ]
 
 DEVICE_ID_MAX_CHARS = 128
@@ -324,3 +326,26 @@ class LocalAgentDevice:
     user_id: str
     report: DeviceReport
     last_seen_at: datetime
+
+
+def status_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    normalized = value.strip()
+    if normalized.endswith("Z"):
+        normalized = f"{normalized[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def reported_device(status: Mapping[str, Any], device_id: str) -> dict[str, Any] | None:
+    """One device of a ``/local-agent/status`` answer, by id."""
+    for device in status.get("devices") or ():
+        if isinstance(device, Mapping) and device.get("device_id") == device_id:
+            return dict(device)
+    return None

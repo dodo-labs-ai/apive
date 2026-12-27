@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from functools import lru_cache
 from pathlib import Path
@@ -49,19 +50,26 @@ class ApivePaths:
         return result
 
 
-def _env_path(name: str) -> Path | None:
-    value = os.getenv(name, "").strip()
-    return Path(value).expanduser().absolute() if value else None
-
-
 @lru_cache(maxsize=1)
 def _warn_conflict(home: Path, base: Path) -> None:
     logging.getLogger(__name__).warning("APIVE_HOME (%s) takes priority over APIVE_BASE_DIR (%s)", home, base)
 
 
-def resolve_paths(base_dir: Path | None = None, *, home: Path | None = None, platform: str | None = None) -> ApivePaths:
+def resolve_paths(
+    base_dir: Path | None = None,
+    *,
+    home: Path | None = None,
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> ApivePaths:
     """An explicit installation root is portable. Per-file overrides always win."""
-    home = home or Path.home()
+    source_env = os.environ if env is None else env
+
+    def _env_path(name: str) -> Path | None:
+        value = source_env.get(name, "").strip()
+        return Path(value).expanduser().absolute() if value else None
+
+    home = home or (Path(source_env["HOME"]) if env is not None and source_env.get("HOME") else Path.home())
     platform = platform or sys.platform
     portable = _env_path("APIVE_HOME")
     base = _env_path("APIVE_BASE_DIR")
@@ -98,7 +106,7 @@ def resolve_paths(base_dir: Path | None = None, *, home: Path | None = None, pla
         runtime = run / "apive" if run and run.is_dir() and os.access(run, os.W_OK) else state
 
     def storage_path(variable: str, default: str) -> Path:
-        return data / Path(os.getenv(variable, "").strip() or default).expanduser()
+        return data / Path(source_env.get(variable, "").strip() or default).expanduser()
 
     daemon = _env_path("APIVE_DAEMON_SERVICE_CONFIG") or config / "daemon-service.json"
     return ApivePaths(

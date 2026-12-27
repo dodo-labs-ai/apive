@@ -37,7 +37,7 @@ def test_the_install_method_is_read_from_where_the_executable_lives(tmp_path) ->
     method = install_method(executable)
 
     assert method == InstallMethod(name="pipx", package="apive")
-    assert method.install_command(SERVER_VERSION) == ["pipx", "install", "--force", f"apive=={SERVER_VERSION}"]
+    assert method.install_command(SERVER_VERSION) == ["pipx", "install", "--force", "--pip-args=--pre", f"apive=={SERVER_VERSION}"]
     with pytest.raises(UnknownInstallMethod):
         install_method(checkout)
 
@@ -75,6 +75,7 @@ class _Server:
 
 @pytest.fixture
 def upgrade(monkeypatch, tmp_path):
+    monkeypatch.setattr("apive.local_agent.upgrade.is_docker_container", lambda: False)
     manager = FakeServiceManager()
     replace = manager.replace
 
@@ -112,7 +113,7 @@ def test_upgrade_installs_the_servers_version_and_restarts_the_daemon_through_it
         "upgraded": True,
         "install_method": "pipx",
     }
-    assert installs == [["pipx", "install", "--force", f"apive=={SERVER_VERSION}"]]
+    assert installs == [["pipx", "install", "--force", "--pip-args=--pre", f"apive=={SERVER_VERSION}"]]
     assert manager.installs[0]["api_url"] == "https://stored.example"
     assert manager.replacements[0].committed is True
 
@@ -168,8 +169,8 @@ def test_upgrade_restores_the_service_when_the_daemon_does_not_report_the_new_ve
     assert f"did not report Apive {SERVER_VERSION}" in result.output
     assert f"Apive {installed_version()} was installed again" in result.output
     assert installs == [
-        ["pipx", "install", "--force", f"apive=={SERVER_VERSION}"],
-        ["pipx", "install", "--force", f"apive=={installed_version()}"],
+        ["pipx", "install", "--force", "--pip-args=--pre", f"apive=={SERVER_VERSION}"],
+        InstallMethod("pipx", "apive").install_command(installed_version()),
     ]
     assert manager.replacements[0].rolled_back is True
 
@@ -328,7 +329,7 @@ def test_unpublished_collector_keeps_the_current_daemon(upgrade, monkeypatch):
 
     run, manager, installs = upgrade
     _Server.version = "0.4.9"
-    monkeypatch.setattr(installer, "install_method", lambda exe: InstallMethod("uv", "apive-collector"))
+    monkeypatch.setattr(installer, "install_method", lambda exe, **kw: InstallMethod("uv", "apive-collector"))
 
     def unavailable(command, *, check, capture_output, text):
         assert capture_output and text and not check
@@ -340,3 +341,97 @@ def test_unpublished_collector_keeps_the_current_daemon(upgrade, monkeypatch):
     assert result.exit_code == 1, result.output
     assert "apive-collector==0.4.9 is unavailable" in result.output and "apive==0.4.9" in result.output
     assert not manager.replacements and len(installs) == 1
+
+
+@pytest.mark.parametrize("name", ["uv", "pipx"])
+def test_preserve_extras_python_and_prerelease_flag(name):
+    method = InstallMethod(name, "apive-collector", "3.12", ("search", "browser"))
+    head = (["uv", "tool", "install", "--force", "--python", "3.12", "--prerelease=allow"]
+            if name == "uv" else ["pipx", "install", "--force", "--pip-args=--pre"])
+    assert method.install_command(SERVER_VERSION) == [*head, f"apive-collector[browser,search]=={SERVER_VERSION}"]
+    assert method.install_command("1.0", prerelease=True) == [*head, "apive-collector[browser,search]==1.0"]
+
+
+@pytest.mark.parametrize("kind", ["uv_tool", "pipx"])
+def test_windows_copied_shim_only_uses_current_prefix(tmp_path, monkeypatch, kind):
+    from apive.local_agent import upgrade
+    root = tmp_path / "venvs/apive"
+    root.mkdir(parents=True)
+    if kind == "uv_tool":
+        (root / "uv-receipt.toml").write_text("[tool]\n")
+    else:
+        (root / "pipx_metadata.json").write_text("{}")
+    shim = tmp_path / "apive.exe"
+    shim.touch()
+    monkeypatch.setattr(upgrade, "is_docker_container", lambda: False)
+    monkeypatch.setattr(upgrade, "is_editable_install", lambda package: False)
+    monkeypatch.setattr(upgrade.sys, "argv", [str(shim)])
+    monkeypatch.setattr(upgrade.sys, "prefix", str(root))
+    monkeypatch.setattr(upgrade.sys, "platform", "win32")
+    assert upgrade.detect_install_environment().kind == kind
+    assert upgrade.detect_install_environment(shim, python_prefix=root).kind == kind
+    assert upgrade.detect_install_environment(shim).kind == "unknown"
+    with pytest.raises(UnknownInstallMethod):
+        install_method(tmp_path / "checkout")
+    assert upgrade.detect_install_environment(tmp_path / "UV/cache/ARCHIVE-V0/foo/apive").kind == "uvx_cache"
+    assert upgrade.detect_install_environment(tmp_path / "uv/archive-v0/foo/apive").kind == "uvx_cache"
+    assert upgrade.detect_install_environment(tmp_path / "archive-v0/foo/apive").kind == "unknown"
+
+
+def test_container_and_editable_take_precedence_over_receipts(tmp_path, monkeypatch):
+    from apive.local_agent import upgrade
+    exe = _pipx_installation(tmp_path)
+    monkeypatch.setattr(upgrade.sys, "argv", [str(exe)])
+    monkeypatch.setenv("APIVE_CONTAINER", "1")
+    assert upgrade.detect_install_environment().kind == "docker"
+    monkeypatch.setattr(upgrade, "is_docker_container", lambda: False)
+    monkeypatch.setattr(upgrade.metadata, "distribution", lambda pkg: SimpleNamespace(
+        read_text=lambda name: '{"dir_info":{"editable":true}}'))
+    assert upgrade.detect_install_environment(exe).kind == "editable_checkout"
+    (exe.resolve().parents[1] / "uv-receipt.toml").write_text("[tool]\n")
+    assert upgrade.detect_install_environment().kind == "editable_checkout"
+    monkeypatch.setattr(upgrade.sys, "argv", ["other"])
+    assert upgrade.detect_install_environment(exe).kind == "uv_tool"
+
+
+def test_windows_pid_probe_never_signals_a_process(monkeypatch):
+    from unittest.mock import Mock
+    from apive.service import process
+
+    kernel = Mock()
+    kernel.OpenProcess.return_value = 123
+    def read_code(handle, ptr):
+        ptr._obj.value = 259
+        return True
+    kernel.GetExitCodeProcess.side_effect = read_code
+    monkeypatch.setattr(process.ctypes, "windll", SimpleNamespace(kernel32=kernel), raising=False)
+    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt", kill=Mock(side_effect=AssertionError)))
+    assert process.pid_is_running("7")
+    kernel.OpenProcess.assert_called_with(0x1000, False, 7)
+    kernel.CloseHandle.assert_called_once_with(123)
+    kernel.GetExitCodeProcess.side_effect = None
+    assert not process.pid_is_running(7)
+    kernel.OpenProcess.return_value = 0
+    kernel.GetLastError.return_value = 5
+    assert process.pid_is_running(7)
+    kernel.GetLastError.return_value = 87
+    assert not any(process.pid_is_running(x) for x in (7, 0, None, "bad", -2))
+    process.os.kill.assert_not_called()
+
+
+@pytest.mark.parametrize("error, unavailable, in_use", [
+    ("No matching distribution found", True, False), ("WinError 32", False, True),
+    ("Access is denied", False, True), ("installer failed", False, False),
+])
+def test_installer_diagnostics(monkeypatch, error, unavailable, in_use):
+    from apive.local_agent import upgrade
+    method = InstallMethod("pipx", "apive")
+    monkeypatch.setattr(upgrade.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "out", error))
+    with pytest.raises(upgrade.InstallerError) as failure:
+        upgrade.run_installer(method, "0.6.1")
+    exc = failure.value
+    assert (exc.returncode, exc.stdout, exc.stderr) == (1, "out", error)
+    assert (exc.unavailable, exc.windows_in_use) == (unavailable, in_use)
+    if in_use:
+        assert "pipx install --force apive==0.6.1" in str(exc) and "fresh shell" in str(exc)

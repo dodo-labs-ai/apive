@@ -118,6 +118,8 @@ def no_model_checks_at_server_start():
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(admin_api, "_validate_models_after_startup", skip)
+        # Starting a test server must never contact PyPI or update the owner's cache.
+        patch.setattr(admin_api, "refresh_if_stale", lambda package: 86_400)
         yield check_models
 
 
