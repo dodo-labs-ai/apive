@@ -36,7 +36,7 @@ it. Windows supports foreground `apive web` only. Installing or stopping the
 web service leaves the separate Local Sync daemon unchanged.
 
 For a quick trial without installing a durable tool, run
-`uvx --python 3.12 --from 'apive==0.7.0' apive web`. Prefer containers or
+`uvx --python 3.12 --from 'apive==0.8.0' apive web`. Prefer containers or
 already running a Compose stack? See
 [Docker Compose (alternative)](#docker-compose-alternative).
 

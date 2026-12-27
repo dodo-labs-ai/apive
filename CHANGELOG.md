@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-27
+
+- Existing 0.6.0 and 0.7.0 clients and daemons remain compatible with 0.8.0
+  servers; no immediate device upgrade is required unless you want managed
+  browser enablement and device browser readiness reporting. SQLite schema
+  migration 143 is forward-only, so older server binaries will not open a
+  database migrated to 0.8.0.
+- Standard installation now uses the base package (`apive` or
+  `apive-collector`) across macOS, Windows, and Linux without specifying
+  `[browser]` upfront (#172).
+- Added `apive browser status` and `apive browser enable` to check and install
+  managed browser sign-in support (`playwright` and `browser_cookie3`) for Jira
+  and Teams on any `uv tool` or `pipx` installation, pinned to the current
+  version while preserving services and existing recovery points. `apive update`
+  and `apive upgrade` preserve browser support once enabled.
+- Connected devices now report browser readiness (`playwright`, `cookie_reader`,
+  and Google Chrome detection) on leases and heartbeats. The Admin UI,
+  `apive daemon status`, and `apive doctor` surface missing browser support or
+  Chrome before sign-in and let Teams setup target a specific online device.
+- Improved Jira browser sign-in validation and cookie discovery (strict HTML
+  auth-challenge inspection, permission-aware Chrome/Edge/Firefox profile
+  lookup, and exact Chrome executable launch).
+
 ## 0.7.0 - 2026-12-27
 
 - Existing clients remain compatible. To move from 0.5.1 or 0.6.0 to 0.7.0,
