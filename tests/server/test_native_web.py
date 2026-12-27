@@ -107,10 +107,10 @@ def test_web_normalizes_localhost_and_uses_one_worker_and_opt_in_browser(assets,
     assert not resolve_paths().secrets_dir.exists()
 
 
-@pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_web_and_daemon_use_distinct_units_and_the_same_nonsecret_paths(assets, monkeypatch, platform):
+@pytest.fixture(params=["darwin", "linux"])
+def native_services(assets, monkeypatch, request):
+    platform = request.param
     runner = FakeLaunchctl() if platform == "darwin" else FakeSystemctl()
-    paths = resolve_paths()
     monkeypatch.setattr(web_service, "resolve_web_assets_dir", lambda: assets)
     monkeypatch.setattr(web_service, "_wait_for_health", lambda port, lock: None)
     monkeypatch.setattr(
@@ -118,11 +118,18 @@ def test_web_and_daemon_use_distinct_units_and_the_same_nonsecret_paths(assets, 
         "native_adapter",
         lambda definition: native_adapter(definition, platform_name=platform, uid=501, runner=runner),
     )
+    return platform, runner
+
+
+def test_web_and_daemon_use_distinct_units_and_the_same_nonsecret_paths(native_services, monkeypatch):
+    platform, runner = native_services
+    paths = resolve_paths()
     for name in ("APIVE_API_TOKEN", "APIVE_SECRET_KEY", "APIVE_EMBEDDING_API_KEY"):
         monkeypatch.setenv(name, "sensitive")
     monkeypatch.setenv("APIVE_SECRET_KEY_FILE", str(paths.root / "master key"))
     monkeypatch.setenv("APIVE_SECRET_KEY_STORAGE", "file")
     monkeypatch.setenv("APIVE_STORAGE_DB_PATH", "rel/db")
+    monkeypatch.setenv("APIVE_CONFIG_PATH", str(paths.root / "custom config.toml"))
     monkeypatch.setenv("APIVE_LOCAL_AGENT_STATE", str(paths.root / "agent status"))
     executable = "/opt/tools/apive"
     web = WebServiceManager.current()
@@ -159,9 +166,18 @@ def test_web_and_daemon_use_distinct_units_and_the_same_nonsecret_paths(assets, 
         assert env["APIVE_SECRET_KEY_FILE"] == str(paths.root / "master key")
         assert env["APIVE_LOCAL_AGENT_STATE"] == str(paths.root / "agent status")
         assert env["APIVE_STORAGE_DB_PATH"] == str(paths.root / "rel/db")
+        assert env["APIVE_CONFIG_PATH"] == str(paths.root / "custom config.toml")
         assert env["APIVE_SERVICE_NAMESPACE"] == "native-test"
     web.unregister()
     assert not web.installed() and web.path.exists() and daemon.unit_path.exists()
+
+
+def test_web_install_persists_update_check_opt_out(native_services, monkeypatch):
+    monkeypatch.setenv("APIVE_NO_UPDATE_CHECK", "1")
+    web = WebServiceManager.current()
+    web.install(executable="/opt/tools/apive", config=AppConfig(), port=8765)
+    monkeypatch.delenv("APIVE_NO_UPDATE_CHECK")
+    assert web.adapter.registered_launch().environment["APIVE_NO_UPDATE_CHECK"] == "1"
 
 
 def test_web_service_health_failure_restores_previous_unit_and_metadata_and_rejects_foreground(assets, monkeypatch):

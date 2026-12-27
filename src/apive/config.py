@@ -60,11 +60,12 @@ class StorageConfig:
     chroma_path: str = ""
     docs_path: str = ""
 
-    def resolve(self, base_dir: Path) -> None:
-        defaults = resolve_paths(base_dir)
+    def resolve(self, base_dir: Path, *, env: Mapping[str, str] | None = None) -> None:
+        env = os.environ if env is None else env
+        defaults = resolve_paths(base_dir, env=env)
         for name in ("db_path", "chroma_path", "docs_path"):
             value = getattr(self, name)
-            if os.getenv(f"APIVE_STORAGE_{name.upper()}", "").strip() or not value:
+            if env.get(f"APIVE_STORAGE_{name.upper()}", "").strip() or not value:
                 path = getattr(defaults, name)
             else:
                 path = defaults.data_dir / Path(value).expanduser()
@@ -164,12 +165,13 @@ class ResourceGuardConfig:
     min_available_ram_mb: int = 256
     max_vectors: int = 250_000
 
-    def apply_environment(self) -> None:
-        enabled = os.getenv("APIVE_RESOURCE_GUARDS_ENABLED")
+    def apply_environment(self, env: Mapping[str, str] | None = None) -> None:
+        env = os.environ if env is None else env
+        enabled = env.get("APIVE_RESOURCE_GUARDS_ENABLED")
         if enabled is not None:
             self.enabled = enabled.lower() not in {"false", "no", "off", "0"}
         for name in ("min_free_disk_mb", "min_available_ram_mb", "max_vectors"):
-            if value := os.getenv(f"APIVE_{name.upper()}"):
+            if value := env.get(f"APIVE_{name.upper()}"):
                 setattr(self, name, int(value))
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} cannot be negative")
@@ -189,109 +191,108 @@ class AppConfig:
     resource_guards: ResourceGuardConfig = field(default_factory=ResourceGuardConfig)
     config_path: Path | None = field(default=None, init=False)
     include_generation: InitVar[bool] = True
+    env: InitVar[Mapping[str, str] | None] = None
 
-    def __post_init__(self, include_generation: bool = True) -> None:
-        self.resource_guards.apply_environment()
-        paths = resolve_paths()
+    def __post_init__(self, include_generation: bool = True, env: Mapping[str, str] | None = None) -> None:
+        paths = resolve_paths(env=env)
+        env = os.environ if env is None else env
+        self.resource_guards.apply_environment(env)
         if paths.source in {"APIVE_HOME", "APIVE_BASE_DIR"}:
             self.base_dir = paths.data_dir
         else:
             self.base_dir = Path(self.base_dir).expanduser().absolute()
-        self.storage.resolve(self.base_dir)
-        # Environment variable overrides (APIVE_* prefix)
-        def env_override(name: str, fallback: str) -> str:
-            return os.environ[name] if name in os.environ else fallback
+        self.storage.resolve(self.base_dir, env=env)
 
         if include_generation:
-            self._apply_generation_settings()
-        self.llm.embedding_model = env_override(
+            self._apply_generation_settings(env)
+        self.llm.embedding_model = env.get(
             "APIVE_EMBEDDING_MODEL",
             self.llm.embedding_model,
         )
-        self.llm.embedding_base_url = env_override(
+        self.llm.embedding_base_url = env.get(
             "APIVE_EMBEDDING_BASE_URL",
             self.llm.embedding_base_url,
         )
-        self.llm.embedding_api_key = env_override(
+        self.llm.embedding_api_key = env.get(
             "APIVE_EMBEDDING_API_KEY",
             self.llm.embedding_api_key,
         )
         self.server.admin_api_port = int(
-            os.environ.get("APIVE_ADMIN_API_PORT")
+            env.get("APIVE_ADMIN_API_PORT")
             or self.server.admin_api_port
         )
         self.server.cors_origins = (
-            os.environ.get("APIVE_CORS_ORIGINS")
+            env.get("APIVE_CORS_ORIGINS")
             or self.server.cors_origins
         )
-        if os.environ.get("APIVE_LLM_CONFIG_WRITABLE") is not None:
+        if env.get("APIVE_LLM_CONFIG_WRITABLE") is not None:
             self.server.llm_config_writable = (
-                os.environ["APIVE_LLM_CONFIG_WRITABLE"].strip().lower()
+                env["APIVE_LLM_CONFIG_WRITABLE"].strip().lower()
                 in {"1", "true", "yes", "on"}
             )
         self.sync.max_active_sources = max(
             0,
             int(
-                os.environ.get("APIVE_SYNC_MAX_ACTIVE_SOURCES")
+                env.get("APIVE_SYNC_MAX_ACTIVE_SOURCES")
                 or self.sync.max_active_sources
             ),
         )
         self.sync.max_extraction_workers = max(
             0,
             int(
-                os.environ.get("APIVE_SYNC_MAX_EXTRACTION_WORKERS")
+                env.get("APIVE_SYNC_MAX_EXTRACTION_WORKERS")
                 or self.sync.max_extraction_workers
             ),
         )
         self.sync.max_document_lifecycles = max(
             0,
             int(
-                os.environ.get("APIVE_SYNC_MAX_DOCUMENT_LIFECYCLES")
+                env.get("APIVE_SYNC_MAX_DOCUMENT_LIFECYCLES")
                 or self.sync.max_document_lifecycles
             ),
         )
-        if os.environ.get("APIVE_SYNC_SCHEDULER_ENABLED") is not None:
+        if env.get("APIVE_SYNC_SCHEDULER_ENABLED") is not None:
             self.sync.scheduler_enabled = (
-                os.environ["APIVE_SYNC_SCHEDULER_ENABLED"].strip().lower()
+                env["APIVE_SYNC_SCHEDULER_ENABLED"].strip().lower()
                 in {"1", "true", "yes", "on"}
             )
-        if os.environ.get("APIVE_SYNC_WORKER_ENABLED") is not None:
+        if env.get("APIVE_SYNC_WORKER_ENABLED") is not None:
             self.sync.worker_enabled = (
-                os.environ["APIVE_SYNC_WORKER_ENABLED"].strip().lower()
+                env["APIVE_SYNC_WORKER_ENABLED"].strip().lower()
                 in {"1", "true", "yes", "on"}
             )
         self.sync.worker_poll_seconds = max(
             0.1,
             float(
-                os.environ.get("APIVE_SYNC_WORKER_POLL_SECONDS")
+                env.get("APIVE_SYNC_WORKER_POLL_SECONDS")
                 or self.sync.worker_poll_seconds
             ),
         )
         self.sync.worker_retry_base_seconds = max(
             0.1,
             float(
-                os.environ.get("APIVE_SYNC_WORKER_RETRY_BASE_SECONDS")
+                env.get("APIVE_SYNC_WORKER_RETRY_BASE_SECONDS")
                 or self.sync.worker_retry_base_seconds
             ),
         )
         self.sync.worker_retry_max_seconds = max(
             self.sync.worker_retry_base_seconds,
             float(
-                os.environ.get("APIVE_SYNC_WORKER_RETRY_MAX_SECONDS")
+                env.get("APIVE_SYNC_WORKER_RETRY_MAX_SECONDS")
                 or self.sync.worker_retry_max_seconds
             ),
         )
         self.sync.worker_max_attempts = max(
             1,
             int(
-                os.environ.get("APIVE_SYNC_WORKER_MAX_ATTEMPTS")
+                env.get("APIVE_SYNC_WORKER_MAX_ATTEMPTS")
                 or self.sync.worker_max_attempts
             ),
         )
         self.agent_evaluation.runtime_event_retention_days = max(
             1,
             int(
-                os.environ.get("APIVE_AGENT_RUNTIME_EVENT_RETENTION_DAYS")
+                env.get("APIVE_AGENT_RUNTIME_EVENT_RETENTION_DAYS")
                 or self.agent_evaluation.runtime_event_retention_days
             ),
         )
@@ -300,14 +301,14 @@ class AppConfig:
             max(
                 1,
                 int(
-                    os.environ.get("APIVE_AGENT_RUNTIME_EVENT_PURGE_BATCH_SIZE")
+                    env.get("APIVE_AGENT_RUNTIME_EVENT_PURGE_BATCH_SIZE")
                     or self.agent_evaluation.runtime_event_purge_batch_size
                 ),
             ),
         )
-        if os.environ.get("APIVE_AGENT_EVALUATION_WORKER_ENABLED") is not None:
+        if env.get("APIVE_AGENT_EVALUATION_WORKER_ENABLED") is not None:
             self.agent_evaluation.worker_enabled = (
-                os.environ["APIVE_AGENT_EVALUATION_WORKER_ENABLED"]
+                env["APIVE_AGENT_EVALUATION_WORKER_ENABLED"]
                 .strip()
                 .lower()
                 in {"1", "true", "yes", "on"}
@@ -315,64 +316,64 @@ class AppConfig:
         self.agent_evaluation.worker_poll_seconds = max(
             0.1,
             float(
-                os.environ.get("APIVE_AGENT_EVALUATION_WORKER_POLL_SECONDS")
+                env.get("APIVE_AGENT_EVALUATION_WORKER_POLL_SECONDS")
                 or self.agent_evaluation.worker_poll_seconds
             ),
         )
         self.agent_evaluation.worker_lease_seconds = max(
             1.0,
             float(
-                os.environ.get("APIVE_AGENT_EVALUATION_WORKER_LEASE_SECONDS")
+                env.get("APIVE_AGENT_EVALUATION_WORKER_LEASE_SECONDS")
                 or self.agent_evaluation.worker_lease_seconds
             ),
         )
         for name in ("judge_provider", "judge_model", "judge_endpoint", "judge_api_key", "judge_auth_strategy"):
-            setattr(self.agent_evaluation, name, env_override(
+            setattr(self.agent_evaluation, name, env.get(
                 f"APIVE_AGENT_EVALUATION_{name.upper()}", getattr(self.agent_evaluation, name),
             ).strip())
         self.server.jwt_secret = (
-            os.environ.get("APIVE_JWT_SECRET")
+            env.get("APIVE_JWT_SECRET")
             or self.server.jwt_secret
             or "dev-secret-change-me"
         )
 
-    def _apply_generation_settings(self) -> None:
+    def _apply_generation_settings(self, env: Mapping[str, str]) -> None:
         """Read and validate settings only a generation-capable runtime uses."""
-        self.llm.enrichment_model = os.environ.get(
+        self.llm.enrichment_model = env.get(
             "APIVE_ENRICHMENT_MODEL",
             self.llm.enrichment_model,
         )
-        self.llm.decision_model = os.environ.get(
+        self.llm.decision_model = env.get(
             "APIVE_DECISION_MODEL",
             self.llm.decision_model,
         )
-        self.llm.enrichment_base_url = os.environ.get(
+        self.llm.enrichment_base_url = env.get(
             "APIVE_ENRICHMENT_BASE_URL",
             self.llm.enrichment_base_url,
         )
-        self.llm.enrichment_api_key = os.environ.get(
+        self.llm.enrichment_api_key = env.get(
             "APIVE_ENRICHMENT_API_KEY",
             self.llm.enrichment_api_key,
         )
         for variable in _RETIRED_OUTPUT_LIMIT_VARIABLES:
-            if os.environ.get(variable):
+            if env.get(variable):
                 logger.warning(
                     "%s has no effect: every model request asks for the route's output capacity, "
                     "which APIVE_LLM_MAX_OUTPUT_TOKENS or the model's token limits bound",
                     variable,
                 )
         for name in ("max_input_tokens", "context_window_tokens", "max_output_tokens"):
-            raw_value = os.environ.get(f"APIVE_LLM_{name.upper()}") or getattr(self.llm, name)
+            raw_value = env.get(f"APIVE_LLM_{name.upper()}") or getattr(self.llm, name)
             value = int(raw_value) if raw_value is not None else None
             if value is not None and value < 1:
                 raise ValueError(f"llm.{name} must be positive")
             setattr(self.llm, name, value)
-        parse_metadata_models(os.environ.get(METADATA_MODELS_VARIABLE, ""))
-        self.llm.input_budget_fraction = float(os.environ.get("APIVE_LLM_INPUT_BUDGET_FRACTION") or self.llm.input_budget_fraction)
+        parse_metadata_models(env.get(METADATA_MODELS_VARIABLE, ""))
+        self.llm.input_budget_fraction = float(env.get("APIVE_LLM_INPUT_BUDGET_FRACTION") or self.llm.input_budget_fraction)
         if not 0 < self.llm.input_budget_fraction <= 1:
             raise ValueError("llm.input_budget_fraction must be in (0, 1]")
         self.llm.request_timeout_s = float(
-            os.environ.get("APIVE_LLM_REQUEST_TIMEOUT_SECONDS")
+            env.get("APIVE_LLM_REQUEST_TIMEOUT_SECONDS")
             or self.llm.request_timeout_s
         )
 
@@ -405,16 +406,22 @@ def load_config(
     base_dir: Path | None = None,
     *,
     include_generation: bool = True,
+    env: Mapping[str, str] | None = None,
 ) -> AppConfig:
     """Load configuration from TOML file with environment variable overrides.
 
+    An explicit env replaces the process environment. An explicit config_path
+    takes precedence over APIVE_CONFIG_PATH and the default config.toml.
     Priority: env vars > TOML file > defaults. Passage-only installations
     ignore generation settings, including obsolete or invalid limits.
     """
-    paths = resolve_paths()
+    paths = resolve_paths(env=env)
     if base_dir is not None and paths.source not in {"APIVE_HOME", "APIVE_BASE_DIR"}:
-        paths = resolve_paths(base_dir)
-    cfg = AppConfig(base_dir=paths.data_dir, include_generation=include_generation)
+        paths = resolve_paths(base_dir, env=env)
+    cfg = AppConfig(base_dir=paths.data_dir, include_generation=include_generation, env=env)
+    source_env = os.environ if env is None else env
+    if config_path is None and (override := source_env.get("APIVE_CONFIG_PATH", "").strip()):
+        config_path = Path(override).expanduser().absolute()
     toml_path = config_path or paths.config_path
     if toml_path.exists():
         with open(toml_path, "rb") as f:
@@ -433,6 +440,6 @@ def load_config(
 
     cfg.config_path = config_path.expanduser().absolute() if config_path else None
     # Re-apply env var overrides (they take priority over TOML)
-    cfg.__post_init__(include_generation)
+    cfg.__post_init__(include_generation, env)
 
     return cfg

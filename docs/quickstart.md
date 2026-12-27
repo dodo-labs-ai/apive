@@ -612,10 +612,16 @@ to its remote server instead, use `apive upgrade`.
 
 The terminal and local admin UI use a cached daily release check.
 Set `APIVE_NO_UPDATE_CHECK=1` in the process environment to disable these
-notices. Explicit checks still work. The web server never installs updates.
+notices. For a managed web service, set it when running `apive web install`
+so the service keeps the setting across restarts. Explicit checks still work.
+The web server never installs updates.
 
-**Upgrading from `0.6.0` manually.** This release predates `apive update`.
-Replace `X.Y.Z` with the release you want.
+### Upgrading from 0.6.0 manually
+
+Version `0.6.0` predates `apive update`. Follow the steps for your installed
+package and replace `X.Y.Z` with the published release you want.
+
+**Full `apive` installation**
 
 1. Stop every running Apive process on this machine:
    - Managed user services: `apive web stop` (and `apive daemon stop` if the
@@ -646,6 +652,25 @@ Replace `X.Y.Z` with the release you want.
    ```bash
    curl -fsS http://127.0.0.1:8765/api/v1/health
    ```
+
+**Standalone `apive-collector` installation**
+
+On the collector computer, wait for any active sync to finish. Stop the
+managed daemon, reinstall the collector, then restart it and check its status.
+
+```bash
+apive daemon stop
+uv tool install --force --python 3.12 'apive-collector==X.Y.Z'
+apive daemon start
+apive daemon status
+```
+
+For an existing `pipx` installation, replace the `uv` command with
+`pipx install --force --python python3.12 'apive-collector==X.Y.Z'`.
+For Jira or Teams browser sign-in, use `'apive-collector[browser]==X.Y.Z'`
+as the package in either command.
+
+### Older releases and agent integrations
 
 **Upgrading from `0.5.1` (CLI/daemon or Docker):** Published `0.5.1` does not
 include `apive web` or `apive backup create`. Stop the `0.5.1` daemon with
