@@ -36,7 +36,7 @@ it. Windows supports foreground `apive web` only. Installing or stopping the
 web service leaves the separate Local Sync daemon unchanged.
 
 For a quick trial without installing a durable tool, run
-`uvx --python 3.12 --from 'apive==X.Y.Z' apive web`. Prefer containers or
+`uvx --python 3.12 --from 'apive==0.7.0' apive web`. Prefer containers or
 already running a Compose stack? See
 [Docker Compose (alternative)](#docker-compose-alternative).
 
@@ -590,10 +590,10 @@ apive sync --source "Source name"
 
 ## Upgrading
 
-For a native `uv tool` or `pipx` installation that includes the updater, run
-`apive update`. It updates the installed package (`apive` or
-`apive-collector`) to the latest stable PyPI release. To match a collector
-to its remote server instead, use `apive upgrade`.
+Apive 0.7.0 introduces `apive update` for native `uv tool` and `pipx`
+installations. It updates the installed package (`apive` or `apive-collector`)
+to the latest stable PyPI release. To match a collector to its remote
+server instead, use `apive upgrade`.
 
 - Preview the release with `apive update --check`. Add `--json` for scripts.
 - Use `apive update --pre` to include pre-releases, or

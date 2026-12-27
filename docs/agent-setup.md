@@ -39,9 +39,10 @@ If the person already runs Apive, check `apive destinations` and
 destination and agent settings are independent. A change of edition
 requires a new agent session to refresh the tool list.
 
-To maintain an existing native installation, preview with `apive update --check`
-and run `apive update` when the owner is ready to restart. For 0.6.0 and
-earlier, use the [manual upgrade steps](quickstart.md#upgrading).
+For native installations running 0.7.0 or later, preview the update with
+`apive update --check` and run `apive update` when the owner is ready to
+restart. For 0.6.0 and earlier, use the
+[manual upgrade steps](quickstart.md#upgrading).
 
 ## 1. Check prerequisites and existing data
 

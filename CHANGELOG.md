@@ -2,22 +2,26 @@
 
 ## Unreleased
 
-- Run `apive --version` to see the installed version. Use `apive update` to
-  update a native server or standalone collector installed with `uv tool` or
-  `pipx`. Preview with `--check`, include pre-releases with `--pre`, or select
-  a release with `--version X.Y.Z`. For scripts, `--yes` skips confirmation
-  and `--json` returns structured output. The updater verifies a recovery
-  point for the local database before installation and checks the executable
-  before restarting services. Existing clients remain compatible. For 0.5.1,
-  0.6.0 and Docker, see [Upgrading](docs/quickstart.md#upgrading).
-- Passive update checks cache PyPI results for 24 hours. The interactive CLI
-  prints notices to stderr. The local OSS Admin UI shows update instructions
-  in a dialog opened from the sidebar and in the **Apive version** card in
-  Settings. Set `APIVE_NO_UPDATE_CHECK=1` to opt out. Apive Cloud never shows
-  these notices.
-- The Apive Cloud Admin UI now recommends `apive-collector` for local sync.
-  For Jira or Teams browser sign-in, the install commands use
-  `'apive-collector[browser]'` on Cloud and `'apive[browser]'` on OSS (#168).
+## 0.7.0 - 2026-12-27
+
+- Existing clients remain compatible. To move from 0.5.1 or 0.6.0 to 0.7.0,
+  follow the [manual upgrade steps](docs/quickstart.md#upgrading). Docker
+  users can [update with Compose](docs/quickstart.md#upgrading-and-restoring-in-docker-compose).
+- Run `apive --version` to see the installed version. For native servers and
+  standalone collectors installed with `uv tool` or `pipx`, preview the next
+  update with `apive update --check` and install it with `apive update`.
+  Use `--pre` to include pre-releases or `--version X.Y.Z` to select a release.
+  For scripts, `--yes` skips confirmation and `--json` returns structured output.
+- If a local database exists, the updater creates and verifies a recovery
+  point before installation. It checks the new executable before restarting
+  managed services and prints recovery steps if verification fails.
+- The interactive CLI and local admin UI now show update notices. Find
+  instructions in the sidebar or under **Settings → Apive version**.
+  Automatic checks cache PyPI results for 24 hours. Set
+  `APIVE_NO_UPDATE_CHECK=1` to opt out. Apive Cloud omits these notices.
+- Apive Cloud now recommends `apive-collector` for local sync. For Jira or
+  Teams browser sign-in, the setup instructions include the browser extra
+  for `apive-collector[browser]` on Cloud and `apive[browser]` on OSS (#168).
 
 ## 0.6.0 - 2026-12-26
 
