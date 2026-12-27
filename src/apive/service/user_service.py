@@ -54,6 +54,7 @@ def service_environment() -> dict[str, str]:
         "APIVE_SECRET_KEY_FILE",
         "APIVE_CHROME_PATH",
         "APIVE_CLI_CONFIG",
+        "APIVE_CONFIG_PATH",
         "APIVE_WORKSPACE_BINDINGS_FILE",
         "APIVE_LLM_FAILURE_TRACE_DIR",
         "XDG_DATA_HOME",
@@ -65,7 +66,7 @@ def service_environment() -> dict[str, str]:
         if value := os.getenv(name, "").strip():
             _reject_control_characters(value, field=name)
             settings[name] = str(Path(value).expanduser().absolute())
-    for name in ("APIVE_SECRET_KEY_STORAGE", "APIVE_SERVICE_NAMESPACE"):
+    for name in ("APIVE_SECRET_KEY_STORAGE", "APIVE_SERVICE_NAMESPACE", "APIVE_NO_UPDATE_CHECK"):
         if value := os.getenv(name, "").strip():
             _reject_control_characters(value, field=name)
             settings[name] = value

@@ -19,7 +19,7 @@ from packaging.version import Version
 
 from apive.client.api_target import build_target, canonical_origin
 from apive.client.tool_client import API_UNAVAILABLE_ERROR, ToolClient
-from apive.config import AppConfig
+from apive.config import AppConfig, load_config
 from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock, _read_local_agent_lock
 from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
 from apive.local_agent.device_report import reported_device, status_timestamp
@@ -247,12 +247,16 @@ def _inspect(name: str, manager: Any, executable: Path, config: AppConfig) -> di
         port = status.get("port")
         if type(port) is not int or not 1 <= port <= 65535:
             raise UpdateFailure("invalid_registration", "Invalid web service port.", guidance)
+        try:
+            web = load_config(env=launch.environment, include_generation=False)
+        except (ValueError, OSError, TypeError, AttributeError) as exc:
+            raise UpdateFailure("invalid_registration", f"Cannot load the web configuration. {exc}", guidance) from exc
         paths = {
-            "APIVE_HOME": (service.data_dir, cli.data_dir, config.base_dir, status.get("data_root") or config.base_dir),
-            "APIVE_STORAGE_DB_PATH": (service.db_path, cli.db_path, config.storage.db_path),
-            "APIVE_STORAGE_CHROMA_PATH": (service.chroma_path, cli.chroma_path, config.storage.chroma_path),
-            "APIVE_STORAGE_DOCS_PATH": (service.docs_path, cli.docs_path, config.storage.docs_path),
-            "config.toml": (service.config_path, config.config_path or cli.config_path),
+            "APIVE_HOME": (web.base_dir, config.base_dir, status.get("data_root") or config.base_dir),
+            "APIVE_STORAGE_DB_PATH": (web.storage.db_path, config.storage.db_path),
+            "APIVE_STORAGE_CHROMA_PATH": (web.storage.chroma_path, config.storage.chroma_path),
+            "APIVE_STORAGE_DOCS_PATH": (web.storage.docs_path, config.storage.docs_path),
+            "APIVE_CONFIG_PATH": (web.config_path or service.config_path, config.config_path or cli.config_path),
         }
     differences = []
     for key, locations in paths.items():
@@ -262,7 +266,7 @@ def _inspect(name: str, manager: Any, executable: Path, config: AppConfig) -> di
     if differences:
         raise UpdateFailure(
             "path_mismatch",
-            f"The {name} service and CLI paths differ (APIVE_HOME). " + ", ".join(differences),
+            f"The {name} service and CLI paths differ. " + ", ".join(differences),
             guidance,
         )
     return status
@@ -429,24 +433,37 @@ class _DaemonCheck:
         result.restarted.append("daemon")
 
 
-def _verify_binary(plan: UpdatePlan, result: UpdateResult) -> None:
+def _installer_detail(exc: Exception) -> str:
+    if isinstance(exc, InstallerError):
+        return f"{exc} {exc.stderr or exc.stdout}".strip()
+    return str(exc)
+
+
+def _verify_binary(plan: UpdatePlan, result: UpdateResult, *, installer_error: Exception | None = None) -> None:
+    expected = plan.current if installer_error is not None else plan.target
     try:
         proc = subprocess.run([str(plan.executable), "--version"], timeout=10, capture_output=True, text=True)
-        match = re.fullmatch(r"apive,\s*version\s+(\S+)\s*", proc.stdout or "")
-        if proc.returncode == 0 and match and match[1] == plan.target:
+        match = re.fullmatch(r"apive, version (\S+)\s*", proc.stdout or "")
+        if proc.returncode == 0 and match and match[1] == expected:
             return
         observed = f"exit {proc.returncode}, output {proc.stdout!r} {proc.stderr!r}"
     except (OSError, subprocess.TimeoutExpired, UnicodeError) as exc:
         observed = str(exc)
-    steps = [shell_command(plan.command), plan.reinstall, "apive --version"]
+    detail = f"Expected Apive {expected}, observed {observed}."
+    steps = [plan.reinstall, "apive --version"]
+    if installer_error is not None:
+        code = "installer_failed"
+        detail = f"{_installer_detail(installer_error)} {detail} Keep services stopped while reinstalling {expected}."
+        if result.backup_id:
+            detail += " Restore the recovery point only if local data needs recovery."
+            steps.append(f"apive restore {result.backup_id}")
+    else:
+        code = "binary_verification_failed"
+        detail += " Retry the install or reinstall the previous version."
+        steps.insert(0, shell_command(plan.command))
     steps.extend(f"apive {name} start" for name in reversed(result.stopped))
     raise UpdateFailure(
-        "binary_verification_failed",
-        f"Expected Apive {plan.target}, observed {observed}. Retry the install or reinstall the previous version. "
-        "Verify the version before starting services.",
-        steps[0],
-        exit_code=1,
-        recovery=steps,
+        code, f"{detail} Verify the version before starting services.", steps[0], exit_code=1, recovery=steps
     )
 
 
@@ -457,9 +474,14 @@ def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult) -> Non
         stage = "backup_failed"
         with ExitStack() as locks:
             services.backup(locks, result)
-            stage = "installer_failed"
-            run_installer(plan.method, plan.target, prerelease=plan.allow_pre)
             stage = "binary_verification_failed"
+            try:
+                run_installer(plan.method, plan.target, prerelease=plan.allow_pre)
+            except Exception as exc:
+                if result.stopped:
+                    _verify_binary(plan, result, installer_error=exc)
+                stage = "installer_failed"
+                raise
             _verify_binary(plan, result)
     except UpdateFailure:
         # An unverified replacement must stay stopped.
@@ -474,12 +496,10 @@ def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult) -> Non
                 result.restarted.append(name)
             except Exception as restart:
                 errors.append(f"Could not restart {name}. {restart}")
-        detail = str(exc)
+        detail = _installer_detail(exc)
         action = "apive update --check"
-        if isinstance(exc, InstallerError):
-            detail += f" {exc.stderr or exc.stdout}"
-            if exc.windows_in_use:
-                action = shell_command(exc.command)
+        if isinstance(exc, InstallerError) and exc.windows_in_use:
+            action = shell_command(exc.command)
         elif stage == "backup_failed":
             action = "apive doctor" if services.server else "apive daemon status"
         raise UpdateFailure(stage, " ".join([detail, *errors]), action, exit_code=1) from exc

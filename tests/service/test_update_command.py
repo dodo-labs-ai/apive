@@ -149,7 +149,7 @@ def rig(tmp_path, monkeypatch):
 
     def check_locks():
         if r.env.package == "apive" and (paths.db_path.exists() or r.web.state.get("installed")):
-            probe = points.lock().probe()
+            probe = r.points.lock().probe()
             assert probe.locked_exclusively and probe.owner["role"] == "update"
         if r.daemon.state.get("installed") and update.sys.platform != "win32":
             assert _acquire_local_agent_daemon_lock() is None
@@ -175,14 +175,15 @@ def rig(tmp_path, monkeypatch):
     r.web_lock.release()
 
 
+async def initialize_database(db_path, points):
+    db = Database(str(db_path), recovery_points=points)
+    await db.connect()
+    await db.close()
+
+
 @pytest.fixture
 def database(rig):
-    async def initialize():
-        db = Database(str(rig.paths.db_path), recovery_points=rig.points)
-        await db.connect()
-        await db.close()
-
-    asyncio.run(initialize())
+    asyncio.run(initialize_database(rig.paths.db_path, rig.points))
     return rig
 
 
@@ -272,6 +273,50 @@ def test_check_no_update_and_confirmation_are_read_only_except_release_cache(rig
     for rig.current in (TARGET, "0.7.0a1"):
         assert invoke()["status"] == "up_to_date"
     assert not rig.events and list(rig.paths.root.iterdir()) == [rig.paths.cache_dir]
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_web_and_cli_share_custom_storage_from_toml(rig, monkeypatch, explicit):
+    paths = rig.paths
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    config_path = paths.config_path
+    if explicit:
+        config_path = paths.config_dir / "shared.toml"
+        monkeypatch.setenv("APIVE_CONFIG_PATH", str(config_path))
+        rig.web.launch.environment["APIVE_CONFIG_PATH"] = str(config_path)
+    config_path.write_text('[storage]\ndb_path = "custom.db"\nchroma_path = "index"\ndocs_path = "docs"\n')
+    config = load_config()
+    assert config.storage.db_path == str(paths.data_dir / "custom.db")
+    assert config.storage.chroma_path == str(paths.data_dir / "index")
+    assert config.storage.docs_path == str(paths.data_dir / "docs")
+    rig.points = recovery.RecoveryPoints.for_config(config)
+    rig.web_lock = rig.points.lock(role="web", url=ORIGIN)
+    asyncio.run(initialize_database(config.storage.db_path, rig.points))
+    data = invoke("--yes")
+    assert data["status"] == "updated" and data["health_verified"]
+    assert data["backup_id"] and not paths.db_path.exists()
+    assert data["services_restarted"] == ["web", "daemon"]
+
+
+@pytest.mark.parametrize("override", ["cli_db", "web_db", "web_config", "same_storage_other_config"])
+def test_web_and_cli_must_share_effective_storage_and_config(rig, monkeypatch, override):
+    paths = rig.paths
+    paths.config_dir.mkdir(parents=True, exist_ok=True)
+    paths.config_path.write_text('[storage]\ndb_path = "custom.db"\n')
+    if override == "cli_db":
+        monkeypatch.setenv("APIVE_STORAGE_DB_PATH", "other.db")
+    elif override == "web_db":
+        rig.web.launch.environment["APIVE_STORAGE_DB_PATH"] = "other.db"
+    else:
+        other = paths.config_dir / "other.toml"
+        db = "custom.db" if override == "same_storage_other_config" else "other.db"
+        other.write_text(f'[storage]\ndb_path = "{db}"\n')
+        rig.web.launch.environment["APIVE_CONFIG_PATH"] = str(other)
+    before = dict(os.environ)
+    data = invoke("--yes", code=2)
+    assert data["code"] == "path_mismatch" and not rig.events
+    assert ("other.toml" if "config" in override else "other.db") in data["error"]
+    assert dict(os.environ) == before
 
 
 @pytest.mark.parametrize(
@@ -489,17 +534,73 @@ def test_remote_daemon_unreachable_requires_live_lock_and_warns(rig, monkeypatch
     assert data["services_restarted"] == ["daemon"] and "remote" in data["warnings"][0]
 
 
-def test_install_failure_releases_locks_and_resumes_services(database, monkeypatch):
+@pytest.fixture
+def failed_install(database, monkeypatch):
     def fail(method, target, **kw):
+        database.events.append("install")
         raise InstallerError(
             "Install failed.", command=method.install_command(target), stderr="disk error", returncode=1
         )
 
     monkeypatch.setattr(update, "run_installer", fail)
+    return database
+
+
+def test_install_failure_verifies_previous_version_before_resuming_services(failed_install, monkeypatch):
+    r = failed_install
+    binary = update.subprocess.run
+
+    def previous(cmd, **kw):
+        proc = binary(cmd, **kw)
+        proc.stdout = f"apive, version {CURRENT}\n"
+        return proc
+
+    monkeypatch.setattr(update.subprocess, "run", previous)
     data = invoke("--yes", code=1)
     assert data["code"] == "installer_failed" and "disk error" in data["error"] and data["backup_id"]
-    assert not data["health_verified"]
-    assert database.events[-2:] == ["start web", "start daemon"]
+    assert not data["health_verified"] and not data["recovery_commands"]
+    assert r.events[-4:] == ["install", "version", "start web", "start daemon"]
+    assert data["services_restarted"] == ["web", "daemon"]
+
+
+@pytest.mark.parametrize("failure", ["missing", "timeout", "nonzero", "wrong_version", "extra_output", "collector"])
+def test_install_failure_leaves_unverified_services_stopped(failed_install, monkeypatch, failure):
+    r = failed_install
+    standalone = failure == "collector"
+    if standalone:
+        r.env = InstallEnvironment("pipx", "apive-collector", InstallMethod("pipx", "apive-collector"), r.exe)
+    binary = update.subprocess.run
+
+    def broken(cmd, **kw):
+        proc = binary(cmd, **kw)
+        if failure == "missing":
+            raise FileNotFoundError("missing")
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(cmd, 10)
+        if failure == "nonzero":
+            proc.stdout = f"apive, version {CURRENT}"
+            proc.returncode = 1
+        if failure == "extra_output":
+            proc.stdout = f"warning: apive, version {CURRENT}"
+        return proc
+
+    monkeypatch.setattr(update.subprocess, "run", broken)
+    data = invoke("--yes", code=1)
+    assert data["code"] == "installer_failed" and "disk error" in data["error"]
+    assert f"Expected Apive {CURRENT}" in data["error"]
+    assert r.events[-2:] == ["install", "version"]
+    assert data["services_stopped"] == (["daemon"] if standalone else ["daemon", "web"])
+    assert data["services_restarted"] == []
+    assert not r.points.lock().probe().locked_exclusively and not r.paths.local_agent_lock_path.exists()
+    reinstall = update.shell_command(r.env.method.install_command(CURRENT))
+    assert data["next_step"] == reinstall
+    commands = [reinstall, "apive --version"]
+    if standalone:
+        assert data["backup_id"] is None
+    else:
+        assert data["backup_id"]
+        commands.extend([f"apive restore {data['backup_id']}", "apive web start"])
+    assert data["recovery_commands"] == [*commands, "apive daemon start"]
 
 
 def test_stop_timeout_restarts_only_stopped_service(rig, monkeypatch):

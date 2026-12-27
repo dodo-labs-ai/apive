@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-- Run `apive update` to update a native server or standalone collector from
-  PyPI. Local databases get a verified recovery point before installation.
-  Set `APIVE_NO_UPDATE_CHECK=1` to disable update notices. Existing clients
-  remain compatible. For 0.5.1, 0.6.0 and Docker, see
-  [Upgrading](docs/quickstart.md#upgrading).
+- Run `apive --version` to see the installed version. Use `apive update` to
+  update a native server or standalone collector installed with `uv tool` or
+  `pipx`. Preview with `--check`, include pre-releases with `--pre`, or select
+  a release with `--version X.Y.Z`. For scripts, `--yes` skips confirmation
+  and `--json` returns structured output. The updater verifies a recovery
+  point for the local database before installation and checks the executable
+  before restarting services. Existing clients remain compatible. For 0.5.1,
+  0.6.0 and Docker, see [Upgrading](docs/quickstart.md#upgrading).
+- Passive update checks cache PyPI results for 24 hours. The interactive CLI
+  prints notices to stderr. The local OSS Admin UI shows update instructions
+  in a dialog opened from the sidebar and in the **Apive version** card in
+  Settings. Set `APIVE_NO_UPDATE_CHECK=1` to opt out. Apive Cloud never shows
+  these notices.
+- The Apive Cloud Admin UI now recommends `apive-collector` for local sync.
+  For Jira or Teams browser sign-in, the install commands use
+  `'apive-collector[browser]'` on Cloud and `'apive[browser]'` on OSS (#168).
 
 ## 0.6.0 - 2026-12-26
 
