@@ -5,7 +5,13 @@ from datetime import datetime
 from typing import Literal, NotRequired, TypedDict
 
 from apive.local_agent.device_credentials import CredentialSite
-from apive.local_agent.device_report import NOT_READY_CREDENTIAL, DeviceBrowserStatus, DeviceReport, LocalAgentDevice
+from apive.local_agent.device_report import (
+    LOCAL_AGENT_DEVICE_STALE_SECONDS,
+    NOT_READY_CREDENTIAL,
+    DeviceBrowserStatus,
+    DeviceReport,
+    LocalAgentDevice,
+)
 
 
 class BrowserSessionStatus(TypedDict, total=False):
@@ -32,9 +38,6 @@ def connection_status_from_browser_session(
         return {"state": "ready", "reason": None}
     return {"state": "action_required", "reason": "authentication"}
 
-
-LOCAL_AGENT_DEVICE_STALE_SECONDS = 90
-"""How long a device stays online after its latest report; the daemon reports with every lease and heartbeat."""
 
 DeviceState = Literal["online", "offline", "update_required"]
 DeviceCredential = Literal["secret", "browser_session"]

@@ -9,12 +9,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Mapping
 
 from apive.local_agent.device_report import (
+    LOCAL_AGENT_DEVICE_STALE_SECONDS,
     DeviceBrowserCapability,
     DeviceReport,
     DeviceSourceReadiness,
     LocalAgentDevice,
 )
-from apive.local_agent.readiness import LOCAL_AGENT_DEVICE_STALE_SECONDS
 from apive.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
     LOCAL_AGENT_SETUP_LANE,

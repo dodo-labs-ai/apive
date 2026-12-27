@@ -26,6 +26,7 @@ __all__ = [
     "DEVICE_NAME_MAX_CHARS",
     "DEVICE_REPORT_MAX_SOURCES",
     "DEVICE_VERSION_MAX_CHARS",
+    "LOCAL_AGENT_DEVICE_STALE_SECONDS",
     "ChromeStatus",
     "DeviceBrowserCapability",
     "DeviceBrowserStatus",
@@ -47,6 +48,8 @@ __all__ = [
 DEVICE_ID_MAX_CHARS = 128
 DEVICE_NAME_MAX_CHARS = 200
 DEVICE_VERSION_MAX_CHARS = 64
+LOCAL_AGENT_DEVICE_STALE_SECONDS = 90
+"""How long a device stays online after its latest report; the daemon reports with every lease and heartbeat."""
 DEVICE_REPORT_MAX_SOURCES = 1_000
 """The most device Sources one report names."""
 DEVICE_LOCATION_PATH_MAX_CHARS = 4_096
