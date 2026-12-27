@@ -1,8 +1,8 @@
 import { Check, Hash, Loader2, MessageSquare, Search, User, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { errorMessage } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { browserRequirement } from "../../model/browserCapability";
 import { teamsRegion } from "../../useTeamsSignIn";
 import {
   browsedConversations,
@@ -11,7 +11,7 @@ import {
   storedConversation,
   type TeamsConversation,
 } from "../model/teamsConversations";
-import { useTeamsConversations, useTeamsSessionCheck } from "../teamsSession";
+import { useTeamsComputer, useTeamsConversations, useTeamsSessionCheck } from "../teamsSession";
 import type { ConfigControlProps } from "../widgets";
 
 function ConversationIcon({ kind, className }: { kind: TeamsConversation["kind"]; className?: string }) {
@@ -31,12 +31,14 @@ function ConversationIcon({ kind, className }: { kind: TeamsConversation["kind"]
 export default function TeamsConversationPicker({ id, labelId, describedBy, value, onChange, onBlur, invalid, config }: ConfigControlProps) {
   const region = teamsRegion(config);
   const selectedIds = Array.isArray(value) ? value : [];
-  const session = useTeamsSessionCheck(region);
-  const authenticated = session.data?.authenticated === true;
-  const browse = useTeamsConversations(region, authenticated);
+  const { computer, sync } = useTeamsComputer();
+  const deviceId = computer?.device_id;
+  const session = useTeamsSessionCheck(region, deviceId);
+  const authenticated = session.isSuccess && !session.isFetching && session.data && !sync.isError;
+  const browse = useTeamsConversations(region, deviceId, authenticated);
   const [search, setSearch] = useState("");
 
-  const browsed = useMemo(() => browsedConversations(browse.data), [browse.data]);
+  const browsed = useMemo(() => browsedConversations(authenticated ? browse.data : undefined), [authenticated, browse.data]);
   const byId = useMemo(() => new Map(browsed.map((conversation) => [conversation.id, conversation])), [browsed]);
   const selected = selectedIds.map((selectedId) => byId.get(selectedId) ?? storedConversation(selectedId));
   const shown = matchingConversations(browsed, search);
@@ -69,11 +71,15 @@ export default function TeamsConversationPicker({ id, labelId, describedBy, valu
 
       {!authenticated ? (
         <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
-          {session.isPending
-            ? "Checking the Teams session…"
-            : session.isError
-              ? `Could not check the Teams session. ${errorMessage(session.error)} Check it again in the Teams session step to list conversations. Conversations already selected stay selected.`
-              : "Connect the Teams session in the Teams session step to list conversations. Conversations already selected stay selected."}
+          {sync.isError || (!sync.isPending && !computer)
+            ? "Could not check the Teams session. Start local sync on your computer, then try again."
+            : session.isPending || session.isFetching
+              ? "Checking the Teams session…"
+              : session.isError
+                ? "Could not check the Teams session. Check it again in the Teams session step."
+                : browserRequirement(computer?.browser, "teams")
+                  ? "Set up browser sign-in or choose another computer in the Teams session step."
+                  : "Connect the Teams session in the Teams session step to list conversations. Conversations already selected stay selected."}
         </p>
       ) : browse.isPending ? (
         <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
@@ -83,7 +89,7 @@ export default function TeamsConversationPicker({ id, labelId, describedBy, valu
       ) : browse.isError ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
           <span role="alert" className="text-tone-danger-foreground">
-            Could not list conversations. {errorMessage(browse.error)}
+            Could not list conversations. Check your Teams session and try again.
           </span>
           <Button type="button" size="sm" variant="outline" onClick={() => void browse.refetch()}>
             Try again

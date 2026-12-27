@@ -145,6 +145,7 @@ export function makeLocalSyncStatus(devices: LocalSyncDevice[] = [makeDevice()])
     last_seen_at: devices[0]?.last_seen_at ?? null,
     checked_at: "2026-11-27T10:00:00Z",
     stale_after_seconds: 90,
+    teams_sources: 0,
     devices,
     sources: [],
     server: { version: "0.2.0b7", acquisition_contracts: { confluence: 2, jira: 2, notion: 2, documentation_website: 1, github_repo: 2 } },

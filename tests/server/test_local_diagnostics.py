@@ -140,6 +140,7 @@ def test_partial_schema_can_export_redacted_surviving_content(config, tmp_path):
 
 def test_manual_backup_check_restore_and_doctor(config, monkeypatch):
     from apive.auth.browser_preflight import BrowserPreflightResult
+    from apive.server.doctor import WebAssetsUnavailableError
 
     seed(config)
     docs = Path(config.storage.docs_path)
@@ -154,15 +155,23 @@ def test_manual_backup_check_restore_and_doctor(config, monkeypatch):
     assert page.read_text() == "before"
     files = (Path(config.storage.db_path), config.base_dir / "manifest.json")
     before = [path.read_bytes() for path in files]
+    monkeypatch.setattr("apive.server.doctor.resolve_web_assets_dir", lambda: config.base_dir)
     monkeypatch.setattr(
         "apive.server.doctor.browser_preflight",
         lambda **kwargs: BrowserPreflightResult(False, "chrome_not_found", "Install Google Chrome."),
     )
-    checks = json.loads(command("doctor", "--strict", "--json", code=1))
-    assert checks["browser_auth"]["status"] == "warn"
+    checks = json.loads(command("doctor", "--strict", "--json"))
+    assert checks["browser_auth"]["status"] == "ok"
+    assert "Optional" in checks["browser_auth"]["details"]
     assert checks["sqlite_integrity"]["details"]["quick_check"] == ["ok"]
     assert checks["resources"]["details"]["sqlite_bytes"] > 0
-    assert all(item.get("action") for item in checks.values() if item["status"] != "ok")
+    monkeypatch.setattr(
+        "apive.server.doctor.resolve_web_assets_dir",
+        lambda: (_ for _ in ()).throw(WebAssetsUnavailableError("missing")),
+    )
+    strict_checks = json.loads(command("doctor", "--strict", "--json", code=1))
+    assert strict_checks["web_assets"]["status"] == "warn"
+    assert all(item.get("action") for item in strict_checks.values() if item["status"] != "ok")
     command("doctor")
     command("reindex", "--check")
     command("config", "show")
@@ -307,3 +316,55 @@ def test_doctor_reports_unsafe_lock_without_following_it(config, tmp_path):
     assert checks["data_root_lock"]["status"] == "error"
     assert "apive paths" in checks["data_root_lock"]["action"]
     assert target.read_text() == "unrelated"
+
+
+@pytest.mark.parametrize(
+    "kind,executor,status,required",
+    [
+        ("teams", "server", "active", True),
+        ("teams", "server", "paused", False),
+        ("teams", "server", "retired", False),
+        ("jira", "server", "active", False),
+        ("jira", "device", "active", True),
+    ],
+)
+def test_doctor_checks_only_local_browser_sources(config, monkeypatch, kind, executor, status, required):
+    from apive.server import doctor
+    from apive.auth.browser_preflight import BrowserPreflightResult
+
+    seed(config)
+    with sqlite3.connect(config.storage.db_path) as db:
+        db.execute(
+            "UPDATE sources SET type=?, executor=?, status=?, config=?",
+            (kind, executor, status, json.dumps({"auth_mode": "browser_cookie"})),
+        )
+    monkeypatch.setattr(
+        doctor, "browser_preflight", lambda **kw: BrowserPreflightResult(False, "browser_extra_missing", "missing")
+    )
+    result = asyncio.run(doctor.check_installation(config))["browser_auth"]
+    assert result["status"] == ("warn" if required else "ok")
+    assert "apive browser enable" in result.get("action", result["details"])
+
+
+def test_doctor_cannot_infer_browser_needs_from_missing_database(config):
+    from apive.server import doctor
+
+    result = asyncio.run(doctor.check_installation(config))["browser_auth"]
+    assert result["status"] == "warn" and "unknown" in result["details"]
+
+
+def test_teams_requires_chrome_but_not_the_cookie_reader(config, monkeypatch):
+    from apive.server import doctor
+    from apive.auth.browser_preflight import BrowserPreflightResult
+
+    seed(config)
+    with sqlite3.connect(config.storage.db_path) as db:
+        db.execute("UPDATE sources SET type='teams', status='active'")
+
+    def check(*, require_cookie_reader):
+        assert not require_cookie_reader
+        return BrowserPreflightResult(False, "chrome_not_found", "Install Google Chrome.")
+
+    monkeypatch.setattr(doctor, "browser_preflight", check)
+    result = asyncio.run(doctor.check_installation(config))["browser_auth"]
+    assert result["status"] == "warn" and "Chrome" in result["action"]

@@ -8,6 +8,7 @@ function status(devices: { status: "online" | "offline"; contract: number }[]) {
     last_seen_at: null,
     checked_at: "2026-11-27T10:00:00Z",
     stale_after_seconds: 90,
+    teams_sources: 0,
     sources: [],
     server: { version: "0.2.0b7", acquisition_contracts: { confluence: 2 } },
     devices: devices.map((device, index) => ({

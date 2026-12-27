@@ -1178,6 +1178,8 @@ def test_setup_restores_cli_target_and_service_when_replacement_commit_fails(mon
 
 
 def test_daemon_status_uses_the_daemons_stored_target_for_server_connection(monkeypatch, tmp_path):
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path))
+    DeviceIdentityStore(device_identity.device_identity_path()).ensure()
     manager = FakeServiceManager()
     captured: dict[str, object] = {}
     monkeypatch.setattr(main, "_daemon_service_manager", lambda: manager)
@@ -1199,11 +1201,7 @@ def test_daemon_status_uses_the_daemons_stored_target_for_server_connection(monk
             )
 
         def get_local_agent_status(self):
-            return {
-                "status": "online",
-                "last_seen_at": "2026-08-26T00:00:00+00:00",
-                "stale_after_seconds": 90,
-            }
+            return _this_device_status("online", "2026-08-26T00:00:00+00:00")
 
     monkeypatch.setattr(main, "ToolClient", FakeToolClient)
     result = CliRunner().invoke(
@@ -1266,3 +1264,62 @@ def test_daemon_help_exposes_user_service_lifecycle():
         assert command in result.output
     assert "_run" not in result.output
     assert "--no-wait" not in setup_help.output
+
+
+@pytest.mark.parametrize(
+    "online,teams,jira,reported,warning",
+    [
+        (False, 1, False, None, None),
+        (True, None, False, (False, False, "not_found"), None),
+        (True, 1, False, (True, False, "available"), None),
+        (True, 1, False, (True, True, "invalid_path"), "APIVE_CHROME_PATH"),
+        (True, 1, False, (False, True, "available"), "apive browser enable"),
+        (True, 0, True, (False, False, "not_found"), "apive browser enable"),
+        (True, 0, True, (True, True, "not_found"), None),
+        (True, 1, True, None, None),
+    ],
+)
+def test_daemon_browser_warnings_are_local_and_do_not_change_health(
+    monkeypatch, tmp_path, online, teams, jira, reported, warning
+):
+    from types import SimpleNamespace
+    from apive.auth import browser_preflight
+    from apive.local_agent.device_report import DeviceBrowserCapability
+
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path))
+    identity = DeviceIdentityStore(device_identity.device_identity_path()).ensure()
+    monkeypatch.setattr(main, "_daemon_service_manager", FakeServiceManager)
+    monkeypatch.setattr(main, "_local_agent_status_payload", lambda ctx, verbose: {"status": "running"})
+    local = DeviceBrowserCapability(True, True, "available")
+    monkeypatch.setattr(browser_preflight, "browser_capability", lambda: local)
+    here = dict(device_id=identity.device_id, status="online" if online else "offline")
+    if reported:
+        here["browser"] = DeviceBrowserCapability(*reported).to_payload()
+    source = dict(
+        id="jira",
+        type="jira",
+        config={"auth_mode": "browser_cookie"},
+        execution_device_id=identity.device_id if jira else "other",
+    )
+    status = dict(status="online", devices=[dict(device_id="other", status="online"), here], sources=[source])
+    if teams is not None:
+        status["teams_sources"] = teams
+    monkeypatch.setattr(
+        main,
+        "_daemon_client",
+        lambda _: SimpleNamespace(
+            target=SimpleNamespace(origin="https://api.example.test"), get_local_agent_status=lambda: status
+        ),
+    )
+    monkeypatch.setattr(main, "_device_source_states", lambda *args: [{"id": "jira"}] if jira else [])
+    result = CliRunner().invoke(cli, ["daemon", "status"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == ("healthy" if online else "unhealthy")
+    assert payload["connection"]["status"] == here["status"]
+    assert payload["teams_sources"] == teams and payload["jira_browser_sources"] == int(jira)
+    if warning:
+        assert warning in payload["browser_warning"]
+    else:
+        assert payload["browser_warning"] is None
+    assert payload["browser"].get("daemon") == here.get("browser")

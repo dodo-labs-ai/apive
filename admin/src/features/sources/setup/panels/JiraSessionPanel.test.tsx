@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { OSS_EDITION_ROUTE } from "@/test/fakeApi";
 import { renderWithApi } from "@/test/renderWithApi";
+import { makeLocalSyncStatus, makeDevice } from "@/test/sourceFixtures";
 import { setupJobRoutes } from "@/test/setupJobs";
 import JiraSessionPanel from "./JiraSessionPanel";
 
@@ -28,9 +29,9 @@ test("an active session needs no installation or refresh", async () => {
 });
 
 test.each([
-  { edition: "Cloud", command: "uv tool install --python 3.12 'apive-collector[browser]'" },
-  { edition: "OSS", command: "uv tool install --python 3.12 'apive[browser]'" },
-])("$edition copies the browser install only after the API address is confirmed", async ({ edition, command }) => {
+  { edition: "Cloud", command: "uv tool install --python 3.12 apive-collector" },
+  { edition: "OSS", command: "uv tool install --python 3.12 apive" },
+])("$edition copies the base install and browser enablement only after the API address is confirmed", async ({ edition, command }) => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
   renderWithApi(<JiraSessionPanel sourceType="jira" config={{ base_url: BASE_URL }} />, {
@@ -45,7 +46,11 @@ test.each([
   }
   expect(screen.queryByText(/uv tool install/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Confirm address" }));
-  expect(screen.getByText(/Google Chrome.*only if you installed Apive with \[browser\]/)).toBeVisible();
+  expect(screen.getByText(/Google Chrome.*0.8.0.*0.7.0/)).toHaveTextContent(/apive update.*0.6.0.*manually/);
+  expect(screen.getByRole("button", { name: "Copy apive browser enable" })).toBeVisible();
+  expect(screen.queryByText(/\[browser\]|env -u/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Windows PowerShell" }));
+  expect(screen.getByText(/^cmd.exe .*set APIVE_API_URL=.*apive adapter auth jira refresh/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: `Copy ${command}` }));
   expect(writeText).toHaveBeenCalledWith(command);
 });
@@ -63,6 +68,24 @@ test("an existing source signs in again through local sync, then reads the sessi
 
   expect(await screen.findByText("Active")).toBeInTheDocument();
   expect(created).toEqual([
-    { source_id: "src-jira", source_type: "jira", operation: "credential_check", payload: {} },
+    { device_id: "dev-1", source_id: "src-jira", source_type: "jira", operation: "credential_check", payload: {} },
   ]);
+});
+
+test.each([true, false])("renewal prefers Jira cookie access, then an older computer (cookie reader %s)", async (cookie_reader) => {
+  const created: Parameters<typeof setupJobRoutes>[1] = [];
+  const browser = { playwright: false, cookie_reader, chrome: "not_found" as const };
+  renderWithApi(<JiraSessionPanel sourceType="jira" sourceId="src-jira" config={{ base_url: BASE_URL }} />, {
+    ...setupJobRoutes({ credential_check: { status: "succeeded", result: { authenticated: true } } }, created),
+    "GET /api/v1/auth/jira-session": () => ACTIVE,
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([
+      makeDevice({ status: "offline", browser: { ...browser, cookie_reader: true } }),
+      makeDevice({ device_id: "legacy", browser: null }),
+      makeDevice({ device_id: "new", browser }),
+    ]),
+  });
+  await screen.findByText("Active");
+  await userEvent.click(await screen.findByRole("button", { name: "Sign in again" }));
+  await screen.findByText("Active");
+  expect(created[0]?.device_id).toBe(cookie_reader ? "new" : "legacy");
 });

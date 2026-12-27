@@ -8,8 +8,10 @@ resolution for those sessions.
 from __future__ import annotations
 
 import asyncio
+from html.parser import HTMLParser
 import logging
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -117,7 +119,120 @@ def _refresh_instruction(origin: str) -> str:
 
 def _principal_id(principal: dict[str, Any]) -> str | None:
     value = principal.get("accountId") or principal.get("key") or principal.get("name")
-    return str(value) if value else None
+    return value if isinstance(value, str) and value.strip() else None
+
+
+_AUTH_CHALLENGE_PATH_RE = re.compile(
+    r"(?:^|/)(?:login(?:\.jsp)?|signin|sign-in|sso|saml\d*|oauth\d*|idp|auth(?:enticate)?|websudo)(?:/|$|\.)",
+    re.IGNORECASE,
+)
+_AUTH_INPUT_NAMES = frozenset(
+    {"os_username", "os_password", "samlrequest", "samlresponse", "j_username", "j_password", "loginfmt", "passwd"}
+)
+
+
+def _safe_url_path(raw_url: str) -> str:
+    try:
+        return urlsplit(raw_url.strip()).path or ""
+    except ValueError:
+        return ""
+
+
+class _AuthChallengeHTMLParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._form_depth = 0
+        self.found_auth_challenge = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.found_auth_challenge:
+            return
+        name = tag.lower()
+        attr_map: dict[str, str] = {}
+        for key, value in attrs:
+            if key:
+                attr_map.setdefault(key.lower(), value or "")
+        if name == "form":
+            self._form_depth += 1
+            action = attr_map.get("action", "")
+            if action and _AUTH_CHALLENGE_PATH_RE.search(_safe_url_path(action)):
+                self.found_auth_challenge = True
+        elif name == "input":
+            if attr_map.get("type", "").strip().lower() == "password":
+                self.found_auth_challenge = True
+            elif self._form_depth > 0 and attr_map.get("name", "").strip().lower() in _AUTH_INPUT_NAMES:
+                self.found_auth_challenge = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "form" and self._form_depth > 0:
+            self._form_depth -= 1
+
+
+def _normalized_origin_tuple(parsed) -> tuple[str, str, int | None]:
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    port = parsed.port
+    if (scheme == "https" and port == 443) or (scheme == "http" and port == 80):
+        port = None
+    return scheme, host, port
+
+
+def _is_html_auth_challenge(
+    page: str,
+    *,
+    url: str = "",
+    request_url: str = "",
+    headers: Mapping[str, str] | None = None,
+) -> bool:
+    if headers:
+        normalized = {k.lower(): str(v) for k, v in headers.items()}
+        if normalized.get("www-authenticate"):
+            return True
+        seraph = normalized.get("x-seraph-loginreason", "").strip().upper()
+        if seraph and seraph != "OK":
+            return True
+    if isinstance(url, str) and url and isinstance(request_url, str) and request_url:
+        try:
+            final = urlsplit(url)
+            requested = urlsplit(request_url)
+        except ValueError:
+            final = requested = None
+        if final and requested and final.scheme and requested.scheme:
+            changed_target = _normalized_origin_tuple(final) != _normalized_origin_tuple(requested) or final.path != requested.path
+            if changed_target and _AUTH_CHALLENGE_PATH_RE.search(final.path or ""):
+                return True
+    parser = _AuthChallengeHTMLParser()
+    parser.feed(page)
+    parser.close()
+    return parser.found_auth_challenge
+
+
+def read_jira_principal(
+    status: int,
+    content_type: str,
+    read_json: Callable[[], Any],
+    read_text: Callable[[], str],
+    *,
+    url: str = "",
+    request_url: str = "",
+    headers: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Only a 401 or positive evidence of an authentication challenge establishes that Jira rejected the session."""
+    if status == 401:
+        raise JiraAuthSessionMissingError("Jira browser session is expired or not accepted")
+    if status != 200:
+        raise JiraAuthSessionError(f"Jira /myself returned HTTP {status}")
+    if content_type.partition(";")[0].strip().lower() != "application/json":
+        if _is_html_auth_challenge(read_text(), url=url, request_url=request_url, headers=headers):
+            raise JiraAuthSessionMissingError("Jira returned a login page; the browser session is not accepted")
+        raise JiraAuthSessionError("Jira /myself returned an unexpected response")
+    try:
+        data = read_json()
+    except ValueError as exc:
+        raise JiraAuthSessionError("Jira /myself returned malformed JSON") from exc
+    if not isinstance(data, dict) or not _principal_id(data):
+        raise JiraAuthSessionError("Jira /myself response did not contain a stable principal")
+    return data
 
 
 def _principal_name(principal: dict[str, Any]) -> str | None:
@@ -363,13 +478,7 @@ async def validate_jira_cookie_session(
     cookie_header: str,
     tls_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Validate a browser Cookie header against Jira and return the principal.
-
-    A live session returns a JSON principal from ``/rest/api/2/myself``. An
-    expired SSO session typically answers with a 200 HTML login page or a
-    redirect to the IdP, so a non-JSON body is treated as "session not accepted"
-    rather than surfacing as an opaque parse error.
-    """
+    """Validate a browser Cookie header against Jira and return the principal."""
     headers = {
         "Accept": "application/json",
         "Cookie": cookie_header,
@@ -384,23 +493,15 @@ async def validate_jira_cookie_session(
         transport=system_proxy_transport(verify=verify),
     ) as client:
         response = await _probe_jira_myself(client, origin)
-        if response.status_code == 401:
-            raise JiraAuthSessionMissingError("Jira browser session is expired or not accepted")
-        response.raise_for_status()
-        content_type = response.headers.get("content-type", "")
-        if "application/json" not in content_type.lower():
-            raise JiraAuthSessionMissingError(
-                "Jira returned a non-JSON response (likely a login page); the browser session is not accepted"
-            )
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise JiraAuthSessionMissingError(
-                "Jira /myself did not return JSON; the browser session is not accepted"
-            ) from exc
-        if not isinstance(data, dict) or not _principal_id(data):
-            raise JiraAuthSessionError("Jira /myself response did not contain a stable principal")
-        return data
+        return read_jira_principal(
+            response.status_code,
+            response.headers.get("content-type", ""),
+            response.json,
+            lambda: response.text,
+            url=str(response.url),
+            request_url=f"{canonical_jira_origin(origin)}/rest/api/2/myself",
+            headers=response.headers,
+        )
 
 
 async def _maybe_await(value: Any) -> Any:
@@ -412,7 +513,7 @@ async def _maybe_await(value: Any) -> Any:
 async def _capture_jira_session(
     base_url: str, *, browser: str | None, tls_config: dict[str, Any] | None
 ) -> CapturedBrowserSession:
-    """Capture a Jira session from the user's browser, opening it for sign-in when no silent session is usable."""
+    """Pass local capture errors through to the setup job with their repair instructions."""
 
     from apive.auth.jira_capture import capture_and_prevalidate
 

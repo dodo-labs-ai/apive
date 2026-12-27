@@ -12,6 +12,7 @@ export function localSyncStatus(online: boolean) {
     stale_after_seconds: 90,
     devices,
     sources: [],
+    teams_sources: 0,
     server: { version: "0.2.0b7", acquisition_contracts: ACQUISITION_CONTRACTS },
   };
 }

@@ -1,3 +1,4 @@
+import { useQueries } from "@tanstack/react-query";
 import { Files, Laptop, Plus } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -49,6 +50,7 @@ import { ProcessAgainDialog } from "./ProcessAgainDialog";
 import { SourceAccessChangeDialog } from "./SourceAccessChangeDialog";
 import { SourceDetailDrawer } from "./SourceDetailDrawer";
 import { useSourceActions } from "./useSourceActions";
+import { teamsAuthConfirmedKey, teamsRegion, type ConfirmedTeamsAuthByDevice } from "./useTeamsSignIn";
 
 const SORT_LABELS: Record<SourceListSortMode, string> = {
   newest: "Newest first",
@@ -68,7 +70,8 @@ export function SourcesPage() {
   const deleteSource = useDeleteSource();
   // Document sources report their own execution device in the source list.
   const needsDaemonStatus = sourcesQuery.sources.some(
-    (source) => source.status !== "paused" && isLocalAgentBackedSource(source) && sourceExecutor(source) !== "device",
+    (source) => source.status !== "paused" && isLocalAgentBackedSource(source) && sourceExecutor(source) !== "device"
+      && source.ownership.viewer_is_execution_owner,
   );
   const daemonQuery = useLocalSyncStatus(needsDaemonStatus);
   const typeLabels = useSourceTypeLabels();
@@ -92,6 +95,29 @@ export function SourcesPage() {
 
   const daemon: LocalDaemonReadiness =
     !daemonQuery.isSuccess ? "checking" : daemonQuery.data.status === "online" ? "ready" : "unavailable";
+  const teamsRegions = Array.from(
+    new Set(
+      sourcesQuery.sources
+        .filter((source) => source.type === "teams" && source.ownership.viewer_is_execution_owner)
+        .map((source) => teamsRegion(source.config)),
+    ),
+  );
+  const confirmedTeamsQueries = useQueries({
+    queries: teamsRegions.map((region) => ({
+      queryKey: teamsAuthConfirmedKey(region),
+      queryFn: () => null as ConfirmedTeamsAuthByDevice | null,
+      enabled: false,
+      staleTime: Infinity,
+    })),
+  });
+  const teamsAuthConfirmed: Record<string, ConfirmedTeamsAuthByDevice> = {};
+  teamsRegions.forEach((region, index) => {
+    const confirmed = confirmedTeamsQueries[index]?.data;
+    if (confirmed) teamsAuthConfirmed[region] = confirmed;
+  });
+  const onlineDeviceIds = daemonQuery.isSuccess
+    ? new Set(daemonQuery.data.devices.filter((device) => device.status === "online").map((device) => device.device_id))
+    : undefined;
   const sortMode = preferences.data?.sort_mode ?? DEFAULT_SORT;
   const projects = projectsQuery.data ?? [];
 
@@ -105,9 +131,18 @@ export function SourcesPage() {
     filter,
     sortMode,
     typeLabels,
+    teamsAuthConfirmed,
+    onlineDeviceIds,
   };
   const groups = buildSourceRowGroups(list);
-  const attention = sourcesNeedingAttention(sourcesQuery.sources, jobs, daemon);
+  const attention = sourcesNeedingAttention(
+    sourcesQuery.sources,
+    jobs,
+    daemon,
+    undefined,
+    teamsAuthConfirmed,
+    onlineDeviceIds,
+  );
   const pinnedCount = sourcesQuery.sources.filter((source) => source.pinned_for_me).length;
   const rows = groups.flatMap((group) => group.rows);
   // Attention cards span all sources. Keep their drawer live even when the table is filtered.

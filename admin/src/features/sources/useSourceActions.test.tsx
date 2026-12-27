@@ -7,7 +7,7 @@ import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Source } from "@/api";
 import { renderRoutes } from "@/test/renderRoutes";
 import { setupJobRoutes } from "@/test/setupJobs";
-import { makeSource } from "@/test/sourceFixtures";
+import { makeDevice, makeLocalSyncStatus, makeSource } from "@/test/sourceFixtures";
 import type { SourceAttentionAction } from "./model/sourceAttention";
 import type { SourceRow } from "./model/sourceRows";
 import type { ProcessAgainWay } from "./model/types";
@@ -69,6 +69,8 @@ const TEAMS = makeSource({
   id: "src-teams",
   type: "teams",
   name: "Team chats",
+  ownership: { ...makeSource().ownership, viewer_is_execution_owner: true, execution_owner_user_id: "local" },
+  execution: { kind: "local_agent", operation: "teams_sync", credential_site: null },
   config: { region: "amer", conversation_ids: ["19:a@thread.v2"] },
   connection_status: { state: "action_required", reason: "authentication" },
 });
@@ -84,7 +86,7 @@ test("Teams sign-in renews in place", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Act" }));
 
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Signed in to Teams for Team chats"));
-  expect(created).toEqual([{ source_id: "src-teams", source_type: "teams", operation: "teams_auth", payload: { region: "amer" } }]);
+  expect(created).toEqual([{ device_id: "dev-1", source_id: "src-teams", source_type: "teams", operation: "teams_auth", payload: { region: "amer" } }]);
   expect(router.state.location.pathname).toBe("/sources");
 });
 
@@ -334,4 +336,35 @@ test("the menu offers Stop sync for a running sync when the row's button runs th
   await userEvent.click(screen.getByRole("button", { name: "More actions for Payroll wiki" }));
 
   expect(await screen.findByRole("menuitem", { name: "Stop sync" })).toBeInTheDocument();
+});
+
+test.each(["teams", "jira"])("a direct %s sign-in cannot bypass a browser prerequisite", async (type) => {
+  const source = makeSource({
+    ...TEAMS, type,
+    execution: {
+      kind: "local_agent",
+      operation: type === "teams" ? "teams_sync" : "document_acquisition",
+      credential_site: null,
+      browser: type === "teams" ? { online: 1, capable: 0, unknown: 0, missing_chrome: 1, missing_playwright: 0 } : null,
+      device: type === "jira" ? {
+        id: "dev-1", state: "online", name: "Desktop", credential: "browser_session", not_ready: [], token: null,
+        installed_version: "0.8.0", required_version: "0.8.0", browser: { playwright: false, cookie_reader: false, chrome: "available" },
+      } : null,
+    },
+  });
+  const { calls, router } = renderAction(source, "sign_in", setupJobRoutes({}));
+  await userEvent.click(screen.getByRole("button", { name: "Act" }));
+  expect(router.state.location.search).toBe("?step=connection");
+  expect(calls.some((request) => request.method === "POST")).toBe(false);
+});
+
+test("direct Teams sign-in checks live reports even when the source has no summary", async () => {
+  const { calls, router } = renderAction(TEAMS, "sign_in", {
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice({
+      browser: { playwright: false, cookie_reader: true, chrome: "available" },
+    })]),
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Act" }));
+  await waitFor(() => expect(router.state.location.search).toBe("?step=connection"));
+  expect(calls.some((request) => request.method === "POST")).toBe(false);
 });

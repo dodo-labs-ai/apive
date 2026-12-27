@@ -34,6 +34,7 @@ export interface SourceSyncActivity {
   progress?: SyncProgressSnapshot;
   error?: {
     message?: string | null;
+    code?: string | null;
     items?: Array<{ doc_id: string; title: string; error: string }>;
   };
   startedAt?: string | null;
@@ -94,7 +95,7 @@ export function sourceSyncActivityFromLocalJob(job: LocalAgentJob): SourceSyncAc
           ? "success"
           : job.last_error === SYNC_CANCELLED_BY_USER ? "stopped" : "failed",
     progress: job.result?.progress,
-    error: { message: job.result?.error || job.last_error },
+    error: { message: job.result?.error || job.last_error, code: job.result?.error_type },
     startedAt: job.created_at,
     updatedAt: job.updated_at,
     finishedAt: job.finished_at,

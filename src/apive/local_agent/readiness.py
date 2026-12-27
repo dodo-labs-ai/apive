@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, NotRequired, TypedDict
 
 from apive.local_agent.device_credentials import CredentialSite
-from apive.local_agent.device_report import NOT_READY_CREDENTIAL, DeviceReport, LocalAgentDevice
+from apive.local_agent.device_report import NOT_READY_CREDENTIAL, DeviceBrowserStatus, DeviceReport, LocalAgentDevice
 
 
 class BrowserSessionStatus(TypedDict, total=False):
@@ -76,6 +76,32 @@ class SourceTokenInUse(TypedDict):
     other_sources: int
 
 
+class TeamsBrowserSummary(TypedDict):
+    online: int
+    capable: int
+    missing_playwright: int
+    missing_chrome: int
+    unknown: int
+
+
+def teams_browser_summary(devices: Sequence[LocalAgentDevice], now: datetime) -> TeamsBrowserSummary:
+    summary = TeamsBrowserSummary(online=0, capable=0, missing_playwright=0, missing_chrome=0, unknown=0)
+    for device in devices:
+        if (now - device.last_seen_at).total_seconds() > LOCAL_AGENT_DEVICE_STALE_SECONDS:
+            continue
+        summary["online"] += 1
+        browser = device.report.browser
+        if browser is None:
+            summary["unknown"] += 1
+        elif not browser.playwright:
+            summary["missing_playwright"] += 1
+        elif not browser.can_renew_teams:
+            summary["missing_chrome"] += 1
+        else:
+            summary["capable"] += 1
+    return summary
+
+
 class SourceExecutionDevice(TypedDict):
     """The execution device of a device Source, as the source API exposes it (design §10.7).
 
@@ -92,6 +118,7 @@ class SourceExecutionDevice(TypedDict):
 
     id: str
     name: str | None
+    browser: DeviceBrowserStatus | None
     state: DeviceState
     installed_version: str
     required_version: str
@@ -173,6 +200,7 @@ def device_source_readiness(
         {
             "id": device.report.device_id,
             "name": device.report.name if reveal_device else None,
+            "browser": device.report.browser.to_payload() if reveal_device and device.report.browser else None,
             "state": state,
             "installed_version": device.report.version,
             "required_version": server_version,

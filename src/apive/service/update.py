@@ -22,12 +22,14 @@ from apive.client.tool_client import API_UNAVAILABLE_ERROR, ToolClient
 from apive.config import AppConfig, load_config
 from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock, _read_local_agent_lock
 from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
-from apive.local_agent.device_report import reported_device, status_timestamp
+from apive.local_agent.device_report import DeviceBrowserCapability, reported_device, status_timestamp
 from apive.local_agent.service import DaemonServiceManager
 from apive.local_agent.upgrade import (
     InstallMethod,
     InstallerError,
     detect_install_environment,
+    install_method,
+    tool_python_executable,
     run_installer,
     shell_command,
 )
@@ -64,8 +66,10 @@ class UpdateFailure(Exception):
 
 @dataclass(frozen=True)
 class UpdatePlan:
-    method: InstallMethod
+    original_method: InstallMethod
+    target_method: InstallMethod
     executable: Path
+    python: Path
     current: str
     target: str
     latest_prerelease: str | None
@@ -73,20 +77,20 @@ class UpdatePlan:
 
     @property
     def command(self) -> list[str]:
-        return self.method.install_command(self.target, prerelease=self.allow_pre)
+        return self.target_method.install_command(self.target, prerelease=self.allow_pre)
 
     @property
     def reinstall(self) -> str:
-        return shell_command(self.method.install_command(self.current))
+        return shell_command(self.original_method.install_command(self.current))
 
     def summary(self, status: str) -> dict[str, Any]:
         return dict(
             ok=True,
             status=status,
-            package=self.method.package,
-            install_method=self.method.name,
-            python=self.method.python,
-            extras=list(self.method.extras),
+            package=self.target_method.package,
+            install_method=self.target_method.name,
+            python=self.target_method.python,
+            extras=list(self.target_method.extras),
             channel="prerelease" if Version(self.target).is_prerelease else "stable",
             current_version=self.current,
             target_version=self.target,
@@ -106,6 +110,7 @@ class UpdateResult:
     stopped: list[str] = field(default_factory=list)
     restarted: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    daemon_browser: DeviceBrowserCapability | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return (
@@ -170,7 +175,9 @@ def _plan(requested: str | None, pre: bool) -> UpdatePlan:
         )
     return UpdatePlan(
         method,
+        method,
         env.executable or Path(sys.argv[0]),
+        tool_python_executable(env),
         current,
         target,
         releases.latest_prerelease,
@@ -298,7 +305,7 @@ class _Services:
     @classmethod
     def inspect(cls, plan: UpdatePlan, config: AppConfig) -> _Services:
         native = sys.platform in {"darwin", "linux"}
-        server = _load_full_package_runtime(config, native) if plan.method.package == "apive" else None
+        server = _load_full_package_runtime(config, native) if plan.target_method.package == "apive" else None
         daemon = DaemonServiceManager.current() if native else None
         daemon_status = _inspect("daemon", daemon, plan.executable, config)
         web_status = _inspect("web", server.manager, plan.executable, config) if server else {}
@@ -323,7 +330,7 @@ class _Services:
                 )
         return services
 
-    def stop(self, result: UpdateResult) -> None:
+    def stop(self, result: UpdateResult, daemon: _DaemonCheck | None) -> None:
         for name in self.active:
             manager = getattr(self, name)
             manager.stop()
@@ -346,22 +353,29 @@ class _Services:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"Timed out stopping the {name} service.")
                 time.sleep(0.1)
+            if name == "daemon" and daemon:
+                daemon.capture_baseline()
 
-    def backup(self, locks: ExitStack, result: UpdateResult) -> None:
-        server = self.server
-        needs_data_lock = server is not None and (server.db_path.is_file() or bool(self.web_status))
-        if needs_data_lock:
-            lock = server.points.lock(role="update")
+    def acquire_locks(self, locks: ExitStack) -> None:
+        if self.server:
+            lock = self.server.points.lock(role="update")
             lock.acquire(exclusive=True)
             locks.callback(lock.release)
-        if self.daemon_status:
-            daemon_lock = _acquire_local_agent_daemon_lock()
-            if daemon_lock is None:
-                raise RuntimeError("Another daemon started during update.")
-            locks.callback(daemon_lock.close)
+        daemon_lock = _acquire_local_agent_daemon_lock()
+        if daemon_lock is None:
+            raise RuntimeError("Another daemon started during replacement.")
+        locks.callback(daemon_lock.close)
+        if self.server:
+            from apive.storage.recovery_points import local_schema_version
+
+            self.server.points.refuse_interrupted_restore()
+            schema = local_schema_version(self.server.db_path)
+            if schema is None or schema > self.server.schema:
+                raise RuntimeError("The local database is unreadable or newer than this installation.")
+
+    def backup(self, result: UpdateResult) -> None:
+        server = self.server
         if server and server.db_path.is_file():
-            if not needs_data_lock:
-                raise RuntimeError("A local database appeared during update. Stop Apive and retry.")
             point = server.points.create(server.backup_reason)
             try:
                 server.points.verify_point(point.id, readable_schema_version=server.schema)
@@ -372,15 +386,16 @@ class _Services:
             server.points.prune(server.backup_reason, keep=frozenset({point.id}))
 
 
-@dataclass(frozen=True)
+@dataclass
 class _DaemonCheck:
     client: ToolClient
     device_id: str
-    baseline: datetime | None
     local: bool
+    require_browser: bool
+    baseline: datetime | None = None
 
     @classmethod
-    def prepare(cls, services: _Services) -> _DaemonCheck:
+    def prepare(cls, services: _Services, *, require_browser: bool) -> _DaemonCheck:
         manager = services.daemon
         target = manager.configured_target()
         if not target:
@@ -401,11 +416,25 @@ class _DaemonCheck:
             api_token=env.get("APIVE_API_TOKEN"),
             timeout_seconds=2,
         )
+        return cls(client, device_id, local, require_browser)
+
+    def capture_baseline(self) -> None:
+        """Read the final heartbeat while the old daemon is stopped and the web service still runs."""
         try:
-            device = reported_device(client.get_local_agent_status(), device_id) or {}
+            status = self.client.get_local_agent_status()
         except (OSError, httpx.HTTPError):
-            device = {}
-        return cls(client, device_id, status_timestamp(device.get("last_seen_at")), local)
+            if self.require_browser:
+                raise
+            return
+        device = reported_device(status, self.device_id)
+        self.baseline = status_timestamp(device.get("last_seen_at")) if device else None
+        if self.require_browser and (status.get("error") or "devices" not in status or (device and not self.baseline)):
+            raise RuntimeError("Cannot verify the daemon heartbeat before enabling browser support.")
+
+    def _browser_ready(self, device: dict) -> bool:
+        if not self.require_browser or device.get("browser") is None:
+            return True
+        return DeviceBrowserCapability.from_payload(device["browser"]).packages_installed
 
     def start(self, manager: DaemonServiceManager, version: str, result: UpdateResult) -> None:
         manager.start()
@@ -413,7 +442,12 @@ class _DaemonCheck:
         while time.monotonic() < deadline:
             if manager.status().get("running"):
                 status = self.client.get_local_agent_status()
-                if status.get("error") == API_UNAVAILABLE_ERROR and not self.local and _daemon_active():
+                if (
+                    not self.require_browser
+                    and status.get("error") == API_UNAVAILABLE_ERROR
+                    and not self.local
+                    and _daemon_active()
+                ):
                     result.warnings.append(
                         "The daemon is running. Check its version when the remote server is reachable."
                     )
@@ -425,7 +459,12 @@ class _DaemonCheck:
                     and device.get("version") == version
                     and seen
                     and (self.baseline is None or seen > self.baseline)
+                    and self._browser_ready(device)
                 ):
+                    if self.require_browser:
+                        result.health_verified = True
+                        if device.get("browser") is not None:
+                            result.daemon_browser = DeviceBrowserCapability.from_payload(device["browser"])
                     break
             time.sleep(0.25)
         else:
@@ -439,20 +478,52 @@ def _installer_detail(exc: Exception) -> str:
     return str(exc)
 
 
-def _verify_binary(plan: UpdatePlan, result: UpdateResult, *, installer_error: Exception | None = None) -> None:
+def _verify_environment(plan: UpdatePlan, method: InstallMethod, expected: str, *, check_imports: bool) -> None:
+    """Check the installed environment independently of modules loaded by the running CLI."""
+    script = (
+        "import sys, importlib.metadata as metadata\n"
+        "if metadata.version(sys.argv[1]) != sys.argv[2]: raise SystemExit('distribution version mismatch')\n"
+    )
+    if check_imports:
+        script += "import apive\n"
+        if "browser" in method.extras:
+            script += "import playwright.sync_api, browser_cookie3\n"
+    probe = subprocess.run(
+        [str(plan.python), "-I", "-c", script, method.package, expected],
+        timeout=20,
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode:
+        raise RuntimeError(f"Environment check failed. {probe.stderr or probe.stdout}")
+    receipt = install_method(plan.executable, python_prefix=plan.python.parent.parent)
+    if (receipt.name, receipt.package, receipt.extras) != (method.name, method.package, method.extras):
+        raise RuntimeError("The installer receipt does not match the expected distribution and extras.")
+    if not check_imports and receipt != method:
+        raise RuntimeError("The installation changed during confirmation.")
+
+
+def _verify_installation(plan: UpdatePlan, method: InstallMethod, expected: str) -> None:
+    _verify_environment(plan, method, expected, check_imports=True)
+    proc = subprocess.run([str(plan.executable), "--version"], timeout=10, capture_output=True, text=True)
+    match = re.fullmatch(r"apive, version (\S+)\s*", proc.stdout or "")
+    if proc.returncode or not match or match[1] != expected:
+        raise RuntimeError(f"CLI exited with {proc.returncode}, output {proc.stdout!r} {proc.stderr!r}")
+
+
+def _verify_or_recover(plan: UpdatePlan, result: UpdateResult, *, installer_error: Exception | None = None) -> None:
+    method = plan.original_method if installer_error is not None else plan.target_method
     expected = plan.current if installer_error is not None else plan.target
     try:
-        proc = subprocess.run([str(plan.executable), "--version"], timeout=10, capture_output=True, text=True)
-        match = re.fullmatch(r"apive, version (\S+)\s*", proc.stdout or "")
-        if proc.returncode == 0 and match and match[1] == expected:
-            return
-        observed = f"exit {proc.returncode}, output {proc.stdout!r} {proc.stderr!r}"
-    except (OSError, subprocess.TimeoutExpired, UnicodeError) as exc:
-        observed = str(exc)
-    detail = f"Expected Apive {expected}, observed {observed}."
+        _verify_installation(plan, method, expected)
+        return
+    except Exception as exc:
+        detail = f"Expected Apive {expected}, observed {exc}."
     steps = [plan.reinstall, "apive --version"]
     if installer_error is not None:
         code = "installer_failed"
+        if plan.current == plan.target:
+            steps.insert(1, shell_command(plan.command))
         detail = f"{_installer_detail(installer_error)} {detail} Keep services stopped while reinstalling {expected}."
         if result.backup_id:
             detail += " Restore the recovery point only if local data needs recovery."
@@ -461,28 +532,50 @@ def _verify_binary(plan: UpdatePlan, result: UpdateResult, *, installer_error: E
         code = "binary_verification_failed"
         detail += " Retry the install or reinstall the previous version."
         steps.insert(0, shell_command(plan.command))
+    if plan.current == plan.target:
+        detail += (
+            " Choose one installer command: restore the original extras or retry browser enablement."
+            if installer_error is not None
+            else " Choose one installer command: retry browser enablement or restore the original extras."
+        )
     steps.extend(f"apive {name} start" for name in reversed(result.stopped))
     raise UpdateFailure(
         code, f"{detail} Verify the version before starting services.", steps[0], exit_code=1, recovery=steps
     )
 
 
-def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult) -> None:
+def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult, daemon: _DaemonCheck | None) -> None:
     stage = "stop_failed"
     try:
-        services.stop(result)
+        services.stop(result, daemon)
         stage = "backup_failed"
         with ExitStack() as locks:
-            services.backup(locks, result)
+            services.acquire_locks(locks)
+            if plan.current == plan.target:
+                try:
+                    _verify_environment(plan, plan.original_method, plan.current, check_imports=False)
+                except Exception as exc:
+                    raise UpdateFailure(
+                        "installation_changed",
+                        f"Cannot verify the original installation. {exc}",
+                        "apive browser status",
+                        exit_code=1,
+                        recovery=[
+                            "apive browser status",
+                            "apive --version",
+                            *(f"apive {name} start" for name in reversed(result.stopped)),
+                        ],
+                    ) from exc
+            else:
+                services.backup(result)
             stage = "binary_verification_failed"
             try:
-                run_installer(plan.method, plan.target, prerelease=plan.allow_pre)
+                run_installer(plan.target_method, plan.target, prerelease=plan.allow_pre)
             except Exception as exc:
-                if result.stopped:
-                    _verify_binary(plan, result, installer_error=exc)
+                _verify_or_recover(plan, result, installer_error=exc)
                 stage = "installer_failed"
                 raise
-            _verify_binary(plan, result)
+            _verify_or_recover(plan, result)
     except UpdateFailure:
         # An unverified replacement must stay stopped.
         raise
@@ -497,7 +590,7 @@ def _replace(plan: UpdatePlan, services: _Services, result: UpdateResult) -> Non
             except Exception as restart:
                 errors.append(f"Could not restart {name}. {restart}")
         detail = _installer_detail(exc)
-        action = "apive update --check"
+        action = "apive browser enable --yes" if plan.current == plan.target else "apive update --check"
         if isinstance(exc, InstallerError) and exc.windows_in_use:
             action = shell_command(exc.command)
         elif stage == "backup_failed":
@@ -553,21 +646,33 @@ def _restart(plan: UpdatePlan, services: _Services, result: UpdateResult, daemon
             ) from exc
 
 
-def _execute(plan: UpdatePlan, config: AppConfig, result: UpdateResult, confirm: Callable[[str], bool]) -> None:
+def execute_replacement(
+    plan: UpdatePlan, config: AppConfig, result: UpdateResult, confirm: Callable[[str], bool]
+) -> None:
     try:
+        enable = plan.current == plan.target
+        if plan.original_method.package != plan.target_method.package:
+            raise UpdateFailure("package_mismatch", "Replacement must keep the installed distribution.")
         services = _Services.inspect(plan, config)
-        if not confirm(f"Update {plan.method.package} from {plan.current} to {plan.target}?"):
+        prompt = (
+            f"Enable browser support for {plan.target_method.package} {plan.current}?"
+            if enable
+            else f"Update {plan.target_method.package} from {plan.current} to {plan.target}?"
+        )
+        if not confirm(prompt):
             raise UpdateFailure(
-                "confirmation_required", "Update declined or missing confirmation.", "apive update --yes"
+                "confirmation_required",
+                "Replacement requires confirmation.",
+                "apive browser enable --yes" if enable else "apive update --yes",
             )
-        daemon = _DaemonCheck.prepare(services) if "daemon" in services.active else None
+        daemon = _DaemonCheck.prepare(services, require_browser=enable) if "daemon" in services.active else None
     except UpdateFailure:
         raise
     except Exception as exc:
         raise UpdateFailure("preflight_failed", str(exc), "apive daemon status") from exc
-    _replace(plan, services, result)
+    _replace(plan, services, result, daemon)
     _restart(plan, services, result, daemon)
-    result.payload = plan.summary("updated")
+    result.payload = plan.summary("enabled" if enable else "updated")
 
 
 def run_update(
@@ -588,7 +693,7 @@ def run_update(
         elif check:
             result.payload = plan.summary("update_available")
         else:
-            _execute(plan, config, result, lambda prompt: yes or bool(confirm and confirm(prompt)))
+            execute_replacement(plan, config, result, lambda prompt: yes or bool(confirm and confirm(prompt)))
     except UpdateFailure as exc:
         result.exit_code = exc.exit_code
         result.payload = dict(

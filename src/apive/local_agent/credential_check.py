@@ -40,6 +40,7 @@ from typing import Any
 import httpx
 
 from apive.auth.browser_session import (
+    BrowserCaptureError,
     CapturedBrowserSession,
     ensure_builtin_providers,
     provider_for_source_type,
@@ -301,6 +302,8 @@ async def run_credential_check(
             return failed(
                 sign_in_failure(exc, _held_secrets(credentials, source_id, source_type, config)), type(exc).__name__
             )
+    except BrowserCaptureError as exc:
+        return failed(exc.message, exc.code)
     except Exception as exc:
         return failed(str(exc), type(exc).__name__)
     return CredentialCheckResult(operation=CREDENTIAL_CHECK_OPERATION, source_id=source_id, authenticated=True)

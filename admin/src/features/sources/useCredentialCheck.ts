@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { localSyncKeys } from "@/features/local-sync";
 import { sourceKeys } from "./api";
-import { useLocalSetupJob, type LocalSetupJobOptions } from "./useLocalSetupJob";
+import { browserRemedy } from "./model/browserCapability";
+import { LocalSetupJobError, useLocalSetupJob, type LocalSetupJobOptions } from "./useLocalSetupJob";
 
 /**
  * The Source whose credential is checked, by its id and type, and for a
@@ -11,6 +12,24 @@ export interface CredentialCheckTarget {
   id: string;
   type: string;
   deviceId?: string;
+}
+
+const ACCOUNT_CHANGED = "Signed in with a different account. Use the account this source was set up with, then try again.";
+
+/** A cookie reader may run and find no session, leaving the interactive path to repair. */
+export function credentialFailure(error: unknown): string {
+  if (error instanceof LocalSetupJobError) {
+    if (error.message === ACCOUNT_CHANGED) return ACCOUNT_CHANGED;
+    switch (error.result.error_type) {
+      case "BrowserSessionPrincipalChangedError": return ACCOUNT_CHANGED;
+      case "cookie_reader_missing":
+      case "browser_extra_missing": return browserRemedy("browser_support_required");
+      case "chrome_not_found": return browserRemedy("chrome_required");
+      case "chrome_path_invalid": return browserRemedy("chrome_required", "invalid_path");
+    }
+  }
+  if (error instanceof Error && Object.values(SIGN_IN.messages ?? {}).includes(error.message)) return error.message;
+  return "Check the browser session on the selected computer and try again.";
 }
 
 const SIGN_IN: LocalSetupJobOptions = {
@@ -23,7 +42,7 @@ const SIGN_IN: LocalSetupJobOptions = {
   },
   describeFailure: (detail) =>
     detail === "principal_changed"
-      ? "Signed in with a different account. Use the account this source was set up with, then try again."
+      ? ACCOUNT_CHANGED
       : undefined,
 };
 

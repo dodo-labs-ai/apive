@@ -670,6 +670,7 @@ def test_local_source_creator_becomes_execution_owner_and_client_cannot_override
         assert listed.json()["data"][0]["execution"] == {
             "kind": "local_agent",
             "operation": "teams_sync",
+            "browser": dict(online=0, capable=0, missing_playwright=0, missing_chrome=0, unknown=0),
             "credential_site": None,
         }
     finally:

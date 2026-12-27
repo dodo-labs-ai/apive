@@ -64,6 +64,7 @@ def test_self_hosted_status_observes_public_lease_heartbeat_for_only_its_princip
             "status",
             "last_seen_at",
             "devices",
+            "teams_sources",
             "sources",
             "server",
             "checked_at",
@@ -94,6 +95,7 @@ def test_self_hosted_status_observes_public_lease_heartbeat_for_only_its_princip
             "status": "online",
             "last_seen_at": online.json()["last_seen_at"],
             "site_tokens": [],
+            "browser": None,
         }
     ]
     assert other_principal.status_code == 200, other_principal.text
@@ -140,6 +142,7 @@ def test_status_reports_each_device_of_the_caller_by_its_latest_report(
             "status": "online",
             "last_seen_at": (first + timedelta(seconds=100)).isoformat(),
             "site_tokens": [],
+            "browser": None,
         },
         {
             "device_id": "dev-desktop",
@@ -149,6 +152,7 @@ def test_status_reports_each_device_of_the_caller_by_its_latest_report(
             "status": "offline",
             "last_seen_at": first.isoformat(),
             "site_tokens": [],
+            "browser": None,
         },
     ]
 
@@ -204,6 +208,7 @@ def test_self_hosted_status_expires_at_the_declared_stale_cutoff(
         "last_seen_at": online.json()["last_seen_at"],
         "devices": [{**online.json()["devices"][0], "status": "offline"}],
         "sources": [],
+        "teams_sources": 0,
         "server": SERVER,
         "checked_at": after_cutoff.isoformat(),
         "stale_after_seconds": 90,

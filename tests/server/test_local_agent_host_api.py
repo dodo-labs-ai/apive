@@ -34,13 +34,20 @@ class _Workspace:
     def __init__(self, *sources: dict[str, Any]) -> None:
         self.sources = list(sources)
 
+    async def count_active_teams_sources(self, owner_user_id: str) -> int:
+        return sum(
+            s["type"] == "teams" and s["execution_owner_user_id"] == owner_user_id and s["status"] == "active"
+            for s in self.sources
+        )
+
     async def list_device_sources(
         self, execution_owner_user_id: str, *, device_id: str | None = None
     ) -> list[dict[str, Any]]:
         return [
             source
             for source in self.sources
-            if source["execution_owner_user_id"] == execution_owner_user_id
+            if source["type"] != "teams"
+            and source["execution_owner_user_id"] == execution_owner_user_id
             and (device_id is None or source["execution_device_id"] == device_id)
         ]
 
@@ -250,3 +257,19 @@ def test_an_app_that_does_not_serve_daemons_answers_no_daemon_route(tmp_path):
 
     paths = {route.path for route in app.routes}
     assert not any(path.startswith("/api/cloud/local-agent") for path in paths)
+
+
+def test_status_counts_only_owned_active_teams_across_workspaces_and_clears_browser(broker):
+    teams = dict(type="teams", status="active", execution_owner_user_id=OWNER)
+    first = _Workspace(teams, dict(teams, status="retired"), dict(teams, execution_owner_user_id=OTHER))
+    second = _Workspace(teams, dict(teams, status="paused"))
+    client = _host(broker, _Workspaces({OWNER: {"first": first, "second": second}}))
+    browser = dict(playwright=True, cookie_reader=False, chrome="available")
+    payload = device_report().to_payload()
+    payload["browser"] = dict(browser, chrome_path="private", future_flag=True)
+    assert client.post("/api/cloud/local-agent/jobs/lease", json={"device": payload}).is_success
+    status = client.get("/api/cloud/local-agent/status").json()
+    assert status["teams_sources"] == 2 and status["devices"][0]["browser"] == browser
+    payload.pop("browser")
+    assert client.post("/api/cloud/local-agent/jobs/lease", json={"device": payload}).is_success
+    assert client.get("/api/cloud/local-agent/status").json()["devices"][0]["browser"] is None

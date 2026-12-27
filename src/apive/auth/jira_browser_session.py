@@ -13,7 +13,9 @@ import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from apive.auth.browser_preflight import browser_preflight, resolve_chrome_launch_options
+from apive.auth.browser_preflight import ChromeUnavailable, browser_preflight, resolve_chrome_launch_options
+from apive.auth.browser_session import BrowserCaptureOperationalError
+from apive.auth.jira_auth import JiraAuthSessionError, JiraAuthSessionMissingError, read_jira_principal
 from apive.paths import resolve_paths
 from apive.private_file import atomic_write
 
@@ -39,6 +41,7 @@ class JiraBrowserCapture:
     cookie_header: str | None = None
     browser: str | None = None
     detail: str | None = None
+    error_code: str | None = None
 
     @classmethod
     def captured(cls, cookie_header: str) -> JiraBrowserCapture:
@@ -53,8 +56,8 @@ class JiraBrowserCapture:
         return cls(status=JiraBrowserCaptureStatus.INTERACTION_REQUIRED, detail=detail)
 
     @classmethod
-    def failed(cls, detail: str) -> JiraBrowserCapture:
-        return cls(status=JiraBrowserCaptureStatus.FAILED, detail=detail)
+    def failed(cls, detail: str, error_code: str = "browser_capture_failed") -> JiraBrowserCapture:
+        return cls(status=JiraBrowserCaptureStatus.FAILED, detail=detail, error_code=error_code)
 
 
 class JiraBrowserSessionProtocol(Protocol):
@@ -107,7 +110,7 @@ class JiraBrowserSession:
         if isinstance(self._browser_launcher, PlaywrightBrowserLauncher):
             check = browser_preflight()
             if not check.ok:
-                return JiraBrowserCapture.failed(check.message)
+                return JiraBrowserCapture.failed(check.message, check.code)
         profile_dir = jira_profile_dir(self._profile_root, origin)
         profile_dir.mkdir(parents=True, exist_ok=True)
         profile_dir.chmod(0o700)
@@ -139,44 +142,56 @@ class JiraBrowserSession:
                 profile_dir,
                 headless=not interactive,
             )
+        except ChromeUnavailable as exc:
+            return JiraBrowserCapture.failed(str(exc), exc.code)
         except Exception as exc:
-            logger.warning("Unable to launch the Jira browser session: %s", exc)
-            return JiraBrowserCapture.failed("Unable to launch the Jira browser session")
+            logger.debug("Unable to launch the Jira browser session: %s", exc)
+            return JiraBrowserCapture.failed(
+                "Close other Apive Chrome windows and retry Jira sign-in.", "browser_launch_failed"
+            )
 
         request_url = f"{origin.rstrip('/')}{JIRA_MYSELF_PATH}"
         try:
-            stored_cookie = self._cookie_store.load(origin)
+            store_error = None
+            try:
+                stored_cookie = self._cookie_store.load(origin)
+            except BrowserCaptureOperationalError as exc:
+                store_error = exc
+                stored_cookie = None
             if stored_cookie:
                 context.add_cookies(_cookies_from_header(origin, stored_cookie))
             page = context.new_page()
             try:
-                page.goto(request_url, wait_until="domcontentloaded", timeout=60_000)
+                response = page.goto(request_url, wait_until="domcontentloaded", timeout=60_000)
+                if response is not None and response.status >= 400 and response.status != 401:
+                    return JiraBrowserCapture.failed("Check Jira access in Chrome and retry sign-in.")
             except Exception as exc:
-                logger.warning("Unable to load Jira for session renewal: %s", exc)
-                return JiraBrowserCapture.failed("Unable to load Jira for session renewal")
+                logger.debug("Unable to load Jira for session renewal: %s", exc)
+                return JiraBrowserCapture.failed("Check that Chrome can reach Jira and retry sign-in.")
 
             deadline = time.monotonic() + max(int(timeout_seconds), 0)
             while True:
                 cookie_header = _cookie_header_from_context(context, request_url)
-                if (
-                    cookie_header
-                    and _cookie_hash(cookie_header) not in rejected_cookie_hashes
-                    and context.jira_session_is_active(request_url)
-                ):
-                    try:
-                        self._cookie_store.save(origin, cookie_header)
-                    except Exception as exc:
-                        logger.warning("Unable to update the Jira browser session in the keyring: %s", exc)
-                    return JiraBrowserCapture.captured(cookie_header)
+                if cookie_header and _cookie_hash(cookie_header) not in rejected_cookie_hashes:
+                    if not context.jira_session_is_active(request_url):
+                        rejected_cookie_hashes.add(_cookie_hash(cookie_header))
+                    else:
+                        try:
+                            self._cookie_store.save(origin, cookie_header)
+                        except Exception as exc:
+                            logger.warning("Unable to update the Jira browser session in the keyring: %s", exc)
+                        return JiraBrowserCapture.captured(cookie_header)
                 if time.monotonic() >= deadline:
                     break
                 page.wait_for_timeout(max(int(poll_interval_seconds * 1000), 100))
 
+            if store_error:
+                raise store_error
             if not interactive:
                 return JiraBrowserCapture.interaction_required(
                     "The Jira browser profile requires interactive reauthentication"
                 )
-            return JiraBrowserCapture.failed(
+            return JiraBrowserCapture.interaction_required(
                 "Jira sign-in was not completed before the authentication window timed out"
             )
         finally:
@@ -264,8 +279,9 @@ class KeyringJiraCookieStore:
 
             return keyring.get_password(JIRA_KEYCHAIN_SERVICE, origin)
         except Exception as exc:
-            logger.warning("Unable to read the Jira browser session from the keyring: %s", exc)
-            return None
+            raise BrowserCaptureOperationalError(
+                "cookie_store_unavailable", "Unlock the keyring and retry Jira sign-in in Chrome."
+            ) from exc
 
     def save(self, origin: str, cookie_header: str) -> None:
         import keyring
@@ -296,17 +312,25 @@ class _PlaywrightContext:
         self._context.add_cookies(cookies)
 
     def jira_session_is_active(self, request_url: str) -> bool:
+        response = self._context.request.get(request_url, timeout=30_000)
+        response_url = getattr(response, "url", "")
         try:
-            response = self._context.request.get(request_url, timeout=30_000)
-            if response.status != 200:
-                return False
-            content_type = str(response.headers.get("content-type") or "").lower()
-            if "application/json" not in content_type:
-                return False
-            payload = response.json()
-        except Exception:
+            read_jira_principal(
+                response.status,
+                response.headers.get("content-type", ""),
+                response.json,
+                lambda: response.text(),
+                url=response_url if isinstance(response_url, str) else "",
+                request_url=request_url,
+                headers=response.headers,
+            )
+        except JiraAuthSessionMissingError:
             return False
-        return isinstance(payload, dict) and any(payload.get(key) for key in ("accountId", "name", "key"))
+        except JiraAuthSessionError as exc:
+            raise BrowserCaptureOperationalError(
+                "browser_capture_failed", "Check Jira access in Chrome and retry validation."
+            ) from exc
+        return True
 
     def close(self) -> None:
         try:

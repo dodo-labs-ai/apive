@@ -44,6 +44,7 @@ export interface ChooserDevice {
   name: string;
   version: string;
   state: "online" | "offline" | "update_required";
+  browser?: components["schemas"]["LocalAgentDeviceBrowser"] | null;
   siteTokens: readonly ChooserSiteToken[];
 }
 
@@ -59,6 +60,7 @@ export function chooserDevices(status: DaemonStatus, sourceType: string): Choose
     id: device.device_id,
     name: device.name,
     version: device.version,
+    browser: device.browser,
     state:
       device.status === "offline"
         ? "offline"

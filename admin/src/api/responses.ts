@@ -23,6 +23,7 @@ export type SyncProgressSnapshot = Omit<Schemas["SourceSyncProgressResponse"], "
  */
 export interface LocalAgentJobResult {
   error?: string | null;
+  error_type?: string | null;
   progress?: SyncProgressSnapshot;
   source_sync_run_id?: string | null;
   [key: string]: unknown;

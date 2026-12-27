@@ -128,6 +128,7 @@ def test_a_device_source_its_online_device_reports_ready_is_ready(client, databa
         "credential_site": "https://wiki.example.com",
         "device": {
             "id": DEVICE_ID,
+            "browser": None,
             "name": "Alex's MacBook",
             "state": "online",
             "installed_version": installed_version(),
@@ -288,6 +289,7 @@ def test_a_device_whose_contract_for_the_type_differs_needs_an_update(client, da
 
     assert row["execution"]["device"] == {
         "id": DEVICE_ID,
+        "browser": None,
         "name": "Laptop",
         "state": "update_required",
         "installed_version": "0.2.0b8",
@@ -487,3 +489,51 @@ def test_a_refusals_status_travels_in_the_report_and_a_report_without_one_still_
         SourceToken(scope="site", site="github_repo https://github.example.com", check="accepted", refused_status=401)
     with pytest.raises(ValueError, match="refusal's status"):
         SourceToken(scope="source", refused_status=500)
+
+
+def test_browser_state_is_owner_only_and_does_not_invalidate_credentials(client, database, device_source):
+    from dataclasses import replace
+    from apive.local_agent.device_report import DeviceBrowserCapability
+
+    browser = DeviceBrowserCapability(False, False, "not_found")
+    _report(database, replace(device_report([device_source]), browser=browser))
+    row = _row(client, device_source)
+    assert row["execution"]["device"]["browser"] == browser.to_payload()
+    assert row["connection_status"] == {"state": "ready", "reason": None}
+    assert _row(client, device_source, viewer=CREATOR)["execution"]["device"]["browser"] is None
+
+
+def test_teams_browser_summary_is_owner_only_and_counts_disjoint_online_buckets(client, database):
+    from dataclasses import replace
+    from apive.local_agent.device_report import DeviceBrowserCapability
+    from tests.server.test_source_authority_api import _teams_payload
+
+    response = client.post("/api/v1/sources", json=_teams_payload("Team chats"))
+    assert response.is_success, response.text
+    source_id = response.json()["id"]
+    capable = DeviceBrowserCapability(True, False, "available")
+    for i, capability in enumerate(
+        [
+            None,
+            capable,
+            replace(capable, chrome="invalid_path"),
+            DeviceBrowserCapability(False, False, "not_found"),
+            capable,
+        ]
+    ):
+        connect_device(
+            database,
+            CREATOR,
+            replace(device_report(device_id=str(i)), browser=capability),
+            seen=datetime.now(timezone.utc) - timedelta(seconds=100 if i == 4 else 0),
+        )
+    assert _row(client, source_id, viewer=CREATOR)["execution"]["browser"] == {
+        "online": 4,
+        "capable": 1,
+        "missing_chrome": 1,
+        "missing_playwright": 1,
+        "unknown": 1,
+    }
+    assert _row(client, source_id, viewer=EXECUTION_OWNER)["execution"]["browser"] is None
+    assert asyncio.run(database.count_active_teams_sources(CREATOR)) == 1
+    assert asyncio.run(database.count_active_teams_sources(EXECUTION_OWNER)) == 0

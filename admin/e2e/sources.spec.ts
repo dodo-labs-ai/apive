@@ -159,7 +159,8 @@ test("first folder setup fits a narrow window and reveals the picker on a device
   await expect(page.getByLabel("Folder Path")).toHaveCount(0);
   await button("Start setup").click();
   await button("Use this server").click();
-  await expect(panel.getByRole("button", { name: /^Copy uv tool install/ })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("button", { name: "Copy uv tool install --python 3.12 apive", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByText(/Google Chrome|\[browser\]/)).toHaveCount(0);
   await button("Continue").click();
   await expect(panel.getByRole("button", { name: /^Copy apive setup/ })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("Waiting for this computer…")).toBeVisible();
@@ -171,4 +172,51 @@ test("first folder setup fits a narrow window and reveals the picker on a device
   await expect(page.getByRole("button", { name: "Next" })).toBeVisible();
   await expect(panel.getByText("Waiting for this computer…")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Computer connected. Choose a folder to sync." })).toHaveCount(1);
+});
+
+test("a Teams renewal warning opens the connection step and preserves the cached session", async ({ page }) => {
+  const status = localSyncStatus(true);
+  const source = {
+    ...SOURCE, id: "src-teams", type: "teams", name: "Team chats",
+    config: { region: "emea", conversation_ids: ["19:planning@thread.v2"] },
+    ownership: { viewer_is_execution_owner: true, execution_owner_user_id: "local" },
+    capabilities: { ...SOURCE.capabilities, can_configure_connection: true },
+    connection_status: null,
+    execution: {
+      kind: "local_agent", operation: "teams_sync", credential_site: null,
+      browser: { online: 1, missing_chrome: 1, missing_playwright: 0, capable: 0, unknown: 0 },
+    },
+  };
+  const bodies: Record<string, unknown> = {
+    ...RESPONSES,
+    "/api/v1/sources": { data: [source] },
+    "/api/v1/genes": FORMS.genes,
+    "/api/v1/genes/teams/config-schema": FORMS.schemas.teams,
+    "/api/v1/genes/teams/config-check": { derived: {}, facts: [], issues: [], credential_site: null },
+    "/api/cloud/local-agent/status": {
+      ...status, teams_sources: 1,
+      devices: [{ ...status.devices[0], browser: { playwright: true, cookie_reader: true, chrome: "not_found" } }],
+    },
+    "/api/cloud/local-agent/jobs/teams_auth_check": { status: "succeeded", result: { authenticated: true } },
+    "/api/cloud/local-agent/jobs/teams_browse": { status: "succeeded", result: { teams: [], group_chats: [], individual_chats: [] } },
+  };
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/local-agent/jobs") {
+      const job = route.request().postDataJSON();
+      expect(job.device_id).toBe("dev-1");
+      return route.fulfill({ json: { job_id: job.operation, status: "queued" } });
+    }
+    return bodies[path] ? route.fulfill({ json: bodies[path] }) : route.fallback();
+  });
+
+  await page.goto(appPath("sources"));
+  const table = page.getByRole("table", { name: "Sources" });
+  await expect(table.getByText("Google Chrome required for renewal")).toBeVisible();
+  await table.getByRole("button", { name: "Configure", exact: true }).click();
+  await expect(page).toHaveURL(appUrl("sources/src-teams/settings?step=connection"));
+  const panel = page.locator('section[aria-label="Teams session"]');
+  await expect(panel.getByRole("status")).toContainText("Teams session active");
+  await expect(panel.getByRole("status")).toContainText("Install Google Chrome");
+  await expect(panel.getByRole("button", { name: "Check again" })).toBeEnabled();
 });

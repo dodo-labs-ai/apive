@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 __all__ = [
     "DEVICE_ID_MAX_CHARS",
@@ -26,6 +26,9 @@ __all__ = [
     "DEVICE_NAME_MAX_CHARS",
     "DEVICE_REPORT_MAX_SOURCES",
     "DEVICE_VERSION_MAX_CHARS",
+    "ChromeStatus",
+    "DeviceBrowserCapability",
+    "DeviceBrowserStatus",
     "DeviceReport",
     "DeviceSourceReadiness",
     "LocalAgentDevice",
@@ -209,6 +212,59 @@ class DeviceSourceReadiness:
 
 READY = DeviceSourceReadiness()
 
+ChromeStatus = Literal["available", "not_found", "invalid_path"]
+
+
+class DeviceBrowserStatus(TypedDict):
+    playwright: bool
+    cookie_reader: bool
+    chrome: ChromeStatus
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceBrowserCapability:
+    playwright: bool
+    cookie_reader: bool
+    chrome: ChromeStatus
+
+    @classmethod
+    def from_payload(cls, payload: object) -> DeviceBrowserCapability:
+        if not isinstance(payload, Mapping):
+            raise ValueError("browser capability must be an object")
+        playwright, reader, chrome = payload.get("playwright"), payload.get("cookie_reader"), payload.get("chrome")
+        if type(playwright) is not bool or type(reader) is not bool:
+            raise ValueError("playwright and cookie_reader must be booleans")
+        if chrome not in ("available", "not_found", "invalid_path"):
+            raise ValueError("invalid Chrome status")
+        return cls(playwright, reader, chrome)
+
+    def to_payload(self) -> DeviceBrowserStatus:
+        return {"playwright": self.playwright, "cookie_reader": self.cookie_reader, "chrome": self.chrome}
+
+    @property
+    def can_renew_teams(self) -> bool:
+        return self.playwright and self.chrome == "available"
+
+    @property
+    def can_capture_jira_persistent(self) -> bool:
+        return self.playwright and self.chrome == "available"
+
+    @property
+    def can_read_jira_system_cookies(self) -> bool:
+        return self.cookie_reader
+
+    @property
+    def can_capture_jira_browser(self) -> bool:
+        return self.can_capture_jira_persistent or self.can_read_jira_system_cookies
+
+    @property
+    def packages_installed(self) -> bool:
+        return self.playwright and self.cookie_reader
+
+    @property
+    def complete(self) -> bool:
+        return self.packages_installed and self.chrome == "available"
+
 
 @dataclass(frozen=True, slots=True)
 class DeviceReport:
@@ -224,6 +280,7 @@ class DeviceReport:
     version: str
     acquisition_contracts: Mapping[str, int]
     sources: Mapping[str, DeviceSourceReadiness]
+    browser: DeviceBrowserCapability | None = None
 
     def __post_init__(self) -> None:
         for field, value, bound in (
@@ -233,6 +290,8 @@ class DeviceReport:
         ):
             if not isinstance(value, str) or not value.strip() or len(value) > bound:
                 raise ValueError(f"a device report's {field} is a non-empty string of at most {bound} characters")
+        if self.browser is not None and not isinstance(self.browser, DeviceBrowserCapability):
+            raise ValueError("a device browser report must be a browser capability")
         contracts = dict(self.acquisition_contracts)
         if not all(
             isinstance(source_type, str) and isinstance(contract, int) and not isinstance(contract, bool)
@@ -278,6 +337,7 @@ class DeviceReport:
 
     def to_payload(self) -> dict[str, Any]:
         return {
+            "browser": self.browser.to_payload() if self.browser else None,
             "device_id": self.device_id,
             "name": self.name,
             "version": self.version,
@@ -298,6 +358,9 @@ class DeviceReport:
             name=payload.get("name"),  # type: ignore[arg-type]
             version=payload.get("version"),  # type: ignore[arg-type]
             acquisition_contracts=dict(contracts),
+            browser=DeviceBrowserCapability.from_payload(payload["browser"])
+            if payload.get("browser") is not None
+            else None,
             sources={
                 str(source_id): DeviceSourceReadiness.from_payload(readiness)
                 for source_id, readiness in sources.items()
@@ -308,12 +371,14 @@ class DeviceReport:
 def this_device_report(device_id: str, name: str, sources: Mapping[str, DeviceSourceReadiness]) -> DeviceReport:
     """This installation's report: its identity, its Apive version, the contracts its code declares and ``sources``."""
 
+    from apive.auth.browser_preflight import browser_capability
     from apive.release import installed_version
 
     return DeviceReport(
         device_id=device_id,
         name=name,
         version=installed_version(),
+        browser=browser_capability(),
         acquisition_contracts=declared_acquisition_contracts(),
         sources=sources,
     )

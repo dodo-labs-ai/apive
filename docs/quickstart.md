@@ -62,10 +62,8 @@ already running a Compose stack? See
   vectors; reads stay available. Override thresholds with
   `APIVE_MIN_FREE_DISK_MB`, `APIVE_MIN_AVAILABLE_RAM_MB`, `APIVE_MAX_VECTORS`,
   or `APIVE_RESOURCE_GUARDS_ENABLED`.
-- **Browser sign-in (optional).** Jira and Teams browser sign-in require
-  Google Chrome and the `[browser]` extra:
-  `uv tool install --force --python 3.12 'apive[browser]'`. Set
-  `APIVE_CHROME_PATH` to choose a specific Chrome executable.
+- **Browser sign-in (optional).** If you choose Jira or Teams browser
+  sign-in, [enable it on the computer where you sign in](#enable-browser-sign-in).
 
 ## 2. Optional Embedding Model
 
@@ -511,11 +509,36 @@ uv tool install --python 3.12 apive-collector
 ```
 
 Both packages provide the `apive` command (keep the full `apive` package if
-you run `apive web` on the same machine). For browser-backed Jira or Teams
-sign-in, add the `[browser]` extra (`apive[browser]` or
-`apive-collector[browser]`) and install Google Chrome. If you already use
-`pipx` with Python 3.12, `pipx install --python python3.12 apive` remains
-supported.
+you run `apive web` on the same machine). For pipx with Python 3.12, use
+`pipx install --python python3.12 apive` or
+`pipx install --python python3.12 apive-collector`. The base install is
+the same on macOS, Windows and Linux.
+
+### Enable browser sign-in
+
+For Teams or Jira browser sign-in, use a native uv tool or pipx installation
+of Apive 0.8.0 or later. On 0.7.0, run `apive update` first. On 0.6.0,
+[upgrade manually](#upgrading-from-060-manually). Stop foreground Apive
+processes before changing the installation.
+
+Install Google Chrome on the computer where you sign in, then run:
+
+```bash
+apive browser enable
+apive browser status
+```
+
+The first command adds browser support to the installed package at its
+current version. The second checks the local installation. To use a
+specific Chrome executable, set `APIVE_CHROME_PATH` to its full path.
+After changing it, re-register any installed local sync service with
+`apive daemon install` or `apive setup`. Restarting alone keeps the old
+environment.
+
+In the Teams session step, choose an online computer and select **Check
+again** after fixing browser support. A working session can still sync
+until it needs renewal. For Jira, you can also share a session with the
+server once using the instructions in Configure.
 
 ### Connect this computer for local sync
 
@@ -633,19 +656,20 @@ package and replace `X.Y.Z` with the published release you want.
    apive backup create
    ```
 
-3. Install the target release (include `[browser]` if you use Jira or Teams
-   browser sign-in) and run offline diagnostics:
+3. Keep services stopped while you install the target release, apply database
+   migrations and run offline diagnostics.
 
    ```bash
    uv tool install --force --python 3.12 'apive==X.Y.Z'
+   apive init
    apive doctor
    ```
 
    For an existing `pipx` installation use
    `pipx install --force 'apive==X.Y.Z'` in place of the `uv` command.
-   Run `apive doctor` while Apive is stopped. A running server holds the
-   exclusive data-root lock, and `--strict` also fails on optional warnings such
-   as an uninstalled `[browser]` extra.
+   A running server holds the exclusive data-root lock.
+   `apive doctor --strict` also fails on optional warnings such
+   as missing browser support for an active Teams source.
 4. Start the services you stopped (`apive web start` or foreground `apive web`,
    plus `apive daemon start` if you stopped the daemon) and confirm live health:
 
@@ -667,8 +691,13 @@ apive daemon status
 
 For an existing `pipx` installation, replace the `uv` command with
 `pipx install --force --python python3.12 'apive-collector==X.Y.Z'`.
-For Jira or Teams browser sign-in, use `'apive-collector[browser]==X.Y.Z'`
-as the package in either command.
+For either package, [enable browser sign-in](#enable-browser-sign-in) if
+needed after upgrading to 0.8.0 or later.
+
+**Advanced manual package management.** To specify browser dependencies
+directly in a pinned package requirement, use `'apive[browser]==X.Y.Z'` or
+`'apive-collector[browser]==X.Y.Z'` in the corresponding install command.
+Keep the distribution and Python interpreter you already use.
 
 ### Older releases and agent integrations
 

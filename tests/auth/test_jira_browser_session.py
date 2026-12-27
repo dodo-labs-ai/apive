@@ -215,3 +215,48 @@ def test_jira_browser_session_forgets_keychain_cookie(tmp_path: Path):
     session.forget(origin="https://jira.example.test")
 
     assert cookie_store.deleted == ["https://jira.example.test"]
+
+
+def test_unavailable_jira_navigation_is_an_operational_capture_failure(tmp_path):
+    from types import SimpleNamespace
+    from apive.auth.jira_browser_session import JiraBrowserSession
+
+    context = FakeContext([])
+    context.page.goto = lambda *_a, **_kw: SimpleNamespace(status=503)
+    session = JiraBrowserSession(
+        profile_root=tmp_path, browser_launcher=FakeLauncher(context), cookie_store=FakeCookieStore()
+    )
+    result = session.capture(
+        origin="https://jira.example.test",
+        interactive=False,
+        timeout_seconds=0,
+        poll_interval_seconds=0.1,
+        rejected_cookie_hashes=set(),
+    )
+    assert result.error_code == "browser_capture_failed" and context.closed
+
+
+def test_locked_keyring_still_checks_persistent_profile(tmp_path):
+    from unittest.mock import Mock
+    import pytest
+    from apive.auth.browser_session import BrowserCaptureOperationalError
+    from apive.auth.jira_browser_session import JiraBrowserSession
+
+    store = Mock()
+    store.load.side_effect = BrowserCaptureOperationalError("cookie_store_unavailable", "Unlock the keyring.")
+    store.save.side_effect = PermissionError()
+    for interactive in (False, True):
+        context = FakeContext([{"name": "sid", "value": "profile"}])
+        session = JiraBrowserSession(profile_root=tmp_path, browser_launcher=FakeLauncher(context), cookie_store=store)
+        args = dict(
+            origin="https://jira.example.test",
+            interactive=interactive,
+            timeout_seconds=0,
+            poll_interval_seconds=0.1,
+            rejected_cookie_hashes=set(),
+        )
+        assert session.capture(**args).cookie_header == "sid=profile"
+        assert context.validation_urls and context.closed
+        context.cookie_rows = []
+        with pytest.raises(BrowserCaptureOperationalError, match="Unlock the keyring"):
+            session.capture(**args)

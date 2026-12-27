@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from apive.auth.browser_preflight import browser_preflight, resolve_chrome_launch_options
+from apive.auth.browser_preflight import ChromeUnavailable, browser_preflight, resolve_chrome_launch_options
 from apive.paths import resolve_paths
 from apive.system_proxy import system_proxy_sync_transport
 
@@ -40,6 +40,7 @@ class TeamsBrowserCapture:
     status: TeamsBrowserCaptureStatus
     tokens: dict[str, dict] | None = None
     detail: str | None = None
+    prerequisite_code: str | None = None
 
     @classmethod
     def captured(cls, tokens: dict[str, dict]) -> TeamsBrowserCapture:
@@ -50,8 +51,8 @@ class TeamsBrowserCapture:
         return cls(status=TeamsBrowserCaptureStatus.INTERACTION_REQUIRED, detail=detail)
 
     @classmethod
-    def failed(cls, detail: str) -> TeamsBrowserCapture:
-        return cls(status=TeamsBrowserCaptureStatus.FAILED, detail=detail)
+    def failed(cls, detail: str, prerequisite_code: str | None = None) -> TeamsBrowserCapture:
+        return cls(status=TeamsBrowserCaptureStatus.FAILED, detail=detail, prerequisite_code=prerequisite_code)
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,7 @@ class TeamsBrowserSession:
         if isinstance(self._browser_launcher, PlaywrightBrowserLauncher):
             check = browser_preflight()
             if not check.ok:
-                return TeamsBrowserCapture.failed(check.message)
+                return TeamsBrowserCapture.failed(check.message, check.code)
         self._profile_dir.mkdir(parents=True, exist_ok=True)
         self._profile_dir.chmod(0o700)
 
@@ -111,6 +112,8 @@ class TeamsBrowserSession:
                 self._profile_dir,
                 headless=not interactive,
             )
+        except ChromeUnavailable as exc:
+            return TeamsBrowserCapture.failed(str(exc), exc.code)
         except Exception as exc:
             logger.warning("Unable to launch the Teams browser session: %s", exc)
             return TeamsBrowserCapture.failed("Unable to launch the Teams browser session")

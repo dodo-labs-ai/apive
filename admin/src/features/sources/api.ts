@@ -38,7 +38,7 @@ function sourceRefreshInterval(sources: Source[]): number | false {
       (source.access_state === "changing" && source.access_transition?.status !== "failed"),
   );
   if (active) return ACTIVE_POLL_MS;
-  return sources.some((source) => source.status === "active" && source.execution?.device) ? 30_000 : false;
+  return sources.some((source) => source.status === "active" && (source.execution?.device || source.execution?.browser)) ? 30_000 : false;
 }
 
 /** The Sources list, as the rows show it and a page reads it once, such as right after a save. */

@@ -89,8 +89,17 @@ def test_a_new_database_gets_each_baseline_and_migration_the_core_first(tmp_path
 
     applied = _prepare(tmp_path / "db", [CORE, module])
 
-    assert applied == [("core", 138), ("core", 139), ("core", 140), ("core", 141), ("core", 142), ("notes", 1), ("notes", 2)]
-    assert _applied(tmp_path / "db") == {"core": {138, 139, 140, 141, 142}, "notes": {1, 2}}
+    assert applied == [
+        ("core", 138),
+        ("core", 139),
+        ("core", 140),
+        ("core", 141),
+        ("core", 142),
+        ("core", 143),
+        ("notes", 1),
+        ("notes", 2),
+    ]
+    assert _applied(tmp_path / "db") == {"core": {138, 139, 140, 141, 142, 143}, "notes": {1, 2}}
     with closing(_connect(tmp_path / "db")) as connection:
         recorded = connection.execute("SELECT DISTINCT applied_by FROM schema_migrations WHERE module = 'notes'")
         assert recorded.fetchall() == [("test",)]
@@ -239,6 +248,7 @@ def test_two_processes_preparing_at_once_apply_each_migration_once(tmp_path) -> 
         ("core", 140),
         ("core", 141),
         ("core", 142),
+        ("core", 143),
         ("notes", 1),
         ("notes", 2),
     ]
@@ -272,7 +282,7 @@ def test_a_database_of_the_cut_migrates_to_the_structure_of_a_new_one(tmp_path) 
             "INSERT INTO sources (id, type, name, config, owner_user_id, access_policy) VALUES ('src-1', 'notion', 'Handbook', '{}', 'alice', 'workspace')"
         )
 
-    assert _prepare(path, [CORE]) == [("core", 139), ("core", 140), ("core", 141), ("core", 142)]
+    assert _prepare(path, [CORE]) == [("core", 139), ("core", 140), ("core", 141), ("core", 142), ("core", 143)]
     with closing(_connect(path)) as connection:
         assert catalog(connection, read_lock(CORE.lock_path).keys()) == read_lock(CORE.lock_path)
         assert connection.execute("SELECT id FROM sources").fetchall() == [("src-1",)]
@@ -463,3 +473,19 @@ def test_hiding_drops_what_is_retired_and_not_yet_dropped(tmp_path) -> None:
         connection.execute("CREATE TABLE notes (id TEXT, tags TEXT)")
         retired_objects.hide(connection, [module])
         assert [row[1] for row in connection.execute("PRAGMA table_info(notes)")] == ["id"]
+
+
+def test_migration_143_preserves_existing_devices_as_unknown_and_refuses_older_server(tmp_path):
+    earlier = replace(CORE, migrations=tuple(m for m in CORE.migrations if m.version <= 142), directory=tmp_path)
+    assert write_files([earlier]) == []
+    path = tmp_path / "devices.db"
+    _prepare(path, [earlier])
+    with closing(_connect(path)) as db:
+        db.execute("""INSERT INTO local_agent_devices
+            (user_id, device_id, name, version, acquisition_contracts_json, last_seen_at)
+            VALUES ('owner', 'computer', 'Computer', '0.7.0', '{}', '2026-12-24T00:00:00Z')""")
+    assert _prepare(path, [CORE]) == [("core", 143)]
+    with closing(_connect(path)) as db:
+        assert db.execute("SELECT device_id, browser_json FROM local_agent_devices").fetchall() == [("computer", None)]
+    with pytest.raises(SchemaNewerThanRelease):
+        _prepare(path, [earlier])

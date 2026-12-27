@@ -7,6 +7,8 @@ from pathlib import Path
 
 from apive.auth.browser_preflight import browser_preflight
 from apive.config import AppConfig
+from apive.genes.jira_gene import JIRA_AUTH_MODE_COOKIE, jira_auth_mode
+from apive.local_agent.source_contract import source_runs_on_device
 from apive.local_agent.service import DaemonServiceManager
 from apive.paths import resolve_paths
 from apive.runtime import DefaultRuntimeProvider
@@ -41,6 +43,7 @@ async def check_installation(config: AppConfig) -> dict:
     except UpgradeError as exc:
         record("interrupted_restore", str(exc), "error", "apive backup list")
     db = None
+    needs_browser = needs_reader = None
     checking = "sqlite_integrity"
     try:
         db = await DiagnosticDatabase.open(config)
@@ -60,6 +63,15 @@ async def check_installation(config: AppConfig) -> dict:
                 "ok" if result == ["ok"] and db.schema_state == "ok" else "error",
                 "apive init" if db.schema_state == "pending_migrations" else "apive backup list",
             )
+        if checks["sqlite_integrity"]["status"] == "ok":
+            active = [s for s in await db.list_sources() if s["status"] not in ("paused", "retired")]
+            needs_reader = any(
+                s["type"] == "jira"
+                and source_runs_on_device(s)
+                and jira_auth_mode(s["config"]) == JIRA_AUTH_MODE_COOKIE
+                for s in active
+            )
+            needs_browser = needs_reader or any(s["type"] == "teams" for s in active)
         if db.schema_state == "ok":
             runtime = DefaultRuntimeProvider(resource_guard=LocalResourceGuard(config))
             checking = "vector_index"
@@ -102,6 +114,17 @@ async def check_installation(config: AppConfig) -> dict:
             services[name] = {"unavailable": str(exc)}
     unavailable = next((name for name, info in services.items() if "unavailable" in info), None)
     record("services", services, "warn" if unavailable else "ok", f"apive {unavailable} status")
-    browser = browser_preflight(require_cookie_reader=True)
-    record("browser_auth", asdict(browser), "ok" if browser.ok else "warn", browser.message + " Run apive doctor.")
+    if needs_browser is None:
+        record(
+            "browser_auth",
+            "Browser requirements unknown until SQLite can be inspected.",
+            "warn",
+            checks["sqlite_integrity"]["action"],
+        )
+    elif not needs_browser:
+        record("browser_auth", "Optional; run apive browser enable if you add Teams or Jira browser sign-in.")
+    else:
+        browser = browser_preflight(require_cookie_reader=bool(needs_reader))
+        action = "Run apive browser enable." if browser.code == "browser_extra_missing" else browser.message
+        record("browser_auth", asdict(browser), "ok" if browser.ok else "warn", action)
     return checks

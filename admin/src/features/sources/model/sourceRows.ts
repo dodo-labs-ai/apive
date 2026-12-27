@@ -12,6 +12,7 @@ import {
 } from "./sourceReadiness";
 import { selectSourceSyncActivity, type SourceSyncActivity } from "./sourceSyncActivity";
 import type { LocalAgentJob, Project, Source, SourceProjectGroup } from "./types";
+import { teamsRegion, type ConfirmedTeamsAuthByDevice } from "../useTeamsSignIn";
 
 export type SourceFilter = "all" | "needs_you" | "pinned";
 
@@ -45,6 +46,8 @@ interface BuildInput {
   filter: SourceFilter;
   sortMode: SourceListSortMode;
   typeLabels: Readonly<Record<string, string>>;
+  teamsAuthConfirmed?: Readonly<Record<string, ConfirmedTeamsAuthByDevice>>;
+  onlineDeviceIds?: ReadonlySet<string>;
   now?: Date;
 }
 
@@ -64,12 +67,34 @@ function latestJobBySource(jobs: readonly LocalAgentJob[]): Map<string, LocalAge
   return latest;
 }
 
+function teamsAuthSuperseded(
+  source: Source,
+  localJob: LocalAgentJob | undefined,
+  activity: SourceSyncActivity | undefined,
+  teamsAuthConfirmed: Readonly<Record<string, ConfirmedTeamsAuthByDevice>> | undefined,
+  onlineDeviceIds: ReadonlySet<string> | undefined,
+): boolean {
+  if (source.type !== "teams" || !source.ownership.viewer_is_execution_owner || activity?.state !== "failed") return false;
+  const byDevice = teamsAuthConfirmed?.[teamsRegion(source.config)];
+  if (!byDevice) return false;
+  const failedAt = activity.finishedAt ?? activity.updatedAt ?? null;
+  const failedMs = failedAt ? Date.parse(failedAt) : Number.NaN;
+  return Object.entries(byDevice).some(([deviceId, confirmed]) => {
+    if (onlineDeviceIds && !onlineDeviceIds.has(deviceId)) return false;
+    if (localJob?.job_id && confirmed.supersededJobIds.has(localJob.job_id)) return true;
+    const confirmedMs = Date.parse(confirmed.confirmedAt);
+    return Number.isFinite(confirmedMs) && Number.isFinite(failedMs) && confirmedMs >= failedMs;
+  });
+}
+
 /** Everything a row shows about one source, computed once per source. */
 export function describeSource(
   source: Source,
   localJob: LocalAgentJob | undefined,
   daemon: LocalDaemonReadiness,
   now: Date,
+  teamsAuthConfirmed?: Readonly<Record<string, ConfirmedTeamsAuthByDevice>>,
+  onlineDeviceIds?: ReadonlySet<string>,
 ): Omit<SourceRow, "key" | "memoryCount"> {
   const activity = selectSourceSyncActivity({ sync: source.sync, localJob });
   const readiness = resolveSourceReadiness({
@@ -77,11 +102,18 @@ export function describeSource(
     daemon: sourceDeviceReadiness(source, daemon),
     connectionStatus: source.connection_status,
   });
+  const teamsAuthenticatedAfterFailure = teamsAuthSuperseded(
+    source,
+    localJob,
+    activity,
+    teamsAuthConfirmed,
+    onlineDeviceIds,
+  );
   return {
     source,
     activity,
     readiness,
-    attention: sourceAttention({ source, readiness, activity, now }),
+    attention: sourceAttention({ source, readiness, activity, now, teamsAuthenticatedAfterFailure }),
     failedItems: sourceFailedItems(source, activity),
   };
 }
@@ -100,7 +132,10 @@ export function buildSourceRowGroups(input: BuildInput): SourceRowGroup[] {
   const now = input.now ?? new Date();
   const jobs = latestJobBySource(input.jobs);
   const described = new Map(
-    input.sources.map((source) => [source.id, describeSource(source, jobs.get(source.id), input.daemon, now)]),
+    input.sources.map((source) => [
+      source.id,
+      describeSource(source, jobs.get(source.id), input.daemon, now, input.teamsAuthConfirmed, input.onlineDeviceIds),
+    ]),
   );
   const matchesFilter = (source: Source) =>
     input.filter !== "needs_you" || described.get(source.id)?.attention != null;
@@ -138,10 +173,12 @@ export function sourcesNeedingAttention(
   jobs: readonly LocalAgentJob[],
   daemon: LocalDaemonReadiness,
   now: Date = new Date(),
+  teamsAuthConfirmed?: Readonly<Record<string, ConfirmedTeamsAuthByDevice>>,
+  onlineDeviceIds?: ReadonlySet<string>,
 ): Array<{ source: Source; attention: SourceAttention; activity: SourceSyncActivity | undefined }> {
   const latest = latestJobBySource(jobs);
   return sources.flatMap((source) => {
-    const described = describeSource(source, latest.get(source.id), daemon, now);
+    const described = describeSource(source, latest.get(source.id), daemon, now, teamsAuthConfirmed, onlineDeviceIds);
     return described.attention ? [{ source, attention: described.attention, activity: described.activity }] : [];
   });
 }

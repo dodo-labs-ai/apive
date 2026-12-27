@@ -13,7 +13,7 @@ export type FakeSetupJob = { status: "succeeded" | "failed"; result: Record<stri
  */
 export function setupJobRoutes(
   jobs: Partial<Record<SetupJobOperation, FakeSetupJob | ((reads: number) => FakeSetupJob | Response)>>,
-  created: { operation: SetupJobOperation; source_id: string; payload: Record<string, unknown> }[] = [],
+  created: { operation: SetupJobOperation; device_id?: string; source_id: string; payload: Record<string, unknown> }[] = [],
 ): Record<string, Route> {
   const routes: Record<string, Route> = {
     "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(),

@@ -255,6 +255,7 @@ from apive.local_agent.readiness import (
     SourceConnectionState,
     connection_status_from_browser_session,
     device_source_readiness,
+    teams_browser_summary,
 )
 from apive.local_agent.documentation_site_check import DOCUMENTATION_SITE_CHECK_OPERATION
 from apive.local_agent.setup_results import SETUP_RESULT_MODELS
@@ -290,6 +291,7 @@ from apive.local_agent.executor_change import move_source_executor
 from apive.local_agent.broker import OneWorkspace
 from apive.local_agent.job_store import LocalAgentJobStore
 from apive.server.local_agent_host_api import (
+    LocalAgentDeviceBrowser,
     LocalAgentJobResponse,
     LocalAgentJobStatus,
     build_local_agent_host_router,
@@ -1502,6 +1504,7 @@ class SourceTokenInUseResponse(BaseModel):
 class SourceExecutionDeviceResponse(BaseModel):
     """The execution device of a device Source, from its latest device report."""
 
+    browser: LocalAgentDeviceBrowser | None = None
     id: str = Field(description="The device's id, which Where it runs chooses.")
     name: str | None = Field(
         description="The device's name; null for a viewer other than the execution owner.",
@@ -1535,7 +1538,16 @@ class SourceExecutionDeviceResponse(BaseModel):
     )
 
 
+class TeamsBrowserSummaryResponse(BaseModel):
+    online: int
+    capable: int
+    missing_playwright: int
+    missing_chrome: int
+    unknown: int
+
+
 class SourceExecutionResponse(BaseModel):
+    browser: TeamsBrowserSummaryResponse | None = None
     kind: Literal["server", "local_agent"]
     operation: str | None
     credential_site: str | None = Field(
@@ -4742,10 +4754,15 @@ def create_admin_app(
         for s in sources:
             site = token_site(str(s["type"]), s.get("config") or {})
             s["execution"] = {**s["execution"], "credential_site": site}
-            if source_runs_on_device(s):
-                owner = execution_owner_user_id(s) or ""
+            owner = execution_owner_user_id(s) or ""
+            if source_runs_on_device(s) or (s["type"] == "teams" and owner == viewer_id):
                 if owner not in owner_devices:
                     owner_devices[owner] = await _job_store(request).list_local_agent_devices(owner) if owner else []
+            if s["type"] == "teams":
+                s["execution"]["browser"] = (
+                    teams_browser_summary(owner_devices[owner], now) if owner == viewer_id else None
+                )
+            elif source_runs_on_device(s):
                 credential = (
                     "browser_session"
                     if signs_in_with_browser_session(str(s["type"]), s.get("config") or {})

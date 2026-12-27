@@ -4333,6 +4333,23 @@ export interface components {
              * @enum {string}
              */
             status: "online" | "offline";
+            /**
+             * Teams Sources
+             * @default 0
+             */
+            teams_sources: number;
+        };
+        /** LocalAgentDeviceBrowser */
+        LocalAgentDeviceBrowser: {
+            /**
+             * Chrome
+             * @enum {string}
+             */
+            chrome: "available" | "not_found" | "invalid_path";
+            /** Cookie Reader */
+            cookie_reader: boolean;
+            /** Playwright */
+            playwright: boolean;
         };
         /**
          * LocalAgentDeviceRemovedResponse
@@ -4395,6 +4412,7 @@ export interface components {
             acquisition_contracts: {
                 [key: string]: number;
             };
+            browser?: components["schemas"]["LocalAgentDeviceBrowser"] | null;
             /** Device Id */
             device_id: string;
             /** Last Seen At */
@@ -6682,6 +6700,7 @@ export interface components {
          * @description The execution device of a device Source, from its latest device report.
          */
         SourceExecutionDeviceResponse: {
+            browser?: components["schemas"]["LocalAgentDeviceBrowser"] | null;
             /**
              * Credential
              * @description How the Source's credential reaches its device: secret, entered in Configure and sealed to the device by credential_key and credential_store jobs; browser_session, captured from the device's browser by a credential_check job.
@@ -6724,6 +6743,7 @@ export interface components {
         };
         /** SourceExecutionResponse */
         SourceExecutionResponse: {
+            browser?: components["schemas"]["TeamsBrowserSummaryResponse"] | null;
             /**
              * Credential Site
              * @description The origin of the site whose token a device keeps for the Source, from its saved configuration, on the server or a device: the device Sources of its type at that origin share one token there, entered once for the site. Null when its type keeps each token per Source, its configuration names no site, or it signs in with a browser session.
@@ -7699,6 +7719,19 @@ export interface components {
              * @default null
              */
             teams: components["schemas"]["TeamsTeamOption"][] | null;
+        };
+        /** TeamsBrowserSummaryResponse */
+        TeamsBrowserSummaryResponse: {
+            /** Capable */
+            capable: number;
+            /** Missing Chrome */
+            missing_chrome: number;
+            /** Missing Playwright */
+            missing_playwright: number;
+            /** Online */
+            online: number;
+            /** Unknown */
+            unknown: number;
         };
         /** TeamsChannelOption */
         TeamsChannelOption: {

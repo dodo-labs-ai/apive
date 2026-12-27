@@ -37,7 +37,7 @@ function renderPage(
       { name: "jira", display_name: "Jira" },
     ],
     "GET /api/v1/source-list/preferences": () => ({ sort_mode: "name" }),
-    "GET /api/cloud/local-agent/status": () => ({ status: "online", last_seen_at: null, checked_at: "", stale_after_seconds: 60 }),
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(),
     "GET /api/v1/local-agent/jobs/current": () => ({ data: [] }),
     [`GET ${workspace?.resourceBaseUrl ?? "/api/v1"}/agent-evaluations/online-overview`]: () => makeOverview({ sources: [] }),
     ...Object.fromEntries(sources.map(({ id }) => [
@@ -232,6 +232,7 @@ test.each(["row", "card", "drawer"])("Jira Sign in from the %s starts authentica
   expect(await authCall.clone().json()).toMatchObject({
     source_id: "src-jira",
     source_type: "jira",
+    device_id: "dev-1",
     operation: "credential_check",
     payload: {},
   });
@@ -256,7 +257,7 @@ test("waits for durable Jira authentication and refreshes readiness in the selec
     "GET /api/cloud/workspaces/team_alpha/v1/projects": () => ({ data: [], can_manage: true }),
     "GET /api/cloud/workspaces/team_alpha/v1/genes": () => [{ name: "jira", display_name: "Jira" }],
     "GET /api/cloud/workspaces/team_alpha/v1/source-list/preferences": () => ({ sort_mode: "name" }),
-    "GET /api/cloud/local-agent/status": () => ({ status: "online" }),
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(),
     "GET /api/cloud/workspaces/team_alpha/v1/local-agent/jobs/current": () => ({ data: [] }),
     "POST /api/cloud/workspaces/team_alpha/v1/local-agent/jobs": () => ({ job_id: "laj-auth", status: "queued" }),
     "GET /api/cloud/local-agent/jobs/laj-auth": () => new Promise((resolve) => { complete = resolve; }),
@@ -280,7 +281,7 @@ test("waits for durable Jira authentication and refreshes readiness in the selec
 
 test.each(["daemon", "job", "permission", "timeout"])("reports %s failure without claiming Jira sign-in succeeded", async (failure) => {
   const { calls } = renderPage([expiredJira()], {
-    "GET /api/cloud/local-agent/status": () => ({ status: failure === "daemon" ? "offline" : "online" }),
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(failure === "daemon" ? [] : [makeDevice()]),
     "POST /api/v1/local-agent/jobs": () => failure === "permission"
       ? errorResponse(403, "local_agent_job_forbidden") : { job_id: "laj-auth", status: "queued" },
     "GET /api/cloud/local-agent/jobs/laj-auth": () => {
@@ -1151,4 +1152,115 @@ test("a sleeping device reconnects without reloading the list or starting a sync
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("the Teams owner's browser warning points to Configure while another member's daemon stays private", async () => {
+  const source = makeSource({
+    type: "teams", name: "Team chats", connection_status: null,
+    ownership: { ...makeSource().ownership, execution_owner_user_id: "local", viewer_is_execution_owner: true },
+    execution: {
+      kind: "local_agent", operation: "teams_sync", credential_site: null,
+      browser: { online: 1, capable: 0, missing_playwright: 1, missing_chrome: 0, unknown: 0 },
+    },
+  });
+  const other = {
+    ...source, id: "src-other", name: "Shared chats",
+    ownership: { ...source.ownership, execution_owner_user_id: "other", viewer_is_execution_owner: false },
+  };
+  const { router } = renderPage([source, other]);
+  const table = within(await screen.findByRole("table", { name: "Sources" }));
+  await table.findByText("Browser support required for renewal");
+  const member = within(table.getByText("Shared chats").closest("tr")!);
+  expect(member.queryByText(/Browser support/)).toBeNull();
+  await userEvent.click(table.getByRole("button", { name: "Configure" }));
+  expect(router.state.location.search).toBe("?step=connection");
+});
+
+test("Teams recovery progresses Configure -> Sign in -> Retry -> healthy sync", async () => {
+  const owner = { ...makeSource().ownership, execution_owner_user_id: "local", viewer_is_execution_owner: true };
+  let browserSummary = { online: 1, capable: 0, missing_playwright: 1, missing_chrome: 0, unknown: 0 };
+  let deviceBrowser = { playwright: false, cookie_reader: false, chrome: "available" as const };
+  let syncJob = makeLocalAgentJob({
+    job_id: "job-failed-1",
+    source_id: "src-teams-rec",
+    source_type: "teams",
+    operation: "teams_sync",
+    status: "failed",
+    attempt_count: 3,
+    finished_at: "2026-12-27T16:00:00Z",
+    result: { error_type: "browser_extra_missing", error: "Run apive browser enable." },
+  });
+  let syncTriggered = false;
+  const currentSource = () => makeSource({
+    id: "src-teams-rec",
+    type: "teams",
+    name: "Team recovery",
+    connection_status: null,
+    ownership: owner,
+    execution: { kind: "local_agent", operation: "teams_sync", credential_site: null, browser: browserSummary },
+  });
+
+  const { queryClient } = renderPage([], {
+    "GET /api/v1/sources": () => ({ data: [currentSource()] }),
+    "GET /api/v1/local-agent/jobs/current": () => ({ data: [syncJob] }),
+    "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([
+      makeDevice({ device_id: "dev-1", name: "Studio Mac", browser: deviceBrowser }),
+    ]),
+    "POST /api/v1/local-agent/jobs": async (request) => {
+      const payload = (await request.clone().json()) as { operation?: string };
+      if (payload.operation === "teams_sync") {
+        syncTriggered = true;
+        syncJob = makeLocalAgentJob({
+          job_id: "job-ok-2",
+          source_id: "src-teams-rec",
+          source_type: "teams",
+          operation: "teams_sync",
+          status: "succeeded",
+          attempt_count: 1,
+          finished_at: "2026-12-27T16:05:00Z",
+          result: { synced: true },
+        });
+        return { job_id: "job-ok-2", status: "queued" };
+      }
+      return { job_id: "job-teams-auth-1", status: "queued" };
+    },
+    "GET /api/cloud/local-agent/jobs/job-teams-auth-1": () => ({
+      job_id: "job-teams-auth-1",
+      status: "succeeded",
+      result: { operation: "teams_auth", authenticated: true },
+    }),
+  });
+
+  const table = within(await screen.findByRole("table", { name: "Sources" }));
+  // 1. Missing browser support -> Configure
+  await table.findByRole("button", { name: "Configure" });
+
+  // 2. Fresh heartbeat after `apive browser enable` -> Sign in
+  browserSummary = { online: 1, capable: 1, missing_playwright: 0, missing_chrome: 0, unknown: 0 };
+  deviceBrowser = { playwright: true, cookie_reader: true, chrome: "available" };
+  await act(async () => { await queryClient.invalidateQueries(); });
+  const signInButton = await table.findByRole("button", { name: "Sign in" });
+
+  // 3. Click Sign in -> successful teams_auth -> Retry (NOT stuck on Sign in)
+  await userEvent.click(signInButton);
+  await table.findByRole("button", { name: "Retry" });
+  expect(table.queryByRole("button", { name: "Sign in" })).toBeNull();
+
+  // 3b. A subsequent negative Teams session check on that device revokes confirmation and restores Sign in.
+  const { revokeConfirmedTeamsAuth } = await import("./useTeamsSignIn");
+  await act(async () => {
+    revokeConfirmedTeamsAuth(queryClient, "emea", "dev-1");
+  });
+  const signInAgain = await table.findByRole("button", { name: "Sign in" });
+  await userEvent.click(signInAgain);
+  const retryAfterReauth = await table.findByRole("button", { name: "Retry" });
+
+  // 4. Click Retry -> successful sync -> healthy (no Configure / Sign in / Retry)
+  await userEvent.click(retryAfterReauth);
+  await vi.waitFor(() => {
+    expect(syncTriggered).toBe(true);
+    expect(table.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(table.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(table.queryByRole("button", { name: "Configure" })).toBeNull();
+  });
 });

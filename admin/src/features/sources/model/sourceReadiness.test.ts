@@ -119,3 +119,14 @@ test("a Source on its type's local path reads the viewer's own daemon", () => {
   assert.equal(sourceDeviceReadiness(source, "unavailable"), "unavailable");
   assert.equal(sourceDeviceReadiness(makeSource(), "ready"), "ready");
 });
+
+test("a shared Teams connection never borrows the viewer's local sync state", () => {
+  const source = makeSource({ type: "teams", execution: { kind: "local_agent", operation: "teams_sync", credential_site: null } });
+  for (const status of ["checking", "unavailable", "ready"] as const) {
+    const daemon = sourceDeviceReadiness(source, status);
+    assert.equal(resolveSourceReadiness({ localExecution: true, daemon, connectionStatus: READY }), null);
+    assert.equal(resolveSourceReadiness({ localExecution: true, daemon, connectionStatus: NO_CREDENTIAL }), "sign_in_required");
+    const owner = { ...source, ownership: { ...source.ownership, viewer_is_execution_owner: true } };
+    assert.equal(sourceDeviceReadiness(owner, status), status);
+  }
+});

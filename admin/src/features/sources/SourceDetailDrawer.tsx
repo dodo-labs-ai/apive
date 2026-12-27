@@ -6,7 +6,6 @@ import { Button } from "@/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
 import { canChangeSourceAccess } from "./model/sourceAccess";
 import { DAEMON_START_COMMAND, DAEMON_STATUS_COMMAND } from "./model/deviceCommands";
-import { sourceExecutor } from "./model/localAgentSources";
 import { sourceAttentionTone } from "./model/sourceAttention";
 import { failedItemsTitle, retryingAfterUpgradeTitle } from "./model/sourceFailedItems";
 import { presentSourceSyncActivity } from "./model/sourceSyncActivity";
@@ -117,7 +116,7 @@ export function SourceDetailDrawer({
           description={attention.detail}
           action={
             attention.action === null || attention.action === "view_details" ? null : (
-              <Button size="sm" disabled={!actions.attentionControl(attention.action, source, attention.actionLabel).enabled} onClick={() => actions.runAttention(attention, source)}>
+              <Button size="sm" variant="outline" disabled={!actions.attentionControl(attention.action, source, attention.actionLabel).enabled} onClick={() => actions.runAttention(attention, source)}>
                 {actions.attentionControl(attention.action, source, attention.actionLabel).label}
               </Button>
             )
@@ -130,7 +129,7 @@ export function SourceDetailDrawer({
       <SourceScopeTransitionSection source={source} activity={activity} />
 
       {source.status !== "paused" && row.readiness === "local_sync_unavailable" &&
-      (sourceExecutor(source) !== "device" || source.ownership.viewer_is_execution_owner) ? (
+      source.ownership.viewer_is_execution_owner ? (
         <DrawerSection title="Check connection">
           <p className="text-sm">
             Check local sync in a terminal on {source.execution?.device?.name ?? "your computer"}.
@@ -167,7 +166,7 @@ export function SourceDetailDrawer({
               // The attention card above already explains a problem in full.
               hint: attention ? undefined : presentation?.detail,
             },
-            ...(presentation?.failureReason
+            ...(presentation?.failureReason && (!attention || attention.reason === "sync_failed")
               ? [{
                   label: "Error",
                   value: <span className="break-words font-mono text-xs">{presentation.failureReason}</span>,
