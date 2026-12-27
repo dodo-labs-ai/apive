@@ -514,6 +514,18 @@ test.each(["local_markdown", "teams"])("%s resumes the confirmed connection afte
   expect(await screen.findByRole("button", { name: "Copy apive setup --api-url 'https://apive.example.com'" })).toBeVisible();
 });
 
+test("a Cloud folder uses the collector without browser support", async () => {
+  renderSetup("/sources/new/local_markdown", {
+    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([]) },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Start setup" }));
+  fireEvent.change(await screen.findByLabelText("Apive API address"), { target: { value: "https://apive.example.com" } });
+  await userEvent.click(screen.getByRole("button", { name: "Review address" }));
+  await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  expect(screen.getByText("uv tool install --python 3.12 apive-collector")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 apive-collector").closest("details")).not.toHaveAttribute("open");
+});
+
 test("a status error offers a retry and reuses a connected computer without setup", async () => {
   let retry = false;
   renderSetup("/sources/new/local_markdown", {
@@ -540,6 +552,9 @@ test("Teams with no registered computer explains setup before asking for browser
   fireEvent.change(api, { target: { value: "https://apive.example.com" } });
   await userEvent.click(screen.getByRole("button", { name: "Review address" }));
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
+  expect(screen.getByText("uv tool install --python 3.12 'apive-collector[browser]'")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 'apive-collector[browser]'")).toBeInTheDocument();
+  expect(screen.getByText(/only if you installed Apive with \[browser\]/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText("apive setup --api-url 'https://apive.example.com'")).toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
@@ -694,6 +709,23 @@ test("an untouched mode field is sent absent", async () => {
   expect(body.config).toEqual({ base_url: "https://jira.example.com", pat: "jira-pat", projects: ["PAY"] });
 });
 
+test.each([
+  { action: "Start setup", devices: [] },
+  { action: "Connect another computer", devices: [makeDevice(), makeDevice({ device_id: "dev-2", name: "Desktop" })] },
+])("local Jira setup via $action adds browser support only for a browser session", async ({ action, devices }) => {
+  renderSetup("/sources/new/jira", {
+    routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(devices) },
+  });
+  await chooseMyComputer();
+  await userEvent.click(await screen.findByRole("button", { name: action }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use this server" }));
+  expect(screen.getByText("uv tool install --python 3.12 apive")).toBeVisible();
+  await userEvent.click(screen.getByRole("radio", { name: "Browser session" }));
+  expect(screen.getByText("uv tool install --python 3.12 'apive[browser]'")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 'apive[browser]'")).toBeInTheDocument();
+  expect(screen.queryByText("uv tool install --python 3.12 apive")).not.toBeInTheDocument();
+});
+
 test("server Jira sign-in uses one session for the confirmed API and current workspace without daemon setup", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -707,6 +739,7 @@ test("server Jira sign-in uses one session for the confirmed API and current wor
   fireEvent.change(screen.getByLabelText("Jira Base URL"), { target: { value: "https://jira.example.com" } });
   await screen.findByDisplayValue("http://127.0.0.1:8765");
   await userEvent.click(await screen.findByRole("button", { name: "Confirm address" }));
+  expect(screen.getByText("uv tool install --python 3.12 'apive[browser]'")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Copy .*apive adapter auth jira refresh/ }));
   expect(writeText).toHaveBeenCalledWith(
     "env -u APIVE_API_TOKEN -u APIVE_EDITION APIVE_API_URL='http://127.0.0.1:8765' apive adapter auth jira refresh --base-url 'https://jira.example.com' --workspace-id 'local'",

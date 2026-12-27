@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useHasMemory } from "@/api";
 import { CopyableCommand } from "@/patterns";
 import { Button } from "@/ui/button";
-import { CLI_INSTALL_COMMAND, DAEMON_STATUS_COMMAND, PIPX_INSTALL_COMMAND } from "../model/deviceCommands";
+import { DAEMON_STATUS_COMMAND, installCommands } from "../model/deviceCommands";
 import { ApiAddressField, LOCAL_API_ORIGIN } from "./ApiAddressField";
 import { cliOrigin } from "./model/cliOrigin";
 
@@ -13,7 +13,11 @@ type Step =
   | { name: "edit" | "install" | "connect"; origin: string };
 
 /** Only a device report in the parent can finish setup. Changing the server discards the confirmed commands. */
-export function LocalSyncSetup({ folder = false, additional = false }: { folder?: boolean; additional?: boolean }) {
+export function LocalSyncSetup({ folder = false, additional = false, browser = false }: {
+  folder?: boolean;
+  additional?: boolean;
+  browser?: boolean;
+}) {
   const oss = useHasMemory() === false;
   const [step, setStep] = useState<Step>(additional ? { name: "server" } : { name: "intro" });
   const panel = useRef<HTMLDivElement>(null);
@@ -96,7 +100,7 @@ export function LocalSyncSetup({ folder = false, additional = false }: { folder?
     return (
       <>
         {step.name === "install" ? (
-          <InstallStep oss={oss} onContinue={() => setStep({ name: "connect", origin })} />
+          <InstallStep oss={oss} browser={browser} onContinue={() => setStep({ name: "connect", origin })} />
         ) : (
           <ConnectStep origin={origin} onBack={() => setStep({ name: "install", origin })} />
         )}
@@ -112,19 +116,27 @@ export function LocalSyncSetup({ folder = false, additional = false }: { folder?
   );
 }
 
-function InstallStep({ oss, onContinue }: { oss: boolean; onContinue: () => void }) {
+function InstallStep({ oss, browser, onContinue }: { oss: boolean; browser: boolean; onContinue: () => void }) {
+  const commands = installCommands({ oss, browser });
   return (
     <>
       <h3 className="font-medium">Install Apive in Terminal</h3>
-      <p>{oss ? "Run this on this computer." : "Run this on the computer with access to the source."} Requires uv.</p>
-      <CopyableCommand command={CLI_INSTALL_COMMAND} />
+      <p>
+        {oss ? "Run this on this computer." : "Run this on the computer with access to the source."}{" "}
+        {browser ? "Requires uv and Google Chrome." : "Requires uv."}
+      </p>
+      <CopyableCommand command={commands.uv} />
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Which computers are supported?</summary>
-        <p className="mt-1">Use macOS or Linux with systemd user services. Prefer pipx? Run <code>{PIPX_INSTALL_COMMAND}</code> (requires Python 3.12).</p>
+        <p className="mt-1">Use macOS or Linux with systemd user services. Prefer pipx? Run <code>{commands.pipx}</code> (requires Python 3.12).</p>
       </details>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onContinue}>Continue</Button>
-        <p className="text-xs text-muted-foreground">Skip the command if Apive is already installed.</p>
+        <p className="text-xs text-muted-foreground">
+          {browser
+            ? "Skip this step only if you installed Apive with [browser]."
+            : "Skip this step if Apive is installed. Browser sign-in also requires [browser]."}
+        </p>
       </div>
     </>
   );

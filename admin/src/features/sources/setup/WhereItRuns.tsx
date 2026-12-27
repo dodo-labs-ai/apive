@@ -107,7 +107,7 @@ export function WhereItRunsChoice({
  * single device is chosen already), and the step that makes the chosen one
  * ready while it is not. Save then makes the chooser the execution owner
  * and the chosen device the execution device, which keeps the Source's
- * credential when its type has one (`signsIn`). `moving` says the Source runs on another device now; for a
+ * credential when its type has one. `moving` says the Source runs on another device now; for a
  * type whose configuration names a folder on the device, that computer's
  * folder becomes the Source. `onCancel` keeps the computer chosen before the
  * choice opened.
@@ -116,13 +116,13 @@ export function DeviceChoicePanel({
   choice,
   moving,
   namesDeviceFolder,
-  signsIn,
+  credential,
   onCancel,
 }: {
   choice: DeviceChoice;
   moving: boolean;
   namesDeviceFolder: boolean;
-  signsIn: boolean;
+  credential: SourceExecutionDevice["credential"] | null;
   onCancel?: () => void;
 }) {
   const step = choice.step && choice.step !== "set_up" ? DEVICE_STEPS[choice.step] : null;
@@ -131,7 +131,7 @@ export function DeviceChoicePanel({
       {choice.step === "set_up" ? null : <p className="text-sm text-muted-foreground">
         {namesDeviceFolder
           ? "The chosen computer runs this source, and its folder picker opens there."
-          : signsIn
+          : credential
             ? "The chosen computer runs this source and keeps its credential."
             : "The chosen computer runs this source."}
       </p>}
@@ -142,7 +142,7 @@ export function DeviceChoicePanel({
       ) : null}
       {choice.step === "set_up" ? (
         <div hidden={!!choice.error}>
-          <LocalSyncSetup folder={namesDeviceFolder} />
+          <LocalSyncSetup folder={namesDeviceFolder} browser={credential === "browser_session"} />
         </div>
       ) : null}
       {choice.pending ? (
@@ -183,7 +183,7 @@ export function DeviceChoicePanel({
               {step.command ? <CopyableCommand command={step.command} /> : null}
             </div>
           ) : null}
-          <AddComputer key={choice.devices.length} />
+          <AddComputer key={choice.devices.length} browser={credential === "browser_session"} />
           {choice.devices
             .filter((device) => device.state === "offline")
             .map((device) => (
@@ -203,14 +203,14 @@ export function DeviceChoicePanel({
 }
 
 /** A new registration closes the instructions and leaves the actual device choice to the owner. */
-function AddComputer() {
+function AddComputer({ browser }: { browser: boolean }) {
   const [adding, setAdding] = useState(false);
   return (
     <>
       <Button type="button" variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
         {adding ? "Hide setup" : "Connect another computer"}
       </Button>
-      {adding ? <LocalSyncSetup additional /> : null}
+      {adding ? <LocalSyncSetup additional browser={browser} /> : null}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { errorMessage } from "@/lib/errors";
 import { CopyableCommand, StatusBadge, type Tone } from "@/patterns";
 import { Button } from "@/ui/button";
 import { useCredentialCheck } from "../../useCredentialCheck";
-import { CLI_INSTALL_COMMAND } from "../../model/deviceCommands";
+import { installCommands } from "../../model/deviceCommands";
 import { ApiAddressField, LOCAL_API_ORIGIN } from "../ApiAddressField";
 import { cliOrigin } from "../model/cliOrigin";
 import type { ConfigPanelProps } from "../panels";
@@ -112,8 +112,8 @@ function JiraSessionCommands({ origin, workspace }: { origin: string; workspace:
       {confirmed && target ? (
         <div role="status" className="space-y-3">
           <p className="text-sm font-medium">Install the CLI</p>
-          <p className="text-xs text-muted-foreground">Requires uv and Google Chrome. Skip this step if Apive is already installed.</p>
-          <CopyableCommand command={CLI_INSTALL_COMMAND} />
+          <p className="text-xs text-muted-foreground">Requires uv and Google Chrome. Skip this step only if you installed Apive with [browser].</p>
+          <CopyableCommand command={installCommands({ oss, browser: true }).uv} />
           <p className="text-sm font-medium">Share the Jira session</p>
           <CopyableCommand command={`${oss ? "env -u APIVE_API_TOKEN -u APIVE_EDITION " : ""}APIVE_API_URL='${target}' apive adapter auth jira refresh --base-url '${origin}' --workspace-id '${workspace}'`} />
           <p className="text-xs text-muted-foreground">Run this where you signed in to Jira, then choose Check again.</p>

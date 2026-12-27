@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
+import { OSS_EDITION_ROUTE } from "@/test/fakeApi";
 import type { Source, SourceExecutionDevice } from "../model/types";
 import { renderWithApi } from "@/test/renderWithApi";
 import { makeSource } from "@/test/sourceFixtures";
@@ -65,13 +66,22 @@ test("a refusal handed over by Save changes leaves when Enter a token opens the 
   expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
 });
 
-test("a remote computer gets one install command after confirming its server", async () => {
-  renderWithApi(<LocalSyncSetup additional />, {});
-  await userEvent.type(screen.getByLabelText("Apive API address"), "https://apive.example.com");
-  await userEvent.click(screen.getByRole("button", { name: "Review address" }));
-  expect(screen.getByText("Apive Cloud server")).toBeVisible();
+test.each([
+  { oss: false, server: "Apive Cloud server", pkg: "apive-collector", instruction: "Run this on the computer with access to the source." },
+  { oss: true, server: "Local Apive server", pkg: "apive", instruction: "Run this on this computer." },
+])("an additional computer gets one copyable install command for $server", async ({ oss, server, pkg, instruction }) => {
+  renderWithApi(<LocalSyncSetup additional />, oss ? OSS_EDITION_ROUTE : {});
+  if (!oss) {
+    await userEvent.type(screen.getByLabelText("Apive API address"), "https://apive.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Review address" }));
+  }
+  expect(await screen.findByText(server)).toBeVisible();
+  expect(screen.queryByText(/uv tool install|pipx install/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
-  expect(screen.getByText("Run this on the computer with access to the source. Requires uv.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Copy uv tool install --python 3.12 apive" })).toBeVisible();
+  expect(screen.getByText(`${instruction} Requires uv.`)).toBeVisible();
+  expect(screen.getByRole("button", { name: `Copy uv tool install --python 3.12 ${pkg}` })).toBeVisible();
+  expect(screen.getByText(/Browser sign-in also requires \[browser\]/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /Copy pipx/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText("Which computers are supported?"));
+  expect(screen.getByText(`pipx install --python python3.12 ${pkg}`)).toBeVisible();
 });

@@ -34,7 +34,7 @@ export default function TeamsSessionPanel(props: ConfigPanelProps) {
     return (
       <>
         {error}
-        <div hidden={sync.isError}><LocalSyncSetup /></div>
+        <div hidden={sync.isError}><LocalSyncSetup browser /></div>
       </>
     );
   }
