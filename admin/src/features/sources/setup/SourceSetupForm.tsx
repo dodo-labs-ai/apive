@@ -554,8 +554,11 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     () => typeSchema.fields.filter((field) => field.field_type === "secret").map((field) => field.key),
     [typeSchema],
   );
-  // A type that signs in, with a token or a browser session, whose computer's card shows what the Source needs there.
-  const signsIn = secretKeys.length > 0 || gene.auth_method === "browser_cookie";
+  // A selected sign-in method takes precedence over the type's default.
+  const deviceCredential = (config.auth_mode ?? gene.auth_method) === "browser_cookie"
+    ? "browser_session"
+    : secretKeys.length > 0 ? "secret" : null;
+  const signsIn = deviceCredential !== null;
   // The type's token fields the configuration shows, which a computer's card holds on My computer.
   const tokenFields = visibleFields(typeSchema, state).filter((field) => field.field_type === "secret");
 
@@ -1170,7 +1173,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             moving={storedDeviceId !== null && chosenDeviceId !== storedDeviceId}
             onCancel={moving ? cancelMove : undefined}
             namesDeviceFolder={gene.device_location_fields.length > 0}
-            signsIn={signsIn}
+            credential={deviceCredential}
           />
         ) : null}
       </div>
@@ -1240,7 +1243,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             choice={deviceChoice}
             moving={false}
             namesDeviceFolder={namesDeviceFolder}
-            signsIn={signsIn}
+            credential={deviceCredential}
             onCancel={changing ? () => setChangingFrom(null) : undefined}
           />
         );
@@ -1254,7 +1257,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
           moving={storedDeviceId !== null}
           onCancel={moving ? cancelMove : undefined}
           namesDeviceFolder={namesDeviceFolder}
-          signsIn={signsIn}
+          credential={deviceCredential}
         />
       );
     }
