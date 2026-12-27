@@ -3905,6 +3905,11 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "teams_sources": {
+            "default": 0,
+            "title": "Teams Sources",
+            "type": "integer"
           }
         },
         "required": [
@@ -3917,6 +3922,34 @@
           "stale_after_seconds"
         ],
         "title": "LocalAgentDaemonStatusResponse",
+        "type": "object"
+      },
+      "LocalAgentDeviceBrowser": {
+        "properties": {
+          "chrome": {
+            "enum": [
+              "available",
+              "not_found",
+              "invalid_path"
+            ],
+            "title": "Chrome",
+            "type": "string"
+          },
+          "cookie_reader": {
+            "title": "Cookie Reader",
+            "type": "boolean"
+          },
+          "playwright": {
+            "title": "Playwright",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playwright",
+          "cookie_reader",
+          "chrome"
+        ],
+        "title": "LocalAgentDeviceBrowser",
         "type": "object"
       },
       "LocalAgentDeviceRemovedResponse": {
@@ -4020,6 +4053,16 @@
             "description": "The acquisition contract of each document type, as the device's latest report declares it. A device acquires a type only while its contract equals the server's.",
             "title": "Acquisition Contracts",
             "type": "object"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalAgentDeviceBrowser"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "device_id": {
             "title": "Device Id",
@@ -10031,6 +10074,16 @@
       "SourceExecutionDeviceResponse": {
         "description": "The execution device of a device Source, from its latest device report.",
         "properties": {
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalAgentDeviceBrowser"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "credential": {
             "description": "How the Source's credential reaches its device: secret, entered in Configure and sealed to the device by credential_key and credential_store jobs; browser_session, captured from the device's browser by a credential_check job.",
             "enum": [
@@ -10112,6 +10165,16 @@
       },
       "SourceExecutionResponse": {
         "properties": {
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamsBrowserSummaryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "credential_site": {
             "anyOf": [
               {
@@ -12453,6 +12516,39 @@
           "region"
         ],
         "title": "TeamsBrowseResult",
+        "type": "object"
+      },
+      "TeamsBrowserSummaryResponse": {
+        "properties": {
+          "capable": {
+            "title": "Capable",
+            "type": "integer"
+          },
+          "missing_chrome": {
+            "title": "Missing Chrome",
+            "type": "integer"
+          },
+          "missing_playwright": {
+            "title": "Missing Playwright",
+            "type": "integer"
+          },
+          "online": {
+            "title": "Online",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "online",
+          "capable",
+          "missing_playwright",
+          "missing_chrome",
+          "unknown"
+        ],
+        "title": "TeamsBrowserSummaryResponse",
         "type": "object"
       },
       "TeamsChannelOption": {

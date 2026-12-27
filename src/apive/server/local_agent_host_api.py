@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -25,10 +25,11 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from apive.release import installed_version
-from apive.local_agent.broker import DaemonWorkspaces, LocalAgentBroker
+from apive.local_agent.broker import DaemonWorkspaces, DeviceSourceDirectory, LocalAgentBroker
 from apive.local_agent.device_lease import EXECUTED_SOURCES_FIELD
 from apive.local_agent.device_report import (
     DEVICE_ID_MAX_CHARS,
+    ChromeStatus,
     DeviceReport,
     declared_acquisition_contracts,
 )
@@ -122,7 +123,14 @@ class LocalAgentDeviceSiteToken(BaseModel):
     )
 
 
+class LocalAgentDeviceBrowser(BaseModel):
+    playwright: bool
+    cookie_reader: bool
+    chrome: ChromeStatus
+
+
 class LocalAgentDeviceStatus(BaseModel):
+    browser: LocalAgentDeviceBrowser | None = None
     device_id: str
     name: str
     version: str
@@ -173,6 +181,7 @@ class LocalAgentDaemonStatusResponse(BaseModel):
 
     status: Literal["online", "offline"]
     last_seen_at: str | None
+    teams_sources: int = 0
     devices: list[LocalAgentDeviceStatus]
     sources: list[LocalAgentDeviceSource]
     server: LocalAgentServerContracts
@@ -266,10 +275,11 @@ def _workspaces(request: Request) -> DaemonWorkspaces:
     return request.app.state.daemon_workspaces
 
 
-async def _device_sources(request: Request, owner: str, *, device_id: str | None = None) -> list[dict[str, Any]]:
+async def _device_sources(
+    directories: Iterable[DeviceSourceDirectory], owner: str, *, device_id: str | None = None
+) -> list[dict[str, Any]]:
     """The owner's device Sources in every workspace the owner's daemon serves."""
 
-    directories = (await _workspaces(request).served_workspaces(owner)).values()
     found = await asyncio.gather(
         *(directory.list_device_sources(owner, device_id=device_id) for directory in directories)
     )
@@ -300,13 +310,14 @@ def build_local_agent_host_router() -> APIRouter:
         await broker.record_local_agent_device(user_id=requester, device=device)
 
         async def answer(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+            directories = (await _workspaces(request).served_workspaces(requester)).values()
             return {
                 "jobs": [shape_local_agent_job(job) for job in jobs],
                 "lanes": list(LOCAL_AGENT_LANES),
                 "server": {"version": installed_version(), "acquisition_contracts": contracts},
                 EXECUTED_SOURCES_FIELD: [
                     _device_source_entry(source)
-                    for source in await _device_sources(request, requester, device_id=device.device_id)
+                    for source in await _device_sources(directories, requester, device_id=device.device_id)
                 ],
             }
 
@@ -419,16 +430,20 @@ def build_local_agent_host_router() -> APIRouter:
                 ),
                 "last_seen_at": device.last_seen_at.isoformat(),
                 "site_tokens": device_site_tokens(device.report),
+                "browser": device.report.browser.to_payload() if device.report.browser else None,
             }
             for device in await _broker(request).list_local_agent_devices(requester)
         ]
+        directories = (await _workspaces(request).served_workspaces(requester)).values()
+        teams_counts = await asyncio.gather(*(d.count_active_teams_sources(requester) for d in directories))
         return {
+            "teams_sources": sum(teams_counts),
             "status": "online" if any(device["status"] == "online" for device in devices) else "offline",
             "last_seen_at": devices[0]["last_seen_at"] if devices else None,
             "devices": devices,
             "sources": [
                 {**_device_source_entry(source), "name": source["name"]}
-                for source in await _device_sources(request, requester)
+                for source in await _device_sources(directories, requester)
             ],
             "server": {"version": installed_version(), "acquisition_contracts": declared_acquisition_contracts()},
             "checked_at": now.isoformat(),

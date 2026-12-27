@@ -507,6 +507,22 @@ def test_sync_receipts_and_local_agent_routes_keep_their_shapes(tmp_path):
                 "/api/cloud/local-agent/jobs/lease", json={"device": DAEMON_DEVICE, "limit": 5}
             ).json()["jobs"]
             online = client.get("/api/cloud/local-agent/status")
+            teams_job = next(job for job in leased if job["operation"] == "teams_sync")
+            failure = {"error": "Repair browser support.", "error_type": "browser_extra_missing"}
+            completed = client.post(
+                f"/api/cloud/local-agent/jobs/{teams_job['job_id']}/complete",
+                json={
+                    "status": "failed",
+                    "attempt_count": teams_job["attempt_count"],
+                    "device_id": DAEMON_DEVICE["device_id"],
+                    "result": failure,
+                    "error": failure["error"],
+                },
+            )
+            assert completed.status_code == 200, completed.text
+            jobs = client.get("/api/v1/local-agent/jobs/current").json()["data"]
+            failed = next(job for job in jobs if job["source_id"] == chats_id)
+            assert failed["status"] == "failed" and failed["result"] == failure
 
             default_preferences = client.get("/api/v1/source-list/preferences")
             saved_preferences = client.put("/api/v1/source-list/preferences", json={"sort_mode": "recently_synced"})
@@ -539,6 +555,7 @@ def test_sync_receipts_and_local_agent_routes_keep_their_shapes(tmp_path):
     assert leased
 
     assert set(offline.json()) == {
+        "teams_sources",
         "status",
         "last_seen_at",
         "devices",

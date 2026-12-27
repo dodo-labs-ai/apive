@@ -13,10 +13,9 @@ type Step =
   | { name: "edit" | "install" | "connect"; origin: string };
 
 /** Only a device report in the parent can finish setup. Changing the server discards the confirmed commands. */
-export function LocalSyncSetup({ folder = false, additional = false, browser = false }: {
+export function LocalSyncSetup({ folder = false, additional = false }: {
   folder?: boolean;
   additional?: boolean;
-  browser?: boolean;
 }) {
   const oss = useHasMemory() === false;
   const [step, setStep] = useState<Step>(additional ? { name: "server" } : { name: "intro" });
@@ -100,7 +99,7 @@ export function LocalSyncSetup({ folder = false, additional = false, browser = f
     return (
       <>
         {step.name === "install" ? (
-          <InstallStep oss={oss} browser={browser} onContinue={() => setStep({ name: "connect", origin })} />
+          <InstallStep oss={oss} onContinue={() => setStep({ name: "connect", origin })} />
         ) : (
           <ConnectStep origin={origin} onBack={() => setStep({ name: "install", origin })} />
         )}
@@ -116,26 +115,24 @@ export function LocalSyncSetup({ folder = false, additional = false, browser = f
   );
 }
 
-function InstallStep({ oss, browser, onContinue }: { oss: boolean; browser: boolean; onContinue: () => void }) {
-  const commands = installCommands({ oss, browser });
+function InstallStep({ oss, onContinue }: { oss: boolean; onContinue: () => void }) {
+  const commands = installCommands({ oss });
   return (
     <>
       <h3 className="font-medium">Install Apive in Terminal</h3>
       <p>
         {oss ? "Run this on this computer." : "Run this on the computer with access to the source."}{" "}
-        {browser ? "Requires uv and Google Chrome." : "Requires uv."}
+        Requires uv.
       </p>
       <CopyableCommand command={commands.uv} />
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Which computers are supported?</summary>
-        <p className="mt-1">Use macOS or Linux with systemd user services. Prefer pipx? Run <code>{commands.pipx}</code> (requires Python 3.12).</p>
+        <p className="mt-1">The login service runs on macOS or Linux with systemd user services. Prefer pipx? Run <code>{commands.pipx}</code> (requires Python 3.12).</p>
       </details>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onContinue}>Continue</Button>
         <p className="text-xs text-muted-foreground">
-          {browser
-            ? "Skip this step only if you installed Apive with [browser]."
-            : "Skip this step if Apive is installed. Browser sign-in also requires [browser]."}
+          Skip this step if Apive is installed.
         </p>
       </div>
     </>

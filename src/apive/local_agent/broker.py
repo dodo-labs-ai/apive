@@ -99,6 +99,10 @@ class LocalAgentBroker(Protocol):
 class DeviceSourceDirectory(Protocol):
     """One workspace's Sources whose acquisition runs on a device."""
 
+    async def count_active_teams_sources(self, owner_user_id: str) -> int:
+        """Active Teams Sources that depend on the owner's computers in this workspace."""
+        ...
+
     async def list_device_sources(
         self, execution_owner_user_id: str, *, device_id: str | None = None
     ) -> list[dict[str, Any]]:

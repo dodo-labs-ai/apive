@@ -606,22 +606,72 @@ async def test_sync_service_marks_shared_jira_session_expired_when_sync_reports_
 
 async def test_validate_treats_html_login_page_as_not_accepted(monkeypatch):
     from apive.auth import jira_auth
-    from apive.auth.jira_auth import JiraAuthSessionMissingError, validate_jira_cookie_session
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        # SSO often answers an expired session with a 200 HTML login page.
-        return httpx.Response(200, text="<html><body>Log in</body></html>")
+    from apive.auth.jira_auth import JiraAuthSessionError, JiraAuthSessionMissingError, validate_jira_cookie_session
 
     real_async_client = httpx.AsyncClient
 
-    def patched_async_client(*args, **kwargs):
-        kwargs["transport"] = httpx.MockTransport(handler)
-        return real_async_client(*args, **kwargs)
+    def make_client(handler):
+        def patched(*args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            return real_async_client(*args, **kwargs)
 
-    monkeypatch.setattr(jira_auth.httpx, "AsyncClient", patched_async_client)
+        return patched
 
+    # Real SSO/Jira HTML login form -> session not accepted.
+    monkeypatch.setattr(
+        jira_auth.httpx,
+        "AsyncClient",
+        make_client(
+            lambda _r: httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text='<html><body><form action="/login.jsp"><input type="password" name="os_password" /></form></body></html>',
+            )
+        ),
+    )
     with pytest.raises(JiraAuthSessionMissingError):
         await validate_jira_cookie_session("https://jira.example.test", "SESSION=dead")
+
+    # SSO redirect to an external IdP -> session not accepted.
+    def redirect_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "jira.example.test":
+            return httpx.Response(302, headers={"location": "https://sso.example.test/saml/login"})
+        return httpx.Response(200, headers={"content-type": "text/html"}, text="<html><body>Redirected to SSO</body></html>")
+
+    monkeypatch.setattr(jira_auth.httpx, "AsyncClient", make_client(redirect_handler))
+    with pytest.raises(JiraAuthSessionMissingError):
+        await validate_jira_cookie_session("https://jira.example.test", "SESSION=dead")
+
+    # Ambiguous HTML outage page mentioning "login" -> operational error, NOT session expiry.
+    monkeypatch.setattr(
+        jira_auth.httpx,
+        "AsyncClient",
+        make_client(
+            lambda _r: httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text="<html>The login service is temporarily unavailable.</html>",
+            )
+        ),
+    )
+    with pytest.raises(JiraAuthSessionError) as exc_info:
+        await validate_jira_cookie_session("https://jira.example.test", "SESSION=valid")
+    assert not isinstance(exc_info.value, JiraAuthSessionMissingError)
+
+    # Cross-origin redirect to a maintenance page -> operational error, NOT session expiry.
+    def maintenance_redirect(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "jira.example.test":
+            return httpx.Response(302, headers={"location": "https://status.example.test/maintenance"})
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            text="<html>The login service is temporarily unavailable.</html>",
+        )
+
+    monkeypatch.setattr(jira_auth.httpx, "AsyncClient", make_client(maintenance_redirect))
+    with pytest.raises(JiraAuthSessionError) as exc_info:
+        await validate_jira_cookie_session("https://jira.example.test", "SESSION=valid")
+    assert not isinstance(exc_info.value, JiraAuthSessionMissingError)
 
 
 async def test_validate_reports_unreachable_origin_clearly(monkeypatch):

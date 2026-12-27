@@ -7,10 +7,11 @@ import os
 import shutil
 import sys
 from dataclasses import dataclass
-from importlib import metadata
 from pathlib import Path
 
-from apive.local_agent.upgrade import UnknownInstallMethod, install_method
+from apive.local_agent.device_report import ChromeStatus, DeviceBrowserCapability
+from apive.local_agent.upgrade import detect_install_environment, shell_command
+from apive.release import installed_version
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,36 +52,48 @@ def _chrome_candidates() -> list[Path]:
 
 
 def resolve_chrome_launch_options() -> ChromeLaunchOptions:
-    if configured := os.getenv("APIVE_CHROME_PATH", "").strip():
-        path = Path(configured).expanduser().absolute()
-        if not path.is_file() or not os.access(path, os.X_OK):
-            raise ChromeUnavailable("chrome_path_invalid", "Set APIVE_CHROME_PATH to an executable browser file.")
-        return ChromeLaunchOptions(channel=None, executable_path=str(path))
-    if any(path.is_file() and os.access(path, os.X_OK) for path in _chrome_candidates()):
-        return ChromeLaunchOptions(channel="chrome", executable_path=None)
+    configured = os.getenv("APIVE_CHROME_PATH", "").strip()
+    try:
+        candidates = [Path(configured).expanduser()] if configured else _chrome_candidates()
+    except (OSError, RuntimeError):
+        candidates = []
+    for path in candidates:
+        try:
+            if path.is_file() and os.access(path, os.X_OK):
+                return ChromeLaunchOptions(channel=None, executable_path=str(path.absolute()))
+        except OSError:
+            continue
+    if configured:
+        raise ChromeUnavailable("chrome_path_invalid", "Set APIVE_CHROME_PATH to an executable browser file.")
     raise ChromeUnavailable("chrome_not_found", "Install Google Chrome or set APIVE_CHROME_PATH to its executable.")
 
 
-def browser_install_instruction() -> str:
+def _installed(module: str) -> bool:
     try:
-        method = install_method(Path(sys.executable).parent / "apive")
-    except UnknownInstallMethod:
-        try:
-            metadata.version("apive-collector")
-            package = "apive-collector"
-        except metadata.PackageNotFoundError:
-            package = "apive"
-    else:
-        package = method.package
-        if method.name == "pipx":
-            return f"Install browser support with `pipx inject {package} playwright browser_cookie3`."
-    return f"Install browser support with `uv tool install --force --python 3.12 '{package}[browser]'`."
+        return importlib.util.find_spec(module) is not None
+    except (OSError, ImportError, ValueError):
+        return False
+
+
+def browser_capability() -> DeviceBrowserCapability:
+    chrome: ChromeStatus = "available"
+    try:
+        resolve_chrome_launch_options()
+    except ChromeUnavailable as exc:
+        chrome = "invalid_path" if exc.code == "chrome_path_invalid" else "not_found"
+    return DeviceBrowserCapability(_installed("playwright"), _installed("browser_cookie3"), chrome)
+
+
+def browser_install_instruction() -> str:
+    env = detect_install_environment()
+    if env.kind in ("uv_tool", "pipx"):
+        return "Run `apive browser enable`."
+    command = shell_command(["python", "-m", "pip", "install", f"{env.package}[browser]=={installed_version()}"])
+    return f"Install browser support in this environment with `{command}`."
 
 
 def browser_preflight(*, require_cookie_reader: bool = False) -> BrowserPreflightResult:
-    if importlib.util.find_spec("playwright") is None or (
-        require_cookie_reader and importlib.util.find_spec("browser_cookie3") is None
-    ):
+    if not _installed("playwright") or (require_cookie_reader and not _installed("browser_cookie3")):
         return BrowserPreflightResult(False, "browser_extra_missing", browser_install_instruction())
     try:
         resolve_chrome_launch_options()

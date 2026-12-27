@@ -493,9 +493,13 @@ def _build_local_agent_runner(
 
 
 def _maybe_emit_update_hint(command: str | None) -> None:
-    if (command in {"update", "upgrade", "mcp", "daemon", "web", "api", "uninstall", "eval"}
-            or os.getenv("CI") or os.getenv("PYTEST_CURRENT_TEST") or "--json" in sys.argv
-            or not (sys.stderr.isatty() and sys.stdout.isatty())):
+    if (
+        command in {"browser", "update", "upgrade", "mcp", "daemon", "web", "api", "uninstall", "eval"}
+        or os.getenv("CI")
+        or os.getenv("PYTEST_CURRENT_TEST")
+        or "--json" in sys.argv
+        or not (sys.stderr.isatty() and sys.stdout.isatty())
+    ):
         return
     # A passive hint must never change the command's exit status.
     with contextlib.suppress(Exception):
@@ -541,7 +545,7 @@ def cli(ctx, verbose: bool, config_path: Path | None):
     try:
         config = load_config(config_path=config_path, include_generation=False)
     except (ValueError, OSError, TypeError, AttributeError) as exc:
-        if ctx.invoked_subcommand != "update":
+        if ctx.invoked_subcommand not in ("update", "browser"):
             raise
         ctx.obj["config_error"] = str(exc)
         return
@@ -1430,19 +1434,61 @@ def _daemon_health_payload(ctx, *, verbose: bool) -> dict[str, Any]:
             "status": "unconfigured",
             "error": str(exc),
         }
-    healthy = (
-        service.get("running") is True
-        and runtime.get("status") == "running"
-        and connection.get("status") == "online"
+    from apive.auth.browser_preflight import browser_capability
+    from apive.local_agent.credential_check import signs_in_with_browser_session
+    from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
+    from apive.local_agent.device_report import DeviceBrowserCapability
+    from apive.service.browser import chrome_guidance
+
+    try:
+        identity = DeviceIdentityStore(device_identity_path()).load()
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    device_id = identity.device_id if identity else None
+    device = (_reported_device(connection, device_id) if device_id else None) or {}
+    if not connection.get("error"):
+        connection = {
+            **connection,
+            "status": device.get("status", "offline"),
+            "last_seen_at": device.get("last_seen_at"),
+        }
+    healthy = service.get("running") is True and runtime.get("status") == "running" and device.get("status") == "online"
+    local = browser_capability()
+    reported = DeviceBrowserCapability.from_payload(device["browser"]) if device.get("browser") is not None else None
+    browser: dict[str, Any] = dict(local.to_payload())
+    if reported and reported != local:
+        browser["daemon"] = reported.to_payload()
+    jira_sources = sum(
+        1
+        for source in connection.get("sources") or ()
+        if device_id
+        and source.get("execution_device_id") == device_id
+        and source.get("type") == "jira"
+        and signs_in_with_browser_session("jira", source.get("config") or {})
     )
+    teams_sources = connection.get("teams_sources", 0)
+    warning = None
+    if reported and (
+        (teams_sources and not reported.can_renew_teams)
+        or (jira_sources and (not reported.can_capture_jira_browser or not reported.packages_installed))
+    ):
+        warning = (
+            "Run apive browser enable."
+            if not reported.playwright or (jira_sources and not reported.cookie_reader)
+            else chrome_guidance()
+        )
     payload: dict[str, Any] = {
         "status": "healthy" if healthy else "unhealthy",
         "service": service,
         "runtime": runtime,
         "connection": connection,
+        "browser": browser,
+        "browser_warning": warning,
+        "jira_browser_sources": jira_sources,
+        "teams_sources": connection.get("teams_sources"),
     }
     if not connection.get("error"):
-        payload["sources"] = _device_source_states(connection, daemon_client.target.origin)
+        payload["sources"] = _device_source_states(connection, daemon_client.target.origin, device_id)
     return payload
 
 
@@ -1456,17 +1502,15 @@ def _daemon_client(manager) -> ToolClient:
     return ToolClient(target=target, api_token=environment.get("APIVE_API_TOKEN"))
 
 
-def _device_source_states(status: Mapping[str, Any], server: str) -> list[dict[str, Any]]:
-    """Each Source this device executes on ``server``: ready, or waiting for an update, a credential or its folder."""
+def _device_source_states(status: Mapping[str, Any], server: str, device_id: str | None) -> list[dict[str, Any]]:
+    """Each Source this device executes on the server and what it needs."""
     from apive.local_agent.device_credentials import device_credentials
-    from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
     from apive.local_agent.device_sources import device_source_states
 
     try:
-        identity = DeviceIdentityStore(device_identity_path()).load()
-        if identity is None:
+        if not device_id:
             return []
-        return device_source_states(status, device_credentials(server), device_id=identity.device_id)
+        return device_source_states(status, device_credentials(server), device_id=device_id)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -1624,6 +1668,82 @@ def _guard_shared_package_version_change(
         )
 
 
+def _confirm_replacement(prompt: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return click.confirm(prompt, err=True)
+    except click.Abort:
+        return False
+
+
+@cli.group("browser")
+def browser_group():
+    """Inspect or enable browser sign-in on this computer."""
+
+
+@browser_group.command("status")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def browser_status_command(ctx, as_json: bool):
+    """Show local browser requirements without changing the installation."""
+    _browser_command(ctx, as_json, enable=False)
+
+
+@browser_group.command("enable")
+@click.option("--yes", is_flag=True, help="Confirm reinstalling this release with browser support.")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def browser_enable_command(ctx, yes: bool, as_json: bool):
+    """Enable browser sign-in in this uv tool or pipx installation."""
+    _browser_command(ctx, as_json, enable=True, yes=yes)
+
+
+def _browser_command(ctx, as_json: bool, *, enable: bool, yes: bool = False):
+    from apive.service.browser import browser_status, enable_browser
+
+    code = 0
+    if "config_error" in ctx.obj:
+        code = 2
+        data = dict(
+            ok=False,
+            code="invalid_config",
+            error=ctx.obj["config_error"],
+            next_step="Check config.toml and the APIVE environment settings.",
+        )
+    elif enable:
+        result = enable_browser(ctx.obj["config"], lambda prompt: yes or _confirm_replacement(prompt))
+        data, code = result.as_dict(), result.exit_code
+    else:
+        data = browser_status()
+    if as_json:
+        click.echo(json.dumps(data))
+    elif code:
+        click.echo(data["error"], err=True)
+        for index, command in enumerate(data.get("recovery_commands") or [data["next_step"]]):
+            if index == 1 and data["code"] in {"installer_failed", "binary_verification_failed"}:
+                click.echo("Or use this alternative", err=True)
+            click.echo(command, err=True)
+    else:
+        if enable:
+            click.echo(
+                "Browser support is already enabled."
+                if data["status"] == "already_enabled"
+                else "Browser support enabled."
+            )
+        extras = ", ".join(data["extras"]) or "none"
+        click.echo(f"{data['package']} ({data['install_kind']})   Extras: {extras}")
+        click.echo(f"Browser packages installed: {data['packages_installed']}")
+        click.echo(f"Playwright: {data['playwright']}   Cookie reader: {data['cookie_reader']}")
+        click.echo(f"Chrome: {data['chrome_path'] or data['chrome']}")
+        click.echo(f"Ready for Teams: {data['ready_for_teams']}   Jira: {data['ready_for_jira_browser']}")
+        for warning in data.get("warnings", []):
+            click.echo(warning)
+        if data["next_step"]:
+            click.echo(data["next_step"])
+    ctx.exit(code)
+
+
 @cli.command("update")
 @click.option("--check", is_flag=True, help="Check for a newer release without changing the installation.")
 @click.option("--pre", is_flag=True, help="Include pre-release versions.")
@@ -1636,19 +1756,13 @@ def update_command(ctx, check: bool, pre: bool, version: str | None, yes: bool, 
     from packaging.version import Version
     from apive.service.update import UpdateResult, run_update
 
-    def confirm(prompt: str) -> bool:
-        if not sys.stdin.isatty():
-            return False
-        try:
-            return click.confirm(prompt, err=True)
-        except click.Abort:
-            return False
-
     if "config_error" in ctx.obj:
         result = UpdateResult(2, dict(ok=False, code="invalid_config", error=ctx.obj["config_error"],
                                       next_step="Check config.toml and the APIVE environment settings."))
     else:
-        result = run_update(ctx.obj["config"], check=check, pre=pre, version=version, yes=yes, confirm=confirm)
+        result = run_update(
+            ctx.obj["config"], check=check, pre=pre, version=version, yes=yes, confirm=_confirm_replacement
+        )
     data = result.as_dict()
     if as_json:
         click.echo(json.dumps(data))
@@ -3221,7 +3335,15 @@ def _run_cloud_teams_auth_job(job: dict[str, Any]) -> dict[str, Any]:
             rejected_token_hashes=_teams_rejected_token_hashes_from_payload(payload),
         )
     except RuntimeError as exc:
-        return _setup_result(TeamsAuthResult(operation=operation, authenticated=False, region=region, error=str(exc)))
+        return _setup_result(
+            TeamsAuthResult(
+                operation=operation,
+                authenticated=False,
+                region=region,
+                error=str(exc),
+                error_type=exc.code if isinstance(exc, browser_session.BrowserPrerequisiteMissingError) else None,
+            )
+        )
     except Exception as exc:
         return _setup_result(
             TeamsAuthResult(
@@ -3385,7 +3507,13 @@ def _run_cloud_teams_sync_job(
                 }
             )
             if reauth.get("error"):
-                raise RuntimeError(str(reauth.get("error") or "Teams authentication failed.")) from exc
+                return {
+                    "operation": operation,
+                    "source_id": source_id,
+                    "error": reauth["error"],
+                    "error_type": reauth.get("error_type") or "teams_auth_required",
+                    "retryable": True,
+                }
             result = asyncio.run(_collect_conversation_on_device(job, payload, source_id, client, report_progress))
     except ConversationUploadError as exc:
         _raise_if_local_agent_lease_not_current(exc.response)
@@ -3644,7 +3772,7 @@ def _jira_refresh_payload(origin: str, results: list[dict]) -> dict:
 async def run_watch_tick(*, base_url, browser, clients, last_hash, capture, log):
     """One watch iteration over every receiving workspace. Returns (action, new_last_hash).
 
-    action is one of: uploaded, unchanged, expired, principal_conflict, transport_error.
+    A local capture failure preserves the last accepted cookie and every remote session.
     ``clients`` maps each receiving workspace ID to its scoped client. The new
     cookie is recorded only when every workspace accepted it, so the next tick
     retries a partial upload. Pure over its injected collaborators (capture,
@@ -3654,6 +3782,12 @@ async def run_watch_tick(*, base_url, browser, clients, last_hash, capture, log)
 
     try:
         result = await capture(base_url, browser=browser)
+    except browser_session.BrowserPrerequisiteMissingError as exc:
+        log(f"Jira capture for {base_url} ({exc.code}): {exc.message}")
+        return "prerequisite_missing", last_hash
+    except browser_session.BrowserCaptureOperationalError as exc:
+        log(f"Jira capture for {base_url} ({exc.code}): {exc.message}")
+        return "operational_error", last_hash
     except JiraAuthSessionMissingError as exc:
         for client in clients.values():
             client.mark_jira_session_expired(base_url=base_url, error=str(exc))
@@ -3782,6 +3916,9 @@ def _make_browser_session_group(descriptor):
                     interactive=True,
                 )
             )
+        except browser_session.BrowserCaptureError as exc:
+            _emit_tool_payload(ctx, {"error": exc.code, "detail": exc.message, "next_step": exc.message})
+            return
         except JiraAuthSessionMissingError as exc:
             _emit_tool_payload(ctx, {"error": "no_session", "detail": str(exc)})
             return
@@ -3832,8 +3969,10 @@ def _make_browser_session_group(descriptor):
 
         async def _loop():
             last_hash = None
+            previous_failure = None
             backoff = WATCH_BACKOFF_BASE_SECONDS
             while True:
+                messages = []
                 try:
                     action, last_hash = await run_watch_tick(
                         base_url=base_url,
@@ -3841,11 +3980,18 @@ def _make_browser_session_group(descriptor):
                         clients=fan_out.clients,
                         last_hash=last_hash,
                         capture=_capture,
-                        log=click.echo,
+                        log=messages.append,
                     )
                 except Exception as exc:  # a daemon must survive any single-tick failure
                     click.echo(f"Jira watch tick failed: {exc}")
                     action = "transport_error"
+                failure = (
+                    (action, messages) if action in ("prerequisite_missing", "operational_error", "expired") else None
+                )
+                if failure is None or failure != previous_failure:
+                    for message in messages:
+                        click.echo(message)
+                previous_failure = failure
                 if action == "transport_error":
                     await asyncio.sleep(min(backoff, WATCH_BACKOFF_MAX_SECONDS))
                     backoff = min(backoff * 2, WATCH_BACKOFF_MAX_SECONDS)

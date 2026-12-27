@@ -396,6 +396,7 @@
   "local_agent_devices": {
     "columns": [
       {"default": null, "name": "acquisition_contracts_json", "notnull": true, "pk": 0, "type": "TEXT"},
+      {"default": null, "name": "browser_json", "notnull": false, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "device_id", "notnull": true, "pk": 2, "type": "TEXT"},
       {"default": null, "name": "last_seen_at", "notnull": true, "pk": 0, "type": "TEXT"},
       {"default": null, "name": "name", "notnull": true, "pk": 0, "type": "TEXT"},

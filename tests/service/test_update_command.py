@@ -115,6 +115,7 @@ def rig(tmp_path, monkeypatch):
     r.daemon = Service(r, "daemon")
     r.releases = {"0.5.1": [{}], CURRENT: [{}], TARGET: [{}], PRE: [{}], "0.6.2": [{"yanked": True}]}
     monkeypatch.setattr(update, "detect_install_environment", lambda: r.env)
+    monkeypatch.setattr(update, "install_method", lambda *args, **kwargs: r.env.method)
     monkeypatch.setattr(update, "installed_version", lambda: r.current)
     monkeypatch.setattr(update.shutil, "which", lambda name: "/bin/" + name)
     monkeypatch.setattr(web_service.WebServiceManager, "current", lambda: r.web)
@@ -162,6 +163,9 @@ def rig(tmp_path, monkeypatch):
 
     def binary(cmd, **kw):
         check_locks()
+        if cmd[1] == "-I":
+            assert cmd[2] == "-c" and cmd[-2] == r.env.package
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         assert cmd == [str(exe), "--version"] and kw == dict(timeout=10, capture_output=True, text=True)
         r.events.append("version")
         return subprocess.CompletedProcess(cmd, 0, f"apive, version {r.target}\n", "")
@@ -187,6 +191,33 @@ def database(rig):
     return rig
 
 
+def test_manual_upgrade_from_060_applies_pending_migrations_before_doctor(tmp_path, monkeypatch):
+    import sqlite3
+    from apive.storage.database import CORE
+    from apive.storage.schema.__main__ import write_files
+    from apive.storage.schema.runner import prepare
+    from apive.storage.schema.sqlite import SqliteDialect
+
+    monkeypatch.setenv("APIVE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("APIVE_NO_UPDATE_CHECK", "1")
+    previous = replace(CORE, migrations=tuple(m for m in CORE.migrations if m.version <= 142), directory=tmp_path)
+    assert write_files([previous]) == []
+    path = resolve_paths().db_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, isolation_level=None)) as connection:
+        prepare(SqliteDialect(connection), [previous], release="0.6.0")
+
+    runner = CliRunner()
+    before = runner.invoke(main.cli, ["doctor", "--json"])
+    assert before.exit_code == 1
+    assert json.loads(before.stdout)["sqlite_integrity"]["details"]["schema_state"] == "pending_migrations"
+    initialized = runner.invoke(main.cli, ["init"])
+    assert initialized.exit_code == 0, initialized.output
+    after = runner.invoke(main.cli, ["doctor", "--json"])
+    assert after.exit_code == 0, after.output
+    assert json.loads(after.stdout)["sqlite_integrity"]["details"]["core_schema_version"] == CORE.head
+
+
 def test_full_update_and_startup_migration_survival(database):
     import chromadb
 
@@ -198,8 +229,8 @@ def test_full_update_and_startup_migration_survival(database):
     data = invoke("--yes")
     assert r.events == [
         "keyring",
-        "baseline",
         "stop daemon",
+        "baseline",
         "stop web",
         "install",
         "version",
@@ -457,6 +488,7 @@ from click.testing import CliRunner
 method = InstallMethod("pipx", "apive-collector")
 update.detect_install_environment = lambda: InstallEnvironment("pipx", method.package, method, Path("/tools/apive"))
 update.installed_version = lambda: "0.6.0"
+update.install_method = lambda *a, **kw: method
 update.DaemonServiceManager.current = lambda: type("NoService", (), {"status": lambda self: {}})()
 httpx.get = lambda url, timeout: httpx.Response(200, request=httpx.Request("GET", url), json={"releases":{"0.6.1":[{}]}})
 update.shutil.which = lambda _: "/bin/pipx"
@@ -588,7 +620,10 @@ def test_install_failure_leaves_unverified_services_stopped(failed_install, monk
     data = invoke("--yes", code=1)
     assert data["code"] == "installer_failed" and "disk error" in data["error"]
     assert f"Expected Apive {CURRENT}" in data["error"]
-    assert r.events[-2:] == ["install", "version"]
+    if failure in ("missing", "timeout", "nonzero"):
+        assert r.events[-1] == "install"
+    else:
+        assert r.events[-2:] == ["install", "version"]
     assert data["services_stopped"] == (["daemon"] if standalone else ["daemon", "web"])
     assert data["services_restarted"] == []
     assert not r.points.lock().probe().locked_exclusively and not r.paths.local_agent_lock_path.exists()

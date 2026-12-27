@@ -196,8 +196,8 @@ test("a Teams source is created with the conversations its session lists", async
     },
   ]);
   expect(jobs).toEqual([
-    { source_id: "", source_type: "teams", operation: "teams_auth_check", payload: { region: "emea" } },
-    { source_id: "", source_type: "teams", operation: "teams_browse", payload: { region: "emea" } },
+    { device_id: "dev-1", source_id: "", source_type: "teams", operation: "teams_auth_check", payload: { region: "emea" } },
+    { device_id: "dev-1", source_id: "", source_type: "teams", operation: "teams_browse", payload: { region: "emea" } },
   ]);
   await expect(page).toHaveURL(appUrl("sources"));
 });
@@ -481,4 +481,36 @@ test("a control focused with Tab on the settings page shows above the sticky Sav
     expect(focused.bottom, `${focused.name} is under the Save changes bar`).toBeLessThanOrEqual(barTop);
   }
   expect(checked).toBeGreaterThan(5);
+});
+
+test("Teams checks each computer and opens sign-in on the selected computer", async ({ page }) => {
+  const status = localSyncStatus(true);
+  const device = status.devices[0]!;
+  const devices = [
+    { ...device, name: "Laptop", browser: { playwright: false, cookie_reader: true, chrome: "available" } },
+    { ...device, device_id: "dev-2", name: "Desktop", browser: { playwright: true, cookie_reader: false, chrome: "available" } },
+  ];
+  const jobs: { operation: string; device_id: string }[] = [];
+  await stubApi(page, {
+    "GET /api/v1/genes/teams/config-schema": (route) => route.fulfill({ json: FORMS.schemas.teams }),
+    "GET /api/cloud/local-agent/status": (route) => route.fulfill({ json: { ...status, devices } }),
+    ...setupJobs({ teams_auth: { authenticated: true }, teams_auth_check: {} }, jobs),
+    "GET /api/cloud/local-agent/jobs/laj-teams_auth_check": (route) => route.fulfill({
+      json: { status: "succeeded", result: { authenticated: jobs.some((job) => job.operation === "teams_auth") } },
+    }),
+  });
+
+  await page.goto(appPath("sources/new/teams"));
+  const panel = page.getByRole("region", { name: "Teams session" });
+  await expect(panel.getByRole("radio", { name: "Desktop" })).toBeChecked();
+  await expect(panel.getByRole("button", { name: "Connect" })).toBeVisible();
+  await panel.getByRole("radio", { name: "Laptop" }).click();
+  await expect(panel.getByRole("status")).toContainText("apive browser enable");
+  await expect(panel.getByRole("button", { name: "Connect" })).toHaveCount(0);
+  await panel.getByRole("radio", { name: "Desktop" }).click();
+  await panel.getByRole("button", { name: "Connect" }).click();
+  await expect(panel.getByText("Teams session active")).toBeVisible();
+  expect(jobs.map(({ operation, device_id }) => [operation, device_id])).toEqual([
+    ["teams_auth_check", "dev-2"], ["teams_auth_check", "dev-1"], ["teams_auth", "dev-2"], ["teams_auth_check", "dev-2"],
+  ]);
 });

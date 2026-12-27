@@ -27,6 +27,23 @@ class BrowserSessionError(RuntimeError):
     """A browser-session capture or validation failed."""
 
 
+class BrowserCaptureError(RuntimeError):
+    """A local capture failure that says nothing about the server session."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class BrowserPrerequisiteMissingError(BrowserCaptureError):
+    """Install browser dependencies or configure Chrome before retrying."""
+
+
+class BrowserCaptureOperationalError(BrowserCaptureError):
+    """The browser or its cookie store could not be read reliably."""
+
+
 class BrowserSessionMissingError(BrowserSessionError):
     """No usable browser session is available for an origin."""
 

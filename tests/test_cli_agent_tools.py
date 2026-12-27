@@ -1582,3 +1582,69 @@ def test_memory_commands_exit_with_one_line_against_an_open_source_server(argv):
     lines = result.output.strip().splitlines()
     assert len(lines) == 1
     assert "open-source edition, which has no Memory" in lines[0]
+
+
+@pytest.mark.parametrize("operational", [False, True])
+def test_local_capture_errors_reach_manual_refresh_and_setup(monkeypatch, operational):
+    from apive.auth import jira_capture
+    from apive.auth.browser_session import BrowserCaptureOperationalError, BrowserPrerequisiteMissingError
+
+    error = (
+        BrowserCaptureOperationalError("browser_launch_failed", "Close Chrome and retry")
+        if operational
+        else BrowserPrerequisiteMissingError("browser_extra_missing", "Run apive browser enable")
+    )
+
+    async def missing(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(jira_capture, "capture_and_prevalidate", missing)
+    monkeypatch.setattr(main, "_tool_client", lambda ctx, workspace_id: _StubClient())
+    origin = "https://jira.example.test"
+    result = CliRunner().invoke(cli, ["adapter", "auth", "jira", "refresh", "--base-url", origin])
+    assert result.exit_code == 1
+    data = json.loads(result.stdout)
+    assert data["error"] == error.code and data["next_step"] == error.message
+    payload = dict(
+        source_id="jira",
+        source_type="jira",
+        executor="server",
+        config=dict(base_url=origin, auth_mode="browser_cookie"),
+    )
+    job = dict(
+        job_id="check",
+        workspace_id="team_alpha",
+        operation="credential_check",
+        source_type="jira",
+        source_id="jira",
+        payload=payload,
+    )
+    result = main._run_cloud_local_agent_job(job, _cloud_test_client(), browser=None)
+    assert result["error_type"] == error.code and result["error"] == error.message
+
+
+def test_watch_reports_local_failures_once_until_recovery(monkeypatch):
+    from apive.auth import jira_capture
+    from apive.auth.browser_session import BrowserCaptureOperationalError, BrowserPrerequisiteMissingError
+
+    prerequisite = BrowserPrerequisiteMissingError("browser_extra_missing", "Install browser support")
+    operational = BrowserCaptureOperationalError("browser_launch_failed", "Close Chrome")
+    good = jira_capture.JiraCaptureResult("https://jira.example.test", "sid=value", "Chrome", {})
+    outcomes = iter([prerequisite, prerequisite, operational, operational, good, operational, KeyboardInterrupt()])
+
+    async def capture(*args, **kwargs):
+        outcome = next(outcomes)
+        if outcome is good:
+            return good
+        raise outcome
+
+    async def no_delay(*args):
+        pass
+
+    monkeypatch.setattr(main.asyncio, "sleep", no_delay)
+    monkeypatch.setattr(jira_capture, "capture_and_prevalidate", capture)
+    monkeypatch.setattr(main, "_tool_client", lambda ctx, workspace_id: _StubClient())
+    result = CliRunner().invoke(cli, ["adapter", "auth", "jira", "watch", "--base-url", good.origin])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.count("Install browser support") == 1
+    assert result.stdout.count("Close Chrome") == 2

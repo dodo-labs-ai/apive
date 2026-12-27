@@ -7,11 +7,12 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+import { browserRemedy, browserRequirement } from "../model/browserCapability";
 import { DAEMON_START_COMMAND, DAEMON_STATUS_COMMAND, DEVICE_UPGRADE_COMMAND } from "../model/deviceCommands";
 import type { SourceExecutor } from "../model/localAgentSources";
 import { canSealTokens } from "../model/sealedEntry";
 import type { Source, SourceExecutionDevice } from "../model/types";
-import { useCredentialCheck } from "../useCredentialCheck";
+import { credentialFailure, useCredentialCheck } from "../useCredentialCheck";
 import { useTokenEntry } from "../useTokenEntry";
 import { LocalSyncSetup } from "./LocalSyncSetup";
 import type { ConfigField } from "./model/configForm";
@@ -142,7 +143,7 @@ export function DeviceChoicePanel({
       ) : null}
       {choice.step === "set_up" ? (
         <div hidden={!!choice.error}>
-          <LocalSyncSetup folder={namesDeviceFolder} browser={credential === "browser_session"} />
+          <LocalSyncSetup folder={namesDeviceFolder} />
         </div>
       ) : null}
       {choice.pending ? (
@@ -183,7 +184,8 @@ export function DeviceChoicePanel({
               {step.command ? <CopyableCommand command={step.command} /> : null}
             </div>
           ) : null}
-          <AddComputer key={choice.devices.length} browser={credential === "browser_session"} />
+          {choice.chosen && !step && credential === "browser_session" ? <BrowserSetupLine device={choice.chosen} /> : null}
+          <AddComputer key={choice.devices.length} />
           {choice.devices
             .filter((device) => device.state === "offline")
             .map((device) => (
@@ -203,14 +205,14 @@ export function DeviceChoicePanel({
 }
 
 /** A new registration closes the instructions and leaves the actual device choice to the owner. */
-function AddComputer({ browser }: { browser: boolean }) {
+function AddComputer() {
   const [adding, setAdding] = useState(false);
   return (
     <>
       <Button type="button" variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
         {adding ? "Hide setup" : "Connect another computer"}
       </Button>
-      {adding ? <LocalSyncSetup additional browser={browser} /> : null}
+      {adding ? <LocalSyncSetup additional /> : null}
     </>
   );
 }
@@ -263,10 +265,10 @@ function missingFolders(device: SourceExecutionDevice): string[] {
  * what it means in the hint style. A card already groups the device, so its status is a line, never a nested notice.
  */
 function StatusLine({ title, summary, tone }: { title: string; summary: string; tone: Tone }) {
-  const Icon = tone === "ok" ? CheckCircle2 : tone === "warn" ? AlertTriangle : Info;
+  const Icon = tone === "ok" ? CheckCircle2 : tone === "warn" || tone === "danger" ? AlertTriangle : Info;
   return (
     <div role="status" className="space-y-1">
-      <p className={cn("flex items-center gap-1.5 text-sm", tone === "warn" ? toneText.warn : undefined)}>
+      <p className={cn("flex items-center gap-1.5 text-sm", tone === "warn" || tone === "danger" ? toneText[tone] : undefined)}>
         <Icon aria-hidden className={cn("size-4 shrink-0", toneText[tone])} />
         {title}
       </p>
@@ -341,6 +343,7 @@ function DeviceCard({
 export function DeviceSetupStep({
   source,
   typeLabel,
+  credential: method,
   tokenFields,
   entered = null,
   onEnteredShown,
@@ -348,12 +351,12 @@ export function DeviceSetupStep({
 }: {
   source: Source;
   typeLabel: string;
+  credential: SourceExecutionDevice["credential"] | null;
   tokenFields: readonly ConfigField[];
   entered?: EnteredToken | null;
   onEnteredShown?: () => void;
   onChangeComputer?: () => void;
 }) {
-  const signIn = useCredentialCheck();
   const status = useRef<HTMLDivElement>(null);
   // The fields a change opened, for the token in use then: a report of another token, or another check, closes them.
   const [changing, setChanging] = useState<{ scope: TokenScope; token: string } | null>(() =>
@@ -378,8 +381,8 @@ export function DeviceSetupStep({
   const ready = source.connection_status?.state === "ready";
   const needsCredential = source.connection_status?.reason === "authentication";
   const entersToken = owner && device.credential === "secret";
-  const folders = missingFolders(device);
-  const deviceName = device.name ?? "its owner's computer";
+  const folders = owner ? missingFolders(device) : [];
+  const deviceName = owner && device.name ? device.name : "its owner's computer";
   const reported = tokenReport(device);
   const report = readinessReport(source);
   const saved = savedFor?.report === report ? savedFor.scope : null;
@@ -409,7 +412,7 @@ export function DeviceSetupStep({
   const credentialTitle = device.credential === "secret" ? "Token required" : "Sign-in required";
   const credentialNoun = device.credential === "secret" ? "token" : "credential";
   // The body's label names what it is about: the folder a missing one blocks, else the credential.
-  const bodyLabel = folders.length > 0 ? "Folder" : device.credential === "secret" ? tokenLabel : "Sign-in";
+  const bodyLabel = folders.length > 0 ? "Folder" : method === "secret" ? tokenLabel : "Sign-in";
   // Open token fields carry the credential's label themselves.
   const showsFields = folders.length === 0 && token !== null && fieldsScope !== null && canSealTokens();
 
@@ -424,6 +427,19 @@ export function DeviceSetupStep({
           tone="warn"
         />
       );
+    }
+    if (owner && method === "browser_session") {
+      return (
+        <DeviceBrowserSession
+          key={JSON.stringify([device.id, source.connection_status?.state, source.connection_status?.reason])}
+          source={source}
+          device={device}
+          focusStatus={() => status.current?.focus()}
+        />
+      );
+    }
+    if (owner && method === "secret" && device.credential === "browser_session") {
+      return <StatusLine tone="idle" title="Save the sign-in method" summary="Save changes before entering a token on this computer." />;
     }
     if (token !== null) {
       const fields =
@@ -461,42 +477,13 @@ export function DeviceSetupStep({
     }
     if (ready) return <StatusLine title="Ready to sync" summary="Its credential is stored on that computer." tone="ok" />;
     return (
-      <>
-        <StatusLine
-          title={needsCredential ? credentialTitle : `Waiting for ${deviceName}`}
-          summary={
-            needsCredential
-              ? `${deviceName} holds no ${credentialNoun} for this source yet.${
-                  owner ? " Sign in with the browser on that computer; Apive keeps the session there." : ""
-                }`
-              : "This source syncs once that computer reports it is ready."
-          }
-          tone={needsCredential ? "warn" : "idle"}
-        />
-        {needsCredential ? (
-          owner ? (
-            <div className="space-y-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={signIn.isPending}
-                onClick={() => signIn.mutate({ id: source.id, type: source.type, deviceId: device.id })}
-              >
-                {signIn.isPending ? <Loader2 aria-hidden className="animate-spin" /> : null}
-                {signIn.isPending ? "Waiting for sign-in…" : "Sign in"}
-              </Button>
-              {signIn.error ? (
-                <p role="alert" className="text-xs text-tone-danger-foreground">
-                  {errorMessage(signIn.error)}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">Only the person whose computer runs this source can store its credential.</p>
-          )
-        ) : null}
-      </>
+      <StatusLine
+        title={needsCredential ? credentialTitle : `Waiting for ${deviceName}`}
+        summary={needsCredential
+          ? `Only the person whose computer runs this source can store its ${credentialNoun}.`
+          : "This source syncs once that computer reports it is ready."}
+        tone={needsCredential ? "warn" : "idle"}
+      />
     );
   };
 
@@ -507,6 +494,70 @@ export function DeviceSetupStep({
         {credential()}
       </div>
     </DeviceCard>
+  );
+}
+
+function BrowserSetupLine({ device }: { device: Pick<ChooserDevice, "browser"> }) {
+  const requirement = browserRequirement(device.browser, "jira");
+  return requirement ? (
+    <StatusLine tone="warn" title="Browser sign-in unavailable" summary={browserRemedy(requirement, device.browser?.chrome)} />
+  ) : (
+    <StatusLine tone="idle" title="Browser session" summary="Save the source to check the session on this computer." />
+  );
+}
+
+function DeviceBrowserSession({ source, device, focusStatus }: {
+  source: Source;
+  device: SourceExecutionDevice;
+  focusStatus: () => void;
+}) {
+  const signIn = useCredentialCheck();
+  const requirement = browserRequirement(device.browser, "jira");
+  const active = source.connection_status?.state === "ready";
+  const needsSignIn = source.connection_status?.reason === "authentication" || source.connection_status?.reason === "identity_conflict";
+
+  if (device.state !== "online") {
+    const step = DEVICE_STEPS[device.state === "offline" ? "start" : "update"];
+    return <StatusLine tone="warn" title={step.title} summary={`${step.detail} Run ${step.command}.`} />;
+  }
+  if (device.credential !== "browser_session") return <BrowserSetupLine device={device} />;
+
+  function line() {
+    if (signIn.isPending) return <StatusLine tone="idle" title="Waiting for sign-in…" summary="Finish signing in to Jira on this computer." />;
+    if (active || signIn.isSuccess) {
+      return requirement ? (
+        <StatusLine tone="warn" title="Jira session active" summary={`This computer cannot renew the session. ${browserRemedy(requirement, device.browser?.chrome)}`} />
+      ) : (
+        <StatusLine tone="ok" title="Ready to sync" summary="The Jira session is stored on this computer." />
+      );
+    }
+    if (source.connection_status?.reason === "configuration") {
+      return <StatusLine tone="warn" title="Finish setup" summary="Complete the required settings for this source." />;
+    }
+    if (source.connection_status?.reason === "identity_conflict") {
+      return <StatusLine tone="warn" title="Signed in with a different account"
+        summary={requirement ? browserRemedy(requirement, device.browser?.chrome) : "Sign in with the account used to set up this source."} />;
+    }
+    if (requirement) return <BrowserSetupLine device={device} />;
+    if (signIn.isError) return <StatusLine tone="danger" title="Could not sign in to Jira" summary={credentialFailure(signIn.error)} />;
+    if (needsSignIn) {
+      return <StatusLine tone="warn" title="Sign-in required" summary="Sign in with the Jira account for this source on this computer." />;
+    }
+    return <StatusLine tone="idle" title="Checking the Jira session…" summary="Waiting for this computer to report its session." />;
+  }
+
+  return (
+    <>
+      {line()}
+      {needsSignIn && !signIn.isSuccess ? (
+        <Button type="button" size="sm" variant="outline" disabled={!!requirement || signIn.isPending} onClick={() => {
+          focusStatus();
+          signIn.mutate({ id: source.id, type: source.type, deviceId: device.id });
+        }}>
+          {signIn.isPending ? "Waiting for sign-in…" : "Sign in"}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -530,6 +581,7 @@ export function DeviceSetupStep({
 export function ChosenDeviceStep({
   device,
   typeLabel,
+  credential: method,
   tokenFields,
   values,
   place,
@@ -546,6 +598,7 @@ export function ChosenDeviceStep({
 }: {
   device: ChooserDevice;
   typeLabel: string;
+  credential: SourceExecutionDevice["credential"] | null;
   tokenFields: readonly ConfigField[];
   values: Readonly<Record<string, unknown>>;
   place: TokenPlace;
@@ -567,6 +620,7 @@ export function ChosenDeviceStep({
     requestAnimationFrame(() => status.current?.focus());
   };
   const body = (): ReactNode => {
+    if (method === "browser_session") return waiting ? null : <BrowserSetupLine device={device} />;
     if (tokenFields.length === 0) {
       return <p className="text-xs text-muted-foreground">After you save, this card shows what {device.name} needs to sync this source.</p>;
     }

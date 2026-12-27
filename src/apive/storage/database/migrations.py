@@ -101,6 +101,11 @@ CORE = SchemaModule(
             kind=CONTRACT,
             fulfils=("source_unit_inputs.pdf_content_uri",),
         ),
+        Migration(
+            143,
+            "Record the browser capability reported by each device",
+            ["ALTER TABLE local_agent_devices ADD COLUMN browser_json TEXT"],
+        ),
     ),
     directory=Path(__file__).parent,
     retired=RETIRED,

@@ -64,7 +64,7 @@ export function LastSyncCell({ row }: { row: SourceRow }) {
   const schedule = source.sync_schedule;
   const visibleActivity = activity && sourceSyncActivityIsVisible(activity) ? activity : undefined;
   const live = visibleActivity && ["queued", "active", "recovering"].includes(visibleActivity.state);
-  const presentation = live ? presentSourceSyncActivity(visibleActivity, source.name, "items") : null;
+  const presentation = live && !attention ? presentSourceSyncActivity(visibleActivity, source.name, "items") : null;
   // What to do about a failed sync, or why one waits to retry, with the error itself on hover. Other
   // problems are named by their badge and fixed by the row's action.
   const failed = attention?.reason === "sync_failed";

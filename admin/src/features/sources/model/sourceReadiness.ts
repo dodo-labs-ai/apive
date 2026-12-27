@@ -10,7 +10,7 @@ export type LocalDaemonReadiness = "checking" | "ready" | "unavailable";
  * is online but its acquisition contract for the Source's type differs from
  * the server's.
  */
-export type DeviceReadiness = LocalDaemonReadiness | "update_required";
+export type DeviceReadiness = LocalDaemonReadiness | "update_required" | "private";
 
 export type SourceReadiness =
   | "checking_local_sync"
@@ -32,9 +32,10 @@ const DEVICE_STATES: Readonly<Record<NonNullable<NonNullable<Source["execution"]
  * execution owner's device reads it from the source API's `execution.device`,
  * which comes from that owner's device reports; while it has no execution
  * device, no device stands in the way and its connection shows Finish
- * setup. Any other locally executed Source runs on the viewer's own daemon.
+ * setup. Another member cannot observe the Teams owner’s daemon.
  */
 export function sourceDeviceReadiness(source: Source, daemon: LocalDaemonReadiness): DeviceReadiness {
+  if (source.type === "teams" && !source.ownership.viewer_is_execution_owner) return "private";
   const device = source.execution?.device;
   if (device) return DEVICE_STATES[device.state];
   return sourceExecutor(source) === "device" ? "ready" : daemon;
@@ -67,6 +68,6 @@ export function resolveSourceReadiness({
     return "sign_in_required";
   }
 
-  if (localExecution) return "local_sync_ready";
+  if (localExecution && daemon !== "private") return "local_sync_ready";
   return null;
 }

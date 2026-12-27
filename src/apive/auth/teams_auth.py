@@ -8,6 +8,7 @@ import logging
 import threading
 from datetime import datetime, timezone
 
+from apive.auth.browser_session import BrowserPrerequisiteMissingError
 from apive.auth.teams_browser_session import (
     CHAT_API_AUDIENCE,
     TeamsBrowserCaptureStatus,
@@ -77,7 +78,10 @@ class TeamsAuthenticator:
                     rejected_token_hashes=rejected_token_hashes,
                 )
             if capture.status is not TeamsBrowserCaptureStatus.CAPTURED or not capture.tokens:
-                raise RuntimeError(capture.detail or "Unable to renew the Teams session")
+                detail = capture.detail or "Unable to renew the Teams session"
+                if capture.prerequisite_code:
+                    raise BrowserPrerequisiteMissingError(capture.prerequisite_code, detail)
+                raise RuntimeError(detail)
             cached_tokens = keychain_data.get("tokens") if isinstance(keychain_data, dict) else None
             tokens = self._preserve_usable_tokens(cached_tokens, rejected_token_hashes)
             tokens.update(capture.tokens)

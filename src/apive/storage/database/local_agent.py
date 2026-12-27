@@ -8,7 +8,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Mapping
 
-from apive.local_agent.device_report import DeviceReport, DeviceSourceReadiness, LocalAgentDevice
+from apive.local_agent.device_report import (
+    LOCAL_AGENT_DEVICE_STALE_SECONDS,
+    DeviceBrowserCapability,
+    DeviceReport,
+    DeviceSourceReadiness,
+    LocalAgentDevice,
+)
 from apive.local_agent.source_contract import (
     DOCUMENT_ACQUISITION_OPERATION,
     LOCAL_AGENT_SETUP_LANE,
@@ -65,8 +71,7 @@ class LocalAgentMixin:
     ) -> bool:
         """Queue a setup job; ``device_id`` names the one device of the owner that may lease it.
 
-        A job without a device goes to whichever of the owner's devices
-        leases first.
+        Unpinned Teams jobs prefer a device with a working session or browser.
         """
 
         now_iso = _utc_iso(now)
@@ -282,6 +287,56 @@ class LocalAgentMixin:
             latest_by_source.setdefault(str(job["source_id"]), job)
         return list(latest_by_source.values())
 
+    async def _online_teams_devices(
+        self, owner: str, requester: DeviceReport, now: datetime
+    ) -> dict[str, DeviceBrowserCapability | None]:
+        cutoff = _utc_iso(now - timedelta(seconds=LOCAL_AGENT_DEVICE_STALE_SECONDS))
+        rows = await self.db.execute_fetchall(
+            "SELECT device_id, browser_json FROM local_agent_devices WHERE user_id = ? AND last_seen_at >= ?",
+            (owner, cutoff),
+        )
+        online = {
+            row["device_id"]: DeviceBrowserCapability.from_payload(json.loads(row["browser_json"]))
+            if row["browser_json"]
+            else None
+            for row in rows
+        }
+        online[requester.device_id] = requester.browser
+        return online
+
+    async def _teams_lease_allowed(
+        self,
+        owner: str,
+        requester: DeviceReport,
+        job: Mapping[str, Any],
+        online: dict[str, DeviceBrowserCapability | None],
+    ) -> bool:
+        """Choose a working session first. A failed or expired attempt yields to another online device."""
+        if len(online) <= 1 or not any(online.values()):
+            return True
+        if job["operation"] == "teams_auth":
+            return (
+                requester.browser is None
+                or requester.browser.can_renew_teams
+                or not any(value is None or value.can_renew_teams for value in online.values())
+            )
+        eligible = {key: value for key, value in online.items() if key != job["lease_device_id"]}
+        if requester.device_id not in eligible:
+            return False
+        capable = sorted(key for key, value in eligible.items() if value and value.can_renew_teams)
+        history = await self.db.execute_fetchall(
+            """SELECT lease_device_id FROM local_agent_jobs
+               WHERE execution_owner_user_id = ? AND status = 'succeeded' AND lease_device_id IS NOT NULL
+                 AND (operation IN ('teams_sync', 'teams_auth')
+                      OR (operation = 'teams_auth_check' AND json_type(result_json, '$.authenticated') = 'true'))
+               ORDER BY (operation = 'teams_sync' AND source_id = ? AND workspace_id = ?) DESC,
+                        finished_at DESC, job_id DESC LIMIT 1""",
+            (owner, job["source_id"], job["workspace_id"]),
+        )
+        if history and history[0][0] in eligible:
+            return history[0][0] == requester.device_id
+        return requester.browser is None or not capable or requester.device_id == capable[0]
+
     async def lease_local_agent_jobs(
         self,
         *,
@@ -330,7 +385,8 @@ class LocalAgentMixin:
         leased_ids: list[str] = []
         async with self._write_lock:
             async with self.db.execute(
-                f"""SELECT j.job_id, j.operation, j.source_type FROM local_agent_jobs j
+                f"""SELECT j.job_id, j.operation, j.source_type, j.workspace_id, j.source_id, j.device_id, j.lease_device_id
+                   FROM local_agent_jobs j
                    WHERE j.execution_owner_user_id = ?
                      AND {in_lane}
                      AND ((j.status = 'queued' AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)) OR
@@ -350,10 +406,25 @@ class LocalAgentMixin:
                            AND active.leased_until > ?
                            AND active.job_id <> j.job_id
                      )
-                   ORDER BY j.operation IN (SELECT value FROM json_each(?)), j.created_at, j.job_id LIMIT ?""",
-                (user_id, *lane_args, now_iso, now_iso, *routing, now_iso, sync_operations, limit),
+                   ORDER BY j.operation IN (SELECT value FROM json_each(?)), j.created_at, j.job_id""",
+                (user_id, *lane_args, now_iso, now_iso, *routing, now_iso, sync_operations),
             ) as cursor:
-                rows = await cursor.fetchall()
+                rows = []
+                online = None
+                async for candidate in cursor:
+                    if len(rows) >= limit:
+                        break
+                    if candidate["device_id"] is None and candidate["operation"] in (
+                        "teams_auth",
+                        "teams_auth_check",
+                        "teams_browse",
+                        "teams_sync",
+                    ):
+                        if online is None:
+                            online = await self._online_teams_devices(user_id, device, lease_time)
+                        if not await self._teams_lease_allowed(user_id, device, candidate, online):
+                            continue
+                    rows.append(candidate)
             for row in rows:
                 contract = (
                     acquiring_types[str(row["source_type"])]
@@ -473,7 +544,9 @@ class LocalAgentMixin:
             finished_at = None if stored_status == "queued" else now_iso
             cursor = await self.db.execute(
                 """UPDATE local_agent_jobs SET status = ?, result_json = ?,
-                   last_error = ?, lease_owner_user_id = NULL, lease_device_id = NULL,
+                   last_error = ?, lease_owner_user_id = NULL,
+                   lease_device_id = CASE WHEN operation IN ('teams_sync','teams_auth','teams_auth_check','teams_browse')
+                                          THEN lease_device_id END,
                    leased_until = NULL, next_attempt_at = ?, finished_at = ?, updated_at = ?
                    WHERE job_id = ? AND status = 'leased'
                      AND lease_owner_user_id = ? AND lease_device_id = ? AND attempt_count = ?""",
@@ -659,12 +732,13 @@ class LocalAgentMixin:
 
         await self.db.execute(
             """INSERT INTO local_agent_devices (
-                   user_id, device_id, name, version, acquisition_contracts_json, sources_json, last_seen_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                   user_id, device_id, name, version, acquisition_contracts_json, sources_json, last_seen_at, browser_json
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(user_id, device_id) DO UPDATE SET
                    name = excluded.name, version = excluded.version,
                    acquisition_contracts_json = excluded.acquisition_contracts_json,
-                   sources_json = excluded.sources_json, last_seen_at = excluded.last_seen_at""",
+                   sources_json = excluded.sources_json, last_seen_at = excluded.last_seen_at,
+                   browser_json = excluded.browser_json""",
             (
                 user_id,
                 device.device_id,
@@ -673,6 +747,7 @@ class LocalAgentMixin:
                 json.dumps(dict(sorted(device.acquisition_contracts.items()))),
                 json.dumps(device.to_payload()["sources"]),
                 seen_at,
+                json.dumps(device.browser.to_payload()) if device.browser else None,
             ),
         )
 
@@ -693,6 +768,9 @@ class LocalAgentMixin:
                     name=str(row["name"]),
                     version=str(row["version"]),
                     acquisition_contracts=json.loads(row["acquisition_contracts_json"]),
+                    browser=DeviceBrowserCapability.from_payload(json.loads(row["browser_json"]))
+                    if row["browser_json"] is not None
+                    else None,
                     sources={
                         str(source_id): DeviceSourceReadiness.from_payload(readiness)
                         for source_id, readiness in json.loads(row["sources_json"]).items()
@@ -764,6 +842,13 @@ class LocalAgentMixin:
                 await self.db.rollback()
                 raise
         return source_ids
+
+    async def count_active_teams_sources(self, owner_user_id: str) -> int:
+        rows = await self.db.execute_fetchall(
+            "SELECT COUNT(*) FROM sources WHERE type = 'teams' AND execution_owner_user_id = ? AND status = 'active'",
+            (owner_user_id,),
+        )
+        return rows[0][0]
 
     async def list_device_sources(
         self, execution_owner_user_id: str, *, device_id: str | None = None

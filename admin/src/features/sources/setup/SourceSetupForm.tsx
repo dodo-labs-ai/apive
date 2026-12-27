@@ -95,6 +95,7 @@ import {
 } from "./model/setupSteps";
 import { ACCESS_LABEL, AccessField, NameField, ProjectField, ScheduleField } from "./DetailsFields";
 import { useRunningSyncSave } from "./useRunningSyncSave";
+import { TeamsComputerContext } from "./teamsSession";
 import { SetupDeviceContext } from "./setupDevice";
 import { SetupSitePageContext } from "./setupSitePage";
 import { canonicalPageUrl, DOCUMENTATION_WEBSITE, valuesFromSite } from "./model/documentationSite";
@@ -323,7 +324,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
   const creating = source === undefined;
   const sourceId = source?.id;
   const stored = (source?.config ?? {}) as ServerConfig;
-  const canEditConfig = !source || Boolean(source.capabilities?.can_configure_connection);
+  const teamsComputer = useState<string>();
+  const canEditConfig = !source || (Boolean(source.capabilities?.can_configure_connection)
+    && (source.type !== "teams" || source.ownership.viewer_is_execution_owner));
   const binding = source ? sourceProjectBinding(source) : null;
   const routedByField = binding?.mode === "by_field";
   const runsOnlyOnDevice = gene.executors?.length === 1 && gene.executors[0] === "device";
@@ -1193,6 +1196,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
       const card = (
         <ChosenDeviceStep
           device={device}
+          credential={deviceCredential}
           typeLabel={gene.display_name}
           tokenFields={tokenFields}
           values={values}
@@ -1264,6 +1268,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
     return (
       <DeviceSetupStep
         source={source!}
+        credential={deviceCredential}
         typeLabel={gene.display_name}
         tokenFields={tokenFields}
         entered={enteredToken}
@@ -1559,7 +1564,9 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
             </span>
           ) : null}
           <SetupDeviceContext.Provider value={pickerDeviceId}>
-            <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
+            <TeamsComputerContext.Provider value={teamsComputer}>
+              <SetupSitePageContext.Provider value={sitePage}>{sectionBody(current)}</SetupSitePageContext.Provider>
+            </TeamsComputerContext.Provider>
           </SetupDeviceContext.Provider>
           {noticesBlock}
           {/* Pressing a button here keeps focus in the field: leaving a field shows its check's status above, which
@@ -1641,7 +1648,7 @@ export function SourceSetupForm({ gene, schema: typeSchema, source }: SourceSetu
               className="space-y-5"
             >
               {sectionHeading(section)}
-              {sectionBody(section)}
+              <TeamsComputerContext.Provider value={teamsComputer}>{sectionBody(section)}</TeamsComputerContext.Provider>
             </section>
           ))}
         </SetupDeviceContext.Provider>

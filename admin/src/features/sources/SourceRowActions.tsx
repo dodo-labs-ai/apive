@@ -73,7 +73,7 @@ export function SourceRowActions({
     <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
       {attention ? (
         attention.action === null ? null : (
-          <Button size="sm" disabled={!control?.enabled} onClick={() => actions.runAttention(attention, source)}>
+          <Button size="sm" variant="outline" disabled={!control?.enabled} onClick={() => actions.runAttention(attention, source)}>
             {control?.label}
           </Button>
         )
@@ -92,9 +92,11 @@ export function SourceRowActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuItem onClick={() => onViewDetails(source)}>View details</DropdownMenuItem>
-          <DropdownMenuItem disabled={!capabilities?.can_configure} onClick={() => navigate(sourceSettingsPath(source.id))}>
-            Configure
-          </DropdownMenuItem>
+          {attention?.action !== "configure" ? (
+            <DropdownMenuItem disabled={!capabilities?.can_configure} onClick={() => navigate(sourceSettingsPath(source.id))}>
+              Configure
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
             <DropdownMenuLabel>Sync</DropdownMenuLabel>

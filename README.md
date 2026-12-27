@@ -74,9 +74,15 @@ The admin UI and API open together at http://127.0.0.1:8765. To run Apive as a
 background login service on macOS or Linux (systemd), stop the foreground
 server and run `apive web install`.
 
-Starting with 0.7.0, run `apive update` to update a native installation.
-For earlier versions and Docker, follow the
-[upgrade steps](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#upgrading).
+For Jira or Teams browser sign-in, install Google Chrome and run
+`apive browser enable` on the computer where you sign in (Apive 0.8.0 or
+later). On 0.7.0, run `apive update` first. On 0.6.0,
+[upgrade manually](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#upgrading-from-060-manually).
+If you change `APIVE_CHROME_PATH`, re-register an installed local sync
+service with `apive daemon install` or `apive setup`. Restarting alone
+keeps the previous environment.
+
+For other versions or Docker, see the [upgrade steps](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#upgrading).
 
 Prefer containers, or want a managed background stack on Windows?
 [Docker Compose](https://github.com/dodo-labs-ai/apive/blob/main/docs/quickstart.md#docker-compose-alternative)

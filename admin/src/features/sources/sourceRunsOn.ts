@@ -9,7 +9,7 @@ import type { SourceRow } from "./model/sourceRows";
  */
 export function sourceRunsOn(row: SourceRow): { label: string; icon: LucideIcon } {
   const device = row.source.execution?.device;
-  if (device?.name) return { label: device.name, icon: Laptop };
+  if (device?.name && row.source.ownership.viewer_is_execution_owner) return { label: device.name, icon: Laptop };
   if (isLocalAgentBackedSource(row.source)) return { label: "Local sync", icon: Laptop };
   return { label: "Apive server", icon: Server };
 }

@@ -38,7 +38,7 @@ function onComputer(token: SourceExecutionDevice["token"], connection_status: So
 }
 
 function step(source: Source) {
-  return <DeviceSetupStep source={source} typeLabel="Confluence" tokenFields={TOKEN_FIELDS} entered={REFUSED} />;
+  return <DeviceSetupStep source={source} credential="secret" typeLabel="Confluence" tokenFields={TOKEN_FIELDS} entered={REFUSED} />;
 }
 
 test("a refusal handed over by Save changes leaves once the computer reports another token", () => {
@@ -80,7 +80,7 @@ test.each([
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
   expect(screen.getByText(`${instruction} Requires uv.`)).toBeVisible();
   expect(screen.getByRole("button", { name: `Copy uv tool install --python 3.12 ${pkg}` })).toBeVisible();
-  expect(screen.getByText(/Browser sign-in also requires \[browser\]/)).toBeVisible();
+  expect(screen.queryByText(/Google Chrome|\[browser\]/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Copy pipx/ })).not.toBeInTheDocument();
   await userEvent.click(screen.getByText("Which computers are supported?"));
   expect(screen.getByText(`pipx install --python python3.12 ${pkg}`)).toBeVisible();

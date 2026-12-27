@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import metadata
 from pathlib import Path
 from typing import Literal
@@ -26,6 +26,7 @@ __all__ = [
     "install_method",
     "InstallKind",
     "InstallEnvironment",
+    "tool_python_executable",
     "is_docker_container",
     "is_editable_install",
     "detect_install_environment",
@@ -47,12 +48,15 @@ class InstallMethod:
     python: str | None = None
     extras: tuple[str, ...] = ()
 
+    def with_extras(self, *extras: str) -> InstallMethod:
+        return replace(self, extras=_extras([*self.extras, *extras]))
+
     def install_command(self, version: str, *, prerelease: bool = False) -> list[str]:
         parsed = Version(version)
         suffix = f"[{','.join(sorted(self.extras))}]" if self.extras else ""
         command = ["uv", "tool"] if self.name == "uv" else ["pipx"]
         command.extend(["install", "--force"])
-        if self.python and self.name == "uv":
+        if self.python:
             command.extend(["--python", self.python])
         if prerelease or parsed.is_prerelease:
             command.append("--prerelease=allow" if self.name == "uv" else "--pip-args=--pre")
@@ -71,30 +75,56 @@ def _uv_installation(receipt: Path) -> InstallMethod:
     try:
         tool = tomllib.loads(receipt.read_text(encoding="utf-8"))["tool"]
         python = tool.get("python")
-        if python is not None and not isinstance(python, str):
+        if python is not None and (not isinstance(python, str) or not python.strip() or "\x00" in python):
             raise ValueError
-        for requirement in tool.get("requirements", []):
-            name = requirement.get("name")
-            if name in _PACKAGES:
-                return InstallMethod("uv", name, python, _extras(requirement.get("extras", [])))
-        if receipt.parent.name in _PACKAGES:
-            return InstallMethod("uv", receipt.parent.name, python)
+        requirements = tool["requirements"]
+        if not isinstance(requirements, list) or len(requirements) != 1:
+            raise ValueError
+        requirement = requirements[0]
+        if set(requirement) - {"name", "extras", "specifier"}:
+            raise ValueError
+        name = requirement["name"]
+        if name in _PACKAGES and name == receipt.parent.name:
+            parsed = Requirement(name + requirement.get("specifier", ""))
+            if parsed.name != name or parsed.url or parsed.marker or parsed.extras:
+                raise ValueError
+            return InstallMethod("uv", name, python, _extras(requirement.get("extras", [])))
     except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
         raise UnknownInstallMethod(f"Could not read the uv tool receipt at {receipt}") from exc
     raise UnknownInstallMethod(f"The uv tool receipt at {receipt} does not name an Apive distribution")
 
 
 def _pipx_installation(receipt: Path) -> InstallMethod:
-    name = receipt.parent.name
     try:
-        package = json.loads(receipt.read_text(encoding="utf-8")).get("main_package", {})
-        requirement = Requirement(package.get("package_or_url") or package.get("package") or name)
-        if requirement.name in _PACKAGES:
-            extras = requirement.extras.union(_extras(package.get("extras") or []))
-            return InstallMethod("pipx", requirement.name, extras=tuple(sorted(extras)))
-    except (OSError, AttributeError, TypeError, ValueError):
-        pass
-    return InstallMethod("pipx", name)
+        data = json.loads(receipt.read_text(encoding="utf-8"))
+        package = data["main_package"]
+        requirement = Requirement(package["package_or_url"])
+        args = package.get("pip_args", [])
+        if (
+            requirement.name not in _PACKAGES
+            or requirement.name != receipt.parent.name
+            or package.get("package", requirement.name) != requirement.name
+            or requirement.url
+            or requirement.marker
+            or package.get("editable")
+            or not isinstance(args, list)
+            or any(arg not in ("--pre",) for arg in args)
+        ):
+            raise ValueError
+        extras = requirement.extras.union(_extras(package.get("extras", [])))
+        python = data.get("source_interpreter")
+        if isinstance(python, dict) and python.get("__type__") == "Path":
+            python = python.get("__Path__")
+        if (
+            not isinstance(python, str)
+            or "\x00" in python
+            or not Path(python).is_absolute()
+            or not Path(python).is_file()
+        ):
+            python = None
+        return InstallMethod("pipx", requirement.name, python, tuple(sorted(extras)))
+    except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise UnknownInstallMethod(f"Cannot repeat the pipx installation at {receipt}") from exc
 
 
 def install_method(executable: Path, *, python_prefix: Path | None = None) -> InstallMethod:
@@ -121,6 +151,13 @@ class InstallEnvironment:
     package: str
     method: InstallMethod | None = None
     executable: Path | None = None
+    prefix: Path | None = None
+
+
+def tool_python_executable(env: InstallEnvironment) -> Path:
+    """Keep the tool's interpreter symlink so Python activates the tool environment."""
+    prefix = env.prefix or (env.executable.resolve().parent.parent if env.executable else Path(sys.prefix))
+    return prefix / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
 def is_docker_container() -> bool:
@@ -184,7 +221,11 @@ def detect_install_environment(
     except UnknownInstallMethod:
         cached = _is_uvx_cache_path(executable) or (python_prefix is not None and _is_uvx_cache_path(python_prefix))
         return InstallEnvironment("uvx_cache" if cached else "unknown", package, executable=executable)
-    return InstallEnvironment("uv_tool" if method.name == "uv" else "pipx", method.package, method, executable)
+    if current and method.package != package:
+        return InstallEnvironment("unknown", package, executable=executable)
+    return InstallEnvironment(
+        "uv_tool" if method.name == "uv" else "pipx", method.package, method, executable, python_prefix
+    )
 
 
 class InstallerError(RuntimeError):

@@ -21,7 +21,7 @@ SERVER_VERSION = "9.9.9b1"
 def _pipx_installation(root):
     venv = root / "pipx" / "venvs" / "apive"
     (venv / "bin").mkdir(parents=True)
-    (venv / "pipx_metadata.json").write_text("{}", encoding="utf-8")
+    (venv / "pipx_metadata.json").write_text('{"main_package": {"package_or_url": "apive"}}', encoding="utf-8")
     (venv / "bin" / "apive").write_text("#!/bin/sh\n", encoding="utf-8")
     (root / "bin").mkdir()
     (root / "bin" / "apive").symlink_to(venv / "bin" / "apive")
@@ -346,8 +346,11 @@ def test_unpublished_collector_keeps_the_current_daemon(upgrade, monkeypatch):
 @pytest.mark.parametrize("name", ["uv", "pipx"])
 def test_preserve_extras_python_and_prerelease_flag(name):
     method = InstallMethod(name, "apive-collector", "3.12", ("search", "browser"))
-    head = (["uv", "tool", "install", "--force", "--python", "3.12", "--prerelease=allow"]
-            if name == "uv" else ["pipx", "install", "--force", "--pip-args=--pre"])
+    head = (
+        ["uv", "tool", "install", "--force", "--python", "3.12", "--prerelease=allow"]
+        if name == "uv"
+        else ["pipx", "install", "--force", "--python", "3.12", "--pip-args=--pre"]
+    )
     assert method.install_command(SERVER_VERSION) == [*head, f"apive-collector[browser,search]=={SERVER_VERSION}"]
     assert method.install_command("1.0", prerelease=True) == [*head, "apive-collector[browser,search]==1.0"]
 
@@ -358,9 +361,9 @@ def test_windows_copied_shim_only_uses_current_prefix(tmp_path, monkeypatch, kin
     root = tmp_path / "venvs/apive"
     root.mkdir(parents=True)
     if kind == "uv_tool":
-        (root / "uv-receipt.toml").write_text("[tool]\n")
+        (root / "uv-receipt.toml").write_text('[tool]\nrequirements = [{name="apive"}]\n')
     else:
-        (root / "pipx_metadata.json").write_text("{}")
+        (root / "pipx_metadata.json").write_text('{"main_package": {"package_or_url": "apive"}}')
     shim = tmp_path / "apive.exe"
     shim.touch()
     monkeypatch.setattr(upgrade, "is_docker_container", lambda: False)
@@ -388,7 +391,7 @@ def test_container_and_editable_take_precedence_over_receipts(tmp_path, monkeypa
     monkeypatch.setattr(upgrade.metadata, "distribution", lambda pkg: SimpleNamespace(
         read_text=lambda name: '{"dir_info":{"editable":true}}'))
     assert upgrade.detect_install_environment(exe).kind == "editable_checkout"
-    (exe.resolve().parents[1] / "uv-receipt.toml").write_text("[tool]\n")
+    (exe.resolve().parents[1] / "uv-receipt.toml").write_text('[tool]\nrequirements = [{name="apive"}]\n')
     assert upgrade.detect_install_environment().kind == "editable_checkout"
     monkeypatch.setattr(upgrade.sys, "argv", ["other"])
     assert upgrade.detect_install_environment(exe).kind == "uv_tool"
@@ -435,3 +438,69 @@ def test_installer_diagnostics(monkeypatch, error, unavailable, in_use):
     assert (exc.unavailable, exc.windows_in_use) == (unavailable, in_use)
     if in_use:
         assert "pipx install --force apive==0.6.1" in str(exc) and "fresh shell" in str(exc)
+
+
+@pytest.mark.parametrize("serialized", [True, False])
+def test_pipx_preserves_interpreter_and_unions_receipt_extras(tmp_path, serialized):
+    from apive.local_agent.upgrade import InstallEnvironment, tool_python_executable
+
+    exe = _pipx_installation(tmp_path)
+    prefix = exe.resolve().parents[1]
+    base = tmp_path / "Python with spaces"
+    base.touch()
+    (prefix / "bin/python").symlink_to(base)
+    receipt = prefix / "pipx_metadata.json"
+    data = dict(
+        main_package=dict(package_or_url="apive[search]==0.7.0", extras=["browser"]),
+        python_version="Python 3.12.8",
+        source_interpreter=str(base),
+    )
+    if serialized:
+        data["source_interpreter"] = {"__type__": "Path", "__Path__": str(base)}
+    receipt.write_text(json.dumps(data))
+    method = install_method(exe)
+    assert method.with_extras("browser") == InstallMethod("pipx", "apive", str(base), ("browser", "search"))
+    assert method.install_command("0.8.0")[3:5] == ["--python", str(base)]
+    assert tool_python_executable(InstallEnvironment("pipx", "apive", method, exe)) == prefix / "bin/python"
+    base.unlink()
+    assert install_method(exe).python is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {},
+        {"package_or_url": "apive @ https://example.test/apive.whl"},
+        {"package_or_url": "/tmp/apive.whl"},
+        {"package_or_url": "other"},
+        {"package_or_url": "apive", "editable": True},
+        {"package_or_url": "apive", "pip_args": ["-e"]},
+        {"package_or_url": "apive", "extras": "browser"},
+        {"package_or_url": None},
+    ],
+)
+def test_pipx_refuses_ambiguous_provenance(tmp_path, value):
+    exe = _pipx_installation(tmp_path)
+    (exe.resolve().parents[1] / "pipx_metadata.json").write_text(json.dumps({"main_package": value}))
+    with pytest.raises(UnknownInstallMethod):
+        install_method(exe)
+
+
+@pytest.mark.parametrize("key", ["url", "git", "path", "directory", "editable", "source"])
+def test_uv_refuses_non_registry_requirements(tmp_path, key):
+    prefix = tmp_path / "apive"
+    prefix.mkdir()
+    (prefix / "uv-receipt.toml").write_text(f'[tool]\nrequirements = [{{name="apive", {key}="local"}}]')
+    with pytest.raises(UnknownInstallMethod):
+        install_method(prefix / "bin/apive")
+
+
+def test_windows_tool_interpreter_uses_installation_prefix_not_shim(tmp_path, monkeypatch):
+    from apive.local_agent import upgrade
+
+    prefix = tmp_path / "tools/apive"
+    env = upgrade.InstallEnvironment(
+        "uv_tool", "apive", InstallMethod("uv", "apive"), tmp_path / "bin/apive.exe", prefix
+    )
+    monkeypatch.setattr(upgrade.sys, "platform", "win32")
+    assert upgrade.tool_python_executable(env) == prefix / "Scripts/python.exe"

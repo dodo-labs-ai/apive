@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router-dom";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { STANDALONE_TARGET, type Source, type WorkspaceTarget } from "@/api";
+import { localSyncKeys } from "@/features/local-sync";
 import type { SourceExecutionDevice } from "../model/types";
 import { OSS_CAPABILITY, OSS_EDITION_ROUTE, errorResponse, type Route } from "@/test/fakeApi";
 import { renderRoutes } from "@/test/renderRoutes";
@@ -552,9 +553,9 @@ test("Teams with no registered computer explains setup before asking for browser
   fireEvent.change(api, { target: { value: "https://apive.example.com" } });
   await userEvent.click(screen.getByRole("button", { name: "Review address" }));
   await userEvent.click(screen.getByRole("button", { name: "Use this server" }));
-  expect(screen.getByText("uv tool install --python 3.12 'apive-collector[browser]'")).toBeVisible();
-  expect(screen.getByText("pipx install --python python3.12 'apive-collector[browser]'")).toBeInTheDocument();
-  expect(screen.getByText(/only if you installed Apive with \[browser\]/)).toBeVisible();
+  expect(screen.getByText("uv tool install --python 3.12 apive-collector")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 apive-collector")).toBeInTheDocument();
+  expect(screen.queryByText(/Google Chrome|\[browser\]/)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(screen.getByText("apive setup --api-url 'https://apive.example.com'")).toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/local-agent/jobs")).toHaveLength(0);
@@ -712,7 +713,7 @@ test("an untouched mode field is sent absent", async () => {
 test.each([
   { action: "Start setup", devices: [] },
   { action: "Connect another computer", devices: [makeDevice(), makeDevice({ device_id: "dev-2", name: "Desktop" })] },
-])("local Jira setup via $action adds browser support only for a browser session", async ({ action, devices }) => {
+])("local Jira setup via $action keeps the base install for both sign-in methods", async ({ action, devices }) => {
   renderSetup("/sources/new/jira", {
     routes: { ...OSS_EDITION_ROUTE, "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus(devices) },
   });
@@ -721,9 +722,9 @@ test.each([
   await userEvent.click(await screen.findByRole("button", { name: "Use this server" }));
   expect(screen.getByText("uv tool install --python 3.12 apive")).toBeVisible();
   await userEvent.click(screen.getByRole("radio", { name: "Browser session" }));
-  expect(screen.getByText("uv tool install --python 3.12 'apive[browser]'")).toBeVisible();
-  expect(screen.getByText("pipx install --python python3.12 'apive[browser]'")).toBeInTheDocument();
-  expect(screen.queryByText("uv tool install --python 3.12 apive")).not.toBeInTheDocument();
+  expect(screen.getByText("uv tool install --python 3.12 apive")).toBeVisible();
+  expect(screen.getByText("pipx install --python python3.12 apive")).toBeInTheDocument();
+  expect(screen.queryByText(/Google Chrome|\[browser\]/)).not.toBeInTheDocument();
 });
 
 test("server Jira sign-in uses one session for the confirmed API and current workspace without daemon setup", async () => {
@@ -739,10 +740,10 @@ test("server Jira sign-in uses one session for the confirmed API and current wor
   fireEvent.change(screen.getByLabelText("Jira Base URL"), { target: { value: "https://jira.example.com" } });
   await screen.findByDisplayValue("http://127.0.0.1:8765");
   await userEvent.click(await screen.findByRole("button", { name: "Confirm address" }));
-  expect(screen.getByText("uv tool install --python 3.12 'apive[browser]'")).toBeVisible();
+  expect(screen.getByText("uv tool install --python 3.12 apive")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Copy .*apive adapter auth jira refresh/ }));
   expect(writeText).toHaveBeenCalledWith(
-    "env -u APIVE_API_TOKEN -u APIVE_EDITION APIVE_API_URL='http://127.0.0.1:8765' apive adapter auth jira refresh --base-url 'https://jira.example.com' --workspace-id 'local'",
+    "APIVE_API_URL='http://127.0.0.1:8765' APIVE_EDITION= APIVE_API_TOKEN= apive adapter auth jira refresh --base-url https://jira.example.com --workspace-id local",
   );
   expect(screen.queryByText(/apive setup/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Jira Base URL"), { target: { value: "https://jira.example.com' extra" } });
@@ -2216,7 +2217,8 @@ test("another member sees a token source's missing token in the token's words", 
 
   const step = await screen.findByRole("region", { name: "Your computer" });
   expect(within(step).getByText("Token required")).toBeInTheDocument();
-  expect(within(step).getByText("Alex's MacBook holds no token for this source yet.")).toBeInTheDocument();
+  expect(within(step).queryByText(/Alex's MacBook/)).not.toBeInTheDocument();
+  expect(within(step).getByText(/Only the person whose computer runs this source can store its token/)).toBeVisible();
   expect(within(step).queryByText("Sign-in required")).not.toBeInTheDocument();
   expect(within(step).queryByLabelText("Personal Access Token")).not.toBeInTheDocument();
 });
@@ -3174,4 +3176,141 @@ test("a GitHub repository opened for a sign-in site on My computer prefills only
   expect(await screen.findByLabelText("Folders or Files")).toBeInTheDocument();
   expect(screen.queryByText("Suggested from the site")).not.toBeInTheDocument();
   expect(requestsTo(calls, "POST", "/api/v1/genes/github_repo/browse-tree")).toHaveLength(0);
+});
+
+const jiraBrowser = { playwright: false, cookie_reader: false, chrome: "available" as const };
+
+function browserJira(browser: SourceExecutionDevice["browser"], active = false) {
+  const source = deviceSource("browser_session", {
+    type: "jira",
+    config: { base_url: "https://jira.example.com", auth_mode: "browser_cookie", projects: ["ACME"] },
+  });
+  source.execution!.device!.browser = browser;
+  if (active) source.connection_status = { state: "ready", reason: null };
+  return source;
+}
+
+test("a newly chosen device only shows the prerequisite for browser sign-in", async () => {
+  renderSetup("/sources/new/jira", {
+    routes: { "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([makeDevice({ browser: jiraBrowser })]) },
+  });
+  await chooseMyComputer();
+  const card = await screen.findByRole("region", { name: "Your computer" });
+  expect(within(card).queryByText(/apive browser enable/)).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Browser session" }));
+  expect(within(card).getByRole("status")).toHaveTextContent("apive browser enable");
+});
+
+test.each([
+  [jiraBrowser, /apive browser enable/],
+  [{ ...jiraBrowser, playwright: true, chrome: "invalid_path" as const }, /Correct APIVE_CHROME_PATH/],
+] as const)("saved Jira only blocks sign-in when no capture path can run (%o)", async (browser, remedy) => {
+  renderSetup("/sources/src-wiki/settings", { sources: [browserJira(browser)] });
+  const card = within(await screen.findByRole("region", { name: "Your computer" }));
+  expect(card.getByRole("status")).toHaveTextContent(remedy);
+  expect(card.getByRole("button", { name: "Sign in" })).toBeDisabled();
+});
+
+test("a valid Jira session stays active with a single renewal warning", async () => {
+  renderSetup("/sources/src-wiki/settings", { sources: [browserJira(jiraBrowser, true)] });
+  const card = within(await screen.findByRole("region", { name: "Your computer" }));
+  expect(card.getByRole("status")).toHaveTextContent(/Jira session active.*cannot renew.*apive browser enable/);
+  expect(card.queryByRole("button", { name: "Sign in" })).toBeNull();
+});
+
+test("cookie capture stays available even when the job reports a missing interactive prerequisite", async () => {
+  renderSetup("/sources/src-wiki/settings", {
+    sources: [browserJira({ ...jiraBrowser, cookie_reader: true })],
+    routes: setupJobRoutes({ credential_check: { status: "failed", result: { error_type: "browser_extra_missing", error: "private error" } } }),
+  });
+  const card = within(await screen.findByRole("region", { name: "Your computer" }));
+  await userEvent.click(card.getByRole("button", { name: "Sign in" }));
+  await card.findByText(/apive browser enable/);
+  expect(card.getByRole("status")).not.toHaveTextContent("private error");
+  expect(card.getByRole("button", { name: "Sign in" })).toBeEnabled();
+});
+
+test("Teams keeps its automatic computer through reordered heartbeats, sign-in and browsing", async () => {
+  const jobs: Parameters<typeof setupJobRoutes>[1] = [];
+  const browser = { ...jiraBrowser, playwright: true };
+  const laptop = makeDevice({ name: "Laptop", browser });
+  const desktop = makeDevice({ name: "Desktop", device_id: "dev-2", browser });
+  const { queryClient } = renderSetup("/sources/new/teams", {
+    routes: {
+      "POST /api/v1/genes/teams/config-check": () => NO_ISSUES,
+      ...setupJobRoutes({
+        teams_auth_check: (read) => ({ status: read === 1 ? "failed" : "succeeded", result: { authenticated: read > 1 } }),
+        teams_auth: { status: "succeeded", result: { authenticated: true } },
+        teams_browse: { status: "succeeded", result: { group_chats: [{ id: "chat", topic: "Laptop chat" }] } },
+      }, jobs),
+      "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([laptop, desktop]),
+    },
+  });
+  await screen.findByRole("button", { name: "Connect" });
+  function report(devices: typeof laptop[]) {
+    act(() => { queryClient.setQueryData(localSyncKeys.status, makeLocalSyncStatus(devices)); });
+  }
+  report([desktop, laptop]);
+  await waitFor(() => expect(screen.getAllByRole("radio", { name: /Desktop|Laptop/ })[0]).toHaveAccessibleName("Desktop"));
+  expect(screen.getByRole("radio", { name: "Laptop" })).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  await screen.findByText("Teams session active");
+  await next();
+  await screen.findByText("Laptop chat");
+  expect(jobs.map(({ operation, device_id }) => [operation, device_id])).toEqual([
+    ["teams_auth_check", "dev-1"], ["teams_auth", "dev-1"], ["teams_auth_check", "dev-1"], ["teams_browse", "dev-1"],
+  ]);
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  report([desktop, { ...laptop, status: "offline" }]);
+  await waitFor(() => expect(jobs.at(-1)).toMatchObject({ operation: "teams_auth_check", device_id: "dev-2" }));
+  report([laptop, desktop]);
+  expect(await screen.findByRole("radio", { name: "Desktop" })).toBeChecked();
+});
+
+test("Teams keeps the selected computer across steps and isolates cached conversation lists", async () => {
+  const jobs: Parameters<typeof setupJobRoutes>[1] = [];
+  renderSetup("/sources/new/teams", {
+    routes: {
+      "POST /api/v1/genes/teams/config-check": () => NO_ISSUES,
+      ...setupJobRoutes({
+        teams_auth_check: { status: "succeeded", result: { authenticated: true } },
+        teams_browse: (read) => ({
+          status: "succeeded",
+          result: { group_chats: [{ id: "chat-" + read, topic: read === 1 ? "Laptop chat" : "Desktop chat" }] },
+        }),
+      }, jobs),
+      "GET /api/cloud/local-agent/status": () => makeLocalSyncStatus([
+        makeDevice({ name: "Laptop", browser: jiraBrowser }),
+        makeDevice({ name: "Desktop", device_id: "dev-2", browser: { ...jiraBrowser, playwright: true } }),
+      ]),
+    },
+  });
+  await screen.findByText("Teams session active");
+  await userEvent.click(screen.getByRole("radio", { name: "Laptop" }));
+  await screen.findByText(/apive browser enable/);
+  await next();
+  await screen.findByText("Laptop chat");
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByRole("radio", { name: "Laptop" })).toBeChecked();
+  await userEvent.click(screen.getByRole("radio", { name: "Desktop" }));
+  await next();
+  expect(await screen.findByText("Desktop chat")).toBeVisible();
+  expect(screen.queryByText("Laptop chat")).toBeNull();
+  expect(jobs.map((job) => [job.operation, job.device_id])).toEqual([
+    ["teams_auth_check", "dev-2"], ["teams_auth_check", "dev-1"], ["teams_browse", "dev-1"], ["teams_browse", "dev-2"],
+  ]);
+});
+
+test("a saved Teams source hides setup and never reads another member's local devices", async () => {
+  const source = makeSource({
+    type: "teams",
+    ownership: { ...makeSource().ownership, execution_owner_user_id: "other", viewer_is_execution_owner: false },
+    execution: { kind: "local_agent", operation: "teams_sync", credential_site: null },
+  });
+  const { calls } = renderSetup("/sources/src-wiki/settings", { sources: [source] });
+  await screen.findByText(/Only the source owner can change/);
+  const section = within(screen.getByRole("region", { name: "Teams session" }));
+  expect(section.queryByRole("button")).toBeNull();
+  expect(section.queryByText(/apive browser|apive daemon/)).toBeNull();
+  expect(calls.some((request) => request.url.includes("local-agent"))).toBe(false);
 });
