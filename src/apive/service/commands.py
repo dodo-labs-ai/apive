@@ -15,7 +15,6 @@ from apive.server.web_service import HOST, WebServiceManager
 from apive.server.web_ui import WebAssetsUnavailableError, resolve_web_assets_dir
 from apive.service.user_service import UserServiceError
 from apive.storage.manifest import UpgradeError
-from apive.sources.secrets import KEY_STORAGE_ENV, SecretConfigurationError, web_key_storage
 
 _PORT = click.IntRange(1, 65535)
 _KEY_STORAGE = click.Choice(["auto", "keyring", "file"])
@@ -23,6 +22,8 @@ _KEY_STORAGE = click.Choice(["auto", "keyring", "file"])
 
 @contextmanager
 def _cli_errors():
+    from apive.sources.secrets import SecretConfigurationError
+
     try:
         yield
     except (OSError, UpgradeError, UserServiceError, WebAssetsUnavailableError, SecretConfigurationError) as exc:
@@ -31,6 +32,8 @@ def _cli_errors():
 
 @contextmanager
 def _web_storage(mode: str, safe_mode: bool):
+    from apive.sources.secrets import KEY_STORAGE_ENV, web_key_storage
+
     previous = os.environ.get(KEY_STORAGE_ENV)
     if not safe_mode and (selected := web_key_storage(mode)) != "env":
         os.environ[KEY_STORAGE_ENV] = selected

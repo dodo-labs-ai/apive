@@ -37,28 +37,11 @@ from apive.paths import resolve_paths
 from apive.client.capability_discovery import discover_target
 from apive.config import DEFAULT_SEARCH_LIMIT, AppConfig, load_config
 from apive.local_agent.folder_picker import FolderPickerCancelled, FolderPickerUnavailable, pick_folder
-from apive.local_agent.setup_results import (
-    CredentialCheckResult,
-    LocalMarkdownPickRootResult,
-    LocalSetupJobResult,
-    TeamsAuthCheckResult,
-    TeamsAuthResult,
-    TeamsBrowseResult,
-)
-from apive.local_agent.source_contract import (
-    source_processing_receipt,
-)
 from apive.local_agent.device_report import reported_device as _reported_device, status_timestamp as _status_timestamp
 from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock, _read_local_agent_lock
 from apive.service.process import pid_is_running
 from apive.release import installed_version
 from apive.service.commands import uninstall, web
-from apive.sources.secrets import secret_storage
-from apive.sources.sync_progress import normalize_sync_progress_snapshot
-from apive.storage.admin_source import (
-    SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
-    SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
-)
 from apive.client.tool_client import API_UNAVAILABLE_ERROR, MEMORY_UNAVAILABLE_CODE, ToolClient
 from apive.storage.vector_corpora import MEMORY_CORPUS, PASSAGE_CORPUS
 from apive.client.workspace_bindings import (
@@ -68,6 +51,7 @@ from apive.client.workspace_bindings import (
 )
 
 if TYPE_CHECKING:
+    from apive.local_agent.setup_results import LocalSetupJobResult
     from apive.local_agent.document_acquisition import (
         AcquiredInputPackage,
         AcquisitionAnswers,
@@ -113,11 +97,11 @@ def setup_logging(verbose: bool = False) -> None:
     A container or service manager collects stderr as text without a terminal
     width, where boxed tracebacks wrap into unreadable columns.
 
-    httpx logs only warnings: its INFO line names each request's full URL,
-    query included, and a provider's signed download URL carries a live
-    signature there. Apive's own request logs name the address alone.
+    Signed URLs appear in HTTPX request logs and HTTP Core redirect headers.
+    Keep both transports at warning level even during verbose runs.
     """
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     level = logging.DEBUG if verbose else logging.INFO
     if log_console.is_terminal:
         logging.basicConfig(
@@ -537,6 +521,8 @@ def _maybe_emit_update_hint(command: str | None) -> None:
 @click.pass_context
 def cli(ctx, verbose: bool, config_path: Path | None):
     """Apive -- source search for coding agents and development teams."""
+    from apive.sources.secrets import secret_storage
+
     setup_logging(verbose)
     ctx.call_on_close(lambda: _maybe_emit_update_hint(ctx.invoked_subcommand))
     if ctx.invoked_subcommand in {"web", "api", "init", "sync", "maintenance", "backup", "restore", "reindex", "doctor"}:
@@ -1668,6 +1654,14 @@ def _guard_shared_package_version_change(
         )
 
 
+def _installation_logging(ctx: click.Context, *, as_json: bool) -> None:
+    if as_json:
+        root = logging.getLogger()
+        previous_root = root.level
+        root.setLevel(logging.ERROR)
+        ctx.call_on_close(lambda: root.setLevel(previous_root))
+
+
 def _confirm_replacement(prompt: str) -> bool:
     if not sys.stdin.isatty():
         return False
@@ -1700,6 +1694,7 @@ def browser_enable_command(ctx, yes: bool, as_json: bool):
 
 
 def _browser_command(ctx, as_json: bool, *, enable: bool, yes: bool = False):
+    _installation_logging(ctx, as_json=as_json)
     from apive.service.browser import browser_status, enable_browser
 
     code = 0
@@ -1712,7 +1707,12 @@ def _browser_command(ctx, as_json: bool, *, enable: bool, yes: bool = False):
             next_step="Check config.toml and the APIVE environment settings.",
         )
     elif enable:
-        result = enable_browser(ctx.obj["config"], lambda prompt: yes or _confirm_replacement(prompt))
+        result = enable_browser(
+            ctx.obj["config"],
+            lambda prompt: yes or (not as_json and _confirm_replacement(prompt)),
+            progress=None if as_json else lambda msg: click.echo(msg, err=True),
+            stream_installer=not as_json,
+        )
         data, code = result.as_dict(), result.exit_code
     else:
         data = browser_status()
@@ -1753,6 +1753,7 @@ def _browser_command(ctx, as_json: bool, *, enable: bool, yes: bool = False):
 @click.pass_context
 def update_command(ctx, check: bool, pre: bool, version: str | None, yes: bool, as_json: bool):
     """Update Apive (or apive-collector) safely to the latest release."""
+    _installation_logging(ctx, as_json=as_json)
     from packaging.version import Version
     from apive.service.update import UpdateResult, run_update
 
@@ -1761,7 +1762,10 @@ def update_command(ctx, check: bool, pre: bool, version: str | None, yes: bool, 
                                       next_step="Check config.toml and the APIVE environment settings."))
     else:
         result = run_update(
-            ctx.obj["config"], check=check, pre=pre, version=version, yes=yes, confirm=_confirm_replacement
+            ctx.obj["config"], check=check, pre=pre, version=version, yes=yes,
+            confirm=None if as_json else _confirm_replacement,
+            progress=None if as_json else lambda msg: click.echo(msg, err=True),
+            stream_installer=not as_json,
         )
     data = result.as_dict()
     if as_json:
@@ -1799,6 +1803,13 @@ def update_command(ctx, check: bool, pre: bool, version: str | None, yes: bool, 
     ctx.exit(result.exit_code)
 
 
+def _interactive_stderr() -> bool:
+    try:
+        return sys.stderr is not None and sys.stderr.isatty()
+    except (OSError, ValueError):
+        return False
+
+
 @cli.command("upgrade")
 @click.option("--allow-local-downgrade", is_flag=True, help="Allow an older release with an existing local database.")
 @click.pass_context
@@ -1809,6 +1820,7 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
     equal the server's, so this also brings back a device that is ahead of
     the server. Apive is installed the way it was installed before.
     """
+    _installation_logging(ctx, as_json=not ctx.find_root().params["verbose"])
     from apive.local_agent.device_identity import DeviceIdentityStore, device_identity_path
     from apive.local_agent.service import DaemonServiceError
     from apive.local_agent.upgrade import InstallerError, detect_install_environment, run_installer
@@ -1843,8 +1855,9 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
         config=ctx.obj["config"], allow_local_downgrade=allow_local_downgrade, context="upgrade",
     )
     device = DeviceIdentityStore(device_identity_path()).ensure()
+    stream_output = _interactive_stderr()
     try:
-        run_installer(method, version)
+        run_installer(method, version, stream_output=stream_output)
     except InstallerError as exc:
         raise click.ClickException(str(exc)) from exc
     try:
@@ -1868,7 +1881,7 @@ def upgrade_command(ctx, allow_local_downgrade: bool):
             config=ctx.obj["config"], allow_local_downgrade=True, context="rollback",
         )
         try:
-            run_installer(method, previous_version)
+            run_installer(method, previous_version, stream_output=stream_output)
         except InstallerError as exc:
             reinstall_outcome = f"{exc} Apive {version} stays installed"
         else:
@@ -2102,6 +2115,7 @@ def setup_command(ctx, api_url: str | None, target_name: str | None, token_env: 
 @click.pass_context
 def sync(ctx, source: str | None):
     """Run the sync pipeline for all sources (or a specific one)."""
+    browser_session.ensure_builtin_providers()
 
     async def _run():
         config: AppConfig = ctx.obj["config"]
@@ -2490,6 +2504,11 @@ def sources_searchable(ctx, workspace_id: str | None):
 @click.pass_context
 def sources_schedule(ctx, source_id: str, every_minutes: int, disable: bool, workspace_id: str | None):
     """Configure automatic sync for one source over the active API target."""
+    from apive.storage.admin_source import (
+        SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES,
+        SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES,
+    )
+
     if every_minutes < SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES:
         raise click.ClickException(f"--every-minutes must be at least {SOURCE_SYNC_SCHEDULE_MIN_INTERVAL_MINUTES}.")
     if every_minutes > SOURCE_SYNC_SCHEDULE_MAX_INTERVAL_MINUTES:
@@ -3111,6 +3130,7 @@ def _run_cloud_document_acquisition_job(
     retryable.
     """
 
+    from apive.local_agent.source_contract import source_processing_receipt
     from apive.genes import gene_class
     from apive.local_agent.acquisition_daemon import acquire_document_source
     from apive.local_agent.credential_check import ProviderRefused, confirm_refusal, refused_by_provider
@@ -3220,6 +3240,7 @@ def _run_cloud_credential_check_job(
     *,
     browser: str | None,
 ) -> dict[str, Any]:
+    from apive.local_agent.setup_results import CredentialCheckResult
     from apive.genes import gene_class
     from apive.local_agent.credential_check import CREDENTIAL_CHECK_OPERATION, run_credential_check
     from apive.local_agent.device_credentials import device_credentials
@@ -3306,6 +3327,8 @@ def _raise_if_local_agent_lease_not_current(response: object) -> None:
 
 
 def _run_cloud_pick_root_job(job: dict[str, Any]) -> dict[str, Any]:
+    from apive.local_agent.setup_results import LocalMarkdownPickRootResult
+
     operation = str(job.get("operation") or "").strip()
     payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
     try:
@@ -3321,6 +3344,7 @@ def _run_cloud_pick_root_job(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_cloud_teams_auth_job(job: dict[str, Any]) -> dict[str, Any]:
+    from apive.local_agent.setup_results import TeamsAuthResult
     from apive.auth import teams_auth
     from apive.genes.teams_provider import teams_region
 
@@ -3367,6 +3391,7 @@ def _run_cloud_teams_auth_job(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_cloud_teams_auth_check_job(job: dict[str, Any]) -> dict[str, Any]:
+    from apive.local_agent.setup_results import TeamsAuthCheckResult
     from apive.local_agent.teams_browse import teams_auth_status
     from apive.genes.teams_provider import teams_region
 
@@ -3376,6 +3401,7 @@ def _run_cloud_teams_auth_check_job(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_cloud_teams_browse_job(job: dict[str, Any]) -> dict[str, Any]:
+    from apive.local_agent.setup_results import TeamsBrowseResult
     from apive.local_agent.teams_browse import browse_teams_conversations
     from apive.genes.teams_provider import teams_region
 
@@ -3478,6 +3504,7 @@ def _run_cloud_teams_sync_job(
     its processing, or for a dry run asks for its plan.
     """
 
+    from apive.local_agent.source_contract import source_processing_receipt
     from apive.local_agent.conversation_executor import ConversationUploadError, RecordSchemaMismatch
 
     operation = str(job.get("operation") or "").strip()
@@ -3614,6 +3641,8 @@ def _sync_progress_snapshot(
     failed: int | None = None,
     memories_created: int | None = None,
 ) -> dict[str, Any]:
+    from apive.sources.sync_progress import normalize_sync_progress_snapshot
+
     snapshot: dict[str, Any] = {"schema_version": 1, "phase": phase}
     if completed is not None and unit is not None:
         snapshot["progress"] = {"completed": completed, "unit": unit}
@@ -3644,7 +3673,23 @@ def _cloud_job_limit(value: Any, *, default: int) -> int:
     return max(parsed, 0)
 
 
-@adapter.group("auth")
+class _BrowserSessionCommands(click.Group):
+    """Load browser providers only when Click resolves an adapter auth command."""
+
+    def list_commands(self, ctx):
+        browser_session.ensure_builtin_providers()
+        return [descriptor.provider for descriptor in browser_session.registered_providers()]
+
+    def get_command(self, ctx, cmd_name):
+        browser_session.ensure_builtin_providers()
+        try:
+            descriptor = browser_session.get_provider(cmd_name)
+        except ValueError:
+            return None
+        return _make_browser_session_group(descriptor)
+
+
+@adapter.group("auth", cls=_BrowserSessionCommands)
 def adapter_auth():
     """Refresh local authentication used by adapter-backed sources."""
     pass
@@ -4005,11 +4050,6 @@ def _make_browser_session_group(descriptor):
             click.echo("Stopped Jira session watch.")
 
     return group
-
-
-browser_session.ensure_builtin_providers()
-for _descriptor in browser_session.registered_providers():
-    adapter_auth.add_command(_make_browser_session_group(_descriptor), name=_descriptor.provider)
 
 
 # ---------------------------------------------------------------------------

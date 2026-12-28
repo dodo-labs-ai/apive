@@ -13,6 +13,9 @@ Requirements:
 - Optionally, an embedding endpoint for semantic search and a key if the
   provider requires one. Keyword search works without a model.
 
+If downloads are slow or blocked, [configure a PyPI mirror or proxy](#pypi-mirrors-and-proxies-slow-or-restricted-networks)
+before installing.
+
 Install Apive in an isolated tool environment and start the local server:
 
 ```bash
@@ -638,6 +641,36 @@ Set `APIVE_NO_UPDATE_CHECK=1` in the process environment to disable these
 notices. For a managed web service, set it when running `apive web install`
 so the service keeps the setting across restarts. Explicit checks still work.
 The web server never installs updates.
+
+### PyPI mirrors and proxies (slow or restricted networks)
+
+Use a trusted mirror that serves the Simple Repository API (PEP 503 HTML
+or PEP 691 JSON). Replace the example URL with your mirror’s Simple endpoint.
+
+- For `uv tool install`, set `UV_DEFAULT_INDEX=https://packages.example.com/simple/`
+  in your environment. To save it in `~/.config/uv/uv.toml`, use the following table.
+
+  ```toml
+  [[index]]
+  url = "https://packages.example.com/simple/"
+  default = true
+  ```
+
+- For `pipx` with pip, set `PIP_INDEX_URL` or set `index-url` under `[global]` in `pip.conf`.
+  For `pipx` with the uv backend, use `UV_DEFAULT_INDEX` or `uv.toml`.
+- For a corporate proxy, set `HTTPS_PROXY`. The proxy handles upstream DNS
+  resolution and destination filtering.
+  Release checks keep cookies on the issuing origin, even for domain cookies.
+  On slow links, try `UV_HTTP_TIMEOUT=120` for uv downloads.
+
+From 0.8.1, `apive update`, `apive browser enable` and `apive upgrade`
+use your installer’s settings. To share one mirror with Docker Compose
+builds, set `APIVE_PYPI_INDEX_URL`. It takes priority for release checks.
+Native installs keep any existing uv or pip index environment variable,
+so unset conflicting values to use the same mirror for both steps.
+
+Browser support uses your existing Google Chrome installation. Apive
+doesn’t download Playwright’s Chromium binary.
 
 ### Upgrading from 0.6.0 manually
 

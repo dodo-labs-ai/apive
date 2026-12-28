@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Native updates now check your configured [PyPI mirror](docs/quickstart.md#pypi-mirrors-and-proxies-slow-or-restricted-networks)
+  and retry transient connection failures. `apive update` and `apive browser enable`
+  show installer progress and allow more time for cold starts. Existing clients
+  remain compatible. Once released, run `apive update` to get these improvements.
+  If the old updater cannot reach PyPI, follow the [manual upgrade steps](docs/quickstart.md#upgrading-from-060-manually).
+
 ## 0.8.0 - 2026-12-27
 
 - Existing 0.6.0 and 0.7.0 clients and daemons remain compatible with 0.8.0

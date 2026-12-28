@@ -11,22 +11,32 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+from urllib.parse import urlsplit
 
 import httpx
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from apive.local_agent.upgrade import InstallEnvironment
+from apive.local_agent.package_index import (
+    DEFAULT_SIMPLE_INDEX_URL as DEFAULT_SIMPLE_INDEX_URL,
+    fetch_simple_index,
+    redact_index_url as redact_index_url,
+    resolve_package_index_url,
+    resolve_simple_releases,
+)
 from apive.paths import resolve_paths
 from apive.private_file import atomic_write
 from apive.release import UNINSTALLED_VERSION
 
+if TYPE_CHECKING:
+    from apive.local_agent.upgrade import InstallEnvironment
+
 UPDATE_CHECK_DISABLE_ENV = "APIVE_NO_UPDATE_CHECK"
 UPDATE_CHECK_TTL_SECONDS = 86_400
 UPDATE_CHECK_RETRY_BACKOFF_SECONDS = 3_600
-PASSIVE_TIMEOUT = httpx.Timeout(3.0, connect=1.5)
-EXPLICIT_TIMEOUT = httpx.Timeout(10.0, connect=3.0)
-PYPI_JSON_URL = "https://pypi.org/pypi/{package}/json"
+PASSIVE_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+EXPLICIT_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 RELEASE_NOTES_URL_TEMPLATE = "https://github.com/dodo-labs-ai/apive/releases/tag/apive-v{version}"
 _PACKAGES = ("apive", "apive-collector")
 
@@ -83,34 +93,31 @@ def read_cache(package: str) -> ReleaseCache | None:
         if cache.latest_stable and Version(cache.latest_stable).is_prerelease:
             return None
         return cache
-    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
         return None
 
 
-def resolve_pypi_releases(data: dict) -> set[Version]:
-    """Retain all installable versions for exact pins as well as channel maxima."""
-    if not isinstance(data, dict) or not isinstance(data.get("releases"), dict):
-        raise ValueError("Invalid release response from PyPI.")
-    versions = set()
-    for key, artifacts in data["releases"].items():
-        try:
-            version = Version(key)
-        except (TypeError, ValueError):
-            continue
-        if (
-            not version.is_devrelease
-            and isinstance(artifacts, list)
-            and any(isinstance(file, dict) and file.get("yanked") is not True for file in artifacts)
-        ):
-            versions.add(version)
-    return versions
-
-
-def fetch_releases(package: str, *, timeout: httpx.Timeout = EXPLICIT_TIMEOUT) -> tuple[ReleaseCache, set[Version]]:
+def fetch_releases(
+    package: str,
+    *,
+    timeout: httpx.Timeout = EXPLICIT_TIMEOUT,
+    installer: Literal["uv", "pipx"] | None = None,
+) -> tuple[ReleaseCache, set[Version]]:
+    package = canonicalize_name(package)
     path = _cache_path(package)
-    response = httpx.get(PYPI_JSON_URL.format(package=package), timeout=timeout)
-    response.raise_for_status()
-    versions = resolve_pypi_releases(response.json())
+    # Do not contact a different index if the selected configuration exceeded parser limits.
+    index = urlsplit(resolve_package_index_url(installer, strict=True))
+    url = index._replace(path=f"{index.path.rstrip('/')}/{package}/", fragment="").geturl()
+    try:
+        response = fetch_simple_index(url, timeout)
+    except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError):
+        if timeout != EXPLICIT_TIMEOUT:
+            raise
+        time.sleep(1.0)
+        response = fetch_simple_index(url, timeout)
+    versions = resolve_simple_releases(
+        package, content_type=response.headers.get("content-type", ""), body=response.content
+    )
     if not versions:
         raise ValueError(f"No installable releases found for {package}.")
     stable = max((v for v in versions if not v.is_prerelease), default=None)

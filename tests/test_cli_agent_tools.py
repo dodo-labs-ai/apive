@@ -1648,3 +1648,29 @@ def test_watch_reports_local_failures_once_until_recovery(monkeypatch):
     assert result.exit_code == 0, result.output
     assert result.stdout.count("Install browser support") == 1
     assert result.stdout.count("Close Chrome") == 2
+
+
+def test_cli_loads_browser_providers_for_sync_only_when_needed(tmp_path):
+    script = """
+import sys
+from unittest.mock import patch
+import click
+from click.testing import CliRunner
+from apive import main
+
+runner = CliRunner()
+assert runner.invoke(main.cli, ["--version"]).exit_code == 0
+assert runner.invoke(main.cli, ["--help"]).exit_code == 0
+for module in (
+    "apive.auth.jira_auth", "apive.local_agent.setup_results", "apive.source_types", "apive.genes",
+    "apive.update_check", "apive.local_agent.package_index", "apive.local_agent.diagnostic_redaction",
+):
+    assert module not in sys.modules, module
+
+with patch.object(main, "_get_db", side_effect=click.ClickException("stop before opening storage")):
+    result = runner.invoke(main.cli, ["sync"], env={"APIVE_HOME": sys.argv[1]})
+assert "stop before opening storage" in result.output, (result.output, result.exception)
+provider = main.browser_session.provider_for_source_type("jira")
+assert provider.uses_browser_session({"auth_mode": "browser_cookie"})
+"""
+    subprocess.run([sys.executable, "-I", "-c", script, str(tmp_path)], check=True, timeout=45)

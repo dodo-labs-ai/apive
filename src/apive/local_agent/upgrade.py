@@ -10,14 +10,17 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from importlib import metadata
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TextIO
 
 from packaging.requirements import Requirement
 from packaging.version import Version
 
+from apive.local_agent.diagnostic_redaction import DiagnosticRedactor
+from apive.local_agent.package_index import apive_index_url
 from apive.release import UNINSTALLED_VERSION, installed_version
 
 __all__ = [
@@ -31,6 +34,7 @@ __all__ = [
     "is_editable_install",
     "detect_install_environment",
     "InstallerError",
+    "ProgressSink",
     "run_installer",
 ]
 
@@ -47,6 +51,11 @@ class InstallMethod:
     package: Literal["apive", "apive-collector"]
     python: str | None = None
     extras: tuple[str, ...] = ()
+    backend: Literal["pip", "uv"] | None = None
+
+    @property
+    def index_installer(self) -> Literal["uv", "pipx"]:
+        return "uv" if self.name == "uv" or self.backend == "uv" else "pipx"
 
     def with_extras(self, *extras: str) -> InstallMethod:
         return replace(self, extras=_extras([*self.extras, *extras]))
@@ -122,7 +131,8 @@ def _pipx_installation(receipt: Path) -> InstallMethod:
             or not Path(python).is_file()
         ):
             python = None
-        return InstallMethod("pipx", requirement.name, python, tuple(sorted(extras)))
+        backend = "uv" if data.get("backend") == "uv" else None
+        return InstallMethod("pipx", requirement.name, python, tuple(sorted(extras)), backend)
     except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
         raise UnknownInstallMethod(f"Cannot repeat the pipx installation at {receipt}") from exc
 
@@ -253,41 +263,143 @@ def shell_command(command: list[str]) -> str:
     return subprocess.list2cmdline(command) if sys.platform == "win32" else shlex.join(command)
 
 
-def run_installer(method: InstallMethod, version: str, *, prerelease: bool = False) -> list[str]:
+def _installer_environment(method: InstallMethod) -> dict[str, str]:
+    env = os.environ.copy()
+    index = apive_index_url(env)
+    if index:
+        if method.index_installer == "uv" and "UV_INDEX_URL" not in env:
+            env.setdefault("UV_DEFAULT_INDEX", index)
+        elif method.index_installer == "pipx":
+            env.setdefault("PIP_INDEX_URL", index)
+    return env
+
+
+class ProgressSink:
+    """A closed output stream must not interrupt an installation."""
+
+    def __init__(self, write: Callable[[str], None] | None):
+        self.write = write
+
+    @classmethod
+    def wrap(cls, write: Callable[[str], None] | None) -> ProgressSink:
+        return write if isinstance(write, cls) else cls(write)
+
+    def __call__(self, message: str) -> None:
+        if self.write is not None:
+            try:
+                self.write(message)
+            except (OSError, ValueError):
+                self.write = None
+
+
+_NETWORK_ERROR = re.compile(
+    r"\b(?:timed out|(?:read|connect|request) ?timeout|(?:tls |ssl )?handshake|connection (?:refused|reset)|"
+    r"failed to (?:fetch|connect)|dns error|name or service not known|temporary failure in name resolution|"
+    r"nodename nor servname provided|invalid peer certificate|unknownissuer|certificate verify failed|"
+    r"ssl certificate problem|unable to get local issuer certificate|tls connect error|"
+    r"(?:proxy|tunnel) connection failed|(?:read|connect)timeouterror|network is unreachable|tls verification failed|"
+    r"(?:ssl|tls|proxy) ?error)\b|\b(?:ssl|tls):"
+)
+_MISSING_REQUIREMENT = re.compile(
+    r"(?:no matching distribution found for|no versions? of|could not find a version that satisfies the requirement)\s+\S+"
+)
+_UNAVAILABLE = re.compile(r"no solution found|no matching distribution found|could not find a version|no versions? of")
+_WINDOWS_IN_USE = re.compile(r"access is denied|being used by another process|winerror (?:5|32)|permission denied")
+
+
+@dataclass
+class _Diagnostics:
+    network_error: bool = False
+    unavailable: bool = False
+    windows_in_use: bool = False
+
+    def observe(self, text: str) -> None:
+        output = re.sub(r"https?://\S+", "", text.lower())
+        transport = _MISSING_REQUIREMENT.sub("", output)
+        self.network_error |= bool(_NETWORK_ERROR.search(transport))
+        self.unavailable |= bool(_UNAVAILABLE.search(output))
+        self.windows_in_use |= sys.platform == "win32" and bool(_WINDOWS_IN_USE.search(output))
+
+
+def _drain_installer(pipe: TextIO, diagnostics: _Diagnostics, redactor: DiagnosticRedactor) -> str:
+    write = ProgressSink(lambda text: print(text, file=sys.stderr, end="", flush=True))
+    tail = ""
+    while line := pipe.readline(8192):
+        diagnostics.observe(line)
+        if len(line) == 8192 and not line.endswith("\n"):
+            # Drain the whole line without exposing a partial credential.
+            while line and not line.endswith("\n"):
+                line = pipe.readline(8192)
+                diagnostics.observe(line)
+            safe = "[long installer line omitted]\n"
+        else:
+            safe = redactor.sanitize(line)
+        write(safe)
+        tail = (tail + safe)[-65536:]
+    return tail
+
+
+def _stream_install(
+    command: list[str], env: dict[str, str], diagnostics: _Diagnostics, redactor: DiagnosticRedactor
+) -> subprocess.CompletedProcess[str]:
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+        env=env,
+    ) as process:
+        assert process.stdout is not None
+        code = None
+        try:
+            tail = _drain_installer(process.stdout, diagnostics, redactor)
+            code = process.wait()
+        finally:
+            if code is None:
+                process.kill()
+    return subprocess.CompletedProcess(command, code, "", tail)
+
+
+def run_installer(
+    method: InstallMethod, version: str, *, prerelease: bool = False, stream_output: bool = False
+) -> list[str]:
     command = method.install_command(version, prerelease=prerelease)
+    diagnostics = _Diagnostics()
     try:
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        env = _installer_environment(method)
+    except ValueError as exc:
+        raise InstallerError(str(exc), command=command) from exc
+    redactor = DiagnosticRedactor.from_env(env)
+    try:
+        if stream_output:
+            result = _stream_install(command, env, diagnostics, redactor)
+        else:
+            result = subprocess.run(
+                command, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
+            )
     except OSError as exc:
-        stdout, stderr, code = "", str(exc), None
+        stdout, stderr, code = "", redactor.sanitize(str(exc)), None
     else:
         if result.returncode == 0:
             return command
         stdout, stderr, code = result.stdout or "", result.stderr or "", result.returncode
-    output = f"{stderr} {stdout}".lower()
-    unavailable = any(
-        phrase in output
-        for phrase in (
-            "no solution found",
-            "no matching distribution found",
-            "could not find a version",
-            "no version of",
-            "no versions of",
-        )
-    )
-    in_use = sys.platform == "win32" and any(
-        phrase in output
-        for phrase in (
-            "access is denied",
-            "being used by another process",
-            "winerror 5",
-            "winerror 32",
-            "permission denied",
-        )
-    )
+        if not stream_output:
+            diagnostics.observe(stderr)
+            diagnostics.observe(stdout)
+            stderr = redactor.sanitize(stderr)
+            stdout = redactor.sanitize(stdout)
+    in_use = diagnostics.windows_in_use
+    unavailable = diagnostics.unavailable and not diagnostics.network_error
     if in_use:
         message = f"Stop Apive, then run `{shell_command(command)}` from a fresh shell."
     elif code is None:
         message = f"Could not run {method.name}. Check that it is installed and on PATH."
+    elif diagnostics.network_error:
+        settings = "UV_DEFAULT_INDEX or increase UV_HTTP_TIMEOUT" if method.index_installer == "uv" else "PIP_INDEX_URL"
+        message = f"{method.name} could not download packages. Check HTTPS_PROXY or set {settings}."
     elif unavailable:
         hint = f" Install apive=={version} instead." if method.package == "apive-collector" else ""
         message = f"{method.package}=={version} is unavailable.{hint}"

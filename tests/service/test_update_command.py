@@ -17,6 +17,7 @@ from click.testing import CliRunner
 
 from apive import main, update_check
 from apive.config import load_config
+from apive.local_agent import package_index
 from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock
 from apive.local_agent.upgrade import InstallEnvironment, InstallerError, InstallMethod
 from apive.paths import resolve_paths
@@ -38,6 +39,7 @@ ORIGIN = "http://127.0.0.1:8765"
 def invoke(*args, code=0):
     result = CliRunner().invoke(main.cli, ["update", "--json", *args])
     assert result.exit_code == code, (result.output, result.exception)
+    assert not result.stderr
     data = json.loads(result.stdout)
     assert data["ok"] is (code == 0)
     if code:
@@ -97,6 +99,8 @@ def rig(tmp_path, monkeypatch):
             monkeypatch.delenv(key)
     monkeypatch.setenv("APIVE_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("APIVE_NO_UPDATE_CHECK", "1")
+    monkeypatch.setenv("UV_DEFAULT_INDEX", "https://uv.example/simple/")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://pip.example/simple/")
     paths = resolve_paths()
     exe = tmp_path / "bin/apive"
     points = recovery.RecoveryPoints.for_config(load_config())
@@ -113,7 +117,7 @@ def rig(tmp_path, monkeypatch):
     )
     r.web = Service(r, "web")
     r.daemon = Service(r, "daemon")
-    r.releases = {"0.5.1": [{}], CURRENT: [{}], TARGET: [{}], PRE: [{}], "0.6.2": [{"yanked": True}]}
+    r.streams = []
     monkeypatch.setattr(update, "detect_install_environment", lambda: r.env)
     monkeypatch.setattr(update, "install_method", lambda *args, **kwargs: r.env.method)
     monkeypatch.setattr(update, "installed_version", lambda: r.current)
@@ -124,13 +128,21 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(recovery, "installed_release", lambda: r.target if "version" in r.events else CURRENT)
     monkeypatch.setattr(update, "device_identity_path", lambda: paths.device_path)
 
-    def get(url, timeout):
-        assert timeout == update_check.EXPLICIT_TIMEOUT
-        assert url == f"https://pypi.org/pypi/{r.env.package}/json"
-        return httpx.Response(200, request=httpx.Request("GET", url), json={"releases": r.releases})
+    def get(request):
+        url = str(request.url)
+        assert request.extensions["timeout"] == update_check.EXPLICIT_TIMEOUT.as_dict()
+        index = "uv" if r.env.method.index_installer == "uv" else "pip"
+        assert url == f"https://{index}.example/simple/{r.env.package}/"
+        files = [
+            {"filename": f"{r.env.package}-{version}.tar.gz", "yanked": version == "0.6.2"}
+            for version in ("0.5.1", CURRENT, TARGET, PRE, "0.6.2")
+        ]
+        return httpx.Response(200, request=httpx.Request("GET", url), json={"files": files})
 
-    def health(client, url, timeout):
-        assert url == ORIGIN + "/api/v1/health"
+    r.index = get
+
+    def health(transport, request):
+        assert str(request.url) == ORIGIN + "/api/v1/health"
         r.events.append("health")
         return httpx.Response(200, json={"database": {"status": "ok"}})
 
@@ -155,23 +167,26 @@ def rig(tmp_path, monkeypatch):
         if r.daemon.state.get("installed") and update.sys.platform != "win32":
             assert _acquire_local_agent_daemon_lock() is None
 
-    def install(method, version, *, prerelease):
+    def install(method, version, *, prerelease=False, stream_output=False):
+        r.streams.append(stream_output)
         check_locks()
         assert method == r.env.method and version == r.target
         r.events.append("install")
         return method.install_command(version, prerelease=prerelease)
 
-    def binary(cmd, **kw):
+    def binary(cmd, *, timeout, capture_output, text, encoding, errors):
         check_locks()
+        assert capture_output and text and encoding == "utf-8" and errors == "replace"
         if cmd[1] == "-I":
+            assert timeout == 60
             assert cmd[2] == "-c" and cmd[-2] == r.env.package
             return subprocess.CompletedProcess(cmd, 0, "", "")
-        assert cmd == [str(exe), "--version"] and kw == dict(timeout=10, capture_output=True, text=True)
+        assert cmd == [str(exe), "--version"] and timeout == 45
         r.events.append("version")
         return subprocess.CompletedProcess(cmd, 0, f"apive, version {r.target}\n", "")
 
-    monkeypatch.setattr(httpx, "get", get)
-    monkeypatch.setattr(httpx.Client, "get", health)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", health)
+    monkeypatch.setattr(package_index, "system_proxy_sync_transport", lambda: httpx.MockTransport(r.index))
     monkeypatch.setattr(update.ToolClient, "get_local_agent_status", device)
     monkeypatch.setattr(update, "run_installer", install)
     monkeypatch.setattr(update, "subprocess", SimpleNamespace(run=binary, TimeoutExpired=subprocess.TimeoutExpired))
@@ -241,6 +256,7 @@ def test_full_update_and_startup_migration_survival(database):
     ]
     assert data["services_stopped"] == ["daemon", "web"] and data["services_restarted"] == ["web", "daemon"]
     assert data["health_verified"] and data["status"] == "updated"
+    assert r.streams == [False]
     assert data["installer_command"] == r.env.method.install_command(TARGET)
     assert data["backup_id"].startswith("pre-update-")
     r.web_lock.release()
@@ -451,7 +467,7 @@ def test_windows_checks_lock_and_backs_up_even_when_exe_is_in_use(database, monk
     assert invoke("--yes", code=2)["code"] == "storage_busy"
     r.web_lock.release()
 
-    def busy(method, version, **kw):
+    def busy(method, version, *, prerelease=False, stream_output=False):
         assert r.points.lock().probe().owner["role"] == "update"
         raise InstallerError(
             "Stop Apive and use a fresh shell.",
@@ -490,9 +506,14 @@ update.detect_install_environment = lambda: InstallEnvironment("pipx", method.pa
 update.installed_version = lambda: "0.6.0"
 update.install_method = lambda *a, **kw: method
 update.DaemonServiceManager.current = lambda: type("NoService", (), {"status": lambda self: {}})()
-httpx.get = lambda url, timeout: httpx.Response(200, request=httpx.Request("GET", url), json={"releases":{"0.6.1":[{}]}})
+def get(request):
+    assert request.url.path.endswith("/apive-collector/")
+    return httpx.Response(200, json={"files":[{"filename":"apive-collector-0.6.1.tar.gz"}]})
+from apive.local_agent import package_index
+package_index.system_proxy_sync_transport = lambda: httpx.MockTransport(get)
 update.shutil.which = lambda _: "/bin/pipx"
-def install(installer, version, **kw):
+def install(installer, version, *, prerelease=False, stream_output=False):
+    assert not stream_output
     assert installer == method and version == "0.6.1"
     return installer.install_command(version)
 update.run_installer = install
@@ -568,10 +589,10 @@ def test_remote_daemon_unreachable_requires_live_lock_and_warns(rig, monkeypatch
 
 @pytest.fixture
 def failed_install(database, monkeypatch):
-    def fail(method, target, **kw):
+    def fail(method, version, *, prerelease=False, stream_output=False):
         database.events.append("install")
         raise InstallerError(
-            "Install failed.", command=method.install_command(target), stderr="disk error", returncode=1
+            "Install failed.", command=method.install_command(version), stderr="disk error", returncode=1
         )
 
     monkeypatch.setattr(update, "run_installer", fail)
@@ -678,7 +699,8 @@ def test_missing_installer_and_offline_explicit_check(rig, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(update.shutil, "which", lambda _: None)
         assert invoke("--check", code=2)["code"] == "missing_installer"
-    monkeypatch.setattr(httpx, "get", Mock(side_effect=httpx.ConnectError("offline")))
+    monkeypatch.setattr(update_check.time, "sleep", lambda delay: None)
+    rig.index = Mock(side_effect=httpx.ConnectError("offline"))
     assert invoke("--check", code=1)["code"] == "release_check_failed"
     assert not rig.events
 
@@ -732,3 +754,218 @@ def test_interactive_hint_is_dim_and_detached_once_per_backoff(rig, monkeypatch)
         "apive",
     ]
     assert all(spawn.call_args.kwargs[k] == subprocess.DEVNULL for k in ("stdin", "stdout", "stderr"))
+
+
+def test_human_update_shows_ordered_progress(database):
+    result = CliRunner().invoke(main.cli, ["update", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert database.streams == [True]
+    assert [line for line in result.stderr.splitlines() if line.endswith("…")] == [
+        "Checking for updates…",
+        "Stopping daemon service…",
+        "Stopping web service…",
+        "Creating and verifying recovery point…",
+        f"Installing apive[browser]=={TARGET} with uv…",
+        f"Verifying apive {TARGET}…",
+        "Restarting web service…",
+        "Restarting daemon service…",
+    ]
+    assert "Updated" in result.stdout
+
+
+@pytest.mark.parametrize("method, setting", [("uv", "UV_DEFAULT_INDEX"), ("pipx", "PIP_INDEX_URL")])
+@pytest.mark.parametrize("failure", ["timeout", "status", "tls"])
+def test_index_failures_are_actionable_without_secrets(rig, monkeypatch, method, setting, failure):
+    rig.env = replace(
+        rig.env, kind="pipx" if method == "pipx" else "uv_tool", method=replace(rig.env.method, name=method)
+    )
+    monkeypatch.setenv(setting, "https://private:password@mirror.example/simple?token=secret")
+    monkeypatch.setattr(update_check.time, "sleep", lambda delay: None)
+
+    def get(request):
+        url = str(request.url)
+        if failure == "status":
+            return httpx.Response(403, request=httpx.Request("GET", url))
+        if failure == "tls":
+            raise OSError(f"TLS handshake failed at {url}")
+        raise httpx.ConnectTimeout(f"timeout at {url}")
+
+    rig.index = get
+    error = invoke("--check", code=1)["error"]
+    assert "https://mirror.example/simple" in error
+    assert all(word not in error for word in ("private", "password", "token", "secret"))
+    if failure == "status":
+        assert "403" in error
+    else:
+        assert all(word in error for word in (setting, "APIVE_PYPI_INDEX_URL", "HTTPS_PROXY"))
+    assert not rig.events
+
+
+@pytest.mark.parametrize("during_stop", [True, False])
+def test_interruption_names_services_and_releases_locks(rig, monkeypatch, during_stop):
+    if during_stop:
+        stop = rig.daemon.stop
+
+        def interrupted_stop():
+            stop()
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(rig.daemon, "stop", interrupted_stop)
+    else:
+        monkeypatch.setattr(update, "run_installer", Mock(side_effect=KeyboardInterrupt))
+    messages = []
+    with pytest.raises(KeyboardInterrupt):
+        update.run_update(load_config(), yes=True, progress=messages.append)
+    assert "apive --version" in messages[-1] and "apive daemon start" in messages[-1]
+    assert ("apive web start" in messages[-1]) is not during_stop
+    assert not rig.paths.local_agent_lock_path.exists()
+    assert not rig.points.lock().probe().locked_exclusively
+    assert not any(event.startswith("start") for event in rig.events)
+
+
+def test_invalid_proxy_configuration_is_not_echoed(rig, monkeypatch):
+    def invalid_proxy():
+        raise ValueError("Unknown scheme for proxy URL 'bad://user:password@host?secret=value'")
+
+    monkeypatch.setattr(package_index, "system_proxy_sync_transport", invalid_proxy)
+    data = invoke("--check", code=1)
+    assert data["code"] == "release_check_failed" and "HTTPS_PROXY" in data["error"]
+    assert all(word not in data["error"] for word in ("user", "password", "secret"))
+
+
+@pytest.mark.parametrize("stage", ["environment", "cli", "exception"])
+def test_verification_failures_redact_index_and_proxy_secrets(rig, monkeypatch, stage):
+    monkeypatch.setenv("HTTPS_PROXY", "https://proxyuser:proxypass@proxy.example?key=PROXY_SECRET")
+    monkeypatch.setenv("PIP_INDEX_URL", "https://SECRET_TOKEN@index.example/simple")
+    monkeypatch.setenv("ALL_PROXY", "https://Environment:pass%3Fword@proxy.example")
+    diagnostic = (
+        "SECRET_TOKEN pass?word https://alice:password@index.example/simple?key=CANARY /simple?token=TOKEN proxyuser proxypass PROXY_SECRET"
+    )
+
+    def probe(cmd, *, timeout, capture_output, text, encoding, errors):
+        assert encoding == "utf-8" and errors == "replace"
+        if stage == "exception":
+            raise OSError(diagnostic)
+        if stage == "cli" and cmd[1] == "-I":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, 1, diagnostic, diagnostic)
+
+    monkeypatch.setattr(update.subprocess, "run", probe)
+    data = invoke("--yes", code=1)
+    assert data["code"] == "binary_verification_failed" and "index.example/simple" in data["error"]
+    if stage == "environment":
+        assert "Environment check failed." in data["error"]
+    for secret in ("alice", "pass", "word", "CANARY", "TOKEN", "proxyuser", "PROXY_SECRET"):
+        assert secret not in json.dumps(data)
+
+
+def test_broken_verification_progress_does_not_block_restart(rig):
+    calls = []
+
+    def report(message):
+        calls.append(message)
+        if message.startswith("Verifying"):
+            raise BrokenPipeError
+
+    result = update.run_update(load_config(), yes=True, progress=report)
+    assert result.exit_code == 0 and result.restarted == ["web", "daemon"]
+    assert calls[-1].startswith("Verifying") and "version" in rig.events
+
+
+def test_broken_stderr_keeps_draining_installer_and_restarts(rig, monkeypatch):
+    from apive.local_agent import upgrade
+
+    writes = []
+
+    class ClosedStream:
+        def write(self, text):
+            writes.append(text)
+            raise BrokenPipeError
+
+    def command(self, version, *, prerelease=False):
+        return [sys.executable, "-c", "for i in range(4096): print('downloading' * 16)"]
+
+    monkeypatch.setattr(InstallMethod, "install_command", command)
+    monkeypatch.setattr(update, "run_installer", upgrade.run_installer)
+    monkeypatch.setattr(upgrade, "sys", SimpleNamespace(stderr=ClosedStream(), platform=sys.platform))
+    result = update.run_update(load_config(), yes=True, stream_installer=True)
+    assert result.exit_code == 0, result.as_dict()
+    assert len(writes) == 1 and "version" in rig.events and result.restarted == ["web", "daemon"]
+
+
+def test_pipx_uv_backend_selects_uv_index_and_network_advice(rig, monkeypatch):
+    rig.env = replace(rig.env, kind="pipx", method=replace(rig.env.method, name="pipx", backend="uv"))
+    assert invoke("--check")["installer_command"][0] == "pipx"
+    rig.index = Mock(side_effect=OSError("offline"))
+    error = invoke("--check", code=1)["error"]
+    assert "https://uv.example/simple/" in error and "UV_DEFAULT_INDEX" in error
+
+
+@pytest.mark.parametrize(
+    "args, expected", [(["-v", "update", "--check"], "DEBUG"), (["update", "--check", "--json"], "ERROR")]
+)
+def test_update_logging_mode(rig, monkeypatch, args, expected):
+    import logging
+
+    levels = []
+    get = rig.index
+
+    def observe(request):
+        levels.append(logging.getLevelName(logging.getLogger().getEffectiveLevel()))
+        assert not logging.getLogger("httpcore").isEnabledFor(logging.DEBUG)
+        return get(request)
+
+    rig.index = observe
+    result = CliRunner().invoke(main.cli, args)
+    assert result.exit_code == 0 and levels == [expected]
+
+
+def test_closed_streams_allow_install_verification_and_restart(rig, monkeypatch):
+    from io import StringIO
+    from apive.local_agent import upgrade
+
+    closed = StringIO()
+    closed.close()
+    calls = []
+
+    def report(message):
+        calls.append(message)
+        if message.startswith("Verifying"):
+            closed.write(message)
+
+    def command(self, version, *, prerelease=False):
+        return [sys.executable, "-c", "for i in range(4096): print('downloading' * 16)"]
+
+    monkeypatch.setattr(InstallMethod, "install_command", command)
+    monkeypatch.setattr(update, "run_installer", upgrade.run_installer)
+    monkeypatch.setattr(upgrade, "sys", SimpleNamespace(stderr=closed, platform=sys.platform))
+    result = update.run_update(load_config(), yes=True, progress=report, stream_installer=True)
+    assert result.exit_code == 0 and result.restarted == ["web", "daemon"]
+    assert calls[-1].startswith("Verifying") and "version" in rig.events
+
+
+def test_verification_timeout_keeps_executable_and_recovery_commands(rig, monkeypatch):
+    monkeypatch.setenv("PIP_INDEX_URL", "https://apive@mirror.example/simple")
+    real_probe = update.subprocess.run
+
+    def run(cmd, *, timeout, capture_output, text, encoding, errors):
+        if cmd[1] == "--version":
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return real_probe(cmd, timeout=timeout, capture_output=capture_output, text=text, encoding=encoding, errors=errors)
+
+    monkeypatch.setattr(update.subprocess, "run", run)
+    data = invoke("--yes", code=1)
+    assert f"{rig.exe} timed out after 45 seconds" in data["error"]
+    assert "apive --version" in data["recovery_commands"]
+
+
+def test_verification_masks_short_password_and_preserves_commands(rig, monkeypatch):
+    monkeypatch.setenv("PIP_INDEX_URL", "https://apive:abc@mirror.example/simple")
+
+    def probe(cmd, *, timeout, capture_output, text, encoding, errors):
+        return subprocess.CompletedProcess(cmd, 1, "", "auth failed for abc\nProxy-Authorization: Basic xyz")
+
+    monkeypatch.setattr(update.subprocess, "run", probe)
+    data = invoke("--yes", code=1)
+    assert "auth failed for ***" in data["error"] and "abc" not in data["error"] and "xyz" not in data["error"]
+    assert "apive --version" in data["recovery_commands"]
