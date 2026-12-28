@@ -2,11 +2,22 @@
 
 ## Unreleased
 
-- Native updates now check your configured [PyPI mirror](docs/quickstart.md#pypi-mirrors-and-proxies-slow-or-restricted-networks)
-  and retry transient connection failures. `apive update` and `apive browser enable`
-  show installer progress and allow more time for cold starts. Existing clients
-  remain compatible. Once released, run `apive update` to get these improvements.
-  If the old updater cannot reach PyPI, follow the [manual upgrade steps](docs/quickstart.md#upgrading-from-060-manually).
+## 0.8.1 - 2026-12-28
+
+- Existing `0.8.0` (and `0.6.0`/`0.7.0`) clients and daemons remain compatible;
+  no database migration or mandatory upgrade is required. Run `apive update` to
+  install `0.8.1` (or follow the
+  [manual upgrade steps](docs/quickstart.md#upgrading-from-060-manually) if an
+  older updater cannot reach PyPI).
+- Native release checks now use the standard Simple Repository API (PEP 691
+  JSON and PEP 503 HTML) and automatically honor your configured
+  [PyPI mirror or proxy](docs/quickstart.md#pypi-mirrors-and-proxies-slow-or-restricted-networks)
+  (`APIVE_PYPI_INDEX_URL`, `UV_DEFAULT_INDEX`/`uv.toml`, `PIP_INDEX_URL`/`pip.conf`,
+  and `HTTPS_PROXY`), with longer explicit timeouts and one transient retry (#175).
+- `apive update`, `apive browser enable`, and interactive `apive upgrade` now
+  stream stage and installer progress to stderr while keeping `--json` stdout
+  strictly valid JSON, sanitize installer/verification credentials, and allow
+  more time for cold starts with faster CLI startup (#175).
 
 ## 0.8.0 - 2026-12-27
 
