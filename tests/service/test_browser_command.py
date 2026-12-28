@@ -19,6 +19,7 @@ from tests.service.test_update_command import database, rig  # noqa: F401
 def invoke(*args, code=0):
     result = CliRunner().invoke(main.cli, ["browser", *args, "--json"])
     assert result.exit_code == code, (result.output, result.exception)
+    assert not result.stderr
     return json.loads(result.stdout)
 
 
@@ -31,7 +32,8 @@ def managed(rig, monkeypatch):  # noqa: F811
     monkeypatch.setattr(browser, "installed_version", lambda: rig.current)
     monkeypatch.setenv("APIVE_CHROME_PATH", str(rig.exe.parent / "missing"))
 
-    def install(method, version, **kwargs):
+    def install(method, version, *, prerelease=False, stream_output=False):
+        rig.streams.append(stream_output)
         assert method == rig.target_method and version == rig.current
         assert rig.points.lock().probe().locked_exclusively
         assert rig.paths.local_agent_lock_path.is_file()
@@ -86,6 +88,7 @@ def test_same_version_enablement_stops_services_and_skips_backup(managed, databa
     monkeypatch.setattr(type(database.points), "create", Mock(side_effect=AssertionError))
     data = invoke("enable", "--yes")
     assert data["status"] == "enabled" and data["backup_id"] is None
+    assert managed.streams == [False]
     assert data["installer_command"] == managed.target_method.install_command(managed.current)
     assert data["extras"] == ["browser", "search"] and data["packages_installed"]
     assert data["chrome"] == "invalid_path" and "apive daemon install" in data["next_step"]
@@ -112,9 +115,9 @@ def test_verified_receipt_is_idempotent_and_checks_chrome(managed, monkeypatch, 
     def verify(cmd, **kwargs):
         if "-I" in cmd:
             assert "playwright.sync_api" in cmd[3] and "browser_cookie3" in cmd[3]
-            assert cmd[-2:] == ["apive", managed.current] and kwargs["timeout"] <= 30
+            assert cmd[-2:] == ["apive", managed.current] and kwargs["timeout"] == 60
             return subprocess.CompletedProcess(cmd, 0)
-        assert cmd[-1] == "--version"
+        assert cmd[-1] == "--version" and kwargs["timeout"] == 45
         return subprocess.CompletedProcess(cmd, 0, f"apive, version {managed.current}")
 
     probe = Mock(side_effect=verify)
@@ -146,7 +149,7 @@ def test_failed_same_version_replacement_always_verifies_original(managed, monke
         managed.daemon.state.clear()
     original = managed.env.method
 
-    def fail(method, version, **kwargs):
+    def fail(method, version, *, prerelease=False, stream_output=False):
         assert managed.paths.local_agent_lock_path.exists() and managed.points.lock().probe().locked_exclusively
         raise InstallerError("failed", command=method.install_command(version))
 
@@ -191,7 +194,7 @@ def test_daemon_must_report_both_packages_after_a_fresh_heartbeat(managed, monke
 def test_windows_recovery_is_a_fresh_shell_command_without_services(managed, monkeypatch):
     monkeypatch.setattr(update.sys, "platform", "win32")
 
-    def busy(method, version, **kwargs):
+    def busy(method, version, *, prerelease=False, stream_output=False):
         assert managed.paths.local_agent_lock_path.exists()
         raise InstallerError("Use a fresh shell", command=method.install_command(version), windows_in_use=True)
 
@@ -231,3 +234,38 @@ def test_receipt_changed_during_confirmation_refuses_stale_install(managed, monk
     data = invoke("enable", "--yes", code=1)
     assert data["code"] == "installation_changed" and "install" not in managed.events
     assert not data["services_restarted"]
+
+
+def test_human_browser_enable_streams_without_release_check_or_backup(managed):
+    result = CliRunner().invoke(main.cli, ["browser", "enable", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert managed.streams == [True]
+    assert result.stderr.splitlines() == [
+        "Stopping daemon service…",
+        "Stopping web service…",
+        f"Installing apive[browser,search]=={managed.current} with uv…",
+        f"Verifying apive {managed.current}…",
+        "Restarting web service…",
+        "Restarting daemon service…",
+    ]
+    assert "Browser support enabled." in result.stdout
+
+
+def test_browser_interruption_reports_recovery(managed, monkeypatch):
+    monkeypatch.setattr(update, "run_installer", Mock(side_effect=KeyboardInterrupt))
+    result = CliRunner().invoke(main.cli, ["browser", "enable", "--yes"])
+    assert result.exit_code != 0
+    for command in ("apive --version", "apive web start", "apive daemon start"):
+        assert command in result.stderr
+    assert not managed.paths.local_agent_lock_path.exists()
+
+
+def test_invalid_index_refused_before_browser_service_inspection(managed, monkeypatch):
+    monkeypatch.setenv("APIVE_PYPI_INDEX_URL", "file:///CANARY")
+    inspect = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(update._Services, "inspect", inspect)
+    data = invoke("enable", "--yes", code=2)
+    assert data["code"] == "invalid_index" and "APIVE_PYPI_INDEX_URL" in data["error"]
+    assert "CANARY" not in data["error"]
+    inspect.assert_not_called()
+    assert not managed.events and not managed.paths.local_agent_lock_path.exists()

@@ -26,7 +26,6 @@ from apive.client.plugin_mcp_proxy import (
     unavailable_error,
 )
 from apive.config import DEFAULT_SEARCH_LIMIT
-from apive.sources.sync_progress import normalize_sync_progress_snapshot
 from apive.system_proxy import system_proxy_sync_transport
 
 
@@ -563,6 +562,8 @@ class ToolClient:
             "device": dict(device),
         }
         if progress is not None:
+            from apive.sources.sync_progress import normalize_sync_progress_snapshot
+
             body["progress"] = normalize_sync_progress_snapshot(progress)
         return self._host_json(
             "POST",

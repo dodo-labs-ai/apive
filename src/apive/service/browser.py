@@ -14,7 +14,12 @@ from packaging.version import Version
 
 from apive.auth.browser_preflight import ChromeUnavailable, browser_capability, resolve_chrome_launch_options
 from apive.config import AppConfig
-from apive.local_agent.upgrade import InstallEnvironment, detect_install_environment, tool_python_executable
+from apive.local_agent.upgrade import (
+    InstallEnvironment,
+    ProgressSink,
+    detect_install_environment,
+    tool_python_executable,
+)
 from apive.release import UNINSTALLED_VERSION, installed_version
 from apive.service import update
 
@@ -76,8 +81,15 @@ def browser_status(env: InstallEnvironment | None = None, *, verified: bool = Fa
     }
 
 
-def enable_browser(config: AppConfig, confirm: Callable[[str], bool]) -> update.UpdateResult:
+def enable_browser(
+    config: AppConfig,
+    confirm: Callable[[str], bool],
+    *,
+    progress: Callable[[str], None] | None = None,
+    stream_installer: bool = False,
+) -> update.UpdateResult:
     result = update.UpdateResult()
+    progress = ProgressSink.wrap(progress) if progress is not None else None
     try:
         env = detect_install_environment()
         version = installed_version()
@@ -97,6 +109,8 @@ def enable_browser(config: AppConfig, confirm: Callable[[str], bool]) -> update.
         )
         if "browser" in method.extras:
             try:
+                if progress:
+                    progress(f"Verifying {method.package} {version}…")
                 update._verify_installation(plan, method, version)
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
                 pass
@@ -107,7 +121,7 @@ def enable_browser(config: AppConfig, confirm: Callable[[str], bool]) -> update.
             raise update.UpdateFailure(
                 "missing_installer", f"Install {method.name} or add it to PATH.", f"{method.name} --version"
             )
-        update.execute_replacement(plan, config, result, confirm)
+        update.execute_replacement(plan, config, result, confirm, progress=progress, stream_installer=stream_installer)
         result.payload.update(browser_status(replace(env, method=target), verified=True))
         if result.daemon_browser and not result.daemon_browser.can_renew_teams:
             result.payload["next_step"] = chrome_guidance()
