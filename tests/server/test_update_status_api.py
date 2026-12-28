@@ -23,7 +23,7 @@ def config(tmp_path, monkeypatch):
     monkeypatch.delenv("APIVE_NO_UPDATE_CHECK", raising=False)
     monkeypatch.setattr(admin_api, "installed_version", lambda: "0.6.0")
     monkeypatch.setattr(admin_api, "detect_install_environment", lambda: InstallEnvironment("uv_tool", "apive"))
-    monkeypatch.setattr(update_check, "_index_client", lambda timeout: pytest.fail("Unexpected PyPI request"))
+    monkeypatch.setattr(update_check, "fetch_simple_index", lambda url, timeout: pytest.fail("Unexpected PyPI request"))
     cached = ReleaseCache("apive", datetime.now(timezone.utc).isoformat(), "0.6.1", "0.7.0b1")
     atomic_write(resolve_paths().cache_dir / "update-check-apive.json", json.dumps(asdict(cached)).encode())
     return AppConfig()

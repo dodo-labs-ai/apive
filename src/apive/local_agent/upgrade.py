@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from importlib import metadata
 from pathlib import Path
@@ -19,15 +19,9 @@ from typing import Literal, TextIO
 from packaging.requirements import Requirement
 from packaging.version import Version
 
-from apive.local_agent.diagnostic_redaction import (
-    DiagnosticTail,
-    OmittedLine,
-    diagnostic_secrets,
-    sanitize_diagnostic_text,
-    sanitized_diagnostic_lines,
-)
+from apive.local_agent.diagnostic_redaction import DiagnosticRedactor
+from apive.local_agent.package_index import apive_index_url
 from apive.release import UNINSTALLED_VERSION, installed_version
-from apive.update_check import apive_index_url
 
 __all__ = [
     "InstallMethod",
@@ -256,12 +250,11 @@ class InstallerError(RuntimeError):
         unavailable: bool = False,
         windows_in_use: bool = False,
     ):
-        secrets = diagnostic_secrets()
         super().__init__(message)
         self.command = command
         self.returncode = returncode
-        self.stderr = sanitize_diagnostic_text(stderr, extra_secrets=secrets)
-        self.stdout = sanitize_diagnostic_text(stdout, extra_secrets=secrets)
+        self.stderr = stderr
+        self.stdout = stdout
         self.unavailable = unavailable
         self.windows_in_use = windows_in_use
 
@@ -328,40 +321,27 @@ class _Diagnostics:
         self.windows_in_use |= sys.platform == "win32" and bool(_WINDOWS_IN_USE.search(output))
 
 
-def _installer_lines(pipe: TextIO, diagnostics: _Diagnostics, window: int) -> Iterator[str | OmittedLine]:
-    limit = 8192
-    while chunk := pipe.readline(limit):
-        diagnostics.observe(chunk)
-        if len(chunk) == limit and not chunk.endswith("\n"):
-            # Never print a partial token. Scan oversized lines without retaining them.
-            tail = DiagnosticTail(window)
-            tail.feed(chunk)
-            while not chunk.endswith("\n"):
-                previous = chunk[-64:]
-                chunk = pipe.readline(limit)
-                if not chunk:
-                    break
-                diagnostics.observe(previous + chunk)
-                tail.feed(chunk)
-            yield OmittedLine(tail.suffix)
-        else:
-            yield chunk
-
-
-def _drain_installer(pipe: TextIO, diagnostics: _Diagnostics, secrets: tuple[str, ...]) -> str:
+def _drain_installer(pipe: TextIO, diagnostics: _Diagnostics, redactor: DiagnosticRedactor) -> str:
     write = ProgressSink(lambda text: print(text, file=sys.stderr, end="", flush=True))
     tail = ""
-    lines = _installer_lines(pipe, diagnostics, max(map(len, secrets), default=0))
-    for line in sanitized_diagnostic_lines(lines, secrets):
-        write(line)
-        tail = (tail + line)[-65536:]
+    while line := pipe.readline(8192):
+        diagnostics.observe(line)
+        if len(line) == 8192 and not line.endswith("\n"):
+            # Drain the whole line without exposing a partial credential.
+            while line and not line.endswith("\n"):
+                line = pipe.readline(8192)
+                diagnostics.observe(line)
+            safe = "[long installer line omitted]\n"
+        else:
+            safe = redactor.sanitize(line)
+        write(safe)
+        tail = (tail + safe)[-65536:]
     return tail
 
 
 def _stream_install(
-    command: list[str], env: dict[str, str], diagnostics: _Diagnostics
+    command: list[str], env: dict[str, str], diagnostics: _Diagnostics, redactor: DiagnosticRedactor
 ) -> subprocess.CompletedProcess[str]:
-    secrets = diagnostic_secrets(env)
     with subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -375,7 +355,7 @@ def _stream_install(
         assert process.stdout is not None
         code = None
         try:
-            tail = _drain_installer(process.stdout, diagnostics, secrets)
+            tail = _drain_installer(process.stdout, diagnostics, redactor)
             code = process.wait()
         finally:
             if code is None:
@@ -392,15 +372,16 @@ def run_installer(
         env = _installer_environment(method)
     except ValueError as exc:
         raise InstallerError(str(exc), command=command) from exc
+    redactor = DiagnosticRedactor.from_env(env)
     try:
         if stream_output:
-            result = _stream_install(command, env, diagnostics)
+            result = _stream_install(command, env, diagnostics, redactor)
         else:
             result = subprocess.run(
                 command, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
             )
     except OSError as exc:
-        stdout, stderr, code = "", str(exc), None
+        stdout, stderr, code = "", redactor.sanitize(str(exc)), None
     else:
         if result.returncode == 0:
             return command
@@ -408,6 +389,8 @@ def run_installer(
         if not stream_output:
             diagnostics.observe(stderr)
             diagnostics.observe(stdout)
+            stderr = redactor.sanitize(stderr)
+            stdout = redactor.sanitize(stdout)
     in_use = diagnostics.windows_in_use
     unavailable = diagnostics.unavailable and not diagnostics.network_error
     if in_use:

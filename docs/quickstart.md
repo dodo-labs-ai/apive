@@ -659,12 +659,9 @@ or PEP 691 JSON). Replace the example URL with your mirror’s Simple endpoint.
 - For `pipx` with pip, set `PIP_INDEX_URL` or set `index-url` under `[global]` in `pip.conf`.
   For `pipx` with the uv backend, use `UV_DEFAULT_INDEX` or `uv.toml`.
 - For a corporate proxy, set `HTTPS_PROXY`. The proxy handles upstream DNS
-  resolution and destination filtering. For HTTPS mirrors accessed through an HTTP
-  or HTTPS proxy, use a hostname instead of an IPv6 literal. Apive rejects literal
-  IPv6 tunnel destinations on affected HTTP Core versions.
+  resolution and destination filtering.
   Release checks keep cookies on the issuing origin, even for domain cookies.
-  On slow links, try
-  `UV_HTTP_TIMEOUT=120` for uv downloads.
+  On slow links, try `UV_HTTP_TIMEOUT=120` for uv downloads.
 
 From 0.8.1, `apive update`, `apive browser enable` and `apive upgrade`
 use your installer’s settings. To share one mirror with Docker Compose

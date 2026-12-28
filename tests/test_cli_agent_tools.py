@@ -1661,7 +1661,10 @@ from apive import main
 runner = CliRunner()
 assert runner.invoke(main.cli, ["--version"]).exit_code == 0
 assert runner.invoke(main.cli, ["--help"]).exit_code == 0
-for module in ("apive.auth.jira_auth", "apive.local_agent.setup_results", "apive.source_types", "apive.genes"):
+for module in (
+    "apive.auth.jira_auth", "apive.local_agent.setup_results", "apive.source_types", "apive.genes",
+    "apive.update_check", "apive.local_agent.package_index", "apive.local_agent.diagnostic_redaction",
+):
     assert module not in sys.modules, module
 
 with patch.object(main, "_get_db", side_effect=click.ClickException("stop before opening storage")):

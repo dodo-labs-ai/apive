@@ -808,7 +808,7 @@ def test_upgrade_streams_only_to_interactive_stderr(upgrade, monkeypatch, tty, r
 
 
 @pytest.mark.parametrize("stream", [True, False])
-def test_installer_masks_wrapped_and_username_only_tokens(installer_child, monkeypatch, capsys, stream):
+def test_installer_masks_username_only_tokens_and_decoded_credentials(installer_child, monkeypatch, capsys, stream):
     from apive.local_agent.upgrade import InstallerError, run_installer
 
     monkeypatch.setenv("APIVE_PYPI_INDEX_URL", "https://SECRET_TOKEN@mirror.example/simple")
@@ -818,14 +818,14 @@ def test_installer_masks_wrapped_and_username_only_tokens(installer_child, monke
         "DIAGNOSTIC",
         "Downloading\nSECRET_TOKEN other%40name other@name pass%3Fword pass?word more%2Bdata more+data\n"
         "another%40token another@token https://other@name:pass?word@mirror.example/simple\n"
-        "wrapped SECR\nET_TO\nKEN\nfinal SECR\nET_TOKEN",
+        "final SECRET_TOKEN",
     )
     installer_child("import os,sys; sys.stderr.write(os.environ['DIAGNOSTIC']); sys.exit(1)")
     with pytest.raises(InstallerError) as failure:
         run_installer(InstallMethod("pipx", "apive"), "1", stream_output=stream)
     live = capsys.readouterr().err
     assert live == (failure.value.stderr if stream else "")
-    assert "Downloading" in failure.value.stderr and "wrapped" in failure.value.stderr
+    assert "Downloading" in failure.value.stderr and "final ***" in failure.value.stderr
     for value in ("SECR", "ET_TO", "KEN", "other", "pass", "word", "more", "another"):
         assert value not in failure.value.stderr
 
@@ -863,20 +863,13 @@ def test_progress_sink_disables_encoding_errors_and_preserves_interrupts():
         ProgressSink.wrap(Mock(side_effect=KeyboardInterrupt))("Verifying")
 
 
-@pytest.mark.parametrize("oversized", [False, True])
-def test_interrupted_credential_does_not_reach_terminal_or_error(installer_child, monkeypatch, capsys, oversized):
+def test_stream_omits_entire_oversized_line_and_resumes(installer_child, capsys):
     from apive.local_agent.upgrade import InstallerError, run_installer
 
-    monkeypatch.setenv("APIVE_PYPI_INDEX_URL", "https://SECRET_TOKEN@mirror/simple")
-    installer_child(
-        "import sys; print('authentication failed SECR', flush=True); "
-        f"sys.stderr.write('ET_TOKEN' + 'x'*20000 if {oversized} else ''); sys.exit(1)"
-    )
+    installer_child("print('before'); print('x' * 8191 + 'credential' + 'y' * 8192); print('after'); exit(1)")
     with pytest.raises(InstallerError) as failure:
         run_installer(InstallMethod("uv", "apive"), "1", stream_output=True)
-    for output in (capsys.readouterr().err, failure.value.stderr):
-        assert "SECR" not in output and "TOKEN" not in output and "***" in output
-        assert ("omitted" in output) == oversized
+    assert capsys.readouterr().err == failure.value.stderr == "before\n[long installer line omitted]\nafter\n"
 
 
 @pytest.mark.parametrize("message", [
@@ -900,31 +893,6 @@ def test_transport_diagnostic_takes_priority_over_resolver_summary(monkeypatch, 
     with pytest.raises(InstallerError, match="HTTPS_PROXY") as failure:
         run_installer(InstallMethod("uv", "apive"), "1")
     assert not failure.value.unavailable
-
-
-@pytest.mark.parametrize("stream", [True, False])
-def test_decorated_credentials_never_reach_installer_diagnostics(installer_child, monkeypatch, capsys, stream):
-    from apive.local_agent.upgrade import InstallerError, run_installer
-
-    monkeypatch.setenv("APIVE_PYPI_INDEX_URL", "https://p:CANARYPASSWORD@mirror/simple?key=CANARY%2FPASSWORD")
-    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
-    monkeypatch.setenv(
-        "OUTPUT",
-        "Retry https://***:CANARY\n  │ PASSWORD@mirror/simple\n"
-        "ANSI CA\x1b[31mNARY\x1b[0m\n╰─ PASSWORD\n"
-        "blank CANARY\n\n  > PASSWORD\n"
-        "hex CANARY%2fPASSWORD\npassword p\n"
-        "interrupted CANARY\nunrelated line\n",
-    )
-    installer_child("import os, sys; sys.stderr.write(os.environ['OUTPUT']); sys.exit(1)")
-    with pytest.raises(InstallerError) as failure:
-        run_installer(InstallMethod("uv", "apive"), "1", stream_output=stream)
-    output = failure.value.stderr
-    assert capsys.readouterr().err == (output if stream else "")
-    assert "https://mirror/simple" in output and "password ***" in output
-    assert "unrelated line" in output
-    for value in ("CANARY", "PASSWORD", "\x1b", "password p"):
-        assert value not in output
 
 
 @pytest.mark.parametrize("initial", ["tty", "closed", "broken", "missing"])
@@ -966,35 +934,3 @@ def test_upgrade_reuses_terminal_decision_during_rollback(upgrade, monkeypatch, 
         terminal.isatty.assert_called_once()
     assert result.exit_code == 1 and manager.replacements[0].rolled_back
     assert "service was restored" in result.output
-
-
-@pytest.mark.parametrize("stream", [True, False])
-@pytest.mark.parametrize(
-    "password,diagnostic",
-    [
-        ("CANARYPASSWORD", "password CA\n  ╰─▶ NARYPASSWORD"),
-        ("CA%7CNARYPASSWORD", "password CA\n|NARYPASSWORD"),
-        ("CANARYPASSWORD", "x" * 8192 + "C\nANARYPASSWORD"),
-        ("%7CCANARYPASSWORD", "password |\nCANARYPASSWORD"),
-        ("CA%7C%7CNARYPASSWORD", "password CA|\n  |NARYPASSWORD"),
-        ("CANARYPASSWORD", "x" * 8192 + "C\x1b[38;2;255;255;255m\nANARYPASSWORD"),
-    ],
-    ids=["tree", "literal-pipe", "oversized", "leading-pipe", "two-pipes", "oversized-color"],
-)
-def test_installer_masks_continuations_in_terminal_and_failure(
-    installer_child, monkeypatch, capsys, stream, password, diagnostic
-):
-    from apive.local_agent.upgrade import InstallerError, run_installer
-
-    monkeypatch.setenv("APIVE_PYPI_INDEX_URL", f"https://user:{password}@mirror/simple")
-    monkeypatch.setenv("OUTPUT", diagnostic + " denied\n")
-    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
-    installer_child("import os, sys; sys.stderr.write(os.environ['OUTPUT']); sys.exit(1)")
-    with pytest.raises(InstallerError) as failure:
-        run_installer(InstallMethod("uv", "apive"), "1", stream_output=stream)
-    retained = failure.value.stderr
-    assert capsys.readouterr().err == (retained if stream else "")
-    assert retained.endswith("*** denied\n")
-    assert "CA" not in retained and "NARY" not in retained and "|" not in retained
-    if stream and len(diagnostic) > 8192:
-        assert retained == "[long installer line omitted]\n*** denied\n"

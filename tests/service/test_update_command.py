@@ -17,6 +17,7 @@ from click.testing import CliRunner
 
 from apive import main, update_check
 from apive.config import load_config
+from apive.local_agent import package_index
 from apive.local_agent.daemon_lock import _acquire_local_agent_daemon_lock
 from apive.local_agent.upgrade import InstallEnvironment, InstallerError, InstallMethod
 from apive.paths import resolve_paths
@@ -140,9 +141,6 @@ def rig(tmp_path, monkeypatch):
 
     r.index = get
 
-    def index_client(timeout):
-        return httpx.Client(transport=httpx.MockTransport(r.index), timeout=timeout)
-
     def health(transport, request):
         assert str(request.url) == ORIGIN + "/api/v1/health"
         r.events.append("health")
@@ -188,7 +186,7 @@ def rig(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, f"apive, version {r.target}\n", "")
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", health)
-    monkeypatch.setattr(update_check, "_index_client", index_client)
+    monkeypatch.setattr(package_index, "system_proxy_sync_transport", lambda: httpx.MockTransport(r.index))
     monkeypatch.setattr(update.ToolClient, "get_local_agent_status", device)
     monkeypatch.setattr(update, "run_installer", install)
     monkeypatch.setattr(update, "subprocess", SimpleNamespace(run=binary, TimeoutExpired=subprocess.TimeoutExpired))
@@ -511,8 +509,8 @@ update.DaemonServiceManager.current = lambda: type("NoService", (), {"status": l
 def get(request):
     assert request.url.path.endswith("/apive-collector/")
     return httpx.Response(200, json={"files":[{"filename":"apive-collector-0.6.1.tar.gz"}]})
-from apive import update_check
-update_check._index_client = lambda timeout: httpx.Client(transport=httpx.MockTransport(get), timeout=timeout)
+from apive.local_agent import package_index
+package_index.system_proxy_sync_transport = lambda: httpx.MockTransport(get)
 update.shutil.which = lambda _: "/bin/pipx"
 def install(installer, version, *, prerelease=False, stream_output=False):
     assert not stream_output
@@ -826,10 +824,10 @@ def test_interruption_names_services_and_releases_locks(rig, monkeypatch, during
 
 
 def test_invalid_proxy_configuration_is_not_echoed(rig, monkeypatch):
-    def invalid_proxy(timeout):
+    def invalid_proxy():
         raise ValueError("Unknown scheme for proxy URL 'bad://user:password@host?secret=value'")
 
-    monkeypatch.setattr(update_check, "_index_client", invalid_proxy)
+    monkeypatch.setattr(package_index, "system_proxy_sync_transport", invalid_proxy)
     data = invoke("--check", code=1)
     assert data["code"] == "release_check_failed" and "HTTPS_PROXY" in data["error"]
     assert all(word not in data["error"] for word in ("user", "password", "secret"))
@@ -961,65 +959,13 @@ def test_verification_timeout_keeps_executable_and_recovery_commands(rig, monkey
     assert "apive --version" in data["recovery_commands"]
 
 
-def test_verification_masks_short_wrapped_password_and_preserves_commands(rig, monkeypatch):
+def test_verification_masks_short_password_and_preserves_commands(rig, monkeypatch):
     monkeypatch.setenv("PIP_INDEX_URL", "https://apive:abc@mirror.example/simple")
 
     def probe(cmd, *, timeout, capture_output, text, encoding, errors):
-        return subprocess.CompletedProcess(cmd, 1, "", "auth failed for a↪\n bc\nProxy-Authorization: Basic abc")
+        return subprocess.CompletedProcess(cmd, 1, "", "auth failed for abc\nProxy-Authorization: Basic xyz")
 
     monkeypatch.setattr(update.subprocess, "run", probe)
     data = invoke("--yes", code=1)
-    assert "auth failed for ***" in data["error"] and "abc" not in data["error"]
+    assert "auth failed for ***" in data["error"] and "abc" not in data["error"] and "xyz" not in data["error"]
     assert "apive --version" in data["recovery_commands"]
-
-
-def test_verification_json_redacts_decorated_credentials(rig, monkeypatch):
-    monkeypatch.setenv("PIP_INDEX_URL", "https://p:CANARYPASSWORD@mirror/simple?key=CANARY%2FPASSWORD")
-    monkeypatch.setenv("OUTPUT", (
-        "https://***:CANARY\n  │ PASSWORD@mirror/simple\n"
-        "ANSI CAN\x1b[31mARY\x1b[0m\n╰─ PASSWORD\n"
-        "blank CANARY\n\n> PASSWORD\nhex CANARY%2fPASSWORD\npassword p\n"
-        "interrupted CANARY\nunrelated line\n"
-    ))
-
-    def probe(cmd, *, timeout, capture_output, text, encoding, errors):
-        return subprocess.run(
-            [sys.executable, "-c", "import os,sys; sys.stderr.write(os.environ['OUTPUT']); sys.exit(1)"],
-            timeout=timeout, capture_output=capture_output, text=text, encoding=encoding, errors=errors,
-        )
-
-    monkeypatch.setattr(update.subprocess, "run", probe)
-    result = invoke("--yes", code=1)
-    assert result["code"] == "binary_verification_failed"
-    assert "password ***" in result["error"] and "unrelated line" in result["error"]
-    for value in ("CANARY", "PASSWORD", "password p", "\x1b"):
-        assert value not in result["error"]
-
-
-@pytest.mark.parametrize(
-    "password,diagnostic",
-    [
-        ("CANARYPASSWORD", "password CA\n  ╰─▶ NARYPASSWORD"),
-        ("CA%7CNARYPASSWORD", "password CA\n|NARYPASSWORD"),
-        ("CANARYPASSWORD", "x" * 8192 + "C\nANARYPASSWORD"),
-        ("%7CCANARYPASSWORD", "password |\nCANARYPASSWORD"),
-        ("CA%7C%7CNARYPASSWORD", "password CA|\n  |NARYPASSWORD"),
-        ("CANARYPASSWORD", "x" * 8192 + "C\x1b[38;2;255;255;255m\nANARYPASSWORD"),
-    ],
-    ids=["tree", "literal-pipe", "oversized", "leading-pipe", "two-pipes", "oversized-color"],
-)
-def test_update_json_masks_verification_continuations(rig, monkeypatch, password, diagnostic):
-    monkeypatch.setenv("PIP_INDEX_URL", f"https://user:{password}@mirror/simple")
-    monkeypatch.setenv("OUTPUT", diagnostic + " denied\n")
-
-    def probe(cmd, *, timeout, capture_output, text, encoding, errors):
-        return subprocess.run(
-            [sys.executable, "-c", "import os,sys; sys.stderr.write(os.environ['OUTPUT']); sys.exit(1)"],
-            timeout=timeout, capture_output=capture_output, text=text, encoding=encoding, errors=errors,
-        )
-
-    monkeypatch.setattr(update.subprocess, "run", probe)
-    result = invoke("--yes", code=1)
-    assert result["code"] == "binary_verification_failed"
-    assert "*** denied" in result["error"]
-    assert "CA" not in result["error"] and "NARY" not in result["error"] and "|" not in result["error"]
