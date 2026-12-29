@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-29
+
 - Confluence sync keeps the page text and available files when a link points
   to a missing attachment. **View details** names the page and missing file.
   After fixing the link, choose **Sync now**. For Confluence sources collected
   on a device, update the server and run `apive upgrade` on that device to
-  match its new Confluence collection contract. Other source types are unchanged.
+  match its new Confluence collection contract. Confluence jobs wait until
+  the server and device both run 0.9.0. Other source types are unchanged.
 
 ## 0.8.1 - 2026-12-28
 
