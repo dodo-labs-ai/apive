@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import dataclass
 from html import unescape
 from html.parser import HTMLParser
 
@@ -63,7 +64,7 @@ class _StorageArtifactReferenceParser(HTMLParser):
             return
         if tag == "ri:attachment":
             filename = values.get("ri:filename")
-            if not filename or self._attachment_filename is not None:
+            if not filename or not filename.strip() or self._attachment_filename is not None:
                 self.errors.append("invalid_artifact_reference")
                 return
             self._attachment_filename = filename
@@ -91,13 +92,6 @@ class _StorageArtifactReferenceParser(HTMLParser):
         attrs: list[tuple[str, str | None]],
     ) -> None:
         values = dict(attrs)
-        if tag == "ri:attachment":
-            filename = values.get("ri:filename")
-            if not filename or self._attachment_filename is not None:
-                self.errors.append("invalid_artifact_reference")
-                return
-            self.artifact_filenames.append(filename)
-            return
         if (
             tag in {"ac:structured-macro", "ac:macro"}
             and values.get("ac:name") == "gallery"
@@ -110,7 +104,7 @@ class _StorageArtifactReferenceParser(HTMLParser):
             self.handle_endtag(tag)
             return
         self.handle_starttag(tag, attrs)
-        if tag == "ac:image":
+        if tag in {"ac:image", "ri:attachment"}:
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
@@ -199,6 +193,12 @@ def _gallery_filenames(
     return tuple(selected)
 
 
+@dataclass(frozen=True, slots=True)
+class AttachmentResolution:
+    selected: tuple[dict, ...]
+    missing: tuple[str, ...]
+
+
 def resolve_current_confluence_artifacts(
     *,
     body_html: str,
@@ -206,8 +206,8 @@ def resolve_current_confluence_artifacts(
     page_title: str,
     space_key: str,
     attachment_descriptors: tuple[dict, ...],
-) -> tuple[dict, ...]:
-    """Return exact current attachment entities reached by the current body."""
+) -> AttachmentResolution:
+    """Resolve the current body's references against a complete listing."""
 
     parser = _StorageArtifactReferenceParser(
         page_id=page_id,
@@ -252,12 +252,16 @@ def resolve_current_confluence_artifacts(
         )
     )
 
+    missing: list[str] = []
     selected: list[dict] = []
     for filename in referenced_filenames:
         matches = descriptors_by_title.get(filename, [])
-        if len(matches) != 1:
+        if not matches:
+            missing.append(filename)
+            continue
+        if len(matches) > 1:
             raise SourceArtifactContractError(
-                "Confluence current body Artifact reference cannot be resolved uniquely"
+                f'More than one attachment matches “{filename}”. Fix the link in Confluence, then sync again.'
             )
         descriptor = matches[0]
         extensions = (
@@ -270,4 +274,4 @@ def resolve_current_confluence_artifacts(
             in SUPPORTED_SOURCE_ARTIFACT_MEDIA_TYPES
         ):
             selected.append(descriptor)
-    return tuple(selected)
+    return AttachmentResolution(tuple(selected), tuple(missing))

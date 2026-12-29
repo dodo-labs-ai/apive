@@ -80,6 +80,11 @@ def test_source_list_route_uses_storage_neutral_admin_reader(tmp_path):
             assert source_id == "src-neutral"
             return (
                 SourceItemFailure(
+                    source_id=source_id, document_id="doc-2", stage="attachment", error_code="missing_attachment",
+                    error_class="MissingAttachment", message="Missing chart.png", retryable=False, release="0.0.1",
+                    failures_in_release=1, first_failed_at=FAILED_AT, last_failed_at=FAILED_AT, title="Chart",
+                ),
+                SourceItemFailure(
                     source_id=source_id, document_id="doc-1", stage="lifecycle_commit",
                     error_class="builtins.KeyError", message="boom", retryable=False, release="0.0.1",
                     failures_in_release=1, first_failed_at=FAILED_AT, last_failed_at=FAILED_AT, title="Design",
@@ -186,6 +191,8 @@ def test_source_list_route_uses_storage_neutral_admin_reader(tmp_path):
         "next_run_at": "2026-06-13T01:00:00+00:00",
         "updated_at": "2026-06-13T00:00:00+00:00",
     }
+    assert source["attachment_warnings"]["count"] == 1
+    assert source["attachment_warnings"]["items"][0]["message"] == "Missing chart.png"
     # An earlier release recorded the failure, so this release is retrying it.
     assert source["failed_items"] == {
         "count": 1,

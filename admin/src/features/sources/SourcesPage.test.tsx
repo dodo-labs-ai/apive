@@ -473,6 +473,8 @@ test("the drawer lists each failed item with its step and reason, and Sync is it
   await userEvent.click(within(needsYou).getByRole("button", { name: "View details" }));
 
   const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
+  await userEvent.click(within(drawer).getByRole("button", { name: "View details" }));
+  expect(within(drawer).getByRole("region", { name: "Sync details" })).toHaveFocus();
   const section = within(drawer).getByRole("heading", { name: "Some items failed (2)" }).closest("section")!;
   expect(within(section).getByText("Payroll FAQ")).toBeInTheDocument();
   expect(within(section).getByText("Reading:")).toBeInTheDocument();
@@ -481,6 +483,35 @@ test("the drawer lists each failed item with its step and reason, and Sync is it
   expect(within(section).getByText(/Syncing this source retries every failed item/)).toBeInTheDocument();
   expect(within(drawer).queryByRole("button", { name: /^Retry/ })).not.toBeInTheDocument();
   expect(within(drawer).getByRole("button", { name: "Sync now" })).toBeEnabled();
+});
+
+test("View details focuses the synced page and names the missing attachment", async () => {
+  renderPage([makeSource({
+    attachment_warnings: {
+      count: 1, retrying_after_upgrade: 0,
+      items: [makeFailedItem({ stage: "attachment", message: "The page synced, but Apive could not find “chart.png”." })],
+    },
+  })]);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByRole("button", { name: "View details" }));
+  const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
+  expect(within(drawer).queryByText(/Some items failed/)).toBeNull();
+  await userEvent.click(within(drawer).getByRole("button", { name: "View details" }));
+  const details = within(drawer).getByRole("region", { name: "Sync details" });
+  expect(details).toHaveFocus();
+  expect(details).toHaveTextContent("Payroll FAQ");
+  expect(details).toHaveTextContent("chart.png");
+});
+
+test("a failed run has only one retry in the drawer", async () => {
+  renderPage([makeSource({
+    sync: { status: "failed", run_id: "run-1", started_at: null, finished_at: "2026-09-29T11:00:00Z", error_message: "Server unavailable", progress: null },
+  })]);
+  const table = await screen.findByRole("table", { name: "Sources" });
+  await userEvent.click(await within(table).findByText("Payroll wiki"));
+  const drawer = await screen.findByRole("dialog", { name: "Payroll wiki" });
+  expect(within(drawer).getByRole("button", { name: "Retry" })).toBeEnabled();
+  expect(within(drawer).queryByRole("button", { name: "Sync now" })).toBeNull();
 });
 
 test("a sync after an upgrade shows that it retries the items an earlier version failed", async () => {

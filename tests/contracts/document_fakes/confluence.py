@@ -55,6 +55,7 @@ _CONNECTION = {"base_url": BASE_URL, "pat": "token", "exclude_labels": ["draft"]
 def _page(page_id: str) -> dict:
     """The page as a read by identifier answers it: header, ancestors, storage body, no attachments."""
     space, parent, labels, changed_at = PAGES[page_id]
+    link = '<ac:link><ri:attachment ri:filename="notes.html" /></ac:link>' if page_id == "101" else ""
     ancestors = []
     while parent is not None:
         ancestors.insert(0, _page_header(parent))
@@ -63,7 +64,7 @@ def _page(page_id: str) -> dict:
         **_page_header(page_id),
         "ancestors": ancestors,
         "body": {
-            "storage": {"value": f"<h1>Page {page_id}</h1><p>The {space} rules of page {page_id}.</p>"},
+            "storage": {"value": f"<h1>Page {page_id}</h1><p>The {space} rules of page {page_id}.</p>{link}"},
         },
         "children": {"attachment": _results([], 0)},
     }

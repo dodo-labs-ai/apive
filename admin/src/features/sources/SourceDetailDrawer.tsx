@@ -1,4 +1,5 @@
-import { Info, MoreHorizontal, RefreshCw } from "lucide-react";
+import { useRef } from "react";
+import { Info, MoreHorizontal } from "lucide-react";
 import { useHasMemory, useSharedWorkspace } from "@/api";
 import { formatCount, formatDateTime, formatInterval, formatRelative, formatUntil } from "@/lib/format";
 import { ActionCard, CopyableCommand, DetailDrawer, DrawerSection, Notice, PropertyList, StatusBadge } from "@/patterns";
@@ -7,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { canChangeSourceAccess } from "./model/sourceAccess";
 import { DAEMON_START_COMMAND, DAEMON_STATUS_COMMAND } from "./model/deviceCommands";
 import { sourceAttentionTone } from "./model/sourceAttention";
-import { failedItemsTitle, retryingAfterUpgradeTitle } from "./model/sourceFailedItems";
+import { SourceSyncDetails } from "./SourceSyncDetails";
 import { presentSourceSyncActivity } from "./model/sourceSyncActivity";
 import type { SourceRow } from "./model/sourceRows";
 import type { ProcessAgainWay, Source } from "./model/types";
@@ -39,6 +40,7 @@ export function SourceDetailDrawer({
   onProcessAgain,
   onOpenChange,
 }: SourceDetailDrawerProps) {
+  const detailsRef = useRef<HTMLDivElement>(null);
   const sharedWorkspace = useSharedWorkspace();
   const hasMemory = useHasMemory() === true;
   if (row === null) return <DetailDrawer open={false} onOpenChange={onOpenChange} title="" children={null} />;
@@ -46,6 +48,13 @@ export function SourceDetailDrawer({
   const presentation = activity ? presentSourceSyncActivity(activity, source.name, "items") : null;
   const schedule = source.sync_schedule;
   const { failedItems } = row;
+  const hasDetails = Boolean(failedItems || source.attachment_warnings?.count);
+  const showsItemDetails = hasDetails && attention?.action === "view_details" &&
+    (attention.reason === "partially_synced" || attention.reason === "missing_attachments");
+  function viewDetails() {
+    detailsRef.current?.focus({ preventScroll: true });
+    detailsRef.current?.scrollIntoView?.({ block: "start" });
+  }
   const sync = actions.syncControl(source, activity);
   const canStop = actions.canStopSync(source, activity);
   const canSync = Boolean(source.capabilities?.can_sync) && source.status === "active";
@@ -74,7 +83,7 @@ export function SourceDetailDrawer({
             ) : null}
             {canSync ? (
               <Button size="sm" variant="outline" disabled={!sync.enabled} onClick={() => actions.syncNow(source, sync.retryTarget)}>
-                {sync.label}
+                {attention?.action === "retry" && sync.enabled ? "Retry" : sync.label}
               </Button>
             ) : null}
             {hasMenu ? (
@@ -115,7 +124,9 @@ export function SourceDetailDrawer({
           title={attention.title}
           description={attention.detail}
           action={
-            attention.action === null || attention.action === "view_details" ? null : (
+            showsItemDetails ? (
+              <Button size="sm" variant="outline" onClick={viewDetails}>View details</Button>
+            ) : attention.action === null || attention.action === "view_details" || attention.action === "retry" ? null : (
               <Button size="sm" variant="outline" disabled={!actions.attentionControl(attention.action, source, attention.actionLabel).enabled} onClick={() => actions.runAttention(attention, source)}>
                 {actions.attentionControl(attention.action, source, attention.actionLabel).label}
               </Button>
@@ -206,39 +217,10 @@ export function SourceDetailDrawer({
         />
       </DrawerSection>
 
-      {failedItems ? (
-        <DrawerSection title={failedItemsTitle(failedItems.count)}>
-          {failedItems.retryingAfterUpgrade > 0 ? (
-            <Notice tone="live" icon={RefreshCw} title={retryingAfterUpgradeTitle(failedItems.retryingAfterUpgrade)}>
-              Apive was upgraded. The sync on its way retries each item that failed before the upgrade once with the
-              new version.
-            </Notice>
-          ) : null}
-          <p className="text-sm text-muted-foreground">
-            Syncing this source retries every failed item. If a reason points to access or sign-in, fix that first,
-            then sync.
-          </p>
-          <ul className="divide-y rounded-lg border">
-            {failedItems.items.map((item) => (
-              <li key={item.documentId} className="space-y-0.5 p-3">
-                <div className="flex items-center gap-2">
-                  <p className="min-w-0 flex-1 truncate font-medium text-foreground">{item.title}</p>
-                  {item.retryingAfterUpgrade ? <StatusBadge tone="live">Retrying</StatusBadge> : null}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {item.stage ? <span className="font-medium text-subtle-foreground">{item.stage}: </span> : null}
-                  {item.reason}
-                </p>
-              </li>
-            ))}
-          </ul>
-          {failedItems.count > failedItems.items.length ? (
-            <p className="text-xs text-muted-foreground">
-              Showing the {formatCount(failedItems.items.length)} most recent of {formatCount(failedItems.count)} failed
-              items.
-            </p>
-          ) : null}
-        </DrawerSection>
+      {hasDetails ? (
+        <div ref={detailsRef} role="region" aria-label="Sync details" tabIndex={-1} className="space-y-6">
+          <SourceSyncDetails failures={failedItems} warnings={source.attachment_warnings} />
+        </div>
       ) : null}
     </DetailDrawer>
   );

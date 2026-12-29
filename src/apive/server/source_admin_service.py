@@ -212,7 +212,11 @@ async def list_source_admin_rows(
             row["scope_transition"] = None
             rows.append(row)
             continue
-        failures = await reader.list_source_item_failures(source_id=source_id)
+        outstanding = await reader.list_source_item_failures(source_id=source_id)
+        failures = tuple(item for item in outstanding if not item.attachment_warning)
+        warnings = tuple(item for item in outstanding if item.attachment_warning)
+        if warnings:
+            row["attachment_warnings"] = source_failed_items_payload(warnings, release=current_release())
         row["failed_items"] = source_failed_items_payload(failures, release=current_release())
         row["scope_transition"] = await source_scope_transition_payload(reader, row, failures)
         durable_run = await reader.get_latest_source_sync_run(

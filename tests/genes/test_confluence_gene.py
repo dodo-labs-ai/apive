@@ -612,7 +612,7 @@ async def test_fetch_matches_body_filename_to_entity_encoded_attachment_title():
 
 @pytest.mark.asyncio
 async def test_fetch_rejects_attachment_titles_that_collide_after_entity_decoding():
-    with pytest.raises(SourceArtifactContractError, match="cannot be resolved"):
+    with pytest.raises(SourceArtifactContractError, match="More than one attachment"):
         await _fetch_current_page(
             (
                 '<ac:image><ri:attachment '
@@ -632,23 +632,25 @@ async def test_fetch_rejects_attachment_titles_that_collide_after_entity_decodin
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "attachment_results",
-    [
-        (),
-        (
-            _attachment("att-1", "missing.png"),
-            _attachment("att-2", "missing.png"),
-        ),
-    ],
-)
-async def test_fetch_rejects_an_unresolved_current_body_image_reference(
-    attachment_results,
-):
-    with pytest.raises(SourceArtifactContractError, match="cannot be resolved"):
+async def test_fetch_keeps_text_and_resolved_images_when_a_link_is_broken():
+    raw = await _fetch_current_page(
+        '<p>Keep this text.</p><ac:link><ri:attachment ri:filename="notes.html" /></ac:link>'
+        '<ac:image><ri:attachment ri:filename="chart.png" /></ac:image>'
+        '<ac:image><ri:attachment ri:filename="absent.png" /></ac:image>'
+        '<ac:link><ri:attachment ri:filename="notes.html" /></ac:link>',
+        (_attachment("att-1", "chart.png"), _attachment("att-2", "unused.png")),
+    )
+    assert b"Keep this text." in raw.body
+    assert [artifact.provider_key for artifact in raw.artifacts] == ["att-1"]
+    assert raw.item.extra["missing_attachments"] == ["notes.html", "absent.png"]
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_current_body_image_fails_and_names_the_file():
+    with pytest.raises(SourceArtifactContractError, match="More than one attachment.*chart.png"):
         await _fetch_current_page(
-            '<ac:image><ri:attachment ri:filename="missing.png" /></ac:image>',
-            attachment_results,
+            '<ac:image><ri:attachment ri:filename="chart.png" /></ac:image>',
+            (_attachment("att-1", "chart.png"), _attachment("att-2", "chart.png")),
         )
 
 
@@ -797,6 +799,7 @@ async def test_confluence_attachment_inventory_is_not_rejected_by_descriptor_cou
 
     assert await gene._fetch_source_artifacts(
         "123",
+        item=_page_item("123"),
         first_page=first_page,
         body_html="",
         page_title="Page",
@@ -1402,3 +1405,16 @@ def test_discovery_compares_since_at_the_millisecond_of_version_when(since, yiel
     item = gene._parse_page(_page("p-1", "Page", "2026-03-01T09:30:10.250Z"), since, set())
 
     assert (item is not None) is yielded
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["/>", "></ri:attachment>"])
+async def test_blank_reference_is_malformed_not_a_missing_file(end):
+    with pytest.raises(SourceArtifactContractError, match="malformed"):
+        await _fetch_current_page(f'<ac:link><ri:attachment ri:filename="  "{end}</ac:link>', ())
+
+
+@pytest.mark.asyncio
+async def test_incomplete_attachment_record_cannot_establish_that_a_file_is_missing():
+    with pytest.raises(SourceArtifactContractError, match="without a filename"):
+        await _fetch_current_page('<ac:link><ri:attachment ri:filename="report.pdf" /></ac:link>', ({"id": "123"},))

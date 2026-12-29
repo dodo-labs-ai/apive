@@ -76,7 +76,7 @@ DESCRIPTOR = SourceTypeDescriptor(
     evidence_profiles=adapter.CURRENT_OBSERVATION_PROFILES,
     legacy_evidence_profiles=adapter.LEGACY_OBSERVATION_PROFILES,
     record_schemas=adapter.CANONICAL_RECORD_SCHEMAS,
-    acquisition_contract=3,
+    acquisition_contract=4,
     credential_site_field="base_url",
     config=SourceConfigPolicy(facts=_facts, suggested_name=_suggested_name),
     normalize_address=confluence_address,

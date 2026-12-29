@@ -28,6 +28,7 @@ from apive.genes.toolkit.config import bearer_headers, bool_config, list_config,
 from apive.genes.toolkit.http import AnsweredByIntermediary, ConnectorHttpClient, provider_answer
 from apive.genes.toolkit.paging import OffsetPage, PagingErrors, paged_by_offset
 from apive.genes.confluence_artifacts import resolve_current_confluence_artifacts
+from apive.sources.attachment_coverage import record_missing_attachments
 from apive.sources.time import SOURCE_UPDATED_AT_KEY
 from apive.models import (
     AbsenceAnswer,
@@ -775,6 +776,7 @@ class ConfluenceGene(DocumentGene):
             )
         artifacts = await self._fetch_source_artifacts(
             str(page_id),
+            item=item,
             first_page=attachment_page,
             body_html=body_html,
             page_title=str(data.get("title") or item.title),
@@ -840,6 +842,7 @@ class ConfluenceGene(DocumentGene):
         self,
         page_id: str,
         *,
+        item: ContentItem,
         first_page: dict,
         body_html: str,
         page_title: str,
@@ -875,7 +878,7 @@ class ConfluenceGene(DocumentGene):
             )
         ]
 
-        selected_descriptors = resolve_current_confluence_artifacts(
+        resolution = resolve_current_confluence_artifacts(
             body_html=body_html,
             page_id=page_id,
             page_title=page_title,
@@ -884,7 +887,7 @@ class ConfluenceGene(DocumentGene):
         )
 
         artifacts: list[RawSourceArtifact] = []
-        for descriptor in selected_descriptors:
+        for descriptor in resolution.selected:
             extensions = descriptor.get("extensions") if isinstance(descriptor.get("extensions"), dict) else {}
             media_type = normalize_source_artifact_media_type(extensions.get("mediaType"))
             attachment_id = str(descriptor.get("id") or "").strip()
@@ -913,6 +916,7 @@ class ConfluenceGene(DocumentGene):
                     },
                 )
             )
+        record_missing_attachments(item, resolution.missing)
         return tuple(artifacts)
 
     @asynccontextmanager
@@ -944,6 +948,8 @@ class ConfluenceGene(DocumentGene):
         results = data["results"]
         if any(not isinstance(item, dict) for item in results):
             raise SourceArtifactContractError("Confluence attachment response contains an invalid record")
+        if any(not isinstance(item.get("title"), str) or not item["title"].strip() for item in results):
+            raise SourceArtifactContractError("Confluence returned an attachment without a filename.")
         if data.get("size") != len(results):
             raise SourceArtifactContractError("Confluence attachment pagination is inconsistent")
         if not isinstance(data.get("_links"), dict):

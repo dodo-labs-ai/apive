@@ -764,7 +764,8 @@ async def failed_item_health(store: Any) -> RuntimeHealthComponent:
     """
 
     release = current_release()
-    failures = await store.list_source_item_failures()
+    outstanding = await store.list_source_item_failures()
+    failures = [item for item in outstanding if not item.attachment_warning]
     retrying = sum(failure.recorded_by_another_release(release) for failure in failures)
     payload = {
         "failed_items": len(failures),

@@ -600,7 +600,7 @@ def test_openapi_types_the_sources_page_responses(tmp_path):
         "$ref": "#/components/schemas/LocalAgentJobCreateResponse"
     }
     source = document["components"]["schemas"]["SourceResponse"]
-    assert set(source["properties"]) == SOURCE_KEYS | {"connection_status"}
+    assert set(source["properties"]) == SOURCE_KEYS | {"connection_status", "attachment_warnings"}
     assert set(source["required"]) == SOURCE_KEYS - {
         "last_sync",
         "created_at",
