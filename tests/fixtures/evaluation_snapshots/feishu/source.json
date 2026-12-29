@@ -1,0 +1,11 @@
+{
+  "name": "Quality snapshot: feishu",
+  "config": {
+    "edition": "feishu",
+    "app_id": "cli_example",
+    "app_secret": "evaluation-snapshot",
+    "wiki_spaces": [
+      "7381000123456789012"
+    ]
+  }
+}

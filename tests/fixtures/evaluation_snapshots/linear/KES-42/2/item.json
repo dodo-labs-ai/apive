@@ -1,0 +1,31 @@
+{
+  "item": {
+    "item_id": "linear-issue-e10c2a2a-005b-51a8-88d5-fe97b91d6b6b",
+    "title": "KES-42: Webhook delivery timeout is too short for slow receivers",
+    "source_url": "https://linear.app/acme/issue/KES-42/webhook-delivery-timeout",
+    "last_modified": "2026-10-22T14:02:00+00:00",
+    "content_type": "application/json",
+    "space_or_project": "KES",
+    "version": "2026-10-22T14:02:00+00:00",
+    "extra": {
+      "issue_id": "e10c2a2a-005b-51a8-88d5-fe97b91d6b6b",
+      "identifier": "KES-42",
+      "team_key": "KES"
+    }
+  },
+  "raw": {
+    "file": "raw.json",
+    "content_type": "application/json"
+  },
+  "artifacts": [
+    {
+      "file": "artifacts/webhook-latency.png",
+      "provider_key": "69fbdde1-8d0b-5b8e-b930-3ec39f419918/df2007ab-89e3-5a30-a9fb-cab40fba8962/webhook-latency.png",
+      "provider_revision": "69fbdde1-8d0b-5b8e-b930-3ec39f419918/df2007ab-89e3-5a30-a9fb-cab40fba8962/webhook-latency.png",
+      "parent_observation_type": "comment",
+      "parent_provider_key": "f9af62e6-38fc-585a-92eb-b2b1551032c7",
+      "filename": "webhook-latency.png",
+      "media_type": "image/png"
+    }
+  ]
+}

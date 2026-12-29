@@ -13,7 +13,9 @@ OLD_RULE = "Use contextId for the first diagnostic step."
 CURRENT_RULE = "Use traceId to query the current application logs."
 TEXTUAL_BUILTIN_SOURCE_TYPES = (
     "confluence",
+    "feishu",
     "jira",
+    "linear",
     "github_repo",
     "documentation_website",
     "local_markdown",
@@ -46,6 +48,41 @@ def _projection_inputs(
         raw_value = f"<p>{escape(rule)}</p>"
         content_type = "text/html"
         target_observation_type = "page_body"
+    elif source_type == "feishu":
+        item_id = "feishu-DocGuide"
+        source_url = "https://team.feishu.cn/wiki/Guide"
+        extra = {"obj_token": "DocGuide", "node_token": "Guide", "space_id": "123"}
+        raw_value = {
+            "feishu_raw": 1,
+            "document": {"document_id": "DocGuide", "title": title, "revision_id": 1},
+            "revision_id": 1,
+            "mention_names": {},
+            "blocks": [
+                {"block_id": "DocGuide", "block_type": 1, "children": ["Text"]},
+                {"block_id": "Text", "block_type": 2, "text": {"elements": [{"text_run": {"content": rule}}]}},
+            ],
+        }
+        content_type = "application/json"
+        target_observation_type = "page_body"
+    elif source_type == "linear":
+        issue_id = "f68a4132-c962-4b19-93be-1c2eb4027237"
+        item_id = f"linear-issue-{issue_id}"
+        source_url = "https://linear.app/acme/issue/ENG-42"
+        extra = {"issue_id": issue_id, "identifier": "ENG-42", "team_key": "ENG"}
+        raw_value = {
+            "linear_raw": 1,
+            "issue": {
+                "id": issue_id, "identifier": "ENG-42", "team": {"key": "ENG"}, "title": title,
+                "url": source_url, "updatedAt": NOW.isoformat(), "description": rule, "labels": [], "attachments": [],
+            },
+            "comments_included": True,
+            "comments": [
+                {"id": "comment-1", "body": rule, "createdAt": NOW.isoformat(), "updatedAt": NOW.isoformat()},
+            ],
+            "truncated": False,
+        }
+        content_type = "application/json"
+        target_observation_type = "issue_core"
     elif source_type == "jira":
         item_id = "jira-PAY-12"
         source_url = "https://jira.example.test/browse/PAY-12"

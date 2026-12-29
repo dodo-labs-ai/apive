@@ -1,0 +1,81 @@
+{
+  "feishu_raw": 1,
+  "document": {
+    "document_id": "DocHarbor7a",
+    "title": "Harbor audit log retention",
+    "revision_id": 2
+  },
+  "revision_id": 2,
+  "blocks": [
+    {
+      "block_type": 1,
+      "block_id": "DocHarbor7a",
+      "children": [
+        "heading",
+        "policy",
+        "owner"
+      ],
+      "page": {
+        "elements": [
+          {
+            "text_run": {
+              "content": "Harbor audit log retention"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "block_type": 3,
+      "block_id": "heading",
+      "heading1": {
+        "elements": [
+          {
+            "text_run": {
+              "content": "Retention policy"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "block_type": 2,
+      "block_id": "policy",
+      "text": {
+        "elements": [
+          {
+            "text_run": {
+              "content": "Harbor keeps audit logs for 90 days. Backups expire after seven days."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "block_type": 2,
+      "block_id": "owner",
+      "text": {
+        "elements": [
+          {
+            "text_run": {
+              "content": "The archive owner is "
+            }
+          },
+          {
+            "mention_user": {
+              "user_id": "ou_editor"
+            }
+          },
+          {
+            "text_run": {
+              "content": "."
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "mention_names": {
+    "ou_editor": "Ada Chen"
+  }
+}

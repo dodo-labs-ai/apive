@@ -497,6 +497,7 @@ class DocumentFamily(CollectionFamily):
         listing = self.scope_listing
         if listing is None:
             return AbsenceOutcome()
+        listing = self.gene.finalize_scope_listing(listing)
         unlisted = indexed_doc_ids - listing.doc_ids
         held = await self._held_by_renames(unlisted, uncommitted)
         if held:

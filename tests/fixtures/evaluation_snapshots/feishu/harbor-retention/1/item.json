@@ -1,0 +1,25 @@
+{
+  "item": {
+    "item_id": "feishu-DocHarbor7a",
+    "title": "Harbor audit log retention",
+    "source_url": "https://www.feishu.cn/wiki/WikiHarbor7a",
+    "last_modified": "2026-10-21T12:00:00+00:00",
+    "content_type": "text/markdown",
+    "space_or_project": "7381000123456789012",
+    "version": "1",
+    "author": null,
+    "labels": [],
+    "extra": {
+      "obj_token": "DocHarbor7a",
+      "node_token": "WikiHarbor7a",
+      "space_id": "7381000123456789012",
+      "parent_node_token": "",
+      "parent_obj_token": null,
+      "obj_edit_time": "1792584000"
+    }
+  },
+  "raw": {
+    "file": "raw.json",
+    "content_type": "application/json"
+  }
+}

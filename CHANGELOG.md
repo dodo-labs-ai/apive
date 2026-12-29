@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Sync Linear issues and Feishu or Lark Wiki pages, including supported
+  attachments. For device collection, run `apive upgrade` on the collecting
+  computer once the release with these connectors is available. Existing
+  source types require no upgrade.
+
 ## 0.9.0 - 2026-12-29
 
 - Confluence sync keeps the page text and available files when a link points

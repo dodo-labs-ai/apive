@@ -15,6 +15,7 @@ revision (OSS ADR 0062), so the tests read what the run committed.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -28,7 +29,14 @@ from fastapi.testclient import TestClient
 
 import apive.server.admin_api as admin_api
 from apive.config import AppConfig
-from apive.genes import confluence_gene, documentation_website_gene, github_repo_gene, notion_gene
+from apive.genes import (
+    confluence_gene,
+    documentation_website_gene,
+    feishu_gene,
+    github_repo_gene,
+    linear_gene,
+    notion_gene,
+)
 from apive.local_agent.device_report import declared_acquisition_contracts
 from apive.local_agent.source_contract import DOCUMENT_ACQUISITION_OPERATION
 from apive.pipeline.sync import GeneSyncOrchestrator
@@ -37,7 +45,9 @@ from apive.storage.database import Database
 from tests.contracts.document_fakes import ProviderListing
 from tests.contracts.document_fakes import confluence as confluence_fakes
 from tests.contracts.document_fakes import documentation_website as documentation_website_fakes
+from tests.contracts.document_fakes import feishu as feishu_fakes
 from tests.contracts.document_fakes import github_repo as github_repo_fakes
+from tests.contracts.document_fakes import linear as linear_fakes
 from tests.contracts.document_fakes import notion as notion_fakes
 from tests.support.device_report_fixture import DEVICE_ID, connect_device, device_report
 from tests.support.documentation_site_fixture import open_every_site
@@ -110,6 +120,8 @@ TYPES = [
         },
         "pat",
     ),
+    DeviceType("feishu", feishu_fakes, feishu_gene, dict(feishu_fakes.CONFIG), "app_secret"),
+    DeviceType("linear", linear_fakes, linear_gene, dict(linear_fakes.TEAM), "api_key"),
 ]
 
 
@@ -311,6 +323,97 @@ def test_the_first_device_run_of_a_moved_source_commits_nothing_unchanged(deploy
     assert latest["status"] == "success", latest
     # The run interpreted what the device acquired, and opened no scope transition.
     assert asyncio.run(deployment.db.get_open_projection_scope_transition(source_id)) is None
+
+
+async def _current_content(db, source_id, doc_id):
+    unit = await db.find_source_unit_by_document_id(source_id, doc_id, current_only=True)
+    revisions = await db.get_current_source_observation_revisions(unit.id)
+    return unit.id, {rev.observation_id: rev.content for rev in revisions.values()}
+
+
+def _edit_linear_comment(provider, now, revised):
+    comment = provider.issues[linear_fakes.uuid(3)]["comments"]["nodes"][0]
+    comment.update(body=revised, updatedAt=now.isoformat())
+
+
+def _edit_feishu_page(provider, now, revised):
+    root = next(node for node in provider.tree if node["node_token"] == "Root")
+    root["obj_edit_time"] = str(int(now.timestamp()))
+    provider.bodies["DocRoot"] = (2, revised)
+
+
+@pytest.mark.parametrize(
+    "deployment,doc_id,original,edit",
+    [
+        pytest.param(TYPES[5], linear_fakes.stored(3).item_id, "timeout", _edit_linear_comment, id="linear-comment"),
+        pytest.param(TYPES[4], feishu_fakes.stored().item_id, "Guide for Root", _edit_feishu_page, id="feishu-page"),
+    ],
+    indirect=["deployment"],
+)
+def test_device_edit_updates_the_same_unit_and_observation(deployment, doc_id, original, edit):
+    source_id = _create_and_sync_on_the_server(deployment)
+    unit, before = asyncio.run(_current_content(deployment.db, source_id, doc_id))
+    observation, = [key for key, text in before.items() if original in text]
+    _move_to_the_device(deployment, source_id)
+
+    revised = "The gateway now waits thirty seconds."
+    edit(deployment.provider, datetime.now(timezone.utc), revised)
+    _sync_now_on_the_device(deployment, source_id)
+
+    current, after = asyncio.run(_current_content(deployment.db, source_id, doc_id))
+    assert current == unit
+    assert revised in after[observation] and original not in after[observation]
+    assert deployment.runs(source_id)[-1][0] == "success"
+
+
+@pytest.mark.parametrize("deployment", [TYPES[5]], ids=["linear"], indirect=True)
+@pytest.mark.parametrize("device", [False, True], ids=["server", "device"])
+@pytest.mark.parametrize("outcome", ["restored", "trashed", "transition"])
+def test_trash_during_fetch_requires_confirmation_in_the_same_run(deployment, device, outcome, monkeypatch):
+    source_id = _create_and_sync_on_the_server(deployment)
+    if device:
+        _move_to_the_device(deployment, source_id)
+    if outcome == "transition":
+        config = {**linear_fakes.TEAM, "project_names": ["Gateway"]}
+        config.pop("api_key")
+        saved = deployment.client.put(f"/api/v1/sources/{source_id}", json={"config": config})
+        assert saved.status_code == 200, saved.text
+    provider = deployment.provider
+    issue = provider.issues[linear_fakes.uuid(3)]
+    issue["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    doc_id = linear_fakes.stored(3).item_id
+    assert doc_id in deployment.documents(source_id)
+    provider.requests.clear()
+
+    def race(request):
+        if request.method == "POST":
+            body = json.loads(request.content)
+            if body["variables"].get("id") == issue["id"]:
+                issue["trashed"] = True
+            if "query CheckIssues(" in body["query"] and issue["id"] in body["variables"]["ids"]:
+                assert issue["trashed"]
+                issue["trashed"] = outcome == "trashed"
+        return provider.handle(request)
+
+    monkeypatch.setattr(provider.http.transport, "handler", race)
+    if device:
+        _sync_now_on_the_device(deployment, source_id)
+    else:
+        queued = deployment.client.post(f"/api/v1/sources/{source_id}/sync")
+        assert queued.status_code == 202
+        deployment.sync()
+
+    assert "POST /graphql Issue" in provider.requests and issue["trashed"] is (outcome != "restored")
+    if outcome == "transition":
+        transition = asyncio.run(deployment.db.get_open_projection_scope_transition(source_id))
+        assert transition and transition.listed_count == 4
+        assert doc_id in deployment.documents(source_id)
+        return
+    assert provider.requests.count("POST /graphql CheckIssues") == 1
+    assert (doc_id in deployment.documents(source_id)) is (outcome == "restored")
+    if outcome == "trashed":
+        failures = asyncio.run(deployment.db.list_source_item_failures(source_id=source_id))
+        assert doc_id not in {failure.document_id for failure in failures}
 
 
 @pytest.mark.parametrize("deployment", [TYPES[0]], ids=["confluence"], indirect=True)

@@ -1,0 +1,13 @@
+{
+  "name": "Quality snapshot: linear",
+  "config": {
+    "base_url": "https://api.linear.app",
+    "workspace_slug": "acme",
+    "api_key": "evaluation-snapshot",
+    "team_keys": [
+      "KES"
+    ],
+    "include_comments": true,
+    "include_archived": false
+  }
+}
