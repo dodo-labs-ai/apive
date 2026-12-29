@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-29
+
 - Sync Linear issues and Feishu or Lark Wiki pages, including supported
   attachments. For device collection, run `apive upgrade` on the collecting
-  computer once the release with these connectors is available. Existing
+  computer after the server has been updated to 0.10.0. Existing
   source types require no upgrade.
 
 ## 0.9.0 - 2026-12-29
