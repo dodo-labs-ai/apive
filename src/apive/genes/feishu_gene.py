@@ -29,7 +29,14 @@ from apive.genes.feishu_api import (
     valid_token,
     wiki_id,
 )
-from apive.genes.feishu_markdown import block_children, feishu_markdown, file_token, objects, valid_block_payload
+from apive.genes.feishu_markdown import (
+    block_children,
+    feishu_markdown,
+    file_token,
+    image_token,
+    objects,
+    valid_block_payload,
+)
 from apive.genes.toolkit.config import list_config, tls_verify
 from apive.genes.toolkit.http import ConnectorHttpClient
 from apive.genes.toolkit.pacing import shared_rate_limiter
@@ -521,8 +528,8 @@ class FeishuGene(DocumentGene):
         files: dict[str, dict] = {}
         images: dict[str, None] = {}
         for value in objects(blocks):
-            if value.get("block_type") == 27:
-                images[value["image"]["token"]] = None
+            if value.get("block_type") == 27 and (token := image_token(value.get("image"))):
+                images[token] = None
             file = value.get("inline_file") or value.get("file")
             if isinstance(file, dict) and file.get("name") and valid_token(token := file_token(file)):
                 files[token] = file

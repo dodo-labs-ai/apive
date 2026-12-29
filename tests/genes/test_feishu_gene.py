@@ -328,6 +328,27 @@ async def test_empty_replays_without_transporting_flags():
         await recorded.close()
 
 
+@pytest.mark.parametrize("caption", ["", "Site map"])
+async def test_empty_image_slot_survives_fetch_replay_and_projection_without_media(caption):
+    image = {"token": "", "width": 640, "height": 240}
+    if caption:
+        image["caption"] = {"content": caption}
+    blocks = page({"block_id": "Slot", "block_type": 27, "image": image})
+    async with connected(provider(blocks)) as (gene, _):
+        raw = await gene.fetch(stored())
+        assert not raw.artifacts
+        assert json.loads(raw.body)["blocks"] == blocks
+        replay = gene.raw_from_stored_input(raw.item, raw.body, raw.content_type)
+        for snapshot in (raw, replay):
+            assert not snapshot.authoritative_empty
+            normalized = await gene.normalize(snapshot)
+            assert normalized.markdown_body == ("*[Image unavailable]* " + caption).rstrip()
+            projection = DESCRIPTOR.project_native(
+                source_id="src", item=snapshot.item, native=json.loads(snapshot.body), normalized=normalized
+            )
+            assert projection.observations[0].content == normalized.markdown_body
+
+
 @pytest.mark.parametrize(
     "invalid",
     [
@@ -342,6 +363,11 @@ async def test_empty_replays_without_transporting_flags():
         {"blocks": [{"block_id": "DocRoot", "block_type": 1, "children": ["Missing"]}]},
         {"blocks": page(paragraph({"mention_user": None}))},
         {"blocks": page(paragraph({"inline_file": {}}))},
+        {"blocks": page({"block_id": "File", "block_type": 23, "file": {"token": ""}})},
+        *(
+            {"blocks": page({"block_id": "Image", "block_type": 27, "image": image})}
+            for image in (None, {}, {"token": None}, {"token": 0}, {"token": " "}, {"token": "../bad"})
+        ),
         {"blocks": page(paragraph(), paragraph())},
         {"blocks": page() + [paragraph()]},
     ],
@@ -414,7 +440,7 @@ async def test_artifacts_are_unique_bounded_and_stream_with_transport_mime():
     blocks = page(
         *(
             {"block_id": str(i), "block_type": 27, "image": {"token": token}}
-            for i, token in enumerate(["Img", "Img", "Svg", "Huge", "Unknown"])
+            for i, token in enumerate(["Img", "", "Img", "Svg", "Huge", "Unknown"])
         ),
         {"block_id": "archive", "block_type": 23, "file": {"token": "Zip", "name": "bad.zip"}},
         {"block_id": "pdf", "block_type": 23, "file": {"token": "Pdf", "name": "report.pdf"}},

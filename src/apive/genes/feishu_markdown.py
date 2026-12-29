@@ -34,6 +34,14 @@ def block_children(block: dict) -> list[str]:
     return block.get("children", [])
 
 
+def image_token(image: object) -> str | None:
+    """A Docx image contains a media token or an explicit empty slot. None means malformed."""
+    if not isinstance(image, dict):
+        return None
+    token = image.get("token")
+    return token if token == "" or valid_token(token) else None
+
+
 def valid_block_payload(block: dict) -> bool:
     """Distinguish an empty paragraph from missing text or an incomplete media reference."""
     kind = block["block_type"]
@@ -43,10 +51,11 @@ def valid_block_payload(block: dict) -> bool:
             return False
         if not all(_valid_element(element) for element in text["elements"]):
             return False
-    if kind in (23, 27):
-        data = block.get("file" if kind == 23 else "image")
-        if not isinstance(data, dict) or not valid_token(data.get("token")):
-            return False
+    if kind == 23:
+        data = block.get("file")
+        return isinstance(data, dict) and valid_token(data.get("token"))
+    if kind == 27:
+        return image_token(block.get("image")) is not None
     return True
 
 
@@ -104,6 +113,12 @@ def _link(label: str, url: str) -> str:
     address = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
     label = label.replace("[", r"\[").replace("]", r"\]")
     return f"[{label or address}]({address})"
+
+
+def _image(token: str, caption: str = "") -> str:
+    if not token:
+        return f"*[Image unavailable]* {_escape(caption)}".rstrip()
+    return "!" + _link(_escape(caption or "image"), f"feishu:media/{token}")
 
 
 def _code(text: str, *, block: bool = False) -> str:
@@ -222,8 +237,8 @@ class _Page:
                     parts.append(self.file_link(file))
             if isinstance(value.get("reminder"), dict) and value["reminder"].get("expire_time"):
                 parts.append(self.inline({"reminder": value["reminder"]}))
-            if isinstance(value.get("image"), dict) and value["image"].get("token"):
-                parts.append(f"![image](feishu:media/{value['image']['token']})")
+            if (token := image_token(value.get("image"))) is not None:
+                parts.append(_image(token))
         return "\n".join(parts)
 
     def render(self, block: dict, children: list[str]) -> str:
@@ -262,8 +277,8 @@ class _Page:
             own = self.file_link(block["file"])
         elif kind == 27:
             image = block["image"]
-            caption = (image.get("caption") or {}).get("content") or "image"
-            own = "!" + _link(_escape(caption), f"feishu:media/{image['token']}")
+            caption = (image.get("caption") or {}).get("content") or ""
+            own = _image(image["token"], caption)
         elif kind == 31:
             return _table(block["table"], children)
         elif kind == 34:
