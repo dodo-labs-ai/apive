@@ -16,7 +16,9 @@ test("maps source types and clients to brand marks", () => {
   }
 
   // Source-type-keyed marks. user_memory resolves per-client; see below.
-  const SOURCE_TYPES = ["confluence", "jira", "documentation_website", "github_repo", "teams", "local_markdown", "notion"];
+  const SOURCE_TYPES = [
+    "confluence", "jira", "linear", "feishu", "documentation_website", "github_repo", "teams", "local_markdown", "notion",
+  ];
   for (const type of SOURCE_TYPES) {
     const keys = SOURCE_TYPE_MARKS[type];
     assert.ok(keys && keys.length > 0, `${type} should have at least one brand mark`);
@@ -41,9 +43,14 @@ test("maps source types and clients to brand marks", () => {
   assert.deepEqual(SOURCE_TYPE_MARKS.documentation_website, ["web"], "a documentation website should show the globe");
   assert.deepEqual(SOURCE_TYPE_MARKS.github_repo, ["github"], "GitHub repositories should show the GitHub mark");
   assert.deepEqual(SOURCE_TYPE_MARKS.notion, ["notion"], "Notion sources should show the Notion mark");
+  assert.deepEqual(sourceBrandKeysFor("linear"), ["linear"]);
+  assert.deepEqual(sourceBrandKeysFor("feishu"), ["feishu"]);
+  assert.equal(BRAND_MARKS.linear.label, "Linear");
+  assert.equal(BRAND_MARKS.feishu.label, "Feishu / Lark");
 
-  // Brand colors are pinned so they can't silently drift. These four match the
-  // exact hexes the README uses for the same logos.
+  // Brand colors are pinned so they can't silently drift.
+  assert.equal(BRAND_MARKS.linear.color, "#5E6AD2");
+  assert.equal(BRAND_MARKS.feishu.color, "#3370FF");
   assert.equal(BRAND_MARKS.confluence.color, "#172B4D");
   assert.equal(BRAND_MARKS.jira.color, "#0052CC");
   assert.equal(BRAND_MARKS.teams.color, "#6264A7");

@@ -44,8 +44,10 @@ __all__ = [
 _BUILTIN_SOURCE_TYPES = (
     "confluence",
     "documentation_website",
+    "feishu",
     "github_repo",
     "jira",
+    "linear",
     "local_markdown",
     "notion",
     "teams",

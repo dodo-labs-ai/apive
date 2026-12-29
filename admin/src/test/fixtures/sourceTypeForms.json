@@ -35,6 +35,23 @@
       "shares_site_token": false
     },
     {
+      "auth_method": "api_key",
+      "data_shape": "document",
+      "default_sync_interval_minutes": 1440,
+      "description": "Sync Wiki pages shared with your Feishu or Lark app.",
+      "device_location_fields": [],
+      "display_name": "Feishu / Lark",
+      "execution_kinds": [
+        "server"
+      ],
+      "executors": [
+        "server",
+        "device"
+      ],
+      "name": "feishu",
+      "shares_site_token": false
+    },
+    {
       "auth_method": "github_repo",
       "data_shape": "document",
       "default_sync_interval_minutes": 1440,
@@ -67,6 +84,23 @@
       ],
       "name": "jira",
       "shares_site_token": true
+    },
+    {
+      "auth_method": "api_key",
+      "data_shape": "ticket",
+      "default_sync_interval_minutes": 360,
+      "description": "Sync issues and comments from selected Linear teams.",
+      "device_location_fields": [],
+      "display_name": "Linear",
+      "execution_kinds": [
+        "server"
+      ],
+      "executors": [
+        "server",
+        "device"
+      ],
+      "name": "linear",
+      "shares_site_token": false
     },
     {
       "auth_method": "local_adapter",
@@ -519,6 +553,127 @@
       ],
       "project_field": null
     },
+    "feishu": {
+      "fields": [
+        {
+          "advanced": false,
+          "choices": [
+            {
+              "help_text": "",
+              "label": "Feishu (China \u2014 open.feishu.cn)",
+              "value": "feishu",
+              "visible_when": []
+            },
+            {
+              "help_text": "",
+              "label": "Lark (international \u2014 open.larksuite.com)",
+              "value": "lark",
+              "visible_when": []
+            }
+          ],
+          "default": "feishu",
+          "field_type": "select",
+          "group": "connection",
+          "help_text": "",
+          "key": "edition",
+          "label": "Region",
+          "namespace": true,
+          "order": 0,
+          "placeholder": "",
+          "required": true,
+          "scope": false,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "string",
+          "group": "connection",
+          "help_text": "",
+          "key": "app_id",
+          "label": "App ID",
+          "namespace": true,
+          "order": 1,
+          "placeholder": "cli_a1b2c3d4e5f6g7h8",
+          "required": true,
+          "scope": false,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "secret",
+          "group": "connection",
+          "help_text": "",
+          "key": "app_secret",
+          "label": "App secret",
+          "namespace": false,
+          "order": 2,
+          "placeholder": "",
+          "required": true,
+          "scope": false,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "tag_list",
+          "group": "content",
+          "help_text": "",
+          "key": "wiki_spaces",
+          "label": "Wiki spaces",
+          "namespace": false,
+          "order": 0,
+          "placeholder": "Space ID or URL",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "tag_list",
+          "group": "content",
+          "help_text": "Apive checks each root page and all its subpages for Docx pages.",
+          "key": "wiki_nodes",
+          "label": "Wiki root pages",
+          "namespace": false,
+          "order": 1,
+          "placeholder": "Page ID or URL",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        }
+      ],
+      "groups": [
+        {
+          "description": "Create a self-built app in the Feishu or Lark developer console. Grant wiki:wiki:readonly, docx:document:readonly and drive:drive:readonly. For names in mentions, also grant contact:user.base:readonly. Publish the app and enter its ID and secret.",
+          "key": "connection",
+          "label": "Connection",
+          "order": 0,
+          "panels": [],
+          "purpose": "connection"
+        },
+        {
+          "description": "In each Wiki space, open Space settings, select Members and add the app. Enter at least one Wiki space or root page. Apive syncs only Docx pages.",
+          "key": "content",
+          "label": "Content",
+          "order": 1,
+          "panels": [],
+          "purpose": "content"
+        }
+      ],
+      "project_field": null
+    },
     "github_repo": {
       "fields": [
         {
@@ -938,6 +1093,148 @@
         },
         {
           "description": "",
+          "key": "scope",
+          "label": "Issues to sync",
+          "order": 1,
+          "panels": [],
+          "purpose": "content"
+        }
+      ],
+      "project_field": null
+    },
+    "linear": {
+      "fields": [
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "string",
+          "group": "connection",
+          "help_text": "",
+          "key": "workspace_slug",
+          "label": "Workspace URL or slug",
+          "namespace": true,
+          "order": 0,
+          "placeholder": "acme or https://linear.app/acme",
+          "required": true,
+          "scope": false,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "secret",
+          "group": "connection",
+          "help_text": "",
+          "key": "api_key",
+          "label": "Personal API key",
+          "namespace": false,
+          "order": 1,
+          "placeholder": "",
+          "required": true,
+          "scope": false,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "tag_list",
+          "group": "scope",
+          "help_text": "",
+          "key": "team_keys",
+          "label": "Team keys",
+          "namespace": false,
+          "order": 0,
+          "placeholder": "ENG, PROD",
+          "required": true,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "tag_list",
+          "group": "scope",
+          "help_text": "",
+          "key": "project_names",
+          "label": "Projects (optional)",
+          "namespace": false,
+          "order": 1,
+          "placeholder": "Q3 Launch, Platform",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "",
+          "field_type": "tag_list",
+          "group": "scope",
+          "help_text": "Include issues with any of these labels.",
+          "key": "labels",
+          "label": "Labels (optional)",
+          "namespace": false,
+          "order": 2,
+          "placeholder": "architecture, incident",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "true",
+          "field_type": "boolean",
+          "group": "scope",
+          "help_text": "",
+          "key": "include_comments",
+          "label": "Include comments",
+          "namespace": false,
+          "order": 3,
+          "placeholder": "",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        },
+        {
+          "advanced": false,
+          "choices": [],
+          "default": "false",
+          "field_type": "boolean",
+          "group": "scope",
+          "help_text": "",
+          "key": "include_archived",
+          "label": "Include archived issues",
+          "namespace": false,
+          "order": 4,
+          "placeholder": "",
+          "required": false,
+          "scope": true,
+          "visible_when": [],
+          "widget": null
+        }
+      ],
+      "groups": [
+        {
+          "description": "Create a read-only personal API key in Linear under Settings \u2192 Security & access \u2192 Personal API keys. Restrict it to the teams you want to sync.",
+          "key": "connection",
+          "label": "Connection",
+          "order": 0,
+          "panels": [],
+          "purpose": "connection"
+        },
+        {
+          "description": "Enter one or more team keys. Use Projects and Labels to narrow the selection. People who can access this source in Apive can read its synced issues, even if they cannot access those teams in Linear.",
           "key": "scope",
           "label": "Issues to sync",
           "order": 1,

@@ -45,6 +45,8 @@ def test_every_document_boolean_field_is_known():
         ("confluence", "include_children"),
         ("documentation_website", "sitemap_authoritative"),
         ("jira", "include_comments"),
+        ("linear", "include_comments"),
+        ("linear", "include_archived"),
     ]
 
 

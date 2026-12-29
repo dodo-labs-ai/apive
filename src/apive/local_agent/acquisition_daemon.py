@@ -61,7 +61,11 @@ from apive.local_agent.document_acquisition import (
     body_sha256,
 )
 from apive.local_agent.device_manifest import DEVICE_MANIFEST_MAX_ITEMS, ExcludedScopeListing
-from apive.local_agent.source_contract import LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD, REPROCESS_PAYLOAD_FIELD
+from apive.local_agent.source_contract import (
+    LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD,
+    LOCAL_AGENT_TRANSITION_PAYLOAD_FIELD,
+    REPROCESS_PAYLOAD_FIELD,
+)
 from apive.models import AbsenceAnswer, ContentItem
 from apive.sources.artifacts import (
     MAX_SOURCE_ARTIFACT_STORAGE_BYTES_PER_UNIT,
@@ -161,12 +165,14 @@ async def acquire_document_source(
             manifest = AcquisitionManifest(listing=listing, discovered=tuple(copy.deepcopy(discovered)))
             manifest.check_bound()
             await acquirer.upload_each(discovered)
+            if LOCAL_AGENT_TRANSITION_PAYLOAD_FIELD not in payload and (captured := listing.scope_listing()):
+                listing = AcquiredListing.of(gene.finalize_scope_listing(captured))
             excluded: list[ExcludedScopeListing] = []
             for entry in payload.get(LOCAL_AGENT_EXCLUDED_SCOPES_PAYLOAD_FIELD) or ():
                 scope_listing = await _list_excluded_scope(open_gene, entry)
                 if scope_listing is not None:
                     excluded.append(scope_listing)
-            manifest = replace(manifest, excluded_listings=tuple(excluded))
+            manifest = replace(manifest, listing=listing, excluded_listings=tuple(excluded))
         requests = await transport.submit_manifest(manifest)
         answers, found = await _answer(gene, requests)
         await acquirer.upload_each([*found, *requests.fetch])

@@ -45,7 +45,9 @@ What the listing decides
 ------------------------
 
 A run lists its scope once, after discovery and before it retries failed
-Documents, and keeps that listing for the rest of the run.
+Documents. In an ordinary run, a fetch that positively contradicts query
+membership can send the item to confirmation. A scope transition uses the
+original walk to decide membership.
 
 Absence. A held Document an existence listing leaves out is removed. One a
 query listing leaves out is removed only when ``confirm_absent`` answers
@@ -152,11 +154,26 @@ class DocumentGene(Gene):
         validate_bool_fields(config, self.config_schema().fields)
         super().__init__(config, source_id)
         self._discovered_scope: ScopeListing | None = None
+        self._query_exclusions: set[str] = set()
 
     def reset_scope_listing(self) -> None:
         """Forget the listing an earlier discovery walk recorded, before a run discovers again."""
 
         self._discovered_scope = None
+        self._query_exclusions.clear()
+
+    def record_query_membership(self, document_id: str, *, matches: bool) -> None:
+        """Track fetch evidence that contradicts the walk, including a later successful retry."""
+        if matches:
+            self._query_exclusions.discard(document_id)
+        else:
+            self._query_exclusions.add(document_id)
+
+    def finalize_scope_listing(self, listing: ScopeListing) -> ScopeListing:
+        """Apply fetch evidence to the one completed walk. Only confirmation can prove deletion."""
+        if listing.kind is ScopeListingKind.QUERY and self._query_exclusions:
+            return ScopeListing(kind=listing.kind, doc_ids=listing.doc_ids - self._query_exclusions)
+        return listing
 
     @abstractmethod
     async def discover(self, since: datetime | None = None) -> AsyncIterator[ContentItem]:

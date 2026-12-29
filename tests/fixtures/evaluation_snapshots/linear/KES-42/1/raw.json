@@ -1,0 +1,100 @@
+{
+  "linear_raw": 1,
+  "issue": {
+    "id": "e10c2a2a-005b-51a8-88d5-fe97b91d6b6b",
+    "identifier": "KES-42",
+    "title": "Webhook delivery timeout is too short for slow receivers",
+    "url": "https://linear.app/acme/issue/KES-42/webhook-delivery-timeout",
+    "createdAt": "2026-10-20T09:30:00Z",
+    "updatedAt": "2026-10-20T11:31:00+00:00",
+    "description": "Kestrel webhook deliveries time out after 5 seconds, and receivers behind the acme gateway need up to 15 seconds.\n\n**Decision** raise the webhook delivery timeout to 20 seconds. A timed-out delivery is retried at most 3 times (`webhook.max_redeliveries`).",
+    "team": {
+      "id": "5a8d9013-e5ae-56a1-a96c-4abb691e632b",
+      "key": "KES",
+      "name": "Kestrel"
+    },
+    "state": {
+      "name": "In Progress",
+      "type": "started"
+    },
+    "priority": 2,
+    "priorityLabel": "High",
+    "assignee": {
+      "id": "26c389ef-8878-5cd7-a955-957411bead48",
+      "name": "Lena Ortiz",
+      "displayName": "Lena Ortiz"
+    },
+    "creator": {
+      "id": "7b009399-197f-542f-9d95-2a7a00daa2c4",
+      "name": "Priya Nair",
+      "displayName": "Priya Nair"
+    },
+    "project": {
+      "id": "ff92e45a-67fe-5a4f-afdd-291efd2f2786",
+      "name": "Gateway",
+      "slugId": "gateway"
+    },
+    "labels": [
+      {
+        "name": "webhooks"
+      }
+    ],
+    "attachments": [
+      {
+        "id": "b05a6754-6138-5cbc-bf76-ed70d8d444f9",
+        "title": "Delivery review",
+        "url": "https://github.example.com/acme/kestrel/pull/42",
+        "subtitle": null,
+        "sourceType": "github"
+      }
+    ],
+    "parent": null,
+    "cycle": null,
+    "projectMilestone": null,
+    "estimate": 3,
+    "completedAt": null,
+    "canceledAt": null,
+    "dueDate": null,
+    "archivedAt": null,
+    "trashed": null,
+    "branchName": "kes-42-webhook-timeout"
+  },
+  "comments": [
+    {
+      "id": "863d12d1-63f5-5eb9-be88-c9832b808692",
+      "body": "**Triage decision** every timed-out delivery is logged to the `kestrel-webhook-audit` stream, so support can answer tenants without reading the worker logs.",
+      "user": {
+        "id": "7b009399-197f-542f-9d95-2a7a00daa2c4",
+        "name": "Priya Nair",
+        "displayName": "Priya Nair"
+      },
+      "createdAt": "2026-10-20T10:15:00Z",
+      "updatedAt": "2026-10-20T10:15:00Z",
+      "editedAt": null,
+      "parent": null,
+      "url": "https://linear.app/acme/issue/KES-42/webhook-delivery-timeout#comment-863d12d1-63f5-5eb9-be88-c9832b808692",
+      "botActor": null,
+      "externalUser": null,
+      "resolvedAt": null
+    },
+    {
+      "id": "f9af62e6-38fc-585a-92eb-b2b1551032c7",
+      "body": "Latency graph from the acme gateway: ![Gateway latency](linear-file:69fbdde1-8d0b-5b8e-b930-3ec39f419918/df2007ab-89e3-5a30-a9fb-cab40fba8962/webhook-latency.png)",
+      "user": {
+        "id": "83c3f7b3-d3ee-5091-b49b-6a434d3a6bf3",
+        "name": "Marco Bianchi",
+        "displayName": "Marco Bianchi"
+      },
+      "createdAt": "2026-10-20T11:31:00Z",
+      "updatedAt": "2026-10-20T11:31:00Z",
+      "editedAt": null,
+      "parent": null,
+      "url": "https://linear.app/acme/issue/KES-42/webhook-delivery-timeout#comment-f9af62e6-38fc-585a-92eb-b2b1551032c7",
+      "botActor": null,
+      "externalUser": null,
+      "resolvedAt": null
+    }
+  ],
+  "comments_included": true,
+  "truncated": false
+}

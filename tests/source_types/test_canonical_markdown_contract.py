@@ -22,6 +22,7 @@ from apive.genes import GENE_REGISTRY
 from apive.models import ContentItem, NormalizedContent, RawContent
 from apive.pipeline.source_projection_adapters import project_source_item
 from apive.source_types import registered_source_types
+from tests.source_types.test_evidence_catalog_source_matrix import _projection_inputs
 from tests.support.conversation_fixture import teams_unit_payload
 
 NOW = datetime(2026, 12, 11, tzinfo=timezone.utc)
@@ -61,6 +62,25 @@ async def _confluence():
         "confluence", {"base_url": "https://confluence.example.test", "token": "x"},
         _item("confluence-42", page_id="42", space_key="ENG"),
         NOISY_HTML.encode(), "text/html",
+    )
+
+
+async def _feishu():
+    item, raw, _, _ = _projection_inputs("feishu", "Payroll runs need <b>two</b> approvers.", version="1")
+    payload = json.loads(raw.body)
+    run = payload["blocks"][1]["text"]["elements"][0]["text_run"]
+    run["text_element_style"] = {"bold": True, "text_color": 3}
+    return await _document(
+        "feishu", {"app_id": "cli_example", "app_secret": "x", "wiki_spaces": ["123"]},
+        item, json.dumps(payload).encode(), raw.content_type,
+    )
+
+
+async def _linear():
+    item, raw, _, _ = _projection_inputs("linear", NOISY_MARKDOWN, version="1")
+    return await _document(
+        "linear", {"workspace_slug": "acme", "api_key": "x", "team_keys": ["ENG"]},
+        item, raw.body, raw.content_type,
     )
 
 
@@ -143,7 +163,9 @@ async def _teams():
 
 SAMPLES = {
     "confluence": _confluence,
+    "feishu": _feishu,
     "jira": _jira,
+    "linear": _linear,
     "github_repo": _github_repo,
     "local_markdown": _local_markdown,
     "documentation_website": _documentation_website,

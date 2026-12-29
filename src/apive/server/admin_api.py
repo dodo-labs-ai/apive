@@ -2627,19 +2627,17 @@ async def _plan_config_change(
         _validate_source_config(
             source_type, incoming_config, existing_config=source["config"], executor=source_executor(source)
         )
+        _require_provider_namespace(source_type, source["config"], incoming_config)
         config = prepare_source_config_for_storage(
             incoming_config,
             existing_config=source["config"],
             secret_fields=_source_secret_fields(source_type),
         )
         config = _store_source_config(source_type, config)
-        stored_namespace = _stored_provider_namespace(source_type, source["config"])
     except SourceConfigInvalid as exc:
         raise _config_invalid_response(exc) from exc
     except (SecretConfigurationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if _provider_namespace_config(source_type, config) != stored_namespace:
-        raise HTTPException(status_code=409, detail="source_provider_namespace_immutable")
     current_scope = _sync_scope_config(source_type, source["config"])
     target_scope = _sync_scope_config(source_type, config)
     if target_scope == current_scope:
@@ -3086,6 +3084,14 @@ def _public_source_config(source_type: str, config: dict[str, Any]) -> dict[str,
 
     policy = _config_policy(source_type)
     return policy.public(dict(config)) if policy.public else config
+
+
+def _require_provider_namespace(
+    source_type: str, stored: Mapping[str, Any], normalized: dict[str, Any]
+) -> None:
+    """Bind a validated configuration to the Source's immutable provider identity."""
+    if _provider_namespace_config(source_type, normalized) != _stored_provider_namespace(source_type, stored):
+        raise HTTPException(status_code=409, detail="source_provider_namespace_immutable")
 
 
 def _stored_provider_namespace(source_type: str, config: Mapping[str, Any]) -> dict[str, Any]:
@@ -4597,20 +4603,26 @@ def create_admin_app(
         executor = req.executor or (source_executor(existing) if existing else SOURCE_EXECUTOR_SERVER)
         if executor == SOURCE_EXECUTOR_DEVICE:
             raise HTTPException(status_code=409, detail=DEVICE_PREVIEW_UNAVAILABLE)
-        if existing:
-            stored_config = decrypt_source_config_for_runtime(
-                existing["config"],
-                secret_fields=_source_secret_fields(name),
-            )
-            preview_config = {**stored_config, **preview_config}
+        stored = existing["config"] if existing else None
+        secret_fields = _source_secret_fields(name)
+        if stored is not None:
+            preview_config = {**redact_source_config(stored, secret_fields), **preview_config}
         try:
-            preview_config = _complete_snapshot_config(preview_config, existing["config"] if existing else None)
+            preview_config = _complete_snapshot_config(preview_config, stored)
+            _validate_source_config(name, preview_config, existing_config=stored)
+            if stored is not None:
+                _require_provider_namespace(name, stored, preview_config)
+                credentials = decrypt_source_config_for_runtime(stored, secret_fields)
+                for field in secret_fields:
+                    if field in credentials and not preview_config.get(field):
+                        preview_config[field] = credentials[field]
         except SourceConfigInvalid as exc:
             raise _config_invalid_response(exc) from exc
+        except (SecretConfigurationError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         gene = None
         try:
-            _validate_source_config(name, preview_config)
             preview_config["_apive_preview_limit"] = req.limit + 1
             # Browser-session sources keep the cookie in the auth store, not the
             # source config. Inject it the same way a real sync does (no-op for

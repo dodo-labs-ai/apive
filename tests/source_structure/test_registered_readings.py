@@ -42,6 +42,17 @@ RECORDS = {
         "id": "9", "created": "2026-07-03T08:00:00.000+0000", "author": _AUTHOR, "issue_key": "PAYR-123",
         "items": [{"field": "description", "fromString": "Previous rule.", "toString": "New rule."}],
     },
+    "linear-issue-core": {
+        "identifier": "ENG-42", "issue_id": "f68a4132-c962-4b19-93be-1c2eb4027237", "team": "ENG",
+        "title": "Review the cutoff", "description": "A7 processing requires approval.",
+        "state": "Open", "priority": "High", "assignee": "Ana", "creator": "Sam", "project": "Platform",
+        "milestone": "Launch", "cycle": "12", "labels": ["approval"], "due_date": "2026-07-10",
+        "estimate": "3", "parent": "ENG-40 Launch checklist", "links": ["[Guide](https://example.test/guide)"],
+    },
+    "linear-comment": {
+        "issue_identifier": "ENG-42", "author_name": "Ana", "created_at": "2026-07-01T10:00:00Z",
+        "edited_at": "2026-07-02T09:00:00Z", "reply_to": "comment-1", "body": "Retain A7 for the run.",
+    },
     "teams-message": {
         "content": "Decision: keep A7.\n\nRollout starts Monday.", "attachments": [], "deleted": None,
         "from": "Ana", "time": "2026-07-14T10:00:00Z", "edited_time": "2026-07-14T10:05:00Z",
@@ -69,6 +80,10 @@ _TABLE = (
 )
 CANONICAL_MARKDOWN_RECORDS = {
     ("confluence-page", 2): {**RECORDS["confluence-page"], "body": RECORDS["confluence-page"]["body"] + _TABLE},
+    ("linear-issue-core", 1): {
+        **RECORDS["linear-issue-core"], "description": RECORDS["linear-issue-core"]["description"] + _TABLE,
+    },
+    ("linear-comment", 1): {**RECORDS["linear-comment"], "body": RECORDS["linear-comment"]["body"] + _TABLE},
     ("jira-issue-core", 8): {
         **RECORDS["jira-issue-core"], "description": "A7 processing requires approval." + _TABLE,
         "status": "Open", "priority": "High", "assignee": "Ana",

@@ -34,6 +34,16 @@ SAME = {
         "https://github.example.com/acme/handbook/blame/main/docs/Guide.md",
         "https://github.example.com/acme/handbook/raw/main/docs/Guide.md",
     ],
+    "linear": [
+        "https://linear.app/acme/issue/ENG-21",
+        "https://LINEAR.app/Acme/issue/eng-21/renamed?source=mail#comment",
+    ],
+    "feishu": [
+        "https://www.feishu.cn/wiki/AbC1",
+        " https://team.feishu.cn/wiki/AbC1 ",
+        "https://team.larkoffice.com/wiki/AbC1?from=share",
+        "https://team.larksuite.com/wiki/AbC1/#heading",
+    ],
     "notion": [
         f"https://www.notion.so/acme/Payroll-guide-{NOTION_ID}",
         f"https://notion.so/{NOTION_ID}?pvs=4",
@@ -57,6 +67,12 @@ DIFFERENT = {
         "https://acme.atlassian.net/wiki/display/PAY/A+B",
         "https://acme.atlassian.net/wiki/display/PAY/A%2BB",
     ],
+    "linear": [
+        "https://linear.app/acme/issue/ENG-21",
+        "https://linear.app/other/issue/ENG-21",
+        "https://linear.app/acme/issue/ENG-22",
+    ],
+    "feishu": ["https://team.feishu.cn/wiki/AbC1", "https://team.feishu.cn/wiki/abc1"],
     "jira": ["https://jira.example.com/browse/PAYR-123", "https://jira.example.com/browse/PAYR-1234"],
     "github_repo": [
         "https://github.example.com/acme/handbook/blob/main/docs/Guide.md",

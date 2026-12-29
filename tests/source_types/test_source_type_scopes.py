@@ -87,6 +87,26 @@ _CONFIGS = {
             "max_depth": 2,
         },
     ],
+    "feishu": [
+        {
+            "edition": "lark",
+            "app_id": "cli_example",
+            "app_secret": "sample",
+            "wiki_spaces": ["123", "https://team.larksuite.com/wiki/space/123"],
+            "wiki_nodes": ["PageB", "https://team.larksuite.com/wiki/PageA"],
+        }
+    ],
+    "linear": [
+        {"workspace_slug": "acme", "api_key": "sample", "team_keys": "ops, ENG, eng"},
+        {
+            "workspace_slug": "acme",
+            "team_keys": ["ENG"],
+            "project_names": ["Release", "Platform"],
+            "labels": "support, incident",
+            "include_comments": False,
+            "include_archived": True,
+        },
+    ],
     "local_markdown": [{"vault_id": "v", "include": "docs/**, *.md", "exclude": []}],
     "notion": [
         # A pasted link and a dashed id read as the id they name; the token and the API origin are not scope.
@@ -163,6 +183,31 @@ _EXPECTED = {
             "82ec6b18956f787310aa5aa20e4b4cb8f95fb513526801751488f581c003707a",
         ],
     ],
+    "feishu": [
+        [
+            {"edition": "lark", "app_id": "cli_example"},
+            {"wiki_spaces": ["123"], "wiki_nodes": ["PageA", "PageB"]},
+            "5f2d7788a614b318381cb97f631f2e90ebdeacb455f8bf0a3c93f98f76ab0317",
+        ]
+    ],
+    "linear": [
+        [
+            {"workspace_slug": "acme"},
+            {"team_keys": ["ENG", "OPS"], "include_comments": True, "include_archived": False},
+            "f7ec2558afa63d1bcd5f6260df01eb6171f7db845c4084d1bebfa0ca5efbb348",
+        ],
+        [
+            {"workspace_slug": "acme"},
+            {
+                "team_keys": ["ENG"],
+                "project_names": ["Platform", "Release"],
+                "labels": ["incident", "support"],
+                "include_comments": False,
+                "include_archived": True,
+            },
+            "eff4c622f28011901e7ec73f8806162bd6d234d88ecfe9a2f9e96160b7ea8062",
+        ],
+    ],
     "local_markdown": [
         [
             {"vault_id": "v"},
@@ -213,8 +258,10 @@ def test_progress_nouns_and_available_genes() -> None:
     assert {name: source_progress_unit(name) for name in GENE_REGISTRY} == {
         "confluence": "page",
         "documentation_website": "page",
+        "feishu": "page",
         "github_repo": "file",
         "jira": "issue",
+        "linear": "issue",
         "local_markdown": "file",
         "notion": "page",
         "teams": "message",

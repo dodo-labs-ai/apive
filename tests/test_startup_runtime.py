@@ -1849,6 +1849,39 @@ async def test_gene_discovery_preview_runs_configured_gene_without_saving_source
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("override", [{"edition": "lark"}, {"app_id": "cli_another"}])
+async def test_preview_rejects_provider_change_before_using_stored_credentials(db, tmp_path, monkeypatch, override):
+    from apive.genes import feishu_gene
+    from apive.sources import secrets as source_secrets
+    from tests.contracts.document_fakes.feishu import CONFIG
+    from tests.support.connector_http_fixture import FakeConnectorHttp
+
+    monkeypatch.setenv("APIVE_SECRET_KEY", TEST_SOURCE_KEY)
+    requests = []
+    decrypts = []
+    http = FakeConnectorHttp(requests.append)
+    with TestClient(admin_api.create_admin_app(db=db, config=_config(tmp_path))) as client, http.serving(feishu_gene):
+        created = client.post(
+            "/api/v1/sources",
+            json={"name": "Wiki", "type": "feishu", "access_policy": "private", "config": CONFIG},
+        )
+        assert created.status_code == 200, created.text
+        source_id = created.json()["id"]
+        assert (await db.get_source(source_id))["config"]["app_secret_encrypted"]
+        monkeypatch.setattr(source_secrets, "decrypt_secret", lambda value: decrypts.append(value) or "")
+        response = client.post(
+            "/api/v1/genes/feishu/preview-discovery", json={"source_id": source_id, "config": override}
+        )
+        saved = client.put(
+            f"/api/v1/sources/{source_id}",
+            json={"config": {**CONFIG, **override, "app_secret": "replacement-secret"}},
+        )
+    assert response.status_code == 409 and response.json()["detail"] == "source_provider_namespace_immutable"
+    assert saved.status_code == 409 and saved.json()["detail"] == "source_provider_namespace_immutable"
+    assert not decrypts and not requests and not http.clients
+
+
+@pytest.mark.asyncio
 async def test_gene_discovery_preview_reuses_existing_source_secret(db, tmp_path, monkeypatch):
     from tests.support.source_type_fixture import register_test_source_type
     from apive.genes.document_gene import DocumentGene

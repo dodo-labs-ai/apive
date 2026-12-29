@@ -18,12 +18,16 @@ from urllib.parse import parse_qs, parse_qsl, unquote, unquote_plus, urlencode, 
 __all__ = [
     "ADDRESS_KEY_MAX_LENGTH",
     "confluence_address",
+    "feishu_address",
     "github_address",
     "jira_address",
+    "linear_address",
+    "linear_path",
     "notion_address",
     "page_address",
     "provider_address",
     "web_address",
+    "wiki_link",
 ]
 
 ADDRESS_KEY_MAX_LENGTH = 2000
@@ -37,6 +41,8 @@ _CONFLUENCE_OTHER = re.compile(r"/(?:display|spaces)/.+$")
 _JIRA_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_]*-\d+")
 _JIRA_ISSUE = re.compile(rf"/(?:browse|issues)/(?P<key>{_JIRA_KEY.pattern})$")
 _GITHUB_FILE_VIEWS = frozenset({"blame", "edit", "raw"})
+_LINEAR_ISSUE = re.compile(r"/([a-zA-Z0-9][a-zA-Z0-9-]*)/issue/([a-zA-Z0-9_-]{1,20}-[0-9]+)(?:/[^/]+)?/?")
+_FEISHU_WEB_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*(feishu\.cn|larksuite\.com|larkoffice\.com)")
 _NOTION_ID = re.compile(r"(?:^|[-/])([0-9a-f]{8}(?:-?[0-9a-f]{4}){3}-?[0-9a-f]{12})$", re.IGNORECASE)
 
 
@@ -115,6 +121,46 @@ def confluence_address(url: str) -> str | None:
         return f"{site}/pages/{page}" if page.isdecimal() else None
     match = _CONFLUENCE_OTHER.search(path)
     return site + (match[0] if match else path)
+
+
+def linear_path(url: str) -> str | None:
+    if re.search(r"[\s\\]", url):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return parts.path if parts.scheme in ("http", "https") and parts.netloc.lower() == "linear.app" else None
+
+
+def linear_address(url: str) -> str | None:
+    """A Linear issue by workspace and key, independent of the title slug."""
+
+    match = _LINEAR_ISSUE.fullmatch(linear_path(str(url or "").strip()) or "")
+    return f"linear/{match[1].lower()}/issue/{match[2].upper()}" if match else None
+
+
+def wiki_link(value: str, *, space: bool = False) -> tuple[str, str] | None:
+    """The web host and case-sensitive id from an HTTPS Wiki link."""
+    if re.search(r"[\s\\\x00-\x1f\x7f]", value):
+        return None
+    try:
+        url = urlsplit(value)
+        host = url.hostname or ""
+    except ValueError:
+        return None
+    if url.scheme != "https" or url.netloc.lower() != host or not _FEISHU_WEB_HOST.fullmatch(host):
+        return None
+    path = r"/wiki/space/([a-zA-Z0-9]+)/?" if space else r"/wiki/([a-zA-Z0-9]+)/?"
+    match = re.fullmatch(path, url.path)
+    return (host, match[1]) if match else None
+
+
+def feishu_address(url: str) -> str | None:
+    """A Wiki page keeps its case-sensitive token across Feishu and Lark hosts."""
+
+    link = wiki_link(str(url or "").strip())
+    return f"feishu/wiki/{link[1]}" if link else None
 
 
 def notion_address(url: str) -> str | None:

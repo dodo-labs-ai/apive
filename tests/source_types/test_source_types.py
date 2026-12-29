@@ -19,8 +19,10 @@ from apive.source_types import (
 BUILTIN_SOURCE_TYPES = {
     "confluence",
     "documentation_website",
+    "feishu",
     "github_repo",
     "jira",
+    "linear",
     "local_markdown",
     "notion",
     "teams",
@@ -74,8 +76,10 @@ def test_a_reference_that_cannot_load_fails_loudly() -> None:
 BUILTIN_FAMILIES = {
     "confluence": CollectionFamilyKind.DOCUMENT,
     "documentation_website": CollectionFamilyKind.DOCUMENT,
+    "feishu": CollectionFamilyKind.DOCUMENT,
     "github_repo": CollectionFamilyKind.DOCUMENT,
     "jira": CollectionFamilyKind.DOCUMENT,
+    "linear": CollectionFamilyKind.DOCUMENT,
     "local_markdown": CollectionFamilyKind.DOCUMENT,
     "notion": CollectionFamilyKind.DOCUMENT,
     "teams": CollectionFamilyKind.CONVERSATION,
@@ -84,8 +88,10 @@ BUILTIN_FAMILIES = {
 BUILTIN_LISTING_KINDS = {
     "confluence": {ScopeListingKind.QUERY},
     "documentation_website": {ScopeListingKind.EXISTENCE},
+    "feishu": {ScopeListingKind.QUERY},
     "github_repo": {ScopeListingKind.EXISTENCE},
     "jira": {ScopeListingKind.QUERY},
+    "linear": {ScopeListingKind.QUERY},
     "local_markdown": {ScopeListingKind.EXISTENCE},
     "notion": {ScopeListingKind.QUERY},
 }
