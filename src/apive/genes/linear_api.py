@@ -45,8 +45,9 @@ class LinearAuthenticationError(SourceConfigurationError):
 class LinearQueryError(RuntimeError):
     """A GraphQL error. Only the single-issue absence probe can interpret an item refusal."""
 
-    def __init__(self, errors: list[dict], data: object) -> None:
+    def __init__(self, errors: list[dict], data: object, *, status_code: int) -> None:
         super().__init__("Linear could not complete the GraphQL query.")
+        self.status_code = status_code
         self.errors = errors
         self.data = data
 
@@ -60,13 +61,29 @@ class LinearQueryError(RuntimeError):
         extensions = _extensions(error)
         code = extensions.get("code")
         types = [value for value in (extensions.get("type"), error.get("type")) if value is not None]
-        if code == "FORBIDDEN" and not types:
+        if code == "FORBIDDEN" and not types and self.status_code in (200, 403):
             return AbsenceAnswer.HIDDEN
+        if code == "INPUT_ERROR":
+            return AbsenceAnswer.ABSENT if self._missing_issue_input(error) else None
+        if self.status_code not in (200, 404, 410):
+            return None
         if any(value != "EntityNotFoundError" for value in types):
             return None
         if code in ("NOT_FOUND", "ENTITY_NOT_FOUND") or (code is None and types):
             return AbsenceAnswer.ABSENT
         return None
+
+    def _missing_issue_input(self, error: dict) -> bool:
+        """Only this issue resolver diagnostic distinguishes a miss from other input errors."""
+        if self.status_code != 200 or self.data is not None or "type" in error:
+            return False
+        match error:
+            case {
+                "message": "Entity not found: Issue",
+                "extensions": {"type": "invalid input", "statusCode": 400, "userError": True},
+            }:
+                return True
+        return False
 
 
 def _extensions(error: object) -> dict:
@@ -149,7 +166,7 @@ class LinearApi:
         if errors:
             # A non-null root field propagates an execution error to data: null.
             # A request error without a data entry identifies no missing item.
-            failure = LinearQueryError(errors, payload.get("data", {}))
+            failure = LinearQueryError(errors, payload.get("data", {}), status_code=response.status_code)
             if response.status_code == 403 and failure.item_error() is not AbsenceAnswer.HIDDEN:
                 response.raise_for_status()
             raise failure

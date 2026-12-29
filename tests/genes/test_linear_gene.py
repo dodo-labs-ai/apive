@@ -109,6 +109,40 @@ async def test_batch_preserves_archived_and_moved_issues_and_probes_omissions():
 
 
 _NOT_FOUND = {"path": ["issue"], "extensions": {"code": "NOT_FOUND"}}
+_MISSING_ISSUE = {
+    "message": "Entity not found: Issue",
+    "path": ["issue"],
+    "extensions": {
+        "code": "INPUT_ERROR",
+        "type": "invalid input",
+        "statusCode": 400,
+        "userError": True,
+        "userPresentableMessage": "Could not find referenced Issue.",
+    },
+}
+
+
+async def test_issue_lookup_recognizes_linear_not_found_input_error():
+    await _probe(None, [_MISSING_ISSUE], AbsenceAnswer.ABSENT)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"code": "BAD_USER_INPUT"},
+        {"type": "forbidden"},
+        {"statusCode": 403},
+        {"userError": False},
+    ],
+)
+async def test_contradictory_extensions_do_not_prove_issue_absence(change):
+    error = {**_MISSING_ISSUE, "extensions": {**_MISSING_ISSUE["extensions"], **change}}
+    await _probe(None, [error], None)
+
+
+@pytest.mark.parametrize("status", [400, 404, 410])
+async def test_http_failure_cannot_confirm_missing_issue_from_input_error(status):
+    await _probe(None, [_MISSING_ISSUE], None, status=status)
 
 
 @pytest.mark.parametrize("data", [None, {"issue": None}])
@@ -132,6 +166,13 @@ async def test_typed_issue_error_settles_absence(data, extensions, answer):
         ({"issue": None}, [_NOT_FOUND, {"message": "timeout"}]),
         ({"issue": {"id": uuid(9)}}, [_NOT_FOUND]),
         (None, [{"extensions": {"code": "NOT_FOUND"}}]),
+        (None, [{**_MISSING_ISSUE, "message": "Entity not found: Project"}]),
+        (None, [{**_MISSING_ISSUE, "message": "Invalid issue ID"}]),
+        (None, [{**_MISSING_ISSUE, "type": "AuthenticationError"}]),
+        (None, [{**_MISSING_ISSUE, "path": ["issue", "team"]}]),
+        (None, [_MISSING_ISSUE, {"message": "timeout"}]),
+        ({"issue": None}, [_MISSING_ISSUE]),
+        ({"issue": {"id": uuid(9)}}, [_MISSING_ISSUE]),
         (None, [{**_NOT_FOUND, "type": "AuthenticationError"}]),
         (None, [{**_NOT_FOUND, "path": ["issue", "id"]}]),
         ({}, [_NOT_FOUND]),
@@ -142,12 +183,12 @@ async def test_ambiguous_issue_errors_do_not_settle_absence(data, errors):
     await _probe(data, errors, None)
 
 
-async def _probe(data, errors, answer):
+async def _probe(data, errors, answer, *, status=200):
     provider = _Provider()
 
     def handle(request):
         if "query Issue(" in json.loads(request.content)["query"]:
-            return httpx.Response(200, json={"data": data, "errors": errors})
+            return httpx.Response(status, json={"data": data, "errors": errors})
         return provider.handle(request)
 
     provider.http = FakeConnectorHttp(handle)
