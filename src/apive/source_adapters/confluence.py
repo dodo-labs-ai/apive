@@ -13,6 +13,7 @@ from apive.source_adapters.contracts import (
 )
 from apive.source_adapters.confluence_markdown import confluence_markdown
 from apive.source_adapters.confluence_storage import STORAGE_FORMAT
+from apive.sources.attachment_coverage import missing_attachments
 from apive.sources.projection import EvidenceCoordinateSpace, EvidenceRepresentationProfile
 
 
@@ -103,7 +104,9 @@ def project_native(*, source_id, item, native, normalized):
             ),
         ),
         relations=relations,
-        coverage=ProjectionCoverage.COMPLETE_SNAPSHOT,
+        coverage=(
+            ProjectionCoverage.PARTIAL_PROJECTION if missing_attachments(item) else ProjectionCoverage.COMPLETE_SNAPSHOT
+        ),
         locator={
             "page_id": page_id,
             "space_key": item.extra.get("space_key") or item.space_or_project,

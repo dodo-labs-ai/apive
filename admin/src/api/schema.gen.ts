@@ -7044,6 +7044,8 @@ export interface components {
              */
             access_state: "active" | "changing" | "orphaned_private";
             access_transition: components["schemas"]["SourceAccessTransitionResponse"] | null;
+            /** @description Synced Documents with missing attachments, retried on manual sync. */
+            attachment_warnings?: components["schemas"]["SourceFailedItemsResponse"] | null;
             capabilities: components["schemas"]["SourceCapabilitiesResponse"];
             /**
              * Config

@@ -220,3 +220,28 @@ test("a Teams renewal warning opens the connection step and preserves the cached
   await expect(panel.getByRole("status")).toContainText("Install Google Chrome");
   await expect(panel.getByRole("button", { name: "Check again" })).toBeEnabled();
 });
+
+test("View details brings a missing attachment into view in a short drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 520 });
+  const source = {
+    ...SOURCE,
+    attachment_warnings: {
+      count: 1, retrying_after_upgrade: 0,
+      items: [{ document_id: "doc-1", title: "Travel policy", message: "The page synced, but Apive could not find “map.png”." }],
+    },
+  };
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = path === "/api/v1/sources" ? { data: [source] } : RESPONSES[path];
+    return body === undefined ? route.fallback() : route.fulfill({ json: body });
+  });
+
+  await page.goto(appPath("sources"));
+  await page.getByRole("table", { name: "Sources" }).getByText("Payroll wiki").click();
+  const drawer = page.getByRole("dialog", { name: "Payroll wiki" });
+  const message = drawer.getByText(/map\.png/);
+  await expect(message).not.toBeInViewport();
+  await drawer.getByRole("button", { name: "View details" }).click();
+  await expect(drawer.getByRole("region", { name: "Sync details" })).toBeFocused();
+  await expect(message).toBeInViewport({ ratio: 1 });
+});

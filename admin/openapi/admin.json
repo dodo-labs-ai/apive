@@ -10846,6 +10846,17 @@
               }
             ]
           },
+          "attachment_warnings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFailedItemsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Synced Documents with missing attachments, retried on manual sync."
+          },
           "capabilities": {
             "$ref": "#/components/schemas/SourceCapabilitiesResponse"
           },

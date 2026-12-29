@@ -1664,6 +1664,9 @@ class SourceResponse(BaseModel):
     )
     sync_schedule: SourceSyncScheduleResponse | None = None
     sync: SourceSyncStatusResponse | None
+    attachment_warnings: SourceFailedItemsResponse | None = Field(
+        default=None, description="Synced Documents with missing attachments, retried on manual sync.",
+    )
     failed_items: SourceFailedItemsResponse | None = Field(
         description="The Source's failed Documents; null for a Source that does not sync.",
     )

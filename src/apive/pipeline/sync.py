@@ -110,6 +110,7 @@ from apive.pipeline.stored_document import (
 )
 from apive.release import current_release
 from apive.sources.activity import SourceActivityLease
+from apive.sources.attachment_coverage import attachment_warning, missing_attachments
 from apive.sources.item_failures import (
     MAX_RETRIES,
     REMOVAL_STAGE,
@@ -1207,9 +1208,12 @@ class GeneSyncOrchestrator:
 
                 last_error: str | None = None
                 last_failure: RunItemFailure | None = None
-                # A Document retried from the failure ledger is processed as a
-                # reprocess, so it is derived again under a new identity.
-                reprocess_item = reprocessing or item.item_id in retried_doc_ids
+                # Retrying a failed Document requires a fresh derivation. A missing
+                # file only requires a fresh fetch: the projection decides what changed.
+                prior_failure = ledger.get(item.item_id)
+                reprocess_item = reprocessing or (
+                    item.item_id in retried_doc_ids and not (prior_failure and prior_failure.attachment_warning)
+                )
                 async with item_semaphore:
                     for attempt in range(1, MAX_RETRIES + 1):
                         attempt_error: str | None = None
@@ -1344,7 +1348,11 @@ class GeneSyncOrchestrator:
                     stats["failed"] = True
                     fail_document(last_failure, error=last_error)
                 elif stats["processed"]:
-                    if item.item_id in ledger and stats.get("deferred_lifecycle") is None:
+                    if (
+                        item.item_id in ledger
+                        and stats.get("deferred_lifecycle") is None
+                        and not missing_attachments(item)
+                    ):
                         # The Document committed; its row leaves the ledger
                         # at once, so a run that stops before it ends keeps none.
                         await self.db.delete_source_item_failures(
@@ -1456,6 +1464,27 @@ class GeneSyncOrchestrator:
             ]
             deferred_result_ids = {id(result) for result in deferred_results}
 
+            # An attachment can remain outstanding after the Document itself commits.
+            # Use only the winning input, including a commit resumed without a fetch.
+            fetched = {item.item_id: item for item in items}
+            recovered_result_ids = {id(result) for result in recovered_results_for_run}
+
+            async def settle_document(result: dict[str, Any]) -> None:
+                doc_id = str(result["doc_id"])
+                settled_doc_ids.add(doc_id)
+                unit_id = result.get("source_unit_id")
+                if id(result) in recovered_result_ids:
+                    stored = await self.db.get_source_unit_input(unit_id) if unit_id else None
+                    item = stored.item if stored else None
+                    discovered = item
+                else:
+                    item = fetched[doc_id]
+                    discovered = discovered_items[doc_id]
+                if item is not None and discovered is not None:
+                    warning = attachment_warning(item, discovered, unit_id)
+                    if warning:
+                        item_failures.setdefault(doc_id, warning)
+
             # Aggregate completed work after recovery/provider selection. Deferred work is not a
             # failure and must not prevent authoritative tombstones that may
             # heal its blocker later in this same Source run.
@@ -1469,7 +1498,7 @@ class GeneSyncOrchestrator:
                 if r["failed"]:
                     docs_failed += 1
                 elif r["processed"]:
-                    settled_doc_ids.add(str(r["doc_id"]))
+                    await settle_document(r)
                 if r.get("failure") is not None:
                     # A recovery that failed deterministically; retrying the run cannot apply it.
                     fail_document(r["failure"])
@@ -1606,7 +1635,7 @@ class GeneSyncOrchestrator:
                         runtime_bundles.append(result["runtime_bundle"])
                     continue
                 if result["processed"]:
-                    settled_doc_ids.add(str(result["doc_id"]))
+                    await settle_document(result)
                     docs_processed += 1
                 if result["updated"]:
                     docs_updated += 1

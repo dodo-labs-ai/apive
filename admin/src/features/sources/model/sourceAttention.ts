@@ -19,6 +19,7 @@ export type SourceAttentionReason =
   | "file_limit_exceeded"
   | "site_sign_in"
   | "sync_failed"
+  | "missing_attachments"
   | "partially_synced"
   | "overdue";
 
@@ -48,7 +49,7 @@ export type SourceAttention = {
 } & (SourceAttentionFix | { action: null; actionLabel: null });
 
 const WARNING_REASONS: ReadonlySet<SourceAttentionReason> = new Set([
-  "local_sync_unavailable", "update_local_sync", "browser_support_required", "chrome_required", "overdue",
+  "missing_attachments", "local_sync_unavailable", "update_local_sync", "browser_support_required", "chrome_required", "overdue",
 ]);
 
 /** How strongly a problem is shown: a warning for what only waits, danger for what fails. */
@@ -291,6 +292,19 @@ export function sourceAttention({
       detail: partialReason,
       action: "configure",
       actionLabel: "Configure",
+    };
+  }
+
+  const warnings = source.attachment_warnings;
+  if (!isActive(activity) && warnings?.count) {
+    return {
+      reason: "missing_attachments",
+      title: "Missing attachments",
+      detail: warnings.count === 1
+        ? "Apive synced the page text but could not find some attached files."
+        : `${pluralize(warnings.count, "page")} synced with missing attachments. Check the links on those pages.`,
+      action: "view_details",
+      actionLabel: "View details",
     };
   }
 

@@ -409,3 +409,28 @@ async def _stored_commit_times(db: Database, source_id: str) -> dict[str, object
         stored = await db.get_source_unit_input(unit.id)
         times[doc_id] = stored.item.extra.get(LAST_COMMIT_AT_KEY)
     return times
+
+
+@pytest.mark.parametrize("deployment", [TYPES[0]], ids=["confluence"], indirect=True)
+def test_a_missing_file_waits_for_a_compatible_collector_then_retries_the_same_page(deployment):
+    source_id = _create_and_sync_on_the_server(deployment)
+    _move_to_the_device(deployment, source_id)
+    queued = deployment.client.post(f"/api/v1/sources/{source_id}/sync")
+    assert queued.status_code == 202
+    contracts = declared_acquisition_contracts()
+    old = device_report([source_id], version="0.8.1", acquisition_contracts={**contracts, "confluence": 3})
+    assert not asyncio.run(
+        deployment.db.lease_local_agent_jobs(
+            user_id=OWNER, device=old, acquisition_contracts=contracts, limit=1, lease_seconds=300,
+        )
+    )
+    job = deployment.run_device_job(source_id)
+    assert job["job_id"] == queued.json()["job_id"]
+    deployment.sync()
+    assert deployment.runs(source_id)[-1][0] == "success"
+    sources = deployment.client.get("/api/v1/sources").json()["data"]
+    row = next(source for source in sources if source["id"] == source_id)
+    assert row["failed_items"]["count"] == 0
+    warning, = row["attachment_warnings"]["items"]
+    assert warning["document_id"] == "confluence-101"
+    assert "notes.html" in warning["message"]

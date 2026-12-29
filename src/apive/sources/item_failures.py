@@ -4,6 +4,8 @@ A sync run records each per-Document failure, whatever its stage, as one row
 of the Source's ledger, and deletes the row once the Document commits or
 leaves the Source. The ledger, not the sync cursor, owns the retry of a
 failed Document, so one failing Document never holds its Source's cursor back.
+An attachment warning uses the same retry rules. Its Document committed,
+so it neither counts as a failed Document nor requires fresh derivation.
 
 Each row records the release that produced it. A failure is retried:
 
@@ -47,6 +49,7 @@ UNRECORDED_RELEASE = "unrecorded"
 # proves the Document absent removes it again, so such a row is not retried by
 # processing the Document.
 REMOVAL_STAGE = "removal"
+ATTACHMENT_STAGE = "attachment"
 
 
 class FailedItemRetry(str, Enum):
@@ -148,6 +151,11 @@ class SourceItemFailure:
                 else (previous.item if previous is not None else None)
             ),
         )
+
+    @property
+    def attachment_warning(self) -> bool:
+        """Only the file remains outstanding. The Document itself committed."""
+        return self.stage == ATTACHMENT_STAGE and self.error_code == "missing_attachment"
 
     @property
     def budget_exhausted(self) -> bool:
