@@ -30,11 +30,11 @@ function renderSave(routes: Record<string, Route>, save: (payload: string) => Pr
     );
   }
   const hook = renderHook(() => useRunningSyncSave<string>({ sourceId: "src-1", activeRunId, save }), { wrapper });
-  return { ...hook, ...fetch };
+  return { ...hook, ...fetch, queryClient };
 }
 
-function requested(calls: Request[], key: string): number {
-  return calls.filter((request) => `${request.method} ${new URL(request.url).pathname}` === key).length;
+function requestsFor(calls: Request[], key: string): Request[] {
+  return calls.filter((request) => `${request.method} ${new URL(request.url).pathname}` === key);
 }
 
 test("asks before saving during a sync, and saves once the stopped sync has ended", async () => {
@@ -49,7 +49,7 @@ test("asks before saving during a sync, and saves once the stopped sync has ende
   act(() => result.current.stopAndSave());
 
   await waitFor(() => expect(save).toHaveBeenCalledWith("edits"));
-  expect(requested(calls, STOP)).toBe(1);
+  expect(requestsFor(calls, STOP)).toHaveLength(1);
   expect(result.current.confirming).toBe(false);
 });
 
@@ -63,7 +63,7 @@ test("asks when the server refuses a save because a sync started meanwhile", asy
   await waitFor(() => expect(result.current.confirming).toBe(true));
   act(() => result.current.wait());
   expect(result.current.confirming).toBe(false);
-  expect(requested(calls, STOP)).toBe(0);
+  expect(requestsFor(calls, STOP)).toHaveLength(0);
 });
 
 test.each([
@@ -72,7 +72,7 @@ test.each([
 ])("saves nothing when %s while the sync is stopping", async (_, leave) => {
   let answer: (status: string) => void = () => {};
   const save = vi.fn().mockResolvedValue(undefined);
-  const { result, unmount, calls } = renderSave(
+  const { result, unmount, calls, queryClient } = renderSave(
     {
       [RUN]: () =>
         new Promise((resolve) => {
@@ -83,8 +83,8 @@ test.each([
   );
   act(() => result.current.save("edits"));
   act(() => result.current.stopAndSave());
-  await waitFor(() => expect(requested(calls, RUN)).toBe(1));
-  const runRead = calls.find((request) => request.method === "GET")!;
+  await waitFor(() => expect(requestsFor(calls, RUN)).toHaveLength(1));
+  const runRead = requestsFor(calls, RUN)[0]!;
 
   if (leave === "unmount") {
     unmount();
@@ -95,9 +95,9 @@ test.each([
   }
   expect(runRead.signal.aborted).toBe(true);
   answer("failed");
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
   expect(save).not.toHaveBeenCalled();
-  expect(requested(calls, RUN)).toBe(1);
-  expect(requested(calls, STOP)).toBe(1);
+  expect(requestsFor(calls, RUN)).toHaveLength(1);
+  expect(requestsFor(calls, STOP)).toHaveLength(1);
 });

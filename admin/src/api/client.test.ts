@@ -47,6 +47,52 @@ describe("createApiClient", () => {
     expect(new URL(calls[0]!.url).searchParams.get("workspace_id")).toBe("ws-1");
   });
 
+  test("binds the routed request directly to the caller's signal", async () => {
+    // A signal chained through a discarded Request can stop forwarding aborts after GC.
+    const inputs = new WeakMap<Request, AbortSignal | null | undefined>();
+    vi.stubGlobal("Request", class extends Request {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        super(input, init);
+        inputs.set(this, init?.signal);
+      }
+    });
+    const controller = new AbortController();
+    const { calls } = fakeFetch({ "GET /api/v1/sources": () => ({ data: [] }) });
+    const api = createApiClient(createWorkspaceController(() => {}), ORIGIN);
+
+    await api.GET("/api/v1/sources", { signal: controller.signal });
+
+    const request = calls[0]!;
+    expect(inputs.get(request)).toBe(controller.signal);
+    controller.abort();
+    expect(request.signal.aborted).toBe(true);
+    expect(request.signal.reason).toBe(controller.signal.reason);
+  });
+
+  test("preserves the body and fetch options when routing a write", async () => {
+    const { calls } = fakeFetch({ "POST /api/v1/entities/merge": () => ({}) });
+    const api = createApiClient(createWorkspaceController(() => {}), ORIGIN);
+    const body = { source_id: 1, target_id: 2 };
+
+    await api.POST("/api/v1/entities/merge", { body, credentials: "include", redirect: "error", cache: "no-store" });
+
+    const request = calls[0]!;
+    expect(new URL(request.url).searchParams.get("workspace_id")).toBe("local");
+    expect(await request.json()).toEqual(body);
+    expect(request.credentials).toBe("include");
+    expect(request.redirect).toBe("error");
+    expect(request.cache).toBe("no-store");
+  });
+
+  test("does not add the selected workspace to a different origin", async () => {
+    const { calls } = fakeFetch({ "GET /api/v1/sources": () => ({ data: [] }) });
+    const api = createApiClient(createWorkspaceController(() => {}), ORIGIN);
+
+    await api.GET("/api/v1/sources", { baseUrl: "https://other.example.test" });
+
+    expect(calls[0]!.url).toBe("https://other.example.test/api/v1/sources");
+  });
+
   test("sends the routes of the user's devices to the host whatever workspace is selected", async () => {
     const { calls } = fakeFetch({ "GET /api/cloud/local-agent/status": () => ({ status: "online" }) });
     const workspace = createWorkspaceController(() => {});
