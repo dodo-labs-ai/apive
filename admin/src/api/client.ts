@@ -1,4 +1,4 @@
-import createClient, { type Client, type Middleware } from "openapi-fetch";
+import createClient, { type Client } from "openapi-fetch";
 import { ApiError, NoWorkspaceError, describeErrorBody, errorCodeOf, errorDetailOf } from "./errors";
 import type { AdminPaths } from "./paths";
 import { RESOURCE_PREFIX, type WorkspaceController, type WorkspaceTarget } from "./workspace";
@@ -6,8 +6,6 @@ import { RESOURCE_PREFIX, type WorkspaceController, type WorkspaceTarget } from 
 export type ApiClient = Client<AdminPaths>;
 
 const WORKSPACE_QUERY_PARAM = "workspace_id";
-
-const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 
 /** Routes a same-origin resource link exactly as the API client routes a request. */
 export function workspaceResourceUrl(href: string, target: WorkspaceTarget | null, origin = window.location.origin): string {
@@ -21,32 +19,17 @@ export function workspaceResourceUrl(href: string, target: WorkspaceTarget | nul
   return url.href;
 }
 
-/** Copies a request to a new URL field by field, which every fetch implementation honors. */
-async function withUrl(request: Request, url: URL): Promise<Request> {
-  return new Request(url, {
-    method: request.method,
-    headers: request.headers,
-    body: BODYLESS_METHODS.has(request.method) ? undefined : await request.arrayBuffer(),
-    credentials: request.credentials,
-    signal: request.signal,
-  });
-}
-
-function workspaceMiddleware(workspace: WorkspaceController): Middleware {
-  return {
-    async onRequest({ request }) {
-      const url = new URL(request.url);
-      if (!(url.pathname.startsWith(`${RESOURCE_PREFIX}/`) || url.pathname === RESOURCE_PREFIX)) return request;
-      return withUrl(request, new URL(workspaceResourceUrl(request.url, workspace.current(), url.origin)));
-    },
-  };
-}
-
 /** Creates the typed Admin API client bound to the current workspace target. */
 export function createApiClient(workspace: WorkspaceController, origin = window.location.origin): ApiClient {
-  const client = createClient<AdminPaths>({ baseUrl: origin });
-  client.use(workspaceMiddleware(workspace));
-  return client;
+  // Route the final URL before constructing the request. Rebuilding a Request chains
+  // its abort signal through a temporary request that the runtime can collect.
+  class WorkspaceRequest extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input instanceof Request ? input : workspaceResourceUrl(String(input), workspace.current(), origin), init);
+    }
+  }
+
+  return createClient<AdminPaths>({ baseUrl: origin, Request: WorkspaceRequest });
 }
 
 interface FetchResult<T> {
