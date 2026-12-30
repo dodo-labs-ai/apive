@@ -11,13 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
 
 import numpy as np
 
 from apive.retrieval.passage_ranking import PASSAGE_BM25_CHANNEL, PASSAGE_VECTOR_CHANNEL
 from apive.retrieval.rank_fusion import RankContribution, RankedChannelItem, weighted_reciprocal_rank_fusion
 from apive.storage.adapters.protocols import RangeRef
+from apive.storage.passage_time import passage_time_key
 
 __all__ = [
     "ITEM_FUSION_K",
@@ -128,21 +128,10 @@ def _merged(first: Item, members: Sequence[Item], document_times: Mapping[str, s
         return first
     shown = max(
         members,
-        key=lambda member: (_instant(document_times.get(member.passage_id or "")), -members.index(member)),
+        key=lambda member: passage_time_key(document_times.get(member.passage_id or "")),
     )
     memory_ids = tuple(dict.fromkeys(memory_id for member in members for memory_id in member.memory_ids))
     return replace(first, passage_id=shown.passage_id, memory_ids=memory_ids)
-
-
-def _instant(document_time: str | None) -> datetime:
-    """When a passage's document was last changed; a passage with no known time is the oldest."""
-    if document_time:
-        try:
-            parsed = datetime.fromisoformat(document_time)
-        except ValueError:
-            return datetime.min.replace(tzinfo=timezone.utc)
-        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
-    return datetime.min.replace(tzinfo=timezone.utc)
 
 
 def _cosine(left: Sequence[float], right: Sequence[float]) -> float:

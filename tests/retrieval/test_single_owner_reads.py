@@ -79,6 +79,7 @@ class _VectorCollection:
         return {
             "ids": [list(ids) for _ in query_embeddings],
             "distances": [[0.1] * len(ids) for _ in query_embeddings],
+            "metadatas": [[self._metadata[mid] for mid in ids] for _ in query_embeddings],
         }
 
     def upsert(self, **_):

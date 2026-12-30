@@ -20,6 +20,7 @@ from typing import Any, Sequence
 from apive.storage.access_predicate import visible_passage_chroma_where
 from apive.storage.adapters.sqlite.passages import passage_facet_chroma_where
 from apive.storage.filters import SourceFilter, SearchTimeRange
+from apive.storage.passage_time import passage_time_key
 from apive.retrieval.vector_index import VectorCollection
 from apive.retrieval.vector_metadata import upsert_with_stored_vector_hash
 from apive.storage.adapters.context import AccessScope
@@ -164,15 +165,32 @@ class SqlitePassageVectorStore:
         if index is None:
             return []
         visible = visible_passage_chroma_where(scope)
-        params = {
-            "query_embeddings": [list(embedding)],
-            "n_results": limit,
-            "where": {"$and": [visible, *facets]} if facets else visible,
-        }
-        results = await asyncio.to_thread(lambda: index.collection.query(**params))
-        ids = ((results or {}).get("ids") or [[]])[0]
-        distances = ((results or {}).get("distances") or [[0.0] * len(ids)])[0]
-        return [(str(pid), max(1.0 - distance, SIMILARITY_FLOOR)) for pid, distance in zip(ids, distances, strict=True)]
+        where = {"$and": [visible, *facets]} if facets else visible
+
+        def nearest() -> list[tuple[str, float]]:
+            # Chroma cannot order equal neighbors by metadata. Look past
+            # the cutoff and widen only when the tie crosses it.
+            count = limit + 1
+            while True:
+                result = index.collection.query(
+                    query_embeddings=[list(embedding)], n_results=count, where=where,
+                    include=["distances", "metadatas"],
+                )
+                ids = result["ids"][0]
+                # Passage fusion uses ranks. Keep negative cosines distinct
+                # so a newer, less similar passage cannot win a false tie.
+                scores = [1.0 - d for d in result["distances"][0]]
+                if len(ids) < count or scores[limit - 1] != scores[-1]:
+                    break
+                count *= 2
+            metadata = result["metadatas"][0]
+            ranked = sorted(
+                zip(ids, scores, metadata, strict=True),
+                key=lambda hit: (-hit[1], -passage_time_key((hit[2] or {}).get("document_time")), hit[0]),
+            )
+            return [(str(pid), score) for pid, score, _ in ranked[:limit]]
+
+        return await asyncio.to_thread(nearest)
 
     async def get_embeddings(self, passage_ids: Sequence[str]) -> dict[str, list[float]]:
         index = await self._open_index()

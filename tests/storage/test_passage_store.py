@@ -190,3 +190,21 @@ async def test_a_position_in_a_unit_cut_at_the_ceiling_maps_to_its_first_piece(d
     position = RangeRef("rev-3", pieces[1].ranges[0][0] + 1)
 
     assert await store.passages_for_ranges([position], ALICE) == {position: passage_id("rev-3", shared[0].ordinal)}
+
+
+@pytest.mark.parametrize("same_time", [True, False])
+async def test_bm25_breaks_ties_by_original_instant_then_id_before_limit(db, store, same_time) -> None:
+    revisions = sorted(("tie-a", "tie-b", "tie-c"), key=lambda rev: passage_id(rev, 0))
+    missing, earlier, later = revisions
+    for rev, stamp in [
+        (missing, None),
+        (earlier, "2026-01-02T00:00:00.000001+08:00"),
+        (later, "2026-01-01T16:00:00.000001Z" if same_time else "2026-01-01T16:00:00.000002Z"),
+    ]:
+        await db.record_source_projection(page_projection(
+            rev, rev, "# Guide\n\nMarigold deployment.\n", unit=rev, observed_at=stamp,
+        ))
+    order = [earlier, later, missing] if same_time else [later, earlier, missing]
+    expected = [passage_id(rev, 0) for rev in order]
+    for limit in (1, 3):
+        assert await _search(store, "marigold", ALICE, limit=limit) == expected[:limit]

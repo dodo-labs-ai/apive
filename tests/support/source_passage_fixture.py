@@ -19,7 +19,7 @@ GUIDE = "# Payroll\n\nPayroll runs monthly.\n\n## Approvals\n\nA7 needs two appr
 
 def page_projection(
     run_id: str, revision_id: str | None, content: str = GUIDE, *, title: str = "Payroll guide",
-    unit: str = "unit-1", source_id: str = "src-1", observed_at: str = "2026-07-01T00:00:00Z",
+    unit: str = "unit-1", source_id: str = "src-1", observed_at: str | None = "2026-07-01T00:00:00Z",
 ) -> SourceProjection:
     """One Notion page whose body is ``content``; with no revision the page holds no body."""
 

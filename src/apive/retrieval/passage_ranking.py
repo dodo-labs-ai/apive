@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from apive.retrieval.contracts import RetrievalQuery
 from apive.retrieval.rank_fusion import RankedChannelItem
 from apive.storage.adapters.context import AccessScope
+from apive.storage.passage_time import passage_time_key
 from apive.storage.adapters.protocols import StoredDocument, PassageRecord, PassageStore, PassageVectorStore, RangeRef
 
 __all__ = ["PASSAGE_BM25_CHANNEL", "PASSAGE_VECTOR_CHANNEL", "PassageRanking"]
@@ -87,16 +88,12 @@ class PassageRanking:
             return {}
 
     async def _bm25(self, query: RetrievalQuery, scope: AccessScope) -> list[RankedChannelItem]:
-        return [
-            RankedChannelItem(item_id=passage_id, score=score)
-            for passage_id, score in await self._store.search_bm25(
-                query.text,
-                scope,
-                source_filter=query.source_filter,
-                time_range=query.time_range,
-                limit=query.window,
-            )
-        ]
+        # The store compares BM25 to nine decimals. Re-sorting its raw
+        # floats in fusion would undo both that precision and the time tie.
+        hits = await self._store.search_bm25(
+            query.text, scope, source_filter=query.source_filter, time_range=query.time_range, limit=query.window,
+        )
+        return _ranked(hits)
 
     async def _vector(self, query: RetrievalQuery, scope: AccessScope) -> list[RankedChannelItem]:
         embedding = await query.embedding()
@@ -111,8 +108,15 @@ class PassageRanking:
             source_filter=query.source_filter,
             time_range=query.time_range,
         )
-        return [
-            RankedChannelItem(item_id=passage_id, score=similarity)
-            for passage_id, similarity in nearest
-            if passage_id in readable
-        ]
+        # The relational record owns the original time, even if the vector
+        # index still carries metadata from a previous write.
+        hits = [(pid, score) for pid, score in nearest if pid in readable]
+        hits.sort(key=lambda hit: (-hit[1], -passage_time_key(readable[hit[0]].document_time), hit[0]))
+        return _ranked(hits)
+
+
+def _ranked(hits: Sequence[tuple[str, float]]) -> list[RankedChannelItem]:
+    return [
+        RankedChannelItem(item_id=pid, score=score, rank=rank)
+        for rank, (pid, score) in enumerate(hits, start=1)
+    ]

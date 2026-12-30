@@ -86,7 +86,7 @@ class SqlitePassageStore:
                   JOIN source_passages p ON p.id = f.passage_id
                  WHERE source_passages_fts MATCH ?
                    AND {visible}{facet_sql}
-                 ORDER BY round(rank, 9), f.passage_id
+                 ORDER BY round(rank, 9), passage_time_key(p.document_time) DESC, f.passage_id
                  LIMIT ?""",
             (" OR ".join(f'"{word}"' for word in words), *visible_params, *facet_params, limit),
         ) as cursor:
